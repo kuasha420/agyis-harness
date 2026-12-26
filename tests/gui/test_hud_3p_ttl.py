@@ -348,26 +348,54 @@ console.log(JSON.stringify({
                 ratio = _contrast(fg, eff_bg)
                 self.assertGreaterEqual(ratio, 4.5, f"{theme_name} pill-{variant} failed WCAG AA: {ratio:.2f}")
 
-        # MCP App HUD Light theme pill accents pass WCAG AA on 15% tinted light white
+        # Host-cascade isolation (Tailwind Preflight & .dark/.light button/select overrides) + Light selectors
+        self.assertIn("font-size: 12px;", css)
+        self.assertIn("#agyis-trajectory-hud svg", css)
+        self.assertIn("#agyis-trajectory-hud .agyis-hud-btn", css)
+        self.assertIn("#agyis-trajectory-hud .agyis-hud-select", css)
+        self.assertIn("#agyis-trajectory-hud .agyis-hud-pill", css)
+        self.assertIn("html.light #agyis-trajectory-hud", css)
+        self.assertIn("syncHudHostTheme", hud_js)
+        self.assertIn("_hostThemeObserver.disconnect()", hud_js)
+        self.assertIn("--color-background-tertiary", mcp_html)
+
+        # MCP App HUD Dark (Crimson/Antigravity/Nord) & Light (Crimson/Antigravity/Catppuccin) pill contrast >= 4.5
+        mcp_dark = _extract_block(r":root\s*\{([^}]+)\}", mcp_html)
         mcp_light = _extract_block(r':root\[data-theme="light"\]\s*\{([^}]+)\}', mcp_html)
-        white = _hex_rgb("#FFFFFF")
-        for var_name, alpha in (("--accent-green", 0.14), ("--accent-amber", 0.11), ("--accent-danger", 0.15), ("--accent-info", 0.14)):
-            m = re.search(rf"{re.escape(var_name)}:\s*(#[0-9a-fA-F]{{6}})", mcp_light)
-            self.assertIsNotNone(m)
-            assert m is not None
-            fg = _hex_rgb(m.group(1))
-            eff = (fg[0] * alpha + white[0] * (1 - alpha), fg[1] * alpha + white[1] * (1 - alpha), fg[2] * alpha + white[2] * (1 - alpha))
-            self.assertGreaterEqual(_contrast(fg, eff), 4.5, f"mcp_app_hud light {var_name} failed WCAG AA")
+        def _mix(a: tuple[float, float, float], b: tuple[float, float, float], p: float) -> tuple[float, float, float]:
+            return (a[0] * p + b[0] * (1 - p), a[1] * p + b[1] * (1 - p), a[2] * p + b[2] * (1 - p))
+
+        for host_hex in ("#0B0709", "#1E1F22", "#2E3440"):
+            pill_base = _mix(_hex_rgb(host_hex), _hex_rgb("#060406"), 0.75)
+            for var_name in ("--accent-green", "--accent-amber", "--accent-danger", "--accent-info"):
+                m = re.search(rf"{re.escape(var_name)}:\s*(#[0-9a-fA-F]{{6}})", mcp_dark)
+                self.assertIsNotNone(m)
+                assert m is not None
+                fg = _hex_rgb(m.group(1))
+                eff = _mix(fg, pill_base, 0.14)
+                self.assertGreaterEqual(_contrast(fg, eff), 4.5, f"mcp_app_hud dark {host_hex} {var_name} failed WCAG AA")
+
+        for host_hex in ("#FFFFFF", "#F3F4F6", "#E6E9EF"):
+            pill_base = _mix(_hex_rgb(host_hex), _hex_rgb("#FFFFFF"), 0.35)
+            for var_name in ("--accent-green", "--accent-amber", "--accent-danger", "--accent-info"):
+                m = re.search(rf"{re.escape(var_name)}:\s*(#[0-9a-fA-F]{{6}})", mcp_light)
+                self.assertIsNotNone(m)
+                assert m is not None
+                fg = _hex_rgb(m.group(1))
+                eff = _mix(fg, pill_base, 0.11)
+                self.assertGreaterEqual(_contrast(fg, eff), 4.5, f"mcp_app_hud light {host_hex} {var_name} failed WCAG AA")
 
     def test_hud_3p_ttl_live_transitions_tooltip_xss_and_reinject_timer(self) -> None:
         ctx_bar_path = GUI_ASSETS / "hud_context_bar.js"
         hud_js_path = GUI_ASSETS / "hud.js"
+        theme_js_path = GUI_ASSETS / "hud_theme.js"
 
         driver = r"""
 const fs = require("fs");
 const vm = require("vm");
 const ctxPath = process.argv[1];
 const hudPath = process.argv[2];
+const themePath = process.argv[3];
 
 // 1) Standalone hud_context_bar.js: XSS escaping fallback, pure DOM tooltip, warm->warning->cold ticks, hidden auto-stop
 let nowMs = 1_700_000_000_000;
@@ -497,6 +525,27 @@ const hudSrc = fs.readFileSync(hudPath, "utf8");
 const hasClearCleanupNull = hudSrc.includes("window.__agyis_hud_route_cleanup = null;");
 const routeCleanupCount = (hudSrc.match(/window\.__agyis_hud_route_cleanup\(\)/g) || []).length;
 
+// 3) Verify hud_theme.js detectHostTheme handles html.light, body.vscode-light, :root --background lum, and transparent alpha-0
+const themeCtx = { window: {}, console, Number, String, Boolean, Array, Object, RegExp, parseInt };
+themeCtx.global = themeCtx;
+themeCtx.globalThis = themeCtx;
+vm.runInNewContext(fs.readFileSync(themePath, "utf8"), themeCtx);
+const detect = themeCtx.window.__agyis_theme.detectHostTheme;
+const themeDetections = {
+    htmlLightClass: detect({ documentElement: { className: "light" }, body: { className: "" } }, {}),
+    vscodeLightBody: detect({ documentElement: { className: "" }, body: { className: "vscode-light" } }, {}),
+    nordDarkClass: detect({ documentElement: { className: "dark theme-nord" }, body: { className: "vscode-dark" } }, {}),
+    bgVarLight: detect(
+        { documentElement: { className: "" }, body: { className: "" } },
+        { getComputedStyle: () => ({ getPropertyValue: (k) => (k === "--background" ? "#f8fafc" : ""), backgroundColor: "rgba(0, 0, 0, 0)" }) }
+    ),
+    bgVarDark: detect(
+        { documentElement: { className: "" }, body: { className: "" } },
+        { getComputedStyle: () => ({ getPropertyValue: (k) => (k === "--background" ? "#1e1f22" : ""), backgroundColor: "rgba(0, 0, 0, 0)" }) }
+    ),
+    explicitAttr: detect({ documentElement: { dataset: { theme: "light" }, className: "dark" }, body: { className: "" } }, {}),
+};
+
 const forbiddenInlineDark = ["#21131A", "#120A0E", "#331B26", "#B59AA4", "#F6EEF0", "#FDA4AF", "#FB7185"]
     .filter(hex => xssHtml.includes(hex));
 
@@ -516,10 +565,11 @@ console.log(JSON.stringify({
     stoppedWhenHidden,
     hasClearCleanupNull,
     routeCleanupCount,
+    themeDetections,
 }));
 """
         proc = subprocess.run(
-            ["node", "-e", driver, str(ctx_bar_path), str(hud_js_path)],
+            ["node", "-e", driver, str(ctx_bar_path), str(hud_js_path), str(theme_js_path)],
             capture_output=True,
             text=True,
             timeout=5,
@@ -551,6 +601,14 @@ console.log(JSON.stringify({
         self.assertTrue(out["stoppedWhenHidden"])
         self.assertTrue(out["hasClearCleanupNull"])
         self.assertEqual(out["routeCleanupCount"], 1)
+        self.assertEqual(out["themeDetections"], {
+            "htmlLightClass": "light",
+            "vscodeLightBody": "light",
+            "nordDarkClass": "dark",
+            "bgVarLight": "light",
+            "bgVarDark": "dark",
+            "explicitAttr": "light",
+        })
 
 
 if __name__ == "__main__":

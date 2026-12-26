@@ -81,11 +81,23 @@
     background: var(--agyis-backdrop);
     backdrop-filter: blur(8px);
     font-family: var(--agyis-font-sans);
+    font-size: 12px;
+    line-height: 1.4;
+    text-align: left;
+    letter-spacing: normal;
     color: var(--agyis-ink);
     box-sizing: border-box;
 }
 
+#agyis-trajectory-hud svg {
+    display: inline-block;
+    vertical-align: middle;
+    flex-shrink: 0;
+}
+
 :root[data-theme="light"] #agyis-trajectory-hud,
+html.light #agyis-trajectory-hud,
+body.light #agyis-trajectory-hud,
 body.vscode-light #agyis-trajectory-hud,
 #agyis-trajectory-hud[data-theme="light"] {
     --agyis-bg: #FAF6F7;
@@ -274,7 +286,7 @@ body.vscode-light #agyis-trajectory-hud,
 .agyis-hud-header-left { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
 .agyis-hud-header-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
-.agyis-hud-pill {
+#agyis-trajectory-hud .agyis-hud-pill {
     display: inline-flex;
     align-items: center;
     gap: 5px;
@@ -288,16 +300,16 @@ body.vscode-light #agyis-trajectory-hud,
     flex-shrink: 0;
 }
 
-.agyis-hud-pill-cobalt { background: var(--agyis-pill-cobalt-bg); color: var(--agyis-pill-cobalt-fg); border-color: var(--agyis-pill-cobalt-bd); }
-.agyis-hud-pill-purple { background: var(--agyis-pill-purple-bg); color: var(--agyis-pill-purple-fg); border-color: var(--agyis-pill-purple-bd); }
-.agyis-hud-pill-blue   { background: var(--agyis-pill-blue-bg);   color: var(--agyis-pill-blue-fg);   border-color: var(--agyis-pill-blue-bd); }
-.agyis-hud-pill-amber  { background: var(--agyis-pill-amber-bg);  color: var(--agyis-pill-amber-fg);  border-color: var(--agyis-pill-amber-bd); }
-.agyis-hud-pill-green  { background: var(--agyis-pill-green-bg);  color: var(--agyis-pill-green-fg);  border-color: var(--agyis-pill-green-bd); }
-.agyis-hud-pill-teal   { background: var(--agyis-pill-teal-bg);   color: var(--agyis-pill-teal-fg);   border-color: var(--agyis-pill-teal-bd); }
-.agyis-hud-pill-red    { background: var(--agyis-pill-red-bg);    color: var(--agyis-pill-red-fg);    border-color: var(--agyis-pill-red-bd); }
-.agyis-hud-pill-zinc   { background: var(--agyis-pill-zinc-bg);   color: var(--agyis-pill-zinc-fg);   border-color: var(--agyis-pill-zinc-bd); }
+#agyis-trajectory-hud .agyis-hud-pill-cobalt { background: var(--agyis-pill-cobalt-bg); color: var(--agyis-pill-cobalt-fg); border-color: var(--agyis-pill-cobalt-bd); }
+#agyis-trajectory-hud .agyis-hud-pill-purple { background: var(--agyis-pill-purple-bg); color: var(--agyis-pill-purple-fg); border-color: var(--agyis-pill-purple-bd); }
+#agyis-trajectory-hud .agyis-hud-pill-blue   { background: var(--agyis-pill-blue-bg);   color: var(--agyis-pill-blue-fg);   border-color: var(--agyis-pill-blue-bd); }
+#agyis-trajectory-hud .agyis-hud-pill-amber  { background: var(--agyis-pill-amber-bg);  color: var(--agyis-pill-amber-fg);  border-color: var(--agyis-pill-amber-bd); }
+#agyis-trajectory-hud .agyis-hud-pill-green  { background: var(--agyis-pill-green-bg);  color: var(--agyis-pill-green-fg);  border-color: var(--agyis-pill-green-bd); }
+#agyis-trajectory-hud .agyis-hud-pill-teal   { background: var(--agyis-pill-teal-bg);   color: var(--agyis-pill-teal-fg);   border-color: var(--agyis-pill-teal-bd); }
+#agyis-trajectory-hud .agyis-hud-pill-red    { background: var(--agyis-pill-red-bg);    color: var(--agyis-pill-red-fg);    border-color: var(--agyis-pill-red-bd); }
+#agyis-trajectory-hud .agyis-hud-pill-zinc   { background: var(--agyis-pill-zinc-bg);   color: var(--agyis-pill-zinc-fg);   border-color: var(--agyis-pill-zinc-bd); }
 
-.agyis-hud-btn {
+#agyis-trajectory-hud .agyis-hud-btn {
     background: var(--agyis-elevated);
     border: 1px solid var(--agyis-border);
     color: var(--agyis-ink);
@@ -305,6 +317,7 @@ body.vscode-light #agyis-trajectory-hud,
     padding: 4px 8px;
     font-size: 11px;
     font-weight: 500;
+    line-height: 1.25;
     cursor: pointer;
     display: inline-flex;
     align-items: center;
@@ -314,16 +327,17 @@ body.vscode-light #agyis-trajectory-hud,
     -webkit-app-region: no-drag;
 }
 
-.agyis-hud-btn:hover { background: var(--agyis-hover); border-color: var(--agyis-border-strong); }
-.agyis-hud-btn.active { background: color-mix(in srgb, var(--agyis-cobalt) 20%, var(--agyis-elevated)); border-color: var(--agyis-optical); color: var(--agyis-ink); font-weight: 600; }
+#agyis-trajectory-hud .agyis-hud-btn:hover { background: var(--agyis-hover); border-color: var(--agyis-border-strong); }
+#agyis-trajectory-hud .agyis-hud-btn.active { background: color-mix(in srgb, var(--agyis-cobalt) 20%, var(--agyis-elevated)); border-color: var(--agyis-optical); color: var(--agyis-ink); font-weight: 600; }
 
-.agyis-hud-select {
+#agyis-trajectory-hud .agyis-hud-select {
     background: var(--agyis-inset);
     border: 1px solid var(--agyis-border);
     color: var(--agyis-ink);
     border-radius: 6px;
     padding: 4px 8px;
     font-size: 11px;
+    line-height: 1.25;
     outline: none;
     min-width: 160px;
     max-width: 280px;
@@ -334,25 +348,25 @@ body.vscode-light #agyis-trajectory-hud,
     color-scheme: inherit;
 }
 
-.agyis-hud-select option,
-.agyis-hud-select optgroup {
+#agyis-trajectory-hud .agyis-hud-select option,
+#agyis-trajectory-hud .agyis-hud-select optgroup {
     background-color: var(--agyis-inset);
     color: var(--agyis-ink);
 }
 
-.agyis-hud-select option:checked,
-.agyis-hud-select option:hover {
+#agyis-trajectory-hud .agyis-hud-select option:checked,
+#agyis-trajectory-hud .agyis-hud-select option:hover {
     background-color: var(--agyis-elevated);
     color: var(--agyis-ink);
 }
 
 @supports (appearance: base-select) {
-    .agyis-hud-select,
-    .agyis-hud-select::picker(select) { appearance: base-select; }
-    .agyis-hud-select { display: inline-flex; align-items: center; justify-content: space-between; gap: 6px; }
-    .agyis-hud-select::picker-icon { color: var(--agyis-muted); }
-    .agyis-hud-select:open::picker-icon { color: var(--agyis-optical); transform: rotate(180deg); }
-    .agyis-hud-select::picker(select) {
+    #agyis-trajectory-hud .agyis-hud-select,
+    #agyis-trajectory-hud .agyis-hud-select::picker(select) { appearance: base-select; }
+    #agyis-trajectory-hud .agyis-hud-select { display: inline-flex; align-items: center; justify-content: space-between; gap: 6px; }
+    #agyis-trajectory-hud .agyis-hud-select::picker-icon { color: var(--agyis-muted); }
+    #agyis-trajectory-hud .agyis-hud-select:open::picker-icon { color: var(--agyis-optical); transform: rotate(180deg); }
+    #agyis-trajectory-hud .agyis-hud-select::picker(select) {
         background-color: var(--agyis-surface);
         color: var(--agyis-ink);
         border: 1px solid var(--agyis-border);
@@ -365,7 +379,7 @@ body.vscode-light #agyis-trajectory-hud,
         overflow-y: auto;
         box-shadow: 0 12px 32px var(--agyis-shadow);
     }
-    .agyis-hud-select option {
+    #agyis-trajectory-hud .agyis-hud-select option {
         background-color: transparent;
         color: var(--agyis-ink);
         padding: 6px 10px;
@@ -373,17 +387,17 @@ body.vscode-light #agyis-trajectory-hud,
         font-size: 11px;
         cursor: pointer;
     }
-    .agyis-hud-select option:hover,
-    .agyis-hud-select option:focus { background-color: var(--agyis-elevated); color: var(--agyis-ink); }
-    .agyis-hud-select option:checked {
+    #agyis-trajectory-hud .agyis-hud-select option:hover,
+    #agyis-trajectory-hud .agyis-hud-select option:focus { background-color: var(--agyis-elevated); color: var(--agyis-ink); }
+    #agyis-trajectory-hud .agyis-hud-select option:checked {
         background-color: color-mix(in srgb, var(--agyis-cobalt) 24%, var(--agyis-elevated));
         color: var(--agyis-ink);
         font-weight: 600;
     }
-    .agyis-hud-select option::checkmark { color: var(--agyis-optical); }
+    #agyis-trajectory-hud .agyis-hud-select option::checkmark { color: var(--agyis-optical); }
 }
 
-.agyis-hud-search-box {
+#agyis-trajectory-hud .agyis-hud-search-box {
     display: flex;
     align-items: center;
     background: var(--agyis-inset);
@@ -394,9 +408,9 @@ body.vscode-light #agyis-trajectory-hud,
     position: relative;
 }
 
-.agyis-hud-search-input { background: transparent; border: none; color: var(--agyis-ink); font-size: 11px; outline: none; width: 130px; transition: width 0.2s; }
-.agyis-hud-search-input:focus { width: 180px; }
-.agyis-hud-search-counter { font-size: 10px; color: var(--agyis-muted); margin: 0 4px; font-family: var(--agyis-font-mono); white-space: nowrap; }
+#agyis-trajectory-hud .agyis-hud-search-input { background: transparent; border: none; color: var(--agyis-ink); font-size: 11px; outline: none; width: 130px; transition: width 0.2s; }
+#agyis-trajectory-hud .agyis-hud-search-input:focus { width: 180px; }
+#agyis-trajectory-hud .agyis-hud-search-counter { font-size: 10px; color: var(--agyis-muted); margin: 0 4px; font-family: var(--agyis-font-mono); white-space: nowrap; }
 
 /* ==========================================================================
    Context Bar Component Styles (hud_context_bar.js - Wtc / Atc Parity)
@@ -461,7 +475,7 @@ body.vscode-light #agyis-trajectory-hud,
     min-width: 0;
 }
 
-.agyis-checkpoint-ctrl .agyis-hud-btn { padding: 2px 6px; font-size: 10px; white-space: nowrap; }
+#agyis-trajectory-hud .agyis-checkpoint-ctrl .agyis-hud-btn { padding: 2px 6px; font-size: 10px; white-space: nowrap; }
 .agyis-checkpoint-label { font-size: 10px; font-family: var(--agyis-font-mono); color: var(--agyis-ink); padding: 0 4px; white-space: nowrap; }
 
 .agyis-context-stats {
@@ -484,7 +498,7 @@ body.vscode-light #agyis-trajectory-hud,
 .agyis-context-row-label { font-family: var(--agyis-font-mono); font-size: 10px; color: var(--agyis-muted); width: 34px; text-align: right; flex-shrink: 0; user-select: none; }
 .agyis-context-row-track { flex: 1; min-width: 0; position: relative; background: var(--agyis-inset); border-radius: 4px; overflow: hidden; border: 1px solid var(--agyis-border); }
 
-.agyis-context-segment {
+#agyis-trajectory-hud .agyis-context-segment {
     height: 100%;
     cursor: pointer;
     transition: filter 0.15s, opacity 0.15s;
@@ -495,7 +509,7 @@ body.vscode-light #agyis-trajectory-hud,
     -webkit-app-region: no-drag;
 }
 
-.agyis-context-segment:hover { filter: brightness(1.18); z-index: 25; }
+#agyis-trajectory-hud .agyis-context-segment:hover { filter: brightness(1.18); z-index: 25; }
 
 .agyis-context-tooltip {
     position: absolute;
@@ -557,10 +571,11 @@ body.vscode-light #agyis-trajectory-hud,
     flex-shrink: 0;
 }
 
-.agyis-main-tab-btn {
+#agyis-trajectory-hud .agyis-main-tab-btn {
     padding: 6px 12px;
     font-size: 11px;
     font-weight: 600;
+    line-height: 1.25;
     color: var(--agyis-muted);
     background: transparent;
     border: none;
@@ -570,8 +585,8 @@ body.vscode-light #agyis-trajectory-hud,
     transition: color 0.15s, border-color 0.15s;
 }
 
-.agyis-main-tab-btn:hover { color: var(--agyis-ink); }
-.agyis-main-tab-btn.active { color: var(--agyis-optical); border-bottom: 2px solid var(--agyis-cyan); }
+#agyis-trajectory-hud .agyis-main-tab-btn:hover { color: var(--agyis-ink); }
+#agyis-trajectory-hud .agyis-main-tab-btn.active { color: var(--agyis-optical); border-bottom: 2px solid var(--agyis-cyan); }
 
 .agyis-step-grid-row {
     display: grid;
@@ -671,64 +686,37 @@ body.vscode-light #agyis-trajectory-hud,
 }
 
 /* Light-theme harmonization for sibling HUD inline surfaces/text */
-:root[data-theme="light"] #agyis-trajectory-hud .agyis-step-grid-pagination,
-body.vscode-light #agyis-trajectory-hud .agyis-step-grid-pagination,
+:is(:root[data-theme="light"], html.light, body.light, body.vscode-light) #agyis-trajectory-hud .agyis-step-grid-pagination,
 #agyis-trajectory-hud[data-theme="light"] .agyis-step-grid-pagination {
     background: var(--agyis-surface) !important;
     border-top-color: var(--agyis-border) !important;
     color: var(--agyis-ink) !important;
 }
-:root[data-theme="light"] #agyis-trajectory-hud .agyis-step-grid-pagination span,
-body.vscode-light #agyis-trajectory-hud .agyis-step-grid-pagination span,
-#agyis-trajectory-hud[data-theme="light"] .agyis-step-grid-pagination span,
-:root[data-theme="light"] #agyis-trajectory-hud .agyis-step-grid-item > div,
-body.vscode-light #agyis-trajectory-hud .agyis-step-grid-item > div,
-#agyis-trajectory-hud[data-theme="light"] .agyis-step-grid-item > div {
+:is(:root[data-theme="light"], html.light, body.light, body.vscode-light) #agyis-trajectory-hud :is(.agyis-step-grid-pagination span, .agyis-step-grid-item > div),
+#agyis-trajectory-hud[data-theme="light"] :is(.agyis-step-grid-pagination span, .agyis-step-grid-item > div) {
     color: var(--agyis-ink) !important;
 }
-:root[data-theme="light"] #agyis-trajectory-hud .agyis-terminal-card,
-:root[data-theme="light"] #agyis-trajectory-hud .agyis-file-card,
-:root[data-theme="light"] #agyis-trajectory-hud .agyis-diff-card,
-:root[data-theme="light"] #agyis-trajectory-hud .agyis-subagent-card,
-:root[data-theme="light"] #agyis-trajectory-hud .agyis-user-request-card,
-:root[data-theme="light"] #agyis-trajectory-hud .agyis-inspector-item-card,
-:root[data-theme="light"] #agyis-trajectory-hud #agyis-subagents-menu,
-#agyis-trajectory-hud[data-theme="light"] .agyis-terminal-card,
-#agyis-trajectory-hud[data-theme="light"] .agyis-file-card,
-#agyis-trajectory-hud[data-theme="light"] .agyis-diff-card,
-#agyis-trajectory-hud[data-theme="light"] .agyis-subagent-card,
-#agyis-trajectory-hud[data-theme="light"] .agyis-user-request-card,
-#agyis-trajectory-hud[data-theme="light"] .agyis-inspector-item-card,
-#agyis-trajectory-hud[data-theme="light"] #agyis-subagents-menu {
+:is(:root[data-theme="light"], html.light, body.light, body.vscode-light) #agyis-trajectory-hud :is(.agyis-terminal-card, .agyis-file-card, .agyis-diff-card, .agyis-subagent-card, .agyis-user-request-card, .agyis-inspector-item-card, #agyis-subagents-menu),
+#agyis-trajectory-hud[data-theme="light"] :is(.agyis-terminal-card, .agyis-file-card, .agyis-diff-card, .agyis-subagent-card, .agyis-user-request-card, .agyis-inspector-item-card, #agyis-subagents-menu) {
     background: var(--agyis-surface) !important;
     border-color: var(--agyis-border) !important;
     color: var(--agyis-ink) !important;
 }
-:root[data-theme="light"] #agyis-trajectory-hud .agyis-terminal-card > div:first-child,
-:root[data-theme="light"] #agyis-trajectory-hud .agyis-file-card > div:first-child,
-:root[data-theme="light"] #agyis-trajectory-hud .agyis-diff-card > div:first-child,
-#agyis-trajectory-hud[data-theme="light"] .agyis-terminal-card > div:first-child,
-#agyis-trajectory-hud[data-theme="light"] .agyis-file-card > div:first-child,
-#agyis-trajectory-hud[data-theme="light"] .agyis-diff-card > div:first-child {
+:is(:root[data-theme="light"], html.light, body.light, body.vscode-light) #agyis-trajectory-hud :is(.agyis-terminal-card, .agyis-file-card, .agyis-diff-card) > div:first-child,
+#agyis-trajectory-hud[data-theme="light"] :is(.agyis-terminal-card, .agyis-file-card, .agyis-diff-card) > div:first-child {
     background: var(--agyis-elevated) !important;
     border-bottom-color: var(--agyis-border) !important;
     color: var(--agyis-ink) !important;
 }
-:root[data-theme="light"] #agyis-trajectory-hud .agyis-terminal-card > div > div,
-:root[data-theme="light"] #agyis-trajectory-hud .agyis-user-request-card > div,
-#agyis-trajectory-hud[data-theme="light"] .agyis-terminal-card > div > div,
-#agyis-trajectory-hud[data-theme="light"] .agyis-user-request-card > div {
+:is(:root[data-theme="light"], html.light, body.light, body.vscode-light) #agyis-trajectory-hud :is(.agyis-terminal-card > div > div, .agyis-user-request-card > div),
+#agyis-trajectory-hud[data-theme="light"] :is(.agyis-terminal-card > div > div, .agyis-user-request-card > div) {
     color: var(--agyis-ink) !important;
 }
-:root[data-theme="light"] #agyis-trajectory-hud .agyis-terminal-card > div:nth-child(2),
-body.vscode-light #agyis-trajectory-hud .agyis-terminal-card > div:nth-child(2),
-#agyis-trajectory-hud[data-theme="light"] .agyis-terminal-card > div:nth-child(2),
-:root[data-theme="light"] #agyis-trajectory-hud [role="group"][aria-label="Debug view layout"],
-body.vscode-light #agyis-trajectory-hud [role="group"][aria-label="Debug view layout"],
-#agyis-trajectory-hud[data-theme="light"] [role="group"][aria-label="Debug view layout"] {
+:is(:root[data-theme="light"], html.light, body.light, body.vscode-light) #agyis-trajectory-hud :is(.agyis-terminal-card > div:nth-child(2), [role="group"][aria-label="Debug view layout"]),
+#agyis-trajectory-hud[data-theme="light"] :is(.agyis-terminal-card > div:nth-child(2), [role="group"][aria-label="Debug view layout"]) {
     border-color: var(--agyis-border) !important;
 }
-:root[data-theme="light"] #agyis-trajectory-hud .agyis-codeblock span[style],
+:is(:root[data-theme="light"], html.light, body.light, body.vscode-light) #agyis-trajectory-hud .agyis-codeblock span[style],
 #agyis-trajectory-hud[data-theme="light"] .agyis-codeblock span[style] {
     filter: brightness(0.55) saturate(1.25);
 }

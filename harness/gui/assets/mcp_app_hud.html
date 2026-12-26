@@ -18,16 +18,17 @@
     --accent-quartz: #fda4af;
     --re-accent: #dc143c;
     --re-accent-soft: #fb7185;
-    --accent-green: #2ad089;
-    --accent-amber: #f5b74f;
-    --accent-danger: #ff6b6b;
-    --accent-info: #60a5fa;
-    --tint-ok: color-mix(in srgb, var(--accent-green) 14%, var(--color-background-secondary));
-    --tint-warn: color-mix(in srgb, var(--accent-amber) 14%, var(--color-background-secondary));
-    --tint-fail: color-mix(in srgb, var(--accent-danger) 15%, var(--color-background-secondary));
-    --tint-pri: color-mix(in srgb, var(--color-ring-primary) 15%, var(--color-background-secondary));
-    --tint-rose: color-mix(in srgb, var(--accent-rose) 14%, var(--color-background-secondary));
-    --tint-info: color-mix(in srgb, var(--accent-info) 14%, var(--color-background-secondary));
+    --accent-green: #4ade9e;
+    --accent-amber: #f7c45f;
+    --accent-danger: #ff8585;
+    --accent-info: #7db8ff;
+    --pill-base: color-mix(in srgb, var(--color-background-primary) 75%, #060406);
+    --tint-ok: color-mix(in srgb, var(--accent-green) 14%, var(--pill-base));
+    --tint-warn: color-mix(in srgb, var(--accent-amber) 14%, var(--pill-base));
+    --tint-fail: color-mix(in srgb, var(--accent-danger) 14%, var(--pill-base));
+    --tint-pri: color-mix(in srgb, var(--color-ring-primary) 16%, var(--pill-base));
+    --tint-rose: color-mix(in srgb, var(--accent-rose) 14%, var(--pill-base));
+    --tint-info: color-mix(in srgb, var(--accent-info) 14%, var(--pill-base));
     --hairline: color-mix(in srgb, var(--color-text-primary) 10%, transparent);
     --surface-hover: color-mix(in srgb, var(--color-text-primary) 6%, var(--color-background-tertiary));
     --shadow-elev: rgba(6, 3, 5, 0.55);
@@ -55,11 +56,17 @@
     --color-ring-primary: #c21235;
     --accent-rose: #be123c;
     --accent-quartz: #9f1239;
-    --accent-green: #0f6a44;
-    --accent-amber: #7c4a03;
-    --accent-danger: #b4182b;
-    --accent-info: #1d4ed8;
-    --tint-warn: color-mix(in srgb, var(--accent-amber) 11%, var(--color-background-secondary));
+    --accent-green: #0b5d3b;
+    --accent-amber: #734200;
+    --accent-danger: #a31325;
+    --accent-info: #1a44be;
+    --pill-base: color-mix(in srgb, var(--color-background-secondary) 35%, #ffffff);
+    --tint-ok: color-mix(in srgb, var(--accent-green) 11%, var(--pill-base));
+    --tint-warn: color-mix(in srgb, var(--accent-amber) 11%, var(--pill-base));
+    --tint-fail: color-mix(in srgb, var(--accent-danger) 11%, var(--pill-base));
+    --tint-pri: color-mix(in srgb, var(--color-ring-primary) 11%, var(--pill-base));
+    --tint-rose: color-mix(in srgb, var(--accent-rose) 11%, var(--pill-base));
+    --tint-info: color-mix(in srgb, var(--accent-info) 11%, var(--pill-base));
     --shadow-elev: rgba(30, 18, 23, 0.14);
     --step-user: #2563eb;
     --step-planner: #b45309;
@@ -2320,7 +2327,9 @@
     }
     var ctx = (params.hostContext && typeof params.hostContext === "object") ? params.hostContext : params;
     if (ctx.theme) {
-      document.documentElement.dataset.theme = String(ctx.theme);
+      var tVal = String(ctx.theme);
+      document.documentElement.dataset.theme = tVal;
+      if (document.documentElement.style) document.documentElement.style.colorScheme = tVal;
     }
     if (ctx.styles && ctx.styles.variables && typeof ctx.styles.variables === "object") {
       var vars = ctx.styles.variables;
@@ -2330,6 +2339,10 @@
           root.style.setProperty(k, vars[k]);
         }
       });
+      if (!vars["--color-background-tertiary"] && (vars["--color-background-secondary"] || vars["--color-background-primary"])) {
+        var secRef = vars["--color-background-secondary"] || vars["--color-background-primary"];
+        root.style.setProperty("--color-background-tertiary", "color-mix(in srgb, var(--color-text-primary) 5%, " + secRef + ")");
+      }
       if (!ctx.theme) {
         probeHostTheme(vars["--background"] || vars["--color-background-primary"]);
       }

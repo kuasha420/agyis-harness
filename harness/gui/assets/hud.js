@@ -214,6 +214,30 @@
     /* __HUD_RPC__ */
     /* __HOTKEY__ */
 
+    let _hostThemeObserver = null;
+    function syncHudHostTheme() {
+        const curHud = hud || document.getElementById(HUD_ID);
+        if (!curHud || typeof curHud.setAttribute !== "function") return;
+        const detector = window.__agyis_theme && typeof window.__agyis_theme.detectHostTheme === "function"
+            ? window.__agyis_theme.detectHostTheme
+            : null;
+        if (!detector) return;
+        const nextTheme = detector(document, window);
+        if (nextTheme && (typeof curHud.getAttribute !== "function" || curHud.getAttribute("data-theme") !== nextTheme)) {
+            curHud.setAttribute("data-theme", nextTheme);
+        }
+    }
+    syncHudHostTheme();
+    try {
+        const MO = (typeof window !== "undefined" && window.MutationObserver) || (typeof MutationObserver === "function" ? MutationObserver : null);
+        if (typeof MO === "function") {
+            _hostThemeObserver = new MO(() => syncHudHostTheme());
+            const obsOpts = { attributes: true, attributeFilter: ["class", "style", "data-theme"] };
+            if (document.documentElement) _hostThemeObserver.observe(document.documentElement, obsOpts);
+            if (document.body) _hostThemeObserver.observe(document.body, obsOpts);
+        }
+    } catch (_) {}
+
     function _fallbackFilter(curSteps, filterQuery) {
         const q = (filterQuery || "").trim().toLowerCase();
         if (!q) return curSteps.map((_, i) => i);
@@ -544,6 +568,10 @@
     window.addEventListener("popstate", onSpaRouteChange);
     window.addEventListener("agyis:routechange", onSpaRouteChange);
     window.__agyis_hud_route_cleanup = () => {
+        if (_hostThemeObserver && typeof _hostThemeObserver.disconnect === "function") {
+            try { _hostThemeObserver.disconnect(); } catch (_) {}
+            _hostThemeObserver = null;
+        }
         if (window.__agyis_context_bar && typeof window.__agyis_context_bar.stopTtlTimer === "function") {
             try { window.__agyis_context_bar.stopTtlTimer(); } catch (_) {}
         }

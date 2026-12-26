@@ -185,6 +185,76 @@
         return `<svg viewBox="0 0 16 16" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:inline-block;vertical-align:middle;flex-shrink:0;">${body}</svg>`;
     }
 
+    function bgLum(raw) {
+        if (typeof raw !== "string") return null;
+        const s = raw.trim().toLowerCase();
+        if (!s || s === "transparent" || s === "none") return null;
+        if (s.startsWith("#")) {
+            const h = s.length === 4 ? (s[1] + s[1] + s[2] + s[2] + s[3] + s[3]) : s.slice(1);
+            if (h.length !== 6) return null;
+            const r = parseInt(h.slice(0, 2), 16) / 255;
+            const g = parseInt(h.slice(2, 4), 16) / 255;
+            const b = parseInt(h.slice(4, 6), 16) / 255;
+            return Number.isFinite(r + g + b) ? (0.2126 * r + 0.7152 * g + 0.0722 * b) : null;
+        }
+        const m = s.match(/[\d.]+/g);
+        if (!m || m.length < 3) return null;
+        if (m.length >= 4 && Number(m[3]) === 0) return null;
+        const sc = s.startsWith("color(") ? 1 : 255;
+        const lum = 0.2126 * (Number(m[0]) / sc) + 0.7152 * (Number(m[1]) / sc) + 0.0722 * (Number(m[2]) / sc);
+        return Number.isFinite(lum) ? lum : null;
+    }
+
+    function detectHostTheme(doc, win) {
+        const d = doc || (typeof document !== "undefined" ? document : null);
+        const w = win || (typeof window !== "undefined" ? window : global);
+        const root = d && d.documentElement ? d.documentElement : null;
+        const body = d && d.body ? d.body : null;
+        const readThemeAttr = (el) => {
+            if (!el) return "";
+            const val = (el.dataset && el.dataset.theme) || (typeof el.getAttribute === "function" ? el.getAttribute("data-theme") : "") || "";
+            const norm = String(val).trim().toLowerCase();
+            return (norm === "light" || norm === "dark") ? norm : "";
+        };
+        const explicit = readThemeAttr(root) || readThemeAttr(body);
+        if (explicit) return explicit;
+        const hasClass = (el, names) => {
+            if (!el) return false;
+            if (el.classList && typeof el.classList.contains === "function") {
+                return names.some((n) => el.classList.contains(n));
+            }
+            const cls = ` ${String(el.className || "").toLowerCase()} `;
+            return names.some((n) => cls.includes(` ${n} `));
+        };
+        if (hasClass(root, ["light", "theme-light", "vscode-light"]) || hasClass(body, ["light", "theme-light", "vscode-light"])) {
+            return "light";
+        }
+        if (hasClass(root, ["dark", "theme-dark", "vscode-dark", "vscode-high-contrast"]) || hasClass(body, ["dark", "theme-dark", "vscode-dark", "vscode-high-contrast"])) {
+            return "dark";
+        }
+        if (w && typeof w.getComputedStyle === "function") {
+            try {
+                const cands = [];
+                if (root) {
+                    const rcs = w.getComputedStyle(root);
+                    if (rcs && typeof rcs.getPropertyValue === "function") {
+                        cands.push(rcs.getPropertyValue("--background"), rcs.getPropertyValue("--color-background-primary"), rcs.getPropertyValue("--vscode-editor-background"));
+                    }
+                    if (rcs && rcs.backgroundColor) cands.push(rcs.backgroundColor);
+                }
+                if (body) {
+                    const bcs = w.getComputedStyle(body);
+                    if (bcs && bcs.backgroundColor) cands.push(bcs.backgroundColor);
+                }
+                for (let i = 0; i < cands.length; i++) {
+                    const lum = bgLum(cands[i]);
+                    if (lum !== null) return lum >= 0.5 ? "light" : "dark";
+                }
+            } catch (_) {}
+        }
+        return "dark";
+    }
+
     global.__agyis_theme = {
         ACTIVE_PALETTE,
         PALETTES,
@@ -196,5 +266,7 @@
         SHIELD_MARK_SVG,
         renderShieldMarkSvg,
         svgIcon,
+        bgLum,
+        detectHostTheme,
     };
 })(typeof window !== "undefined" ? window : globalThis);
