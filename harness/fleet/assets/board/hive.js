@@ -133,17 +133,19 @@ function computeHiveModel(snapshot, opts = {}) {
     const msg = slice[i], from = String(msg?.agent || ""), fromNode = nodePos.get(from); if (!fromNode) continue;
     const parsed = parseMentions(msg); if (parsed.all) broadcastCounts.set(from, (broadcastCounts.get(from) || 0) + 1);
     const mentionList = [...parsed.names, ...arr(msg?.peer_targets).map((x) => String(x || ""))];
-    const targets = new Set(mentionList.filter((t) => t && t !== from && nodePos.has(t))), viaAll = Boolean(parsed.all && expandAll);
+    const explicit = new Set(mentionList.filter((t) => t && t !== from && nodePos.has(t)));
+    const targets = new Set(explicit), viaAll = Boolean(parsed.all && expandAll);
     if (viaAll) for (const n of allNames) if (n !== from) targets.add(n);
     const isLatest = i === slice.length - 1, seqNum = Number(msg?.seq || i + 1);
     const latMs = msg?.relay_latency_ms != null && Number.isFinite(Number(msg.relay_latency_ms)) ? Number(msg.relay_latency_ms) : null;
     for (const to of targets) {
       const key = `${from}->${to}`; if (!edgeMap.has(key) && edgeMap.size >= MAX_EDGES) continue;
-      const pulseKind = (viaAll && msg?.direct_peer !== true) ? "broadcast" : classifyPulse(msg, from, to, fromNode.host, nodePos.get(to)?.host);
+      const fromAll = Boolean(viaAll && !explicit.has(to));
+      const pulseKind = fromAll ? "broadcast" : classifyPulse(msg, from, to, fromNode.host, nodePos.get(to)?.host);
       const cur = edgeMap.get(key) || { key, from, to, count: 0, viaAll: false, active: false, pulseKind, lastSeq: 0, relayLatencyMs: null };
-      cur.count += 1; if (viaAll) cur.viaAll = true; cur.pulseKind = pulseKind; cur.lastSeq = seqNum;
-      if (latMs != null) cur.relayLatencyMs = latMs;
-      if (isLatest) { cur.active = true; latestEdgeKey = key; latestSeq = seqNum; }
+      cur.count += 1; if (fromAll) cur.viaAll = true; cur.pulseKind = pulseKind; cur.lastSeq = seqNum;
+      if (latMs != null && pulseKind === "direct_peer") cur.relayLatencyMs = latMs;
+      if (isLatest) { cur.active = true; if (!latestEdgeKey || pulseKind === "direct_peer" || edgeMap.get(latestEdgeKey)?.pulseKind !== "direct_peer") latestEdgeKey = key; latestSeq = seqNum; }
       edgeMap.set(key, cur);
     }
   }

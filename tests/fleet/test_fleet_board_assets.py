@@ -892,7 +892,7 @@ async function runClassicBrowserVmScenario(responsePayload, label, withEventSour
     messages: [
       { seq: 10, agent: "coordinator", node_alias: "anchor-node", channel: "main", text: "@worker-gpu start", mentions: ["worker-gpu"] },
       { seq: 11, agent: "worker-cloud", node_alias: "cloud-4b", channel: "main", text: "@worker-gpu ready for sync", mentions: ["worker-gpu"] },
-      { seq: 12, agent: "worker-gpu", node_alias: "laptop-node", channel: "main", direct_peer: true, relay_latency_ms: 14.2, text: "@worker-cloud artifacts pushed", mentions: ["worker-cloud"] },
+      { seq: 12, agent: "worker-gpu", node_alias: "laptop-node", channel: "main", direct_peer: true, relay_latency_ms: 14.2, text: "@worker-cloud @coordinator artifacts pushed", mentions: ["worker-cloud", "coordinator"], peer_targets: ["worker-cloud"] },
     ],
   };
   app.applySnapshot(peerSnap);
@@ -921,12 +921,47 @@ async function runClassicBrowserVmScenario(responsePayload, label, withEventSour
   if (hivePeerPackets.length !== 2 || !hivePeerPackets.some((n) => n.classList.contains("hive-packet-echo"))) {
     throw new Error("Hive direct_peer edge did not render dual-pulse burst packets: " + hivePeerPackets.length);
   }
+  // Multi-mention regression: @worker-cloud @coordinator must NOT classify worker-gpu->coordinator as direct_peer
+  const hiveCoordEdge = hivePeerNodes.find((n) => n.getAttribute && n.getAttribute("data-edge") === "worker-gpu->coordinator");
+  if (!hiveCoordEdge || hiveCoordEdge.getAttribute("data-pulse-kind") === "direct_peer" || hiveCoordEdge.getAttribute("marker-end") === "url(#hive-arr-peer)") {
+    throw new Error("Hive misclassified multi-mention worker->coordinator edge as direct_peer: " + hiveCoordEdge?.getAttribute("data-pulse-kind"));
+  }
+  if (hivePeerNodes.some((n) => n.getAttribute && n.getAttribute("data-peer-edge") === "worker-gpu->coordinator")) {
+    throw new Error("Hive rendered a direct peer pill on worker->coordinator edge");
+  }
 
   app.setTopologyView("graph");
   const graphPeerNodes = walk(byId["fleet-graph"]);
   const graphPeerEdge = graphPeerNodes.find((n) => n.getAttribute && n.getAttribute("data-edge") === "worker-gpu->worker-cloud");
   if (!graphPeerEdge || graphPeerEdge.getAttribute("data-pulse-kind") !== "direct_peer" || graphPeerEdge.getAttribute("marker-end") !== "url(#arr-peer)") {
     throw new Error("Graph direct_peer edge missing #arr-peer marker or pulseKind");
+  }
+  const graphCoordEdge = graphPeerNodes.find((n) => n.getAttribute && n.getAttribute("data-edge") === "worker-gpu->coordinator");
+  if (!graphCoordEdge || graphCoordEdge.getAttribute("data-pulse-kind") === "direct_peer" || graphCoordEdge.getAttribute("marker-end") === "url(#arr-peer)") {
+    throw new Error("Graph misclassified multi-mention worker->coordinator edge as direct_peer: " + graphCoordEdge?.getAttribute("data-pulse-kind"));
+  }
+  if (graphPeerNodes.some((n) => n.getAttribute && n.getAttribute("data-peer-edge") === "worker-gpu->coordinator")) {
+    throw new Error("Graph rendered a direct peer pill on worker->coordinator edge");
+  }
+  // @all broadcast regression with expandAll=true: broadcast-only targets (including non-coordinators) stay "broadcast", only explicit peer targets become "direct_peer"
+  const viaAllSnap = {
+    ...peerSnap,
+    members: [...peerSnap.members, { name: "worker-aux", node_alias: "laptop-node", role: "worker", ring: "ring3", state: "waiting" }],
+    messages: [{ seq: 20, agent: "worker-gpu", direct_peer: true, all: true, mentions: ["worker-cloud"], peer_targets: ["worker-cloud"], text: "@worker-cloud @all sync" }],
+  };
+  const viaAllHive = computeHiveModel(viaAllSnap, { expandAll: true });
+  const viaAllPeerE = viaAllHive.edges.find((e) => e.key === "worker-gpu->worker-cloud");
+  const viaAllBcastCoord = viaAllHive.edges.find((e) => e.key === "worker-gpu->coordinator");
+  const viaAllBcastAux = viaAllHive.edges.find((e) => e.key === "worker-gpu->worker-aux");
+  if (viaAllPeerE?.pulseKind !== "direct_peer" || viaAllBcastCoord?.pulseKind !== "broadcast" || viaAllBcastAux?.pulseKind !== "broadcast") {
+    throw new Error("Hive expandAll misclassified explicit peer vs @all broadcast: " + JSON.stringify(viaAllHive.edges));
+  }
+  const viaAllGraph = computeTopologyModel(viaAllSnap, { expandAll: true });
+  const gViaAllPeerE = viaAllGraph.edges.find((e) => e.key === "worker-gpu->worker-cloud");
+  const gViaAllBcastCoord = viaAllGraph.edges.find((e) => e.key === "worker-gpu->coordinator");
+  const gViaAllBcastAux = viaAllGraph.edges.find((e) => e.key === "worker-gpu->worker-aux");
+  if (gViaAllPeerE?.pulseKind !== "direct_peer" || gViaAllBcastCoord?.pulseKind !== "broadcast" || gViaAllBcastAux?.pulseKind !== "broadcast") {
+    throw new Error("Graph expandAll misclassified explicit peer vs @all broadcast: " + JSON.stringify(viaAllGraph.edges));
   }
   const graphPeerPill = graphPeerNodes.find((n) => n.getAttribute && n.getAttribute("data-peer-edge") === "worker-gpu->worker-cloud");
   if (!graphPeerPill || !collectText(graphPeerPill).includes("direct · 14ms")) throw new Error("Graph missing direct · 14ms midpoint pill");

@@ -90,11 +90,11 @@ function normState(m) {
 }
 const fmtTok = (n) => { const v = Number(n || 0); return (!Number.isFinite(v) || v <= 0) ? "0" : v >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : v >= 1e3 ? `${(v / 1e3).toFixed(1)}k` : String(Math.round(v)); };
 const fmtMs = (n) => { const v = Number(n); return !Number.isFinite(v) ? "" : (v >= 10 || Number.isInteger(v) ? String(Math.round(v)) : v.toFixed(1)); };
-const isDirectPeerEdge = (msg, from, to) => Boolean(msg?.direct_peer === true || (from && to && from !== "coordinator" && to !== "coordinator" && from !== to));
+const isDirectPeerEdge = (_msg, from, to) => Boolean(from && to && from !== "coordinator" && to !== "coordinator" && from !== to);
 function isDirectPeerMsg(msg) {
   if (!msg || typeof msg !== "object") return false;
-  if (msg.direct_peer === true) return true;
   const from = String(msg.agent || ""); if (!from || from === "coordinator") return false;
+  if (msg.direct_peer === true) return true;
   const parsed = parseMentions(msg), targets = [...parsed.names, ...(Array.isArray(msg.peer_targets) ? msg.peer_targets.map((x) => String(x || "")) : [])];
   if (!targets.length) { const re = /(?:^|[\s(])@([a-z0-9][a-z0-9_-]*)/gi; let mt; while ((mt = re.exec(String(msg.text || ""))) !== null) targets.push(mt[1]); }
   return targets.some((t) => t && t !== "coordinator" && t !== "all" && t !== from);
