@@ -283,7 +283,11 @@ def _register_ops_fleet_subparsers(fleet_sub: argparse._SubParsersAction) -> Non
     p_sc.add_argument("--cron", type=str, default=None, help="5-field cron expression override")
     p_sc.add_argument("--overwrite", action="store_true", help="Overwrite existing sidecar.json")
     p_sc.add_argument("--dry-run", action="store_true", help="Preview without writing")
-    for p in (p_q, p_sg, p_ka, p_rec, p_rt, p_off, p_hv, p_sc):
+    p_cs = fleet_sub.add_parser("cloud-status", help="Inspect Ring 4A headless local discovery & Ring 4B jobs.db status")
+    p_cs.add_argument("--repo", "--workspace", dest="repo", type=Path, default=None, help="Optional repo root for cleanroom gate check")
+    p_cs.add_argument("--timeout", type=float, default=8.0, help="Discovery timeout in seconds (default: 8)")
+
+    for p in (p_q, p_sg, p_ka, p_rec, p_rt, p_off, p_hv, p_sc, p_cs):
         p.add_argument("--json", action="store_true", help="Output JSON")
 
 
@@ -378,6 +382,42 @@ def _handle_steer_commands(sub: str, args: argparse.Namespace) -> int:
     return 0
 
 
+def _render_cloud_status(cloud_res: Dict[str, Any]) -> None:
+    """Render concise human-readable Ring 4A/4B cloud status summary."""
+    s4a = cloud_res.get("surface_4a") if isinstance(cloud_res.get("surface_4a"), dict) else {}
+    s4b = cloud_res.get("surface_4b") if isinstance(cloud_res.get("surface_4b"), dict) else {}
+    s4a_sessions = s4a.get("sessions") if isinstance(s4a.get("sessions"), list) else []
+    s4a_badge = "PASS" if s4a.get("available") else "WARN"
+    print(
+        theme.badge(
+            "BRAND",
+            f"Ring 4 Cloud Status: 4A={len(s4a_sessions)} session(s) ({s4a.get('source', 'unknown')}) | "
+            f"4B={int(s4b.get('active_count') or 0)}/{int(s4b.get('total_jobs') or 0)} active "
+            f"({int(s4b.get('total_tokens_used') or 0):,} tok)",
+        )
+    )
+    if s4a.get("note"):
+        print(f"  {theme.badge(s4a_badge)} Surface 4A: {s4a['note']}")
+    if s4a.get("warning"):
+        print(f"  {theme.badge('WARN')} Surface 4A warning: {s4a['warning']}")
+    for sess in s4a_sessions[:10]:
+        print(f"    - [4A] {sess.get('id', '-')} ({sess.get('status', 'unknown')}): {sess.get('title', '-')}")
+    for job in (s4b.get("jobs") or [])[:10]:
+        print(
+            f"    - [4B] {job.get('job_id', '-')} [{job.get('status', 'unknown')}] "
+            f"{job.get('target', '-')} tokens={int(job.get('tokens_used') or 0)}"
+            + (f" ({job.get('branch_or_pr')})" if job.get("branch_or_pr") else "")
+        )
+    cleanroom = cloud_res.get("cleanroom")
+    if isinstance(cleanroom, dict):
+        cr_badge = "PASS" if cleanroom.get("allowed") else "FAIL"
+        print(
+            f"  {theme.badge(cr_badge)} Cleanroom Gate: "
+            f"{'ALLOWED' if cleanroom.get('allowed') else 'BLOCKED'} "
+            f"({len(cleanroom.get('violations') or [])} violation(s), {cleanroom.get('checked_files_count', 0)} file(s))"
+        )
+
+
 def _handle_core_commands(sub: str, args: argparse.Namespace) -> int:
     as_json = bool(getattr(args, "json", False))
     if sub == "init":
@@ -410,6 +450,8 @@ def _handle_core_commands(sub: str, args: argparse.Namespace) -> int:
                 if n.get("reachable") else str(n.get("error") or "unreachable")
             )
             print(f"  {theme.badge(badge)} {n['alias']} ({n.get('role', 'worker')}): {detail}")
+        if args.cloud and isinstance(snap.get("cloud"), dict):
+            _render_cloud_status(snap["cloud"])
         return 0
 
     if sub == "exec":
@@ -646,6 +688,14 @@ def _handle_ops_commands(sub: str, args: argparse.Namespace) -> int:
             run_certify=bool(args.run_certify), ledger_out=args.ledger_out,
         )
         return _emit_result(res, as_json=as_json, ok=bool(res.get("ok")))
+    if sub == "cloud-status":
+        from harness.fleet.cloud import get_cloud_status
+
+        res = get_cloud_status(repo_root=args.repo, timeout=float(args.timeout))
+        if as_json or not res.get("ok"):
+            return _emit_result(res, as_json=as_json, ok=bool(res.get("ok")))
+        _render_cloud_status(res)
+        return 0
     if sub == "sidecar":
         from harness.fleet.ops import sidecar_install, sidecar_status
 
@@ -667,7 +717,7 @@ def cmd_fleet(args: argparse.Namespace) -> int:
         sys.stderr.write(
             theme.badge(
                 "FAIL",
-                "Usage: agyis fleet <init|status|exec|dispatch|fanout|wait|handoff|send|threads|swarms|quota|sync-git|keepawake|recover|route|offload|harvest|sidecar|start|add|post|read|board-status|plan|land|kill|wait-event>",
+                "Usage: agyis fleet <init|status|cloud-status|exec|dispatch|fanout|wait|handoff|send|threads|swarms|quota|sync-git|keepawake|recover|route|offload|harvest|sidecar|start|add|post|read|board-status|plan|land|kill|wait-event>",
                 stream=sys.stderr,
             )
             + "\n"

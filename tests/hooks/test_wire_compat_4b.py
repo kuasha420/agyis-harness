@@ -82,7 +82,7 @@ class TestWireCompatSurface4B(unittest.TestCase):
         self.assertEqual(norm_post["exitCode"], 0)
         self.assertEqual(norm_post["conversationId"], "env_cloud_02")
 
-        # Remaining 4B container tools
+        # Remaining 4B container tools + hook_event_name + tool_call.input aliases
         for raw_tool, expected_tool in (
             ("view_file", "read_file"),
             ("write_to_file", "write_file"),
@@ -92,6 +92,18 @@ class TestWireCompatSurface4B(unittest.TestCase):
             norm = normalize_hook_payload({"tool_name": raw_tool, "tool_input": {"path": "x"}})
             self.assertEqual(norm["toolName"], expected_tool)
             self.assertEqual(norm["toolCall"]["name"], expected_tool)
+
+        hook_ev_name_payload = {
+            "hook_event_name": "pre_tool_execution",
+            "environment_id": "env_cloud_03",
+            "tool_call": {"name": "view_file", "input": {"Path": "/workspace/README.md"}},
+        }
+        self.assertTrue(is_remote_agent_4b_payload(hook_ev_name_payload))
+        norm_ev = normalize_hook_payload(hook_ev_name_payload)
+        self.assertEqual(norm_ev["hookEventName"], "PreToolUse")
+        self.assertEqual(norm_ev["toolName"], "read_file")
+        self.assertEqual(norm_ev["toolInput"], {"Path": "/workspace/README.md"})
+        self.assertEqual(norm_ev["toolCall"]["args"], {"Path": "/workspace/README.md"})
 
     def test_normalize_standard_desktop_camelcase_and_invalid_inputs(self) -> None:
         desktop = {

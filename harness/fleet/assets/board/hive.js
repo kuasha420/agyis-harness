@@ -9,7 +9,9 @@
 "use strict";
 const MAX_NODES = 64, MAX_SUB = 32, MAX_EDGES = 256, MAX_SEEN = 512, MAX_MEMO = 24;
 const REPLAY_EVEN_MS = 750, ZOOM_MIN = 0.6, ZOOM_MAX = 2.2, ZOOM_LOD = 1.35;
-const { RING_META, arr, lo, trunc, stateFill, classifyRing, indexNodes, resolveHost, nodeRingId, edgeCurve, peerEdgeLabel, peerPillPos, findSubRaw, buildMentionEdges, renderReplayCaption, svgEl, add, patchAttr, patchAttrs: pa, patchText: pt, patchClass: pc, normState, fmtTok, isDirectPeerEdge, reconcileList } = domMod;
+const { RING_META, arr, lo, trunc, stateFill, classifyRing, indexNodes, resolveHost, nodeRingId, edgeCurve, peerEdgeLabel, peerPillPos, findSubRaw, buildMentionEdges, renderReplayCaption, svgEl, add, patchAttr, patchAttrs: pa, patchText: pt, patchClass: pc, normState, fmtMemberTok, fmtGpuShort, stripMdInline, isDirectPeerEdge, reconcileList } = domMod;
+const GENERIC_ACT_RE = /^(?:working|running|active|starting|active step)[.\u2026]*$/i;
+const cleanChipAct = (s) => { const t = stripMdInline(s); return (!t || GENERIC_ACT_RE.test(t)) ? "" : t; };
 const levelForPct = (p) => (p == null || !Number.isFinite(p) ? "muted" : p > 88 ? "err" : p >= 70 ? "warn" : "ok");
 function filterSubWorkers(allW, showRetired, totalRetired) {
  const live = [], stopped = []; let killedInArr = 0;
@@ -27,7 +29,7 @@ function computeTelemetryBars(node) {
  return [
   { key: "cpu", label: "CPU", pct: cpu, level: levelForPct(cpu), text: node?.cpu_load != null ? `${node.cpu_load}` : (cpu != null ? `${Math.round(cpu)}%` : "--") },
   { key: "ram", label: "RAM", pct: ram, level: levelForPct(ram), text: ram != null ? `${Math.round(ram)}%` : "--" },
-  { key: "gpu", label: "GPU", pct: gpu, level: levelForPct(gpu), text: node?.gpu ? trunc(node.gpu, 11) : "--" },
+  { key: "gpu", label: "GPU", pct: gpu, level: levelForPct(gpu), text: node?.gpu ? trunc(fmtGpuShort(node.gpu), 11) : "--" },
  ];
 }
 function resolveSubSwarm(member, snapSubs) {
@@ -178,8 +180,8 @@ function createHiveController(elements, callbacks = {}) {
   const strip = elements.shimmerStrip; if (!strip) return;
   const items = [];
   for (const p of model.pods) for (const l of p.leads) {
-   if (l.state === "working") items.push({ key: `lead:${l.name}`, label: l.name, text: l.activity || "Working...", host: p.host, kind: "lead", lead: l, pod: p });
-   for (const w of l.sub_swarm?.workers || []) if (w.state === "working") items.push({ key: `sub:${l.name}:${w.name}`, label: `${l.name}/${w.name}`, text: w.activity || "Active step...", host: p.host, kind: "subworker", worker: w, lead: l, pod: p });
+   if (l.state === "working") items.push({ key: `lead:${l.name}`, label: l.name, text: cleanChipAct(l.activity), host: p.host, kind: "lead", lead: l, pod: p });
+   for (const w of l.sub_swarm?.workers || []) if (w.state === "working") items.push({ key: `sub:${l.name}:${w.name}`, label: `${l.name}/${w.name}`, text: cleanChipAct(w.activity), host: p.host, kind: "subworker", worker: w, lead: l, pod: p });
   }
   strip.classList.toggle("hidden", !items.length);
   reconcileList(strip, items.slice(0, 6), (it) => it.key, (it) => {
@@ -187,7 +189,12 @@ function createHiveController(elements, callbacks = {}) {
    chip.type = "button"; add(chip, domMod.mk(doc, "span", "dot dot-working"), who, shim); chip._r = { who, shim, item: it };
    chip.addEventListener("click", () => { const c = chip._r.item; callbacks.onInspect?.(c.kind === "subworker" ? { kind: "subworker", host: c.host, node: c.pod.node, member: c.lead.raw, worker: c.worker, subSwarm: c.lead.sub_swarm } : { kind: "lead", host: c.host, node: c.pod.node, member: c.lead.raw, subSwarm: c.lead.sub_swarm }); });
    return chip;
-  }, (chip, it) => { chip._r.item = it; pt(chip._r.who, it.label); domMod.updateShimmerText(chip._r.shim, it.text, true); });
+  }, (chip, it) => {
+   chip._r.item = it; pt(chip._r.who, it.label);
+   chip._r.shim.classList?.toggle("hidden", !it.text);
+   domMod.updateShimmerText(chip._r.shim, it.text, Boolean(it.text));
+   patchAttr(chip, "title", it.text ? `${it.label} — ${it.text}` : `${it.label} · working`);
+  });
  }
  function createPod(pod) {
   const g = se("g", { class: "hive-pod", "data-pod": pod.host }), bg = se("rect", { class: "hive-pod-bg", rx: "10" }), glow = se("rect", { class: "hive-pod-glow", rx: "10", fill: "none" });
@@ -232,21 +239,22 @@ function createHiveController(elements, callbacks = {}) {
   const sweep = se("circle", { class: "hive-sweep", r: "13", fill: "none", "stroke-dasharray": "9 6" });
   const rBg = se("circle", { class: "hive-ring-bg", r: "11", fill: "none" }), rFg = se("circle", { class: "hive-ring-fg", r: "11", fill: "none", pathLength: "1" });
   const core = se("circle", { class: "hive-lead-core", r: "5" }), nm = se("text", { class: "hive-lead-name", "font-size": "11.5", "font-weight": "600" });
-  const mt = se("text", { class: "hive-lead-meta", "font-size": "10" }), act = se("text", { class: "hive-lead-act", "font-size": "10" });
+  const mt = se("text", { class: "hive-lead-meta", "font-size": "10" }), mtTip = se("title", {}, ""), mtG = add(se("g", { class: "hive-lead-meta-wrap" }), mtTip, mt);
+  const act = se("text", { class: "hive-lead-act", "font-size": "10" });
   const allB = se("text", { class: "hive-all-badge hidden", "font-size": "9.5", "text-anchor": "end" }), subG = se("g", { "data-layer": "subswarm" });
-  add(g, rect, halo, sweep, rBg, rFg, core, nm, mt, act, allB, subG);
+  add(g, rect, halo, sweep, rBg, rFg, core, nm, mtG, act, allB, subG);
   g.addEventListener?.("click", (ev) => { ev?.stopPropagation?.(); const c = g._l, p = g._p; focusedPod = p.host; focusedLead = focusedLead === c.name ? "" : c.name; selectedKey = `lead:${c.name}`; render(); callbacks.onInspect?.({ kind: "lead", host: p.host, node: p.node, member: c.raw, subSwarm: c.sub_swarm }); });
-  g._r = { rect, halo, sweep, rBg, rFg, core, nm, mt, act, allB, subG }; g._l = lead; g._p = pod; return g;
+  g._r = { rect, halo, sweep, rBg, rFg, core, nm, mt, mtTip, act, allB, subG }; g._l = lead; g._p = pod; return g;
  }
  function updateLead(g, lead, pod, bCounts) {
-  g._l = lead; g._p = pod; const r = g._r, cx = lead.x + 22, cy = lead.y + 28, fill = stateFill(lead.state);
+  g._l = lead; g._p = pod; const r = g._r, cx = lead.x + 22, cy = lead.y + 28, fill = stateFill(lead.state), tok = fmtMemberTok(lead, true);
   pc(g, `hive-lead hive-state-${lead.state}${selectedKey === `lead:${lead.name}` ? " is-selected" : ""}`);
   patchAttr(g, "data-member", lead.name); pa(r.rect, { x: lead.x, y: lead.y, width: lead.w, height: lead.h });
   pa(r.halo, { cx, cy }); pc(r.halo, `hive-halo hive-halo-${lead.state}`); pa(r.sweep, { cx, cy }); pc(r.sweep, `hive-sweep${lead.state === "working" ? " is-working" : ""}`); pa(r.rBg, { cx, cy });
   pa(r.rFg, { cx, cy, stroke: fill, "stroke-dasharray": `${lead.progress.toFixed(2)} 1` }); pa(r.core, { cx, cy, fill });
   pa(r.nm, { x: lead.x + 42, y: lead.y + 20 }); pt(r.nm, trunc(lead.name, 22));
-  pa(r.mt, { x: lead.x + 42, y: lead.y + 34 }); pt(r.mt, `${lead.role} · ${lead.steps} st · ${fmtTok(lead.tokens_used)}`);
-  pa(r.act, { x: lead.x + 42, y: lead.y + 48 }); pt(r.act, trunc(lead.activity || lead.state, lead.sub_swarm && !lead.subExpanded ? 20 : 34));
+  pa(r.mt, { x: lead.x + 42, y: lead.y + 34, "data-tok-live": tok.live ? "1" : null }); pt(r.mt, `${lead.role} · ${lead.steps} st · ${tok.text}`); pt(r.mtTip, tok.title);
+  pa(r.act, { x: lead.x + 42, y: lead.y + 48 }); pt(r.act, trunc(stripMdInline(lead.activity || lead.state), lead.sub_swarm && !lead.subExpanded ? 20 : 34));
   const ac = (bCounts && bCounts.get(lead.name)) || 0; r.allB.classList?.toggle("hidden", ac <= 0);
   if (ac > 0) { pa(r.allB, { x: lead.x + lead.w - (lead.sub_swarm && !lead.subExpanded ? 74 : 10), y: lead.y + 18 }); pt(r.allB, `@all ${ac}`); }
   renderSubSwarm(r.subG, lead, pod);

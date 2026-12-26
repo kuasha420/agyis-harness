@@ -30,6 +30,7 @@ from harness.fleet.board_client import discover_active_broker, read_token_map, r
 from harness.fleet.board_db import FleetBoardDB
 from harness.fleet.board_mentions import resolve_wake_targets
 from harness.fleet.board_server import start_ephemeral_broker
+from harness.fleet.board_stream import GENERIC_ACTIVITIES, MAX_INT64_SAFE, _ACTIVITY_LOCK, parse_stream_json_event
 from harness.fleet.board_wakeups import ClockFn, DEFAULT_WAKEUP_WINDOW_SECONDS, LsSenderFn, MAX_FLEET_TOKENS, MAX_PENDING_WAKE_EVENTS, WakeupCoalescer
 from harness.fleet.cloud import CliRunner, poll_cloud_4b_job
 from harness.fleet.dispatch import LocalExecRunner, dispatch_task
@@ -60,7 +61,7 @@ _REMOTE_STDIN_ENV_EXEC = (
     "cur=[x for x in os.environ.get('PATH','').split(os.pathsep) if x];"
     "os.environ['PATH']=os.pathsep.join(cur+[x for x in bins if x not in cur]);"
     "w=p.get('watcher_src') or ''\n"
-    "if os.environ.get('AGYIS_FLEET_WATCH_SUBSWARM')=='1' and w:\n"
+    "if (os.environ.get('AGYIS_FLEET_WATCH_SUBSWARM')=='1' or os.environ.get('AGYIS_FLEET_WATCH_TOKENS')=='1') and w:\n"
     " os.environ['AGYIS_FLEET_PARENT_PID']=str(os.getpid());subprocess.Popen([sys.executable,'-s','-c',str(w)],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,close_fds=True)\n"
     "os.execvp(sys.argv[1],sys.argv[1:])"
 )
@@ -219,69 +220,6 @@ def _read_allocated_remote_port(stderr: Optional[IO[Any]], *, timeout: float = 5
     return _flush_buf(), captured
 
 
-def _first_nonempty_str(*values: Any) -> str:
-    return next((v.strip() for v in values if isinstance(v, str) and v.strip()), "")
-
-
-def _first_nonneg_int(*values: Any) -> Optional[int]:
-    return next((max(0, v) for v in values if isinstance(v, int) and not isinstance(v, bool)), None)
-
-
-def _extract_error_text(raw_err: Any) -> str:
-    if isinstance(raw_err, dict):
-        return _first_nonempty_str(raw_err.get("message"), raw_err.get("error")) or str(raw_err).strip()
-    return str(raw_err).strip() if raw_err else ""
-
-
-def parse_stream_json_event(raw_line: Union[str, bytes]) -> Optional[Dict[str, Any]]:
-    """Parse one NDJSON line from `agy --output-format stream-json` into a normalized event dict."""
-    text = (raw_line.decode("utf-8", errors="replace") if isinstance(raw_line, (bytes, bytearray)) else str(raw_line or "")).strip()
-    if not text or not text.startswith("{"):
-        return None
-    try:
-        obj = json.loads(text)
-    except json.JSONDecodeError:
-        return None
-    if not isinstance(obj, dict):
-        return None
-
-    raw_kind = str(obj.get("event") or obj.get("type") or "").strip().lower()
-    nested = obj.get("result") if isinstance(obj.get("result"), dict) else {}
-    usage = obj["usage"] if isinstance(obj.get("usage"), dict) and obj.get("usage") else (nested.get("usage") if isinstance(nested.get("usage"), dict) else {})
-    tokens_used = _first_nonneg_int(obj.get("tokens_used"), obj.get("total_tokens"), nested.get("tokens_used"), nested.get("total_tokens"), usage.get("total_tokens"))
-    if tokens_used is None:
-        inp = _first_nonneg_int(usage.get("input_tokens"), obj.get("input_tokens"), nested.get("input_tokens"))
-        out = _first_nonneg_int(usage.get("output_tokens"), obj.get("output_tokens"), nested.get("output_tokens"))
-        if inp is not None and out is not None:
-            tokens_used = inp + out
-    steps = _first_nonneg_int(obj.get("steps"), obj.get("step"), obj.get("step_index"), nested.get("steps"), nested.get("step"), nested.get("step_index"))
-    base = {
-        "conversation_id": _first_nonempty_str(obj.get("conversation_id"), obj.get("session_id"), nested.get("conversation_id"), nested.get("session_id")),
-        "model": _first_nonempty_str(obj.get("model"), nested.get("model")), "steps": steps, "tokens_used": tokens_used, "raw": obj,
-    }
-    if raw_kind in {"init", "session_init", "system"}:
-        return {"kind": "init", "state": "working", "activity": (_first_nonempty_str(obj.get("activity")) or "session initialized")[:240], **base}
-    if raw_kind in {"step_update", "step", "progress", "tool_use", "assistant"}:
-        tool_name = _first_nonempty_str(obj.get("tool"), obj.get("tool_name"))
-        summary = _first_nonempty_str(obj.get("activity"), obj.get("summary"), obj.get("status")) or (f"tool: {tool_name}" if tool_name else "working")
-        return {"kind": "step_update", "state": "working", "activity": summary[:240], **base}
-    if raw_kind in {"result", "turn_complete", "done"}:
-        err_val = _extract_error_text(obj.get("error") or nested.get("error"))
-        status_val = _first_nonempty_str(nested.get("status"), obj.get("status")).lower()
-        is_err = bool(obj.get("is_error") or nested.get("is_error") or err_val or status_val in {"error", "failed", "failure"})
-        raw_str_result = obj.get("result") if isinstance(obj.get("result"), str) else ""
-        summary = _first_nonempty_str(nested.get("response"), nested.get("summary"), nested.get("text"), raw_str_result, obj.get("summary"), obj.get("text"), err_val)
-        return {
-            "kind": "result", "state": "stopped" if is_err else "waiting", "is_error": is_err,
-            "activity": (summary or ("turn failed" if is_err else "turn complete; waiting"))[:240],
-            **({"error": err_val[:400]} if is_err and err_val else {}), **base,
-        }
-    if raw_kind in {"error", "fatal", "exception"}:
-        err_msg = _extract_error_text(obj.get("error") or obj.get("message")) or "stream error"
-        return {"kind": "error", "state": "stopped", "is_error": True, "activity": f"error: {err_msg}"[:240], "error": err_msg[:400], **base}
-    return None
-
-
 def apply_stream_event(
     board_db: FleetBoardDB, fleet_id: str, worker_name: str, event: Union[str, bytes, Mapping[str, Any]], *,
     handle: Optional[WorkerHandle] = None,
@@ -293,28 +231,39 @@ def apply_stream_event(
     kind, state = str(parsed.get("kind") or ""), str(parsed.get("state") or "working")
     activity, steps, tokens_used = str(parsed.get("activity") or ""), parsed.get("steps"), parsed.get("tokens_used")
     conv_id, model = str(parsed.get("conversation_id") or ""), str(parsed.get("model") or "")
-    if handle is not None:
-        handle.state, handle.last_event_at = state, utc_now_iso(strip_microseconds=True)
-        if conv_id:
-            handle.remote_conversation_id = conv_id
-        if isinstance(steps, int):
-            handle.steps = max(handle.steps, steps)
-        elif kind == "step_update":
-            handle.steps += 1
-            steps = handle.steps
-        elif kind == "result" and handle.steps == 0:
-            handle.steps = steps = 1
-        if isinstance(tokens_used, int):
-            handle.tokens_used = max(handle.tokens_used, tokens_used)
+    with _ACTIVITY_LOCK:
+        cur = board_db.get_member(fleet_id, worker_name)
+        if cur is not None:
+            if isinstance(tokens_used, int):
+                tokens_used = min(max(int(cur.get("tokens_used") or 0), max(0, tokens_used)), MAX_INT64_SAFE)
+            if isinstance(steps, int):
+                steps = min(max(int(cur.get("steps") or 0), max(0, steps)), MAX_INT64_SAFE)
+            if kind == "step_update" and not parsed.get("activity_explicit", True) and str(cur.get("activity") or "").strip().lower() not in GENERIC_ACTIVITIES:
+                activity = ""
+        if handle is not None:
+            handle.state, handle.last_event_at = state, utc_now_iso(strip_microseconds=True)
+            if conv_id:
+                handle.remote_conversation_id = conv_id
+            if isinstance(steps, int):
+                handle.steps = min(max(handle.steps, steps), MAX_INT64_SAFE)
+                steps = handle.steps
+            elif kind == "step_update":
+                handle.steps = min(max(handle.steps + 1, int(cur.get("steps") or 0) if cur is not None else 0), MAX_INT64_SAFE)
+                steps = handle.steps
+            elif kind == "result" and handle.steps == 0:
+                handle.steps = steps = max(1, int(cur.get("steps") or 0) if cur is not None else 0)
+            if isinstance(tokens_used, int):
+                handle.tokens_used = min(max(handle.tokens_used, tokens_used), MAX_INT64_SAFE)
+                tokens_used = handle.tokens_used
+            if parsed.get("error"):
+                handle.last_error = str(parsed["error"])
+        meta_patch = {"last_event_kind": kind} if kind else None
         if parsed.get("error"):
-            handle.last_error = str(parsed["error"])
-    meta_patch = {"last_event_kind": kind} if kind else None
-    if parsed.get("error"):
-        meta_patch = {**(meta_patch or {}), "last_error": str(parsed["error"])[:300]}
-    updated = board_db.update_member_activity(
-        fleet_id, worker_name, state=state, activity=activity or None, steps=steps if isinstance(steps, int) else None,
-        tokens_used=tokens_used if isinstance(tokens_used, int) else None, conversation_id=conv_id or None, model=model or None, metadata_patch=meta_patch,
-    )
+            meta_patch = {**(meta_patch or {}), "last_error": str(parsed["error"])[:300]}
+        updated = board_db.update_member_activity(
+            fleet_id, worker_name, state=state, activity=activity or None, steps=steps if isinstance(steps, int) else None,
+            tokens_used=tokens_used if isinstance(tokens_used, int) else None, conversation_id=conv_id or None, model=model or None, metadata_patch=meta_patch,
+        )
     return {"event": parsed, "member": updated}
 
 
@@ -682,9 +631,14 @@ class FleetBoardDriver:
         if is_nested:
             self.board_db.update_member_activity(fleet_id, worker_name, metadata_patch={"nested_swarm": True})
         if handle.stdin is not None:
+            watch_env: Dict[str, str] = {"AGYIS_FLEET_WATCH_TOKENS": "1"}
+            if is_nested:
+                watch_env["AGYIS_FLEET_WATCH_SUBSWARM"] = "1"
+            if workspace_path.strip():
+                watch_env["AGYIS_FLEET_WORKSPACE"] = workspace_path.strip()
             bootstrap = build_bootstrap_stdin_payload(
                 fleet_id=fleet_id, worker_name=worker_name, fleet_token=token, board_url=board_url or f"http://127.0.0.1:{eff_board_port}/api/board",
-                extra_env={"AGYIS_FLEET_WATCH_SUBSWARM": "1"} if is_nested else None, watcher_src=load_subswarm_watcher_script() if is_nested else "",
+                extra_env=watch_env, watcher_src=load_subswarm_watcher_script(),
             )
             try:
                 with handle._write_lock:

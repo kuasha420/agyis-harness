@@ -14,8 +14,9 @@
 "use strict";
 const POLL_ACTIVE_MS = 1500, POLL_IDLE_MS = 5000, POLL_HIDDEN_MS = 60000;
 const MAX_MESSAGES = 200, MAX_SCREENSHOTS = 24, MAX_ALERTS = 32, MAX_HARVESTS = 64, MAX_NODES = 64;
-const TOKEN_RE = /(@#[a-z][a-z0-9-]{0,23}|@[\w-]+|#[1-9]\d{0,7})/gi;
-const { arr, lo, trunc, resolveHost, fmtHostLabel, mk, add, svgEl, patchText: pt, patchAttr: pa, patchClass: pc, normState, fmtTok, fmtMs, isDirectPeerMsg, reconcileList: rec, createShimmerText: mkShim, updateShimmerText: upShim, appendFeedDelta } = domMod;
+const MD_INLINE_RE = /(?:^|(?<=\n))[ \t]*#{1,6}[ \t]+([^\n]+)|`([^`\n]+)`|\*\*((?:[^*\n]|\*(?!\*))+)\*\*|(@#[a-z][a-z0-9-]{0,23}|@[\w-]+|#[1-9]\d{0,7})/gi;
+const MD_INNER_RE = /`([^`\n]+)`|(@#[a-z][a-z0-9-]{0,23}|@[\w-]+|#[1-9]\d{0,7})/gi;
+const { arr, lo, trunc, resolveHost, fmtHostLabel, mk, add, svgEl, patchText: pt, patchAttr: pa, patchClass: pc, normState, fmtMemberTok, fmtGpuShort, stripMdInline, fmtMs, isDirectPeerMsg, reconcileList: rec, createShimmerText: mkShim, updateShimmerText: upShim, appendFeedDelta } = domMod;
 const hid = (n, f) => n?.classList?.toggle("hidden", Boolean(f));
 const on = (n, ev, fn) => n?.addEventListener?.(ev, fn);
 const mkBtn = (doc, cls, text, fn) => { const b = mk(doc, "button", cls, text); b.type = "button"; if (fn) b.addEventListener("click", fn); return b; };
@@ -157,17 +158,37 @@ function createFleetBoardApp(options = {}) {
   if (open) { state.expandedSeqs.add(n); while (state.expandedSeqs.size > MAX_MESSAGES) state.expandedSeqs.delete(state.expandedSeqs.values().next().value); }
   else state.expandedSeqs.delete(n);
  }
+ function appendMdTokens(parent, text, mode) {
+  const re = mode === "inner" ? MD_INNER_RE : MD_INLINE_RE;
+  let last = 0, mt; re.lastIndex = 0;
+  while ((mt = re.exec(text)) !== null) {
+   if (mt.index > last) parent.appendChild(doc.createTextNode(text.slice(last, mt.index)));
+   if (mode !== "inner" && mt[1] !== undefined) {
+    const hd = mk(doc, "strong", "md-heading");
+    appendMdTokens(hd, mt[1].replace(/\*\*((?:[^*\n]|\*(?!\*))+)\*\*/g, "$1"), "inner");
+    parent.appendChild(hd);
+   } else if ((mode === "inner" ? mt[1] : mt[2]) !== undefined) {
+    parent.appendChild(mk(doc, "code", "md-code", mode === "inner" ? mt[1] : mt[2]));
+   } else if (mode !== "inner" && mt[3] !== undefined) {
+    if (mt[3].trim()) {
+     const st = mk(doc, "strong", "");
+     appendMdTokens(st, mt[3], "inner");
+     parent.appendChild(st);
+    } else parent.appendChild(doc.createTextNode(mt[0]));
+   } else {
+    const tok = mode === "inner" ? mt[2] : mt[4];
+    if (tok.startsWith("#")) {
+     const num = Number(tok.slice(1)), b = mkBtn(doc, "seq-pill", tok, (ev) => { ev?.stopPropagation?.(); jumpToSeq(num); });
+     pa(b, "data-seq-ref", String(num)); parent.appendChild(b);
+    } else parent.appendChild(sp("mention-chip", tok));
+   }
+   last = mt.index + mt[0].length;
+  }
+  if (last < text.length) parent.appendChild(doc.createTextNode(text.slice(last)));
+ }
  function fillMsgBody(body, src) {
   while (body.firstChild) body.removeChild(body.firstChild);
-  let last = 0, mt; TOKEN_RE.lastIndex = 0;
-  while ((mt = TOKEN_RE.exec(src)) !== null) {
-   if (mt.index > last) body.appendChild(doc.createTextNode(src.slice(last, mt.index)));
-   const tok = mt[1];
-   if (tok.startsWith("#")) { const num = Number(tok.slice(1)), b = mkBtn(doc, "seq-pill", tok, (ev) => { ev?.stopPropagation?.(); jumpToSeq(num); }); pa(b, "data-seq-ref", String(num)); body.appendChild(b); }
-   else body.appendChild(sp("mention-chip", tok));
-   last = mt.index + tok.length;
-  }
-  if (last < src.length) body.appendChild(doc.createTextNode(src.slice(last)));
+  appendMdTokens(body, String(src ?? ""), "full");
  }
  function syncCard(card, seq) {
   if (!card) return;
@@ -392,20 +413,24 @@ function createFleetBoardApp(options = {}) {
   const gArr = groups.size ? [...groups.entries()].map(([host, members]) => ({ host, members })) : [{ _e: true, host: "__e__" }];
   rec(el.membersList, gArr, (g) => g.host, (g) => {
    if (g._e) return mk(doc, "div", "card muted", "No fleet members registered yet.");
-   const dot = sp("dot"), nameS = sp("", g.host), hwTxt = sp("host-hw", ""), bars = sp("hw-bars-inline"), bRefs = [];
+   const dot = sp("dot"), nameS = sp("", g.host), hwTxt = sp("host-hw", ""), hwMeta = sp("host-hw-meta", ""), bars = sp("hw-bars-inline"), bRefs = [];
    for (const lbl of ["CPU", "RAM", "GPU"]) { const f = sp("hw-mini-fill hw-muted"); add(bars, add(sp("hw-mini"), sp("", lbl), add(sp("hw-mini-track"), f))); bRefs.push(f); }
    const recB = mkBtn(doc, "btn btn-sm btn-danger hidden", "Recover", () => runAction({ action: "recover", node_alias: wrap._host }, recB));
    recB.setAttribute("data-action", "recover");
-   const grid = dv("member-grid"), wrap = dv("host-group", dv("host-header", add(sp("host-title"), dot, nameS), add(sp("host-hw-wrap"), hwTxt, bars, recB)), grid);
-   wrap.setAttribute("role", "listitem"); wrap._r = { dot, nameS, hwTxt, bRefs, recB, grid }; wrap._host = g.host; return wrap;
+   const grid = dv("member-grid"), wrap = dv("host-group", dv("host-header", add(sp("host-title"), dot, nameS), add(sp("host-hw-wrap"), hwTxt, hwMeta, bars, recB)), grid);
+   wrap.setAttribute("role", "listitem"); wrap._r = { dot, nameS, hwTxt, hwMeta, bRefs, recB, grid }; wrap._host = g.host; return wrap;
   }, (wrap, g) => {
    if (g._e || !wrap._r) return;
    wrap._host = g.host;
    const resNode = g.members.find((m) => m.resolved_node)?.resolved_node || "", dispHost = fmtHostLabel(g.host, resNode, state.localAnchor);
    const node = state.nodeByAlias.get(g.host) || state.nodeByAlias.get(resNode) || g.members.find((m) => m.hw)?.hw || null;
    pc(wrap._r.dot, `dot ${node?.reachable === false ? "dot-killed" : "dot-working"}`); pt(wrap._r.nameS, dispHost);
+   const rawGpu = String(node?.gpu || "").trim(), shortGpu = fmtGpuShort(rawGpu);
    const ram = node?.ram_used_mb != null && node?.ram_total_mb ? `${(node.ram_used_mb / 1024).toFixed(1)}/${(node.ram_total_mb / 1024).toFixed(0)}G` : "";
-   pt(wrap._r.hwTxt, [node?.gpu, ram, node?.cpu_load ? `load ${node.cpu_load}` : ""].filter(Boolean).join(" · ") || "telemetry pending");
+   const metaStr = [ram, node?.cpu_load ? `load ${node.cpu_load}` : ""].filter(Boolean).join(" · ");
+   const gpuDisp = shortGpu || (!metaStr ? "telemetry pending" : "");
+   pt(wrap._r.hwTxt, gpuDisp); hid(wrap._r.hwTxt, !gpuDisp); pa(wrap._r.hwTxt, "title", rawGpu || null);
+   pt(wrap._r.hwMeta, metaStr ? (shortGpu ? `· ${metaStr}` : metaStr) : ""); hid(wrap._r.hwMeta, !metaStr);
    if (computeTelemetryBars) computeTelemetryBars(node).forEach((b, i) => { pc(wrap._r.bRefs[i], `hw-mini-fill hw-${b.level}`); wrap._r.bRefs[i].style.transform = `scaleX(${b.pct != null ? Math.max(0.05, b.pct / 100).toFixed(2) : "0"})`; });
    hid(wrap._r.recB, node?.reachable !== false);
    rec(wrap._r.grid, g.members, (m) => String(m.name), (m) => {
@@ -431,7 +456,9 @@ function createFleetBoardApp(options = {}) {
     pt(r.owner, (rawOwn && !/@(?:anchor|local)$/i.test(rawOwn)) ? rawOwn : `${m.name}@${mHost}`); pt(r.stP, st);
     hid(r.subP, !sub?.total_count); if (sub?.total_count) pt(r.subP, `sub ${sub.active_count}/${sub.total_count}`);
     pt(r.trP, m.transport || m.mode || "local"); hid(r.wsP, !m.workspace_mode); if (m.workspace_mode) pt(r.wsP, `ws:${m.workspace_mode}`);
-    pt(r.stpP, `${Number(m.steps || 0)} steps`); pt(r.tokP, `${fmtTok(m.tokens_used)} tok`);
+    const tokInfo = fmtMemberTok(m, false);
+    pt(r.stpP, `${Number(m.steps || 0)} steps`); pt(r.tokP, tokInfo.text);
+    pa(r.tokP, "title", tokInfo.title || null); pa(r.tokP, "data-tok-live", tokInfo.live ? "1" : null);
     hid(r.actBox, !m.activity); if (m.activity) upShim(r.shim, m.activity, st === "working");
     const isLoc = m.local === 1 || m.local === true;
     hid(r.openB, !(isLoc && m.conversation_id)); hid(r.sshB, isLoc);
@@ -465,8 +492,8 @@ function createFleetBoardApp(options = {}) {
     : [{ k: "r", c: "pill pill-primary", t: String(node?.ring || "ring3") }, { k: "ok", c: `pill ${node?.reachable === false ? "pill-danger" : "pill-ok"}`, t: node?.reachable === false ? "unreachable" : "online" }];
   rec(el.inspBadges, badges, (b) => b.k, (b) => sp(b.c, b.t), (n, b) => { pc(n, b.c); pt(n, b.t); });
   const meta = worker ? [`Host: ${host || "local"}`, `${worker.steps} steps`, worker.waiting_on ? `Waiting on: @${worker.waiting_on}` : "", worker.conversation_id ? `CID: ${worker.conversation_id.slice(0, 12)}` : ""]
-   : member ? [`Role: ${member.role || "worker"}`, `${Number(member.steps || 0)} steps`, `${fmtTok(member.tokens_used)} tok`, sub ? `Sub-swarm: ${sub.active_count}/${sub.total_count}` : ""]
-    : [node?.gpu || "", node?.cpu_load ? `load ${node.cpu_load}` : "", node?.ram_total_mb ? `${(Number(node.ram_used_mb || 0) / 1024).toFixed(1)}/${(Number(node.ram_total_mb) / 1024).toFixed(0)}G RAM` : ""];
+   : member ? [`Role: ${member.role || "worker"}`, `${Number(member.steps || 0)} steps`, fmtMemberTok(member, false).text, sub ? `Sub-swarm: ${sub.active_count}/${sub.total_count}` : ""]
+    : [node?.gpu ? fmtGpuShort(node.gpu) : "", node?.cpu_load ? `load ${node.cpu_load}` : "", node?.ram_total_mb ? `${(Number(node.ram_used_mb || 0) / 1024).toFixed(1)}/${(Number(node.ram_total_mb) / 1024).toFixed(0)}G RAM` : ""];
   pt(el.inspMeta, meta.filter(Boolean).join(" · ") || "No telemetry yet");
   if (el.inspShimmer) {
    if (!el.inspShimmer._shim) el.inspShimmer.appendChild(el.inspShimmer._shim = mkShim(doc, ""));
@@ -490,7 +517,7 @@ function createFleetBoardApp(options = {}) {
    if (it.e) return mk(doc, "div", "muted", "No recent posts for this target.");
    const seqB = mkBtn(doc, "seq-pill", "", () => { if (row._it?.seq) { closeInspector(); jumpToSeq(row._it.seq); } }), ag = mk(doc, "strong", ""), body = dv("");
    const row = dv("insp-msg", dv("insp-msg-head", seqB, ag), body); row._r = { seqB, ag, body }; row._it = it; return row;
-  }, (row, it) => { if (it.e || !row._r) return; row._it = it; pt(row._r.seqB, it.src === "fleet" ? `#${it.seq}` : `sub#${it.subSeq || "?"}`); pt(row._r.ag, it.agent || "agent"); pt(row._r.body, trunc(String(it.text || "").replace(/\s+/g, " "), 140)); });
+  }, (row, it) => { if (it.e || !row._r) return; row._it = it; pt(row._r.seqB, it.src === "fleet" ? `#${it.seq}` : `sub#${it.subSeq || "?"}`); pt(row._r.ag, it.agent || "agent"); pt(row._r.body, trunc(stripMdInline(it.text || ""), 140)); });
   if (el.inspShots) {
    const nodeShots = state.lbShots.filter((s) => !who || s.agent === who).slice(-4);
    hid(el.inspShots, !nodeShots.length);
@@ -683,5 +710,5 @@ function createFleetBoardApp(options = {}) {
   },
  };
 }
-return { createFleetBoardApp, formatTaskDesc };
+return { createFleetBoardApp, formatTaskDesc, fmtGpuShort, stripMdInline, fmtMemberTok };
 });
