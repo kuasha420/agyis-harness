@@ -195,18 +195,21 @@ def parse_json_object(raw_text: str) -> Optional[Dict[str, Any]]:
             return parsed if isinstance(parsed, dict) else None
         except (json.JSONDecodeError, ValueError):
             decoder = json.JSONDecoder()
-            idx = len(text)
-            while True:
-                pos = text.rfind("{", 0, idx)
-                if pos < 0:
+            last_dict: Optional[Dict[str, Any]] = None
+            pos = 0
+            while pos < len(text):
+                brace = text.find("{", pos)
+                if brace < 0:
                     break
                 try:
-                    parsed, _ = decoder.raw_decode(text, pos)
-                    if isinstance(parsed, dict):
-                        return parsed
+                    parsed, end_pos = decoder.raw_decode(text, brace)
                 except (json.JSONDecodeError, ValueError):
-                    pass
-                idx = pos
+                    pos = brace + 1
+                    continue
+                if isinstance(parsed, dict):
+                    last_dict = parsed
+                pos = max(end_pos, brace + 1)
+            return last_dict
     return None
 
 
@@ -333,7 +336,8 @@ def _run_litert_cli_subprocess(
     cli_bin = shutil.which("litert-lm")
     if not cli_bin:
         return None, "", 0.0, "litert-lm CLI not found"
-    safe_prompt = _truncate_utf8_bytes(prompt_text, MAX_LITERT_PROMPT_BYTES)
+    clean_prompt = str(prompt_text or "").replace("\x00", "")
+    safe_prompt = _truncate_utf8_bytes(clean_prompt, MAX_LITERT_PROMPT_BYTES)
     cmd = [cli_bin, "run", model_ref, "--thinking=false"]
     if norm_backend is not None:
         cmd.extend(["--backend", norm_backend])
@@ -356,7 +360,7 @@ def _run_litert_cli_subprocess(
             timeout=max(0.2, float(timeout_s)),
             check=False,
         )
-    except (subprocess.SubprocessError, OSError) as exc:
+    except (subprocess.SubprocessError, OSError, ValueError) as exc:
         return None, "", round((time.monotonic() - t0) * 1000.0, 2), str(exc)
 
     latency_ms = round((time.monotonic() - t0) * 1000.0, 2)
