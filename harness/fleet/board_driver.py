@@ -537,10 +537,14 @@ class FleetBoardDriver:
     def _on_worker_registered(self, handle: WorkerHandle) -> None:
         if self.peer_relay is not None and handle.transport == "headless_stream":
             self.peer_relay.start()
+            self.peer_relay.notify()
 
-    def deliver_followup(
-        self, fleet_id: str, worker_name: str, text: str, *, seq: Optional[int] = None, _from_relay: bool = False,
-    ) -> Dict[str, Any]:
+    def notify_peer_relay(self) -> None:
+        """Immediately wake PeerWakeupRelay (<5ms) after a local/broker post."""
+        if self.peer_relay is not None:
+            self.peer_relay.notify()
+
+    def deliver_followup(self, fleet_id: str, worker_name: str, text: str, *, seq: Optional[int] = None, _from_relay: bool = False) -> Dict[str, Any]:
         """Deliver a follow-up NDJSON turn to an active headless_stream worker with relay dedup."""
         handle = self.registry.get(fleet_id, worker_name)
         if handle is None or handle.transport != "headless_stream" or not handle.is_alive():
@@ -560,7 +564,7 @@ class FleetBoardDriver:
         if self._auto_start_broker:
             with self._lock:
                 if self._ephemeral_broker is None or getattr(self._ephemeral_broker, "_stopped", False):
-                    self._ephemeral_broker = start_ephemeral_broker(board_db=self.board_db, broker_file=self._broker_file, token_file=self._token_file)
+                    self._ephemeral_broker = start_ephemeral_broker(board_db=self.board_db, broker_file=self._broker_file, token_file=self._token_file, on_post=lambda _f, _m: self.notify_peer_relay())
                 self.anchor_port, url = int(self._ephemeral_broker.port), self._ephemeral_broker.url
             return {"port": self.anchor_port, "mode": "ephemeral", "url": url}
         return {"port": self.anchor_port, "mode": "default"}

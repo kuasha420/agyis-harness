@@ -28,9 +28,14 @@ from harness.fleet.jobs_db import FleetJobsDB
 from harness.fleet.manifest import FleetManifest, FleetNode
 from harness.fleet.mcp_tools import FleetToolsContext
 from harness.fleet.peer_relay import (
+    DEFAULT_POLL_INTERVAL_SECONDS,
     DEFAULT_RELAY_POLL_INTERVAL_S,
+    IDLE_BACKOFF_AFTER_SECONDS,
+    IDLE_POLL_INTERVAL_SECONDS,
     MAX_RELAY_DEDUP,
+    MAX_RELAY_LATENCY_MS,
     PeerWakeupRelay,
+    _compute_relay_latency_ms,
     format_peer_followup,
 )
 from harness.gui.mcp_app import MCPAppServer
@@ -197,7 +202,11 @@ class TestPeerWakeupRelayUnit(_FleetRelayTestBase):
 
     def test_constants_and_format_peer_followup(self) -> None:
         self.assertEqual(MAX_RELAY_DEDUP, 1024)
-        self.assertEqual(DEFAULT_RELAY_POLL_INTERVAL_S, 0.25)
+        self.assertEqual(DEFAULT_POLL_INTERVAL_SECONDS, 0.08)
+        self.assertEqual(DEFAULT_RELAY_POLL_INTERVAL_S, 0.08)
+        self.assertEqual(IDLE_POLL_INTERVAL_SECONDS, 0.25)
+        self.assertEqual(IDLE_BACKOFF_AFTER_SECONDS, 10.0)
+        self.assertEqual(MAX_RELAY_LATENCY_MS, 60000.0)
 
         self.assertEqual(
             format_peer_followup({"seq": 7, "agent": "alice", "channel": "backend", "text": "@bob check"}),
@@ -768,6 +777,185 @@ class TestPeerRelayConcurrencyRegressions(_FleetRelayTestBase):
             # Subsequent retry seeds properly to m2["seq"] instead of staying poisoned at 0.
             self.assertEqual(relay.seed_fleet_cursor(fid), int(m2["seq"]))
             self.assertEqual(relay._cursors[fid], int(m2["seq"]))
+
+    def test_direct_peer_hydration_and_record_peer_relay_telemetry(self) -> None:
+        fid = "flt_direct_obs"
+        self.board_db.create_fleet("Direct Peer Obs", fleet_id=fid, repo_root=str(self.ws))
+        self.board_db.create_channel(fid, "backend", topic="API")
+        self.board_db.create_channel(fid, "coord-only", topic="Coordinator only")
+        self.board_db.upsert_member(fid, "coordinator", role="coordinator", state="waiting", local=True, channels=["*"])
+        self.board_db.upsert_member(fid, "worker-a", role="worker", state="working", channels=["main"])
+        self.board_db.upsert_member(fid, "worker-b", role="worker", state="waiting", channels=["main"])
+        self.board_db.upsert_member(fid, "backend-dev", role="worker", state="waiting", channels=["main", "backend"])
+
+        # 1) worker-a -> @worker-b hydrates direct_peer=True and peer_targets=["worker-b"]
+        m_peer = self.board_db.post_message(fid, "worker-a", "@worker-b check parser diff")
+        self.assertTrue(m_peer["direct_peer"])
+        self.assertEqual(m_peer["peer_targets"], ["worker-b"])
+        self.assertIsNone(m_peer["relay_latency_ms"])
+        reread_peer = self.board_db.read_messages(fid, seqs=[m_peer["seq"]])[0]
+        self.assertTrue(reread_peer["direct_peer"])
+        self.assertEqual(reread_peer["peer_targets"], ["worker-b"])
+        self.assertIsNone(reread_peer["relay_latency_ms"])
+
+        # 2) worker-a -> @#backend with non-coordinator subscriber hydrates direct_peer=True
+        m_ch = self.board_db.post_message(fid, "worker-a", "@#backend schema updated", channel="backend")
+        self.assertTrue(m_ch["direct_peer"])
+        self.assertEqual(m_ch["peer_targets"], ["backend-dev"])
+
+        # 3) worker-a -> @#coord-only (no non-coordinator subscribers) hydrates direct_peer=False
+        m_ch_coord = self.board_db.post_message(fid, "worker-a", "@#coord-only fyi")
+        self.assertFalse(m_ch_coord["direct_peer"])
+        self.assertEqual(m_ch_coord["peer_targets"], [])
+
+        # 4) coordinator posts (both brief and regular post) -> direct_peer=False
+        m_coord_brief = self.board_db.post_message(fid, "coordinator", "@worker-b initial brief", kind="brief")
+        m_coord_post = self.board_db.post_message(fid, "coordinator", "@worker-b follow-up instruction")
+        self.assertFalse(m_coord_brief["direct_peer"])
+        self.assertEqual(m_coord_brief["peer_targets"], [])
+        self.assertFalse(m_coord_post["direct_peer"])
+        self.assertEqual(m_coord_post["peer_targets"], [])
+
+        # 5) worker-a tagging only @coordinator or self -> direct_peer=False
+        m_to_coord = self.board_db.post_message(fid, "worker-a", "@coordinator [done] all tests pass")
+        m_self = self.board_db.post_message(fid, "worker-a", "@worker-a note to self")
+        self.assertFalse(m_to_coord["direct_peer"])
+        self.assertEqual(m_to_coord["peer_targets"], [])
+        self.assertFalse(m_self["direct_peer"])
+        self.assertEqual(m_self["peer_targets"], [])
+
+        # 6) record_peer_relay_telemetry merges targets, rounds latency, and returns None for missing seq
+        updated = self.board_db.record_peer_relay_telemetry(
+            fid, m_peer["seq"], targets=["worker-b", "backend-dev"], latency_ms=14.37,
+        )
+        assert updated is not None
+        self.assertTrue(updated["direct_peer"])
+        self.assertEqual(updated["peer_targets"], ["worker-b", "backend-dev"])
+        self.assertEqual(updated["relay_latency_ms"], 14.4)
+        self.assertIsNone(self.board_db.record_peer_relay_telemetry(fid, 999999, targets=["worker-b"], latency_ms=5.0))
+
+    def test_worker_all_broadcast_is_not_direct_peer_and_relay_preserves_flag(self) -> None:
+        fid = "flt_all_not_direct"
+        self.board_db.create_fleet("Broadcast Guard", fleet_id=fid, repo_root=str(self.ws))
+        self.board_db.create_channel(fid, "backend", topic="API")
+        self.board_db.upsert_member(fid, "coordinator", role="coordinator", state="waiting", local=True, channels=["*"])
+        driver = self._make_driver(enable_peer_relay=True, peer_relay_poll_interval=0.02)
+        assert driver.peer_relay is not None
+
+        self._register_stream_worker(driver, fid, "worker-a")
+        _, b_proc = self._register_stream_worker(driver, fid, "worker-b", channels=["main", "backend"])
+        _, c_proc = self._register_stream_worker(driver, fid, "worker-c", channels=["main"])
+
+        # 1) Pure worker @all broadcast -> direct_peer=False, peer_targets=[] even after relay delivers to b and c
+        m_all = self.board_db.post_message(fid, "worker-a", "@all pause edits for rebase")
+        self.assertTrue(m_all["broadcast"])
+        self.assertFalse(m_all["direct_peer"])
+        self.assertEqual(m_all["peer_targets"], [])
+        driver.notify_peer_relay()
+        self.assertTrue(
+            _wait_until(lambda: len(_read_user_turns(b_proc)) >= 1 and len(_read_user_turns(c_proc)) >= 1, timeout=0.5),
+            "Timed out waiting for @all relay delivery",
+        )
+        driver.peer_relay.poll_once()
+        re_all = self.board_db.read_messages(fid, seqs=[m_all["seq"]])[0]
+        self.assertFalse(re_all["direct_peer"])
+        self.assertEqual(re_all["peer_targets"], [])
+        self.assertIsNone(re_all["relay_latency_ms"])
+
+        # 2) Mixed @all + explicit @worker-b -> direct_peer=True with ONLY ["worker-b"] (excludes broadcast-only worker-c)
+        m_mix = self.board_db.post_message(fid, "worker-a", "@all @worker-b lead the rebase")
+        self.assertTrue(m_mix["broadcast"])
+        self.assertTrue(m_mix["direct_peer"])
+        self.assertEqual(m_mix["peer_targets"], ["worker-b"])
+        driver.notify_peer_relay()
+        self.assertTrue(
+            _wait_until(
+                lambda: len(_read_user_turns(b_proc)) >= 2
+                and len(_read_user_turns(c_proc)) >= 2
+                and self.board_db.read_messages(fid, seqs=[m_mix["seq"]])[0].get("relay_latency_ms") is not None,
+                timeout=0.5,
+            ),
+            "Timed out waiting for mixed @all @worker-b relay telemetry",
+        )
+        re_mix = self.board_db.read_messages(fid, seqs=[m_mix["seq"]])[0]
+        self.assertTrue(re_mix["direct_peer"])
+        self.assertEqual(re_mix["peer_targets"], ["worker-b"])
+        self.assertIsNotNone(re_mix["relay_latency_ms"])
+
+        # 3) Mixed @all + @#backend -> direct_peer=True with ONLY backend subscriber ["worker-b"]
+        m_mix_ch = self.board_db.post_message(fid, "worker-a", "@all @#backend check migration")
+        self.assertTrue(m_mix_ch["direct_peer"])
+        self.assertEqual(m_mix_ch["peer_targets"], ["worker-b"])
+
+    def test_notify_sub_100ms_delivery_records_latency_and_idle_backoff(self) -> None:
+        fid = "flt_notify_fast"
+        self.board_db.create_fleet("Fast Notify", fleet_id=fid, repo_root=str(self.ws))
+        self.board_db.upsert_member(fid, "coordinator", role="coordinator", state="waiting", local=True)
+        # Deliberately huge poll interval (5.0s) so ONLY notify() can deliver in <100ms!
+        driver = self._make_driver(enable_peer_relay=True, peer_relay_poll_interval=5.0)
+        assert driver.peer_relay is not None
+
+        self._register_stream_worker(driver, fid, "worker-a")
+        _, bob_proc = self._register_stream_worker(driver, fid, "worker-b")
+        self.assertTrue(_wait_until(lambda: driver.peer_relay.stats()["polls"] >= 1, timeout=0.5))
+
+        # Verify coordinator post delivered by relay NEVER flips direct_peer to True
+        coord_msg = self.board_db.post_message(fid, "coordinator", "@worker-b coordinator ping")
+        driver.notify_peer_relay()
+        self.assertTrue(_wait_until(lambda: len(_read_user_turns(bob_proc)) >= 1, timeout=0.2))
+        coord_hydrated = self.board_db.read_messages(fid, seqs=[coord_msg["seq"]])[0]
+        self.assertFalse(coord_hydrated["direct_peer"])
+        self.assertIsNone(coord_hydrated["relay_latency_ms"])
+
+        # Direct peer post + notify() MUST deliver in <100ms and persist relay_latency_ms into board.db
+        peer_msg = self.board_db.post_message(fid, "worker-a", "@worker-b immediate peer wakeup")
+        t0 = time.monotonic()
+        driver.peer_relay.notify()
+        self.assertTrue(
+            _wait_until(lambda: len(_read_user_turns(bob_proc)) >= 2, timeout=0.2, interval=0.002),
+            "PeerWakeupRelay.notify() failed to wake within 200ms",
+        )
+        elapsed_ms = (time.monotonic() - t0) * 1000.0
+        self.assertLess(elapsed_ms, 100.0, f"notify() delivery took {elapsed_ms:.1f}ms (expected <100ms)")
+
+        # Wait briefly for telemetry write right after deliver_fn returns
+        self.assertTrue(
+            _wait_until(
+                lambda: self.board_db.read_messages(fid, seqs=[peer_msg["seq"]])[0].get("relay_latency_ms") is not None,
+                timeout=0.3,
+                interval=0.002,
+            ),
+            "Timed out waiting for relay_latency_ms persistence in board.db",
+        )
+        hydrated = self.board_db.read_messages(fid, seqs=[peer_msg["seq"]])[0]
+        self.assertTrue(hydrated["direct_peer"])
+        self.assertEqual(hydrated["peer_targets"], ["worker-b"])
+        self.assertIsInstance(hydrated["relay_latency_ms"], (int, float))
+        self.assertGreaterEqual(hydrated["relay_latency_ms"], 0.0)
+        self.assertLessEqual(hydrated["relay_latency_ms"], MAX_RELAY_LATENCY_MS)
+
+        stats = driver.peer_relay.stats()
+        self.assertIsNotNone(stats["last_latency_ms"])
+        self.assertIsNotNone(stats["avg_latency_ms"])
+        self.assertGreaterEqual(stats["avg_latency_ms"], 0.0)
+
+        # Adaptive idle backoff & notify() reset (zero sleep)
+        adaptive = PeerWakeupRelay(
+            self.board_db,
+            active_targets_fn=lambda: {},
+            deliver_fn=lambda *_a, **_kw: {"ok": True},
+        )
+        self.assertEqual(adaptive._current_wait_interval(), DEFAULT_POLL_INTERVAL_SECONDS)
+        adaptive._last_activity_mono -= IDLE_BACKOFF_AFTER_SECONDS + 1.0
+        self.assertEqual(adaptive._current_wait_interval(), IDLE_POLL_INTERVAL_SECONDS)
+        adaptive.notify()
+        self.assertEqual(adaptive._current_wait_interval(), DEFAULT_POLL_INTERVAL_SECONDS)
+
+        # Latency clamping and fallback when created_at is absent/invalid
+        self.assertEqual(_compute_relay_latency_ms({}, 12.34), 12.3)
+        self.assertEqual(_compute_relay_latency_ms({"created_at": "not-a-date"}, 7.89), 7.9)
+        self.assertEqual(_compute_relay_latency_ms({"created_at": "2000-01-01T00:00:00Z"}, 5.0), MAX_RELAY_LATENCY_MS)
+        self.assertEqual(_compute_relay_latency_ms({"created_at": "2099-01-01T00:00:00Z"}, 5.0), 0.0)
 
 
 if __name__ == "__main__":

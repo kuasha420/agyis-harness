@@ -35,6 +35,8 @@ from harness.fleet.board_mentions import (
 )
 from harness.fleet.board_server import FleetBoardServer
 from harness.fleet.board_wakeups import (
+    DEFAULT_WAKEUP_WINDOW_SECONDS,
+    FAST_WAKEUP_WINDOW_SECONDS,
     WakeupCoalescer,
     has_desktop_ls_env,
     should_wake_coordinator,
@@ -397,6 +399,96 @@ class TestBoardClientAndWakeups(unittest.TestCase):
                 resolve_nodes_snapshot_path(fallback_state_dir=legacy_dir, for_write=True),
                 (data_dir / "fleet" / "fleet_nodes.json").resolve(),
             )
+
+    def test_wakeup_coalescer_fast_path_window_and_timer_shortening(self) -> None:
+        self.assertEqual(DEFAULT_WAKEUP_WINDOW_SECONDS, 1.5)
+        self.assertEqual(FAST_WAKEUP_WINDOW_SECONDS, 0.35)
+        self.db.create_fleet("Fast Coalesce", fleet_id="flt_fast", coordinator_cid="cid-fast-coord")
+        self.db.upsert_member("flt_fast", "coordinator", role="coordinator", local=True, state="waiting")
+        self.db.upsert_member("flt_fast", "worker-a", role="worker", state="working")
+        self.db.upsert_member("flt_fast", "worker-b", role="worker", state="waiting")
+
+        now = [100.0]
+        pushed: list[tuple[str, str]] = []
+        wc = WakeupCoalescer(
+            window_seconds=DEFAULT_WAKEUP_WINDOW_SECONDS,
+            fast_window_seconds=FAST_WAKEUP_WINDOW_SECONDS,
+            clock=lambda: now[0],
+            ls_sender=lambda cid, text, _ctx: (pushed.append((cid, text)) or {"success": True, "transport_used": "agentapi"}),
+            board_db=self.db,
+        )
+
+        # 1) Regular non-urgent post waits the full 1.5s default window
+        m1 = self.db.post_message("flt_fast", "worker-a", "@coordinator progress update")
+        r1 = wc.enqueue("flt_fast", m1)
+        self.assertTrue(r1["queued"])
+        self.assertFalse(r1["urgent"])
+        self.assertEqual(r1["window_seconds"], 1.5)
+        now[0] += 0.5
+        self.assertEqual(wc.flush_due("flt_fast"), [])
+        now[0] += 0.9
+        self.assertEqual(wc.flush_due("flt_fast"), [])
+        now[0] += 0.1
+        flushed_1 = wc.flush_due("flt_fast")
+        self.assertEqual(len(flushed_1), 1)
+        self.assertEqual(flushed_1[0]["seqs"], [m1["seq"]])
+
+        # 2) Urgent [done] post flushes within 0.35s fast-path window
+        now[0] = 200.0
+        m2 = self.db.post_message("flt_fast", "worker-a", "@coordinator [done] slice finished")
+        r2 = wc.enqueue("flt_fast", m2)
+        self.assertTrue(r2["queued"])
+        self.assertTrue(r2["urgent"])
+        self.assertEqual(r2["window_seconds"], 0.35)
+        now[0] += 0.2
+        self.assertEqual(wc.flush_due("flt_fast"), [])
+        now[0] += 0.15
+        flushed_2 = wc.flush_due("flt_fast")
+        self.assertEqual(len(flushed_2), 1)
+        self.assertEqual(flushed_2[0]["seqs"], [m2["seq"]])
+
+        # 3) direct_peer=True post uses 0.35s fast-path window automatically
+        now[0] = 300.0
+        m3 = self.db.post_message("flt_fast", "worker-a", "@worker-b sync handoff")
+        self.assertTrue(m3["direct_peer"])
+        r3 = wc.enqueue("flt_fast", m3)
+        self.assertTrue(r3["queued"])
+        self.assertTrue(r3["urgent"])
+        self.assertEqual(r3["window_seconds"], 0.35)
+        now[0] += 0.35
+        flushed_3 = wc.flush_due("flt_fast")
+        self.assertEqual(len(flushed_3), 1)
+        self.assertEqual(flushed_3[0]["seqs"], [m3["seq"]])
+
+        # 4) Urgent [stall] arriving during an active 1.5s window shortens the pending deadline to now+0.35s
+        now[0] = 400.0
+        m4 = self.db.post_message("flt_fast", "worker-a", "@coordinator regular status")
+        m5 = self.db.post_message("flt_fast", "worker-a", "@coordinator [stall] blocked on lock")
+        self.assertTrue(wc.enqueue("flt_fast", m4)["queued"])
+        now[0] += 0.2
+        r5 = wc.enqueue("flt_fast", m5)
+        self.assertTrue(r5["queued"])
+        self.assertTrue(r5["urgent"])
+        self.assertEqual(r5["pending_count"], 2)
+        now[0] += 0.30
+        self.assertEqual(wc.flush_due("flt_fast"), [])
+        now[0] += 0.05  # t=400.55 == shortened deadline (almost 1.0s sooner than 401.5)
+        flushed_45 = wc.flush_due("flt_fast")
+        self.assertEqual(len(flushed_45), 1)
+        self.assertEqual(flushed_45[0]["seqs"], [m4["seq"], m5["seq"]])
+
+        # 5) Explicit urgent=True near end of a 1.5s timer NEVER extends the already-sooner deadline
+        now[0] = 500.0
+        m6 = self.db.post_message("flt_fast", "worker-a", "@coordinator regular early")
+        m7 = self.db.post_message("flt_fast", "worker-a", "@coordinator urgent flag")
+        self.assertTrue(wc.enqueue("flt_fast", m6)["queued"])
+        now[0] += 1.4  # remaining on original timer is 0.1s (< 0.35s)
+        self.assertTrue(wc.enqueue("flt_fast", m7, urgent=True)["queued"])
+        now[0] += 0.1  # t=501.5 original deadline
+        flushed_67 = wc.flush_due("flt_fast")
+        self.assertEqual(len(flushed_67), 1)
+        self.assertEqual(flushed_67[0]["seqs"], [m6["seq"], m7["seq"]])
+        self.assertEqual(len(pushed), 5)
 
 
 if __name__ == "__main__":

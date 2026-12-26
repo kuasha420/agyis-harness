@@ -125,15 +125,42 @@ def _hydrate_message(row: sqlite3.Row) -> Dict[str, Any]:
     if not isinstance(parsed, dict):
         raw_kind = data.get("kind")
         parsed = parse_post(str(data.get("text") or ""), kind=str(raw_kind) if raw_kind is not None else None)
-    data["mentions"] = list(parsed.get("mentions") or [])
-    data["channel_mentions"] = list(parsed.get("channel_mentions") or [])
-    data["broadcast"] = bool(parsed.get("broadcast", False))
-    data["tags"] = list(parsed.get("tags") or [])
-    data["is_done"] = bool(parsed.get("is_done", False))
-    data["is_stall"] = bool(parsed.get("is_stall", False))
-    data["screenshots"] = list(parsed.get("screenshots") or [])
-    data["seq_refs"] = list(parsed.get("seq_refs") or [])
+    for k in ("mentions", "channel_mentions", "tags", "screenshots", "seq_refs", "peer_targets"):
+        data[k] = list(parsed.get(k) or [])
+    for k in ("broadcast", "is_done", "is_stall", "direct_peer"):
+        data[k] = bool(parsed.get(k, False))
+    data["relay_latency_ms"] = parsed.get("relay_latency_ms")
     return data
+
+
+def _resolve_direct_peer_targets(
+    sender: str, eff_kind: str, parsed: Dict[str, Any], wake_targets: Sequence[str],
+    members: Sequence[Dict[str, Any]], channels: Sequence[Dict[str, Any]] = (),
+) -> List[str]:
+    """Identify non-coordinator peer recipients for direct peer-to-peer observability."""
+    low_sender = sender.strip().lower()
+    if not low_sender or low_sender == "coordinator" or eff_kind == "brief":
+        return []
+    if parsed.get("broadcast"):
+        non_bc = {"agent": sender, "kind": eff_kind, "mentions": parsed.get("mentions") or (), "channel_mentions": parsed.get("channel_mentions") or (), "broadcast": False}
+        eff_wakes = resolve_wake_targets(non_bc, members, channels)
+    else:
+        eff_wakes = wake_targets
+    peers, seen = [], set()
+    for target in eff_wakes:
+        clean = str(target).strip()
+        if (low_t := clean.lower()) and low_t not in {"coordinator", low_sender} and low_t not in seen:
+            seen.add(low_t)
+            peers.append(clean)
+    killed = {str(m.get("name") or "").strip().lower() for m in members if str(m.get("state") or "").strip().lower() == "killed"}
+    for tok in parsed.get("mentions") or ():
+        if not (low_m := str(tok).strip().lower()) or low_m in {"coordinator", low_sender} or low_m in seen:
+            continue
+        if any(k == low_m or k.startswith(f"{low_m}-") for k in killed) or any(p == low_m or p.startswith(f"{low_m}-") for p in seen):
+            continue
+        seen.add(low_m)
+        peers.append(low_m)
+    return peers
 
 
 def _build_alerts(
@@ -413,18 +440,9 @@ class FleetBoardDB:
         return [_hydrate_member(r) for r in rows]
 
     def update_member_activity(
-        self,
-        fleet_id: str,
-        name: str,
-        *,
-        state: Optional[str] = None,
-        activity: Optional[str] = None,
-        steps: Optional[int] = None,
-        tokens_used: Optional[int] = None,
-        last_read_seq: Optional[int] = None,
-        last_post_seq: Optional[int] = None,
-        conversation_id: Optional[str] = None,
-        model: Optional[str] = None,
+        self, fleet_id: str, name: str, *, state: Optional[str] = None, activity: Optional[str] = None,
+        steps: Optional[int] = None, tokens_used: Optional[int] = None, last_read_seq: Optional[int] = None,
+        last_post_seq: Optional[int] = None, conversation_id: Optional[str] = None, model: Optional[str] = None,
         metadata_patch: Optional[Dict[str, Any]] = None,
     ) -> Optional[Dict[str, Any]]:
         """Incrementally update live activity, counters, or state on an existing fleet member."""
@@ -491,10 +509,17 @@ class FleetBoardDB:
             and not parsed["broadcast"]
         )
         now = utc_now_iso(strip_microseconds=True)
+        msg_now = utc_now_iso()
         ins_msg = "INSERT INTO fleet_messages (fleet_id, agent, channel, kind, text, mentions_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
         with contextlib.closing(_connect_db(self.db_path)) as conn:
+            members = [_hydrate_member(r) for r in conn.execute("SELECT * FROM fleet_members WHERE fleet_id = ?", (fleet_id,)).fetchall()]
+            channels = [_hydrate_channel(r) for r in conn.execute("SELECT * FROM fleet_channels WHERE fleet_id = ?", (fleet_id,)).fetchall()]
+            wake_targets = resolve_wake_targets({"agent": sender, "kind": eff_kind, **parsed}, members, channels)
+            if peer_targets := _resolve_direct_peer_targets(sender, eff_kind, parsed, wake_targets, members, channels):
+                parsed["direct_peer"] = True
+                parsed["peer_targets"] = peer_targets
             with conn:
-                cur = conn.execute(ins_msg, (fleet_id, sender, ch, eff_kind, str(text), json.dumps(parsed, sort_keys=True), now))
+                cur = conn.execute(ins_msg, (fleet_id, sender, ch, eff_kind, str(text), json.dumps(parsed, sort_keys=True), msg_now))
                 seq = int(cur.lastrowid or 0)
                 if coord_done:
                     conn.execute("UPDATE fleets SET status = 'done', updated_at = ? WHERE fleet_id = ?", (now, fleet_id))
@@ -506,11 +531,31 @@ class FleetBoardDB:
                     conn.execute("UPDATE fleets SET updated_at = ? WHERE fleet_id = ?", (now, fleet_id))
                     conn.execute("UPDATE fleet_members SET last_post_seq = ?, last_seen = ? WHERE fleet_id = ? AND name = ?", (seq, now, fleet_id, sender))
             row = conn.execute("SELECT * FROM fleet_messages WHERE seq = ?", (seq,)).fetchone()
-            members = [_hydrate_member(r) for r in conn.execute("SELECT * FROM fleet_members WHERE fleet_id = ?", (fleet_id,)).fetchall()]
-            channels = [_hydrate_channel(r) for r in conn.execute("SELECT * FROM fleet_channels WHERE fleet_id = ?", (fleet_id,)).fetchall()]
         msg = _hydrate_message(row) if row is not None else {}
-        msg["wake_targets"] = resolve_wake_targets(msg, members, channels)
+        msg["wake_targets"] = wake_targets
         return msg
+
+    def record_peer_relay_telemetry(
+        self, fleet_id: str, seq: int, *, targets: Sequence[str], latency_ms: float
+    ) -> Optional[Dict[str, Any]]:
+        """Record delivered peer targets and relay latency (ms) in `fleet_messages.mentions_json`."""
+        with contextlib.closing(_connect_db(self.db_path)) as conn:
+            with conn:
+                row = conn.execute("SELECT * FROM fleet_messages WHERE fleet_id = ? AND seq = ?", (fleet_id, int(seq))).fetchone()
+                if row is None:
+                    return None
+                parsed = _safe_json_loads(row["mentions_json"], None)
+                if not isinstance(parsed, dict):
+                    parsed = parse_post(str(row["text"] or ""), kind=row["kind"])
+                merged, seen = [], set()
+                for item in (*(parsed.get("peer_targets") or ()), *targets):
+                    if (clean := str(item or "").strip()) and clean.lower() not in seen:
+                        seen.add(clean.lower())
+                        merged.append(clean)
+                parsed.update({"direct_peer": True, "peer_targets": merged, "relay_latency_ms": round(max(0.0, float(latency_ms)), 1)})
+                conn.execute("UPDATE fleet_messages SET mentions_json = ? WHERE fleet_id = ? AND seq = ?", (json.dumps(parsed, sort_keys=True), fleet_id, int(seq)))
+            updated = conn.execute("SELECT * FROM fleet_messages WHERE fleet_id = ? AND seq = ?", (fleet_id, int(seq))).fetchone()
+        return _hydrate_message(updated) if updated is not None else None
 
     def read_messages(
         self, fleet_id: str, *, since: Optional[int] = None, seqs: Optional[Sequence[int]] = None, channel: Optional[str] = None, limit: int = 50

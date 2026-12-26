@@ -16,6 +16,7 @@ import shutil
 import stat
 import subprocess
 import tempfile
+import time
 import unittest
 from urllib.parse import quote
 
@@ -1085,6 +1086,120 @@ class TestFleetSidecarBoard(unittest.TestCase):
                 remote_crosstalk_threads("http://evil.example:40625", op_tok)
             with self.assertRaises(ValueError):
                 remote_crosstalk_send("https://127.0.0.1:40625", op_tok, target_cid="cid-1", message="hi")
+
+    def test_direct_peer_post_emits_sse_board_peer_tick_and_steer_latency_ms(self) -> None:
+        fleet = self.db.create_fleet("Direct Peer SSE Fleet", fleet_id="flt_peer_sse", coordinator_cid="cid-coord-p")
+        self.db.upsert_member(fleet["fleet_id"], "coordinator", node_alias="anchor", role="coordinator", local=True, state="working")
+        self.db.upsert_member(fleet["fleet_id"], "worker-a", node_alias="laptop", role="worker", state="working", conversation_id="cid-wa")
+        self.db.upsert_member(fleet["fleet_id"], "worker-b", node_alias="desktop", role="worker", state="waiting", conversation_id="cid-wb")
+        tok = register_fleet_token(fleet["fleet_id"], "peer_sse_bearer", token_file=self.token_file)
+
+        def _read_sse(fp) -> tuple[str, dict]:
+            ev_name, data_lines = "message", []
+            while True:
+                raw = fp.readline()
+                if not raw:
+                    return "eof", {}
+                line = raw.decode("utf-8", errors="replace").rstrip("\r\n")
+                if not line:
+                    if data_lines:
+                        return ev_name, json.loads("\n".join(data_lines))
+                    continue
+                if line.startswith(":"):
+                    continue
+                if line.startswith("event:"):
+                    ev_name = line.split(":", 1)[1].strip()
+                elif line.startswith("data:"):
+                    data_lines.append(line.split(":", 1)[1].strip())
+
+        srv = self._start_server(
+            sse_keepalive_seconds=0.5,
+            steer_handler=lambda cid, _msg, **_kw: {"success": True, "conversation_id": cid, "transport_used": "agentapi"},
+            remote_steer_handler=lambda _a, _cid, _msg, **_kw: {"ok": True, "transport_used": "ssh_sidecar_bridge"},
+        )
+        conn: http.client.HTTPConnection | None = None
+        try:
+            conn = http.client.HTTPConnection("127.0.0.1", srv.port, timeout=2.0)
+            conn.request("GET", f"/api/events?token={quote(self.ui_token, safe='')}")
+            resp = conn.getresponse()
+            self.assertEqual(resp.status, 200)
+            ev0, _ = _read_sse(resp.fp)
+            self.assertEqual(ev0, "hello")
+
+            # 1) Direct peer post emits instant SSE `board:peer` tick and hydrates direct_peer metadata
+            t0 = time.monotonic()
+            st_p, _, raw_p = _http_request(
+                srv.port, "POST", "/api/board/post",
+                headers={"Authorization": f"Bearer {tok}"},
+                json_body={"fleet_id": "flt_peer_sse", "agent": "worker-a", "text": "@worker-b sync schema now"},
+            )
+            self.assertEqual(st_p, 201)
+            post_data = json.loads(raw_p.decode("utf-8"))
+            self.assertTrue(post_data["direct_peer"])
+            self.assertEqual(post_data["peer_targets"], ["worker-b"])
+            self.assertTrue(post_data["message"]["direct_peer"])
+
+            ev1, tick1 = _read_sse(resp.fp)
+            self.assertLess(time.monotonic() - t0, 0.4)
+            self.assertEqual(ev1, "tick")
+            self.assertEqual(tick1["kind"], "board:peer")
+            self.assertEqual(tick1["fleet_id"], "flt_peer_sse")
+            self.assertEqual(tick1["head_seq"], post_data["seq"])
+
+            # 2) Worker -> @coordinator post and pure @all broadcast emit standard `post` tick (direct_peer=False)
+            for txt in ("@coordinator [done] ready", "@all sync check"):
+                st_c, _, raw_c = _http_request(
+                    srv.port, "POST", "/api/board/post",
+                    headers={"Authorization": f"Bearer {tok}"},
+                    json_body={"fleet_id": "flt_peer_sse", "agent": "worker-a", "text": txt},
+                )
+                self.assertEqual(st_c, 201)
+                c_data = json.loads(raw_c.decode("utf-8"))
+                self.assertFalse(c_data["direct_peer"])
+                self.assertEqual(c_data["peer_targets"], [])
+                ev2, tick2 = _read_sse(resp.fp)
+                self.assertEqual(ev2, "tick")
+                self.assertEqual(tick2["kind"], "post")
+
+            # 3) /api/fleet exposes direct_peer, peer_targets, and relay_latency_ms automatically
+            self.db.record_peer_relay_telemetry("flt_peer_sse", post_data["seq"], targets=["worker-b"], latency_ms=9.4)
+            st_f, _, raw_f = _http_request(
+                srv.port, "GET", "/api/fleet?fleet_id=flt_peer_sse",
+                headers={"X-Sidecar-Token": self.ui_token},
+            )
+            self.assertEqual(st_f, 200)
+            msgs = json.loads(raw_f.decode("utf-8"))["messages"]
+            m_peer = next(m for m in msgs if m["seq"] == post_data["seq"])
+            self.assertTrue(m_peer["direct_peer"])
+            self.assertEqual(m_peer["peer_targets"], ["worker-b"])
+            self.assertEqual(m_peer["relay_latency_ms"], 9.4)
+
+            # 4) /api/action steer includes numeric latency_ms on both local and remote routes
+            st_sl, _, raw_sl = _http_request(
+                srv.port, "POST", "/api/action",
+                headers={"X-Sidecar-Token": self.ui_token},
+                json_body={"action": "steer", "fleet_id": "flt_peer_sse", "member_name": "coordinator", "message": "check"},
+            )
+            self.assertEqual(st_sl, 200)
+            sl_data = json.loads(raw_sl.decode("utf-8"))
+            self.assertEqual(sl_data["route"], "local")
+            self.assertIsInstance(sl_data["latency_ms"], (int, float))
+            self.assertGreaterEqual(sl_data["latency_ms"], 0.0)
+
+            st_sr, _, raw_sr = _http_request(
+                srv.port, "POST", "/api/action",
+                headers={"X-Sidecar-Token": self.ui_token},
+                json_body={"action": "steer", "fleet_id": "flt_peer_sse", "member_name": "worker-b", "message": "go"},
+            )
+            self.assertEqual(st_sr, 200)
+            sr_data = json.loads(raw_sr.decode("utf-8"))
+            self.assertEqual(sr_data["route"], "remote")
+            self.assertIsInstance(sr_data["latency_ms"], (int, float))
+            self.assertGreaterEqual(sr_data["latency_ms"], 0.0)
+        finally:
+            if conn is not None:
+                conn.close()
+            srv.stop()
 
 
 if __name__ == "__main__":

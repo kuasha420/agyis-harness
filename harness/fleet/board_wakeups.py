@@ -26,6 +26,7 @@ from harness.utils.state import utc_now_iso
 MAX_FLEET_TOKENS = 64
 MAX_PENDING_WAKE_EVENTS = 64
 DEFAULT_WAKEUP_WINDOW_SECONDS = 1.5
+FAST_WAKEUP_WINDOW_SECONDS = 0.35
 
 ClockFn = Callable[[], float]
 LsSenderFn = Callable[[str, str, Dict[str, Any]], Dict[str, Any]]
@@ -61,6 +62,7 @@ class WakeupCoalescer:
         self,
         *,
         window_seconds: float = DEFAULT_WAKEUP_WINDOW_SECONDS,
+        fast_window_seconds: float = FAST_WAKEUP_WINDOW_SECONDS,
         max_batch: int = MAX_PENDING_WAKE_EVENTS,
         clock: Optional[ClockFn] = None,
         ls_sender: Optional[LsSenderFn] = None,
@@ -70,6 +72,7 @@ class WakeupCoalescer:
         board_db: Optional[FleetBoardDB] = None,
     ) -> None:
         self.window_seconds = max(0.0, float(window_seconds))
+        self.fast_window_seconds = min(self.window_seconds, max(0.0, float(fast_window_seconds)))
         self.max_batch = max(1, min(int(max_batch), MAX_PENDING_WAKE_EVENTS))
         self._clock: ClockFn = clock or time.monotonic
         self._ls_sender = ls_sender
@@ -78,14 +81,14 @@ class WakeupCoalescer:
         self._csrf_token = csrf_token
         self._board_db = board_db
         self._pending: OrderedDict[str, List[Dict[str, Any]]] = OrderedDict()
-        self._window_start: Dict[str, float] = {}
+        self._window_deadline: Dict[str, float] = {}
         self._last_nudged_seq: Dict[str, int] = {}
         self._lock = threading.RLock()
 
     def _evict_oldest_fleet_if_needed(self) -> None:
         while len(self._pending) > MAX_FLEET_TOKENS:
             old_fid, _ = self._pending.popitem(last=False)
-            self._window_start.pop(old_fid, None)
+            self._window_deadline.pop(old_fid, None)
             self._last_nudged_seq.pop(old_fid, None)
 
     def pending_count(self, fleet_id: str) -> int:
@@ -99,10 +102,17 @@ class WakeupCoalescer:
         *,
         coordinator_cid: str = "",
         force_flush: bool = False,
+        urgent: bool = False,
         board_db: Optional[FleetBoardDB] = None,
     ) -> Dict[str, Any]:
         """Queue a wakeable event and flush when window elapses, batch fills, or force_flush=True."""
         seq, now = int(message.get("seq") or 0), self._clock()
+        kind = str(message.get("kind") or "post").strip().lower()
+        is_done = bool(message.get("is_done", False))
+        is_stall = bool(message.get("is_stall", False))
+        is_direct_peer = bool(message.get("direct_peer", False))
+        is_urgent = bool(urgent) or is_done or is_stall or kind in {"done", "stall"} or is_direct_peer
+        eff_window = self.fast_window_seconds if is_urgent else self.window_seconds
         with self._lock:
             if seq > 0 and seq <= self._last_nudged_seq.get(fleet_id, 0):
                 return {"ok": True, "skipped": True, "reason": "already_nudged", "fleet_id": fleet_id, "seq": seq}
@@ -112,28 +122,34 @@ class WakeupCoalescer:
             if seq <= 0 or not any(int(ev.get("seq") or 0) == seq for ev in bucket):
                 bucket.append({
                     "seq": seq, "agent": str(message.get("agent") or ""),
-                    "channel": str(message.get("channel") or "main"), "kind": str(message.get("kind") or "post"),
+                    "channel": str(message.get("channel") or "main"), "kind": kind or "post",
                     "text": str(message.get("text") or ""),
-                    "is_done": bool(message.get("is_done", False)), "is_stall": bool(message.get("is_stall", False)),
+                    "is_done": is_done, "is_stall": is_stall, "direct_peer": is_direct_peer,
                 })
                 if len(bucket) > self.max_batch:
                     del bucket[: len(bucket) - self.max_batch]
-            start_ts = self._window_start.setdefault(fleet_id, now)
-            should_flush = force_flush or (now - start_ts) >= self.window_seconds or len(bucket) >= self.max_batch
+            candidate_deadline = now + eff_window
+            prev_deadline = self._window_deadline.get(fleet_id)
+            deadline = candidate_deadline if prev_deadline is None else min(prev_deadline, candidate_deadline)
+            self._window_deadline[fleet_id] = deadline
+            should_flush = force_flush or (now + 1e-9) >= deadline or len(bucket) >= self.max_batch
             pending_len = len(bucket)
 
         if should_flush:
             return self.flush(fleet_id, coordinator_cid=coordinator_cid, board_db=board_db)
-        return {"ok": True, "queued": True, "flushed": False, "fleet_id": fleet_id, "pending_count": pending_len, "window_seconds": self.window_seconds}
+        return {
+            "ok": True, "queued": True, "flushed": False, "fleet_id": fleet_id,
+            "pending_count": pending_len, "window_seconds": eff_window, "urgent": is_urgent,
+        }
 
     def flush_due(
         self, fleet_id: Optional[str] = None, *, coordinator_cid: str = "", board_db: Optional[FleetBoardDB] = None
     ) -> List[Dict[str, Any]]:
-        """Flush any fleet whose coalescing window has elapsed according to the pluggable clock."""
+        """Flush any fleet whose coalescing deadline has elapsed according to the pluggable clock."""
         now = self._clock()
         with self._lock:
             candidates = [fleet_id] if fleet_id is not None else list(self._pending.keys())
-            due = [fid for fid in candidates if self._pending.get(fid) and (now - self._window_start.get(fid, now)) >= self.window_seconds]
+            due = [fid for fid in candidates if self._pending.get(fid) and (now + 1e-9) >= self._window_deadline.get(fid, now)]
         return [self.flush(fid, coordinator_cid=coordinator_cid, board_db=board_db) for fid in due]
 
     @staticmethod
@@ -164,7 +180,7 @@ class WakeupCoalescer:
         """Flush buffered events for `fleet_id` via Desktop LS push or CLI wait-event fallback."""
         with self._lock:
             events = list(self._pending.pop(fleet_id, ()))
-            self._window_start.pop(fleet_id, None)
+            self._window_deadline.pop(fleet_id, None)
         if not events:
             return {"ok": True, "flushed": False, "fleet_id": fleet_id, "coalesced_count": 0, "seqs": []}
 
@@ -223,6 +239,7 @@ class WakeupCoalescer:
 __all__ = [
     "ClockFn",
     "DEFAULT_WAKEUP_WINDOW_SECONDS",
+    "FAST_WAKEUP_WINDOW_SECONDS",
     "LsSenderFn",
     "MAX_FLEET_TOKENS",
     "MAX_PENDING_WAKE_EVENTS",
