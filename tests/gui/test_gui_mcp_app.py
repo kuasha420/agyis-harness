@@ -1290,12 +1290,25 @@ class TestMCPConfigDeliveryAndPermissions(unittest.TestCase):
         import harness
 
         html = importlib.resources.files("harness.gui.assets").joinpath("mcp_app_hud.html").read_text(encoding="utf-8")
-        self.assertIn('version: "2.1.0"', html)
+        self.assertIn('data-agyis-version="__AGYIS_VERSION__"', html)
+        self.assertIn("appInfo: { name: \"agyis-hud\", version: APP_VERSION }", html)
+        self.assertNotIn("2.1.0", html)
         self.assertIn("MAX_IN_FLIGHT = 4", html)
         self.assertIn("MAX_QUEUE_SIZE = 16", html)
         self.assertNotIn("2.0.0-rc1", html)
         self.assertIn("REQUEST_TTL_MS", html)
         self.assertIn("evictExpiredRequests", html)
+
+        # Verify MCPAppServer.resources/read injects live harness.__version__
+        with tempfile.TemporaryDirectory() as vtmp:
+            vpath = Path(vtmp)
+            with _IsolatedMCPFeatureEnv(vpath / "state", {"AGYIS_FEATURE_INTERACTIVE_COCKPIT_MCP": "1"}):
+                vsrv = MCPAppServer(brain_dir=vpath, workspace_root=vpath)
+                vread = vsrv.handle_message({"jsonrpc": "2.0", "id": 99, "method": "resources/read", "params": {"uri": HUD_RESOURCE_URI}})
+                assert vread is not None
+                served_html = vread["result"]["contents"][0]["text"]
+                self.assertIn(f'data-agyis-version="{harness.__version__}"', served_html)
+                self.assertNotIn("__AGYIS_VERSION__", served_html)
 
         script_match = re.search(r"<script>\s*([\s\S]*?)\s*</script>", html)
         self.assertIsNotNone(script_match)
@@ -1336,7 +1349,7 @@ global.window.postMessage = (msg) => {};
 (async () => {
   const onMsg = listeners["win:message"][0];
   const initMsg = posted.find((m) => m.method === "ui/initialize");
-  if (!initMsg || initMsg.params.appInfo.version !== "2.1.0") {
+  if (!initMsg || initMsg.params.appInfo.version !== "2.2") {
     throw new Error("Bad appInfo version: " + JSON.stringify(initMsg));
   }
   if (initMsg.params.protocolVersion !== "2026-01-26") {
@@ -1395,7 +1408,7 @@ global.window.postMessage = (msg) => {};
   process.exit(0);
 })().catch((err) => { console.error(err); process.exit(1); });
 """
-        proc = subprocess.run([node_bin, "-e", harness_js], capture_output=True, text=True, timeout=5.0)
+        proc = subprocess.run([node_bin, "-"], input=harness_js, capture_output=True, text=True, timeout=5.0)
         self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
         self.assertIn("HUD_RUNTIME_OK", proc.stdout)
 

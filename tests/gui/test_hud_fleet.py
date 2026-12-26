@@ -191,9 +191,17 @@ class TestHudFleetAssets(unittest.TestCase):
         )
         self.assertIn("root.AgyisHudFleet", hud_fleet)
 
-        # Strict read-only HTTP invariant on hud_fleet.js (zero POST requests)
+        # Strict read-only HTTP & zero-innerHTML invariants on hud_fleet.js and watchtower_v2.js
         self.assertNotRegex(hud_fleet, re.compile(r'method\s*:\s*["\']POST["\']', re.IGNORECASE))
         self.assertNotIn("app_watchtower_autoheal", hud_fleet)
+        self.assertNotIn("innerHTML", hud_fleet)
+        self.assertNotIn("innerHTML", wt_js)
+        self.assertIn("createElementNS", hud_fleet)
+        self.assertIn("replaceChildren", hud_fleet)
+        self.assertIn("Pulse &amp; DAG", wt_shell)
+        self.assertNotIn("Fleet &amp; DAG", wt_shell)
+        self.assertIn("Pulse &amp; DAG", mcp_html)
+        self.assertNotIn("Fleet &amp; DAG", mcp_html)
 
         # hud_fleet.js API, SSE endpoint, fallback endpoint, Gemma brief, CLI copy, and cleanup markers
         for token in (
@@ -317,18 +325,20 @@ function makeClassList(initial) {
   };
 }
 
-function makeNode(tag) {
+function makeNode(tag, ns) {
   let _html = "";
   let _cls = "";
   const attrs = {};
   const listeners = {};
   const node = {
     tagName: String(tag || "div").toUpperCase(),
+    namespaceURI: ns || null,
     id: "",
     type: "",
     href: "",
     title: "",
     textContent: "",
+    scrollTop: 0,
     parentNode: null,
     children: [],
     classList: makeClassList(""),
@@ -336,12 +346,21 @@ function makeNode(tag) {
     set className(v) { _cls = String(v || ""); this.classList = makeClassList(_cls); },
     get innerHTML() { return _html; },
     set innerHTML(v) { _html = String(v || ""); if (_html === "") this.children = []; },
+    replaceChildren(...kids) {
+      _html = "";
+      this.textContent = "";
+      this.children = [];
+      for (const ch of kids) this.appendChild(ch);
+    },
     appendChild(ch) {
       ch.parentNode = this;
       this.children.push(ch);
       return ch;
     },
-    setAttribute(k, v) { attrs[k] = String(v); },
+    setAttribute(k, v) {
+      attrs[k] = String(v);
+      if (k === "class") this.className = String(v);
+    },
     getAttribute(k) { return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null; },
     addEventListener(ev, fn) { (listeners[ev] ||= []).push(fn); },
     removeEventListener(ev, fn) {
@@ -390,7 +409,8 @@ function allText(node) {
 }
 
 global.document = {
-  createElement(tag) { return makeNode(tag); },
+  createElement(tag) { return makeNode(tag, null); },
+  createElementNS(ns, tag) { return makeNode(tag, ns); },
   createTextNode(t) { return { tagName: "#TEXT", textContent: String(t), children: [] }; },
   addEventListener(ev, fn) {
     if (!docListeners.has(ev)) docListeners.set(ev, []);
@@ -551,10 +571,26 @@ global.EventSource = class MockEventSource {
     throw new Error("Outside click did not dismiss pinned AI Psychosis tooltip");
   }
 
-  // 5) 24h Compute + Sleep SVG chart verification
+  // 5) 24h Compute + Sleep SVG chart verification via createElementNS (zero innerHTML) + scrollTop preservation
   const chartNode = findOneByClass(container, "wt-pulse-chart");
-  if (!chartNode.innerHTML.includes("<svg") || !chartNode.innerHTML.includes("<title>00:00 · 0 steps (sleep)</title>") || !chartNode.innerHTML.includes("var(--wt-warn)")) {
-    throw new Error("Bad 24h SVG chart markup: " + chartNode.innerHTML);
+  const svgEl = chartNode.children[0];
+  if (!svgEl || svgEl.tagName !== "SVG" || svgEl.namespaceURI !== "http://www.w3.org/2000/svg") {
+    throw new Error("Expected createElementNS SVG pulse chart element");
+  }
+  const svgNodes = walk(svgEl, []);
+  const rects = svgNodes.filter((n) => n.tagName === "RECT");
+  const titles = svgNodes.filter((n) => n.tagName === "TITLE").map((n) => n.textContent);
+  if (rects.length !== 4 || !titles.includes("00:00 · 0 steps (sleep)") || !rects.some((r) => r.getAttribute("fill") === "var(--wt-warn)")) {
+    throw new Error("Bad createElementNS 24h SVG chart DOM: " + JSON.stringify({ rects: rects.length, titles }));
+  }
+  if (!psyCard.classList.contains("psy-tier-elevated")) {
+    throw new Error("Expected psy-tier-elevated tier accent class on AI Psychosis card (score 66)");
+  }
+  const triageList = findOneByClass(container, "wt-triage-list");
+  triageList.scrollTop = 92;
+  api.renderState(container, FIXTURE);
+  if (triageList.scrollTop !== 92) {
+    throw new Error("Expected scrollTop preservation across SSE re-render, got " + triageList.scrollTop);
   }
 
   // 6) SSE error fallback + manual Refresh button (?refresh=1)
@@ -760,7 +796,7 @@ function makeClassList(initial) {
   };
 }
 
-function makeEl(id, tag) {
+function makeEl(id, tag, ns) {
   let _html = "";
   let _cls = "";
   const attrs = {};
@@ -768,6 +804,7 @@ function makeEl(id, tag) {
   const obj = {
     id,
     tagName: String(tag || "div").toUpperCase(),
+    namespaceURI: ns || null,
     textContent: "",
     value: "",
     title: "",
@@ -780,6 +817,7 @@ function makeEl(id, tag) {
     get innerHTML() { return _html; },
     set innerHTML(v) { _html = String(v || ""); if (_html === "") this.children = []; },
     children: [],
+    replaceChildren(...kids) { _html = ""; this.textContent = ""; this.children = []; for (const ch of kids) this.appendChild(ch); },
     appendChild(ch) { this.children.push(ch); return ch; },
     addEventListener(ev, fn) {
       (listeners["el:" + id + ":" + ev] ||= []).push(fn);
@@ -788,7 +826,7 @@ function makeEl(id, tag) {
     dispatch(ev, payload) {
       for (const fn of (localListeners[ev] || []).slice()) fn(payload || {});
     },
-    setAttribute(k, v) { attrs[k] = String(v); },
+    setAttribute(k, v) { attrs[k] = String(v); if (k === "class") this.className = String(v); },
     getAttribute(k) { return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : "all"; },
     contains(t) {
       if (t === this) return true;
@@ -813,7 +851,8 @@ global.window.parent.window = global.window.parent;
 global.document = {
   documentElement: makeEl("root", "html"),
   getElementById(id) { return (elements[id] ||= makeEl(id, "div")); },
-  createElement(tag) { return makeEl("dyn:" + tag + ":" + String(global.__seq = (global.__seq || 0) + 1), tag); },
+  createElement(tag) { return makeEl("dyn:" + tag + ":" + String(global.__seq = (global.__seq || 0) + 1), tag, null); },
+  createElementNS(ns, tag) { return makeEl("svg:" + tag + ":" + String(global.__seq = (global.__seq || 0) + 1), tag, ns); },
   querySelectorAll(sel) {
     if (sel === ".tab-btn") return [tabFleetBtn];
     return [];
@@ -859,8 +898,10 @@ function walk(node, out) {
     throw new Error("Unsafe javascript: link rendered inside MCP HUD");
   }
   const chartEl = hostNodes.find((n) => n.classList && n.classList.contains("wt-pulse-chart"));
-  if (!chartEl || !chartEl.innerHTML.includes("<svg") || !chartEl.innerHTML.includes("<title>00:00 · 0 steps (sleep)</title>")) {
-    throw new Error("MCP HUD missing 24h SVG pulse chart");
+  const svgEl = chartEl && chartEl.children[0];
+  const svgTitles = svgEl ? walk(svgEl, []).filter((n) => n.tagName === "TITLE").map((n) => n.textContent) : [];
+  if (!svgEl || svgEl.tagName !== "SVG" || svgEl.namespaceURI !== "http://www.w3.org/2000/svg" || !svgTitles.includes("00:00 · 0 steps (sleep)")) {
+    throw new Error("MCP HUD missing createElementNS 24h SVG pulse chart");
   }
 
   // Psychosis tooltip pin & Escape dismiss
@@ -1080,7 +1121,8 @@ function findOneByClass(root, cls) { return findAllByClass(root, cls)[0] || null
 function allText(node) { return walk(node, []).map((n) => n.textContent || "").join(" "); }
 
 global.document = {
-  createElement(tag) { return makeNode(tag); },
+  createElement(tag) { return makeNode(tag, null); },
+  createElementNS(ns, tag) { return makeNode(tag, ns); },
   createTextNode(t) { return { tagName: "#TEXT", textContent: String(t), children: [] }; },
   addEventListener() {},
   removeEventListener() {}
@@ -1405,7 +1447,8 @@ global.window.parent.window = global.window.parent;
 global.document = {
   documentElement: makeEl("root", "html"),
   getElementById(id) { return (elements[id] ||= makeEl(id, "div")); },
-  createElement(tag) { return makeEl("dyn:" + tag + ":" + String(global.__seq = (global.__seq || 0) + 1), tag); },
+  createElement(tag) { return makeEl("dyn:" + tag + ":" + String(global.__seq = (global.__seq || 0) + 1), tag, null); },
+  createElementNS(ns, tag) { return makeEl("svg:" + tag + ":" + String(global.__seq = (global.__seq || 0) + 1), tag, ns); },
   querySelectorAll(sel) { return sel === ".tab-btn" ? [tabFleetBtn] : []; },
   addEventListener(ev, fn) { (docListeners[ev] ||= []).push(fn); }
 };

@@ -64,7 +64,7 @@ _HUD_TOOL_NAMES = frozenset({
     "open_trajectory_hud", "show_mcp_savings_card", "show_obligation_card",
     "get_watchtower_state", "run_watchtower_brief", *_FILE_ENTRYPOINT_TOOLS, *_APP_ONLY_TOOLS,
 })
-_VALID_TABS = frozenset({"trajectory", "re", "mcp", "fleet", "obligations", "policy"})
+_VALID_TABS = frozenset({"trajectory", "re", "mcp", "fleet", "fleet_cloud", "obligations", "policy"})
 
 _HUD_DISABLED_MESSAGE = (
     "MCP Agyis HUD sidebar is gated behind feature flag 'interactive_cockpit_mcp'. "
@@ -292,8 +292,10 @@ class MCPAppServer:
             if env_html:
                 override = Path(env_html)
         if override is not None:
-            return override.read_text(encoding="utf-8")
-        return importlib.resources.files("harness.gui.assets").joinpath(filename).read_text(encoding="utf-8")
+            raw = override.read_text(encoding="utf-8")
+        else:
+            raw = importlib.resources.files("harness.gui.assets").joinpath(filename).read_text(encoding="utf-8")
+        return raw.replace("__AGYIS_VERSION__", __version__) if "__AGYIS_VERSION__" in raw else raw
 
     def _build_result(self, text: str, structured: Dict[str, Any]) -> Dict[str, Any]:
         return {"content": [{"type": "text", "text": text}], "structuredContent": _enforce_result_budget(structured)}
@@ -349,6 +351,7 @@ class MCPAppServer:
                 "obligation_pct": ob_snap["coverage_pct"],
             }
         structured: Dict[str, Any] = {
+            "version": __version__,
             "active_cid": target_cid,
             "default_cid": default_cid,
             "active_tab": active_tab,

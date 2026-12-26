@@ -1,8 +1,9 @@
 <!DOCTYPE html>
-<html lang="en" data-agyis-palette="crimson">
+<html lang="en" data-agyis-palette="crimson" data-agyis-version="__AGYIS_VERSION__">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="dark light" />
   <title>Agyis Watchtower v2</title>
   <link rel="stylesheet" href="/assets/watchtower_v2.css" />
 </head>
@@ -30,15 +31,22 @@
           <polygon points="53,63 64,63 64,79" fill="#dc143c" />
           <polygon points="64,63 75,63 64,79" fill="#fda4af" />
         </svg>
-        <span class="wt-title">Agyis Watchtower v2</span>
+        <span class="wt-title">Agyis</span>
         <span id="wt-port-badge" class="wt-badge">RO :40624</span>
-        <span id="wt-version" class="wt-badge wt-badge-dim">v2.1.0</span>
+        <span id="wt-version" class="wt-badge wt-badge-dim">v2.2</span>
+        <nav class="wt-mode-switch" aria-label="Observatory Mode" data-testid="wt-mode-switch">
+          <a href="/" class="wt-mode-link">Trajectory Playback</a>
+          <a href="/watchtower" class="wt-mode-link active" aria-current="page">Watchtower v2</a>
+        </nav>
       </div>
       <div class="wt-controls">
-        <a href="/" class="wt-link">Trajectory Playback</a>
-        <a id="wt-fleet-board-link" href="sidecar://agyis-harness/fleet_board/" class="wt-link" title="Open native Fleet Board Aux Pane">Open Fleet Board</a>
-        <span id="wt-fleet-board-badge" class="wt-badge wt-badge-dim">0 fleets</span>
-        <button id="wt-refresh" type="button" class="wt-btn">Refresh</button>
+        <a id="wt-fleet-board-link" href="sidecar://agyis-harness/fleet_board/" class="wt-hive-pill" data-testid="header-fleet-board-pill" title="Open native Fleet Board Aux Pane">
+          <span class="wt-hive-dot" aria-hidden="true"></span>
+          <span>Open Fleet Board</span>
+          <span id="wt-fleet-board-badge" class="wt-hive-count">0F · 0S</span>
+        </a>
+        <button id="wt-theme-toggle" type="button" class="wt-btn wt-btn-icon" data-testid="wt-theme-toggle" title="Toggle Dark / Light theme" aria-label="Toggle Dark or Light theme">Light</button>
+        <button id="wt-refresh" type="button" class="wt-btn" data-testid="wt-refresh">Refresh</button>
         <label class="wt-toggle">
           <input id="wt-auto" type="checkbox" />
           <span>Auto 15s</span>
@@ -53,16 +61,32 @@
       <div class="wt-kpi"><div class="wt-kpi-label">Open Unknowns</div><div id="kpi-re-unknowns" class="wt-kpi-val">-</div></div>
       <div class="wt-kpi"><div class="wt-kpi-label">MCP Saved</div><div id="kpi-mcp-saved" class="wt-kpi-val">-</div></div>
       <div class="wt-kpi"><div class="wt-kpi-label">Obligations</div><div id="kpi-obligations" class="wt-kpi-val">-</div></div>
-      <div class="wt-kpi"><div class="wt-kpi-label">Active Fleet</div><div id="kpi-fleet" class="wt-kpi-val">-</div></div>
+      <div class="wt-kpi"><div class="wt-kpi-label">Active Sessions</div><div id="kpi-fleet" class="wt-kpi-val">-</div></div>
     </section>
 
     <nav class="wt-tabs" role="tablist" aria-label="Watchtower Sections">
-      <button type="button" role="tab" class="wt-tab active" data-tab="fleet" aria-selected="true">Fleet &amp; DAG</button>
-      <button type="button" role="tab" class="wt-tab" data-tab="fleet_cloud" aria-selected="false">Fleet &amp; Cloud</button>
-      <button type="button" role="tab" class="wt-tab" data-tab="re" aria-selected="false">RE Overlay</button>
-      <button type="button" role="tab" class="wt-tab" data-tab="mcp" aria-selected="false">MCP Pruning</button>
-      <button type="button" role="tab" class="wt-tab" data-tab="obligations" aria-selected="false">Obligations</button>
-      <button type="button" role="tab" class="wt-tab" data-tab="policy" aria-selected="false">Policy &amp; Cron</button>
+      <button type="button" role="tab" class="wt-tab active" data-tab="fleet" data-testid="tab-fleet" aria-selected="true" title="Pulse &amp; DAG (Alt+1)">
+        <span>Pulse &amp; DAG</span>
+        <span id="wt-tc-fleet" class="tab-count hidden"></span>
+      </button>
+      <button type="button" role="tab" class="wt-tab" data-tab="fleet_cloud" data-testid="tab-fleet_cloud" aria-selected="false" title="Fleet &amp; Cloud (Alt+2)">
+        <span>Fleet &amp; Cloud</span>
+        <span id="wt-tc-fleet-cloud" class="tab-count hidden"></span>
+      </button>
+      <button type="button" role="tab" class="wt-tab" data-tab="re" data-testid="tab-re" aria-selected="false" title="RE Overlay (Alt+3)">
+        <span>RE Overlay</span>
+        <span id="wt-tc-re" class="tab-count hidden"></span>
+      </button>
+      <button type="button" role="tab" class="wt-tab" data-tab="mcp" data-testid="tab-mcp" aria-selected="false" title="MCP Pruning (Alt+4)">
+        <span>MCP Pruning</span>
+      </button>
+      <button type="button" role="tab" class="wt-tab" data-tab="obligations" data-testid="tab-obligations" aria-selected="false" title="Obligations (Alt+5)">
+        <span>Obligations</span>
+        <span id="wt-tc-obligations" class="tab-count hidden"></span>
+      </button>
+      <button type="button" role="tab" class="wt-tab" data-tab="policy" data-testid="tab-policy" aria-selected="false" title="Policy &amp; Cron (Alt+6)">
+        <span>Policy &amp; Cron</span>
+      </button>
     </nav>
 
     <main class="wt-main">
@@ -81,7 +105,7 @@
     </main>
 
     <footer class="wt-footer">
-      <span>Crimson Regent Obsidian · Read-Only Loopback Observatory</span>
+      <span>Crimson Regent Obsidian · Read-Only Loopback Observatory · Alt+1–6 Tabs</span>
       <span id="wt-updated">-</span>
     </footer>
   </div>

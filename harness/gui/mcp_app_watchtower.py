@@ -223,6 +223,33 @@ def _format_cloud_jobs_md(
     return lines
 
 
+def _format_hive_summary_md(fc: Dict[str, Any], *, compact: bool = False) -> List[str]:
+    """Render concise Fleet-of-Swarms (board.db + nested local sub-swarms) Markdown lines."""
+    bs = fc.get("board_summary") if isinstance(fc.get("board_summary"), dict) else {}
+    sw = fc.get("sub_swarms") if isinstance(fc.get("sub_swarms"), dict) else {}
+    af, tf = int(bs.get("active_fleets") or 0), int(bs.get("total_fleets") or 0)
+    wm, tm = int(bs.get("working_members") or 0), int(bs.get("total_members") or 0)
+    asw, tsw, aswk = int(sw.get("active_subswarms") or 0), int(sw.get("total_subswarms") or 0), int(sw.get("active_subworkers") or 0)
+    if not (bs.get("available") or sw.get("available") or af or tf or tsw):
+        return []
+    latest_title = str(bs.get("latest_fleet_title") or "").strip()
+    title_note = f" | latest: {latest_title[:48]}" if latest_title else ""
+    out = [
+        f"- **Fleet-of-Swarms**: {af} active/{tf} fleets ({wm}/{tm} working) · "
+        f"{asw} active/{tsw} sub-swarms ({aswk} active workers){title_note}"
+    ]
+    if not compact:
+        for item in (sw.get("swarms") or ())[:3]:
+            if not isinstance(item, dict):
+                continue
+            out.append(
+                f"  - `{str(item.get('swarm_id') or '')[:12]}` [{str(item.get('surface') or 'desktop')}] "
+                f"{str(item.get('title') or 'swarm')[:44]} "
+                f"({int(item.get('active_count') or 0)}/{int(item.get('total_count') or 0)} active, #{int(item.get('head') or 0)})"
+            )
+    return out
+
+
 def _format_fleet_cloud_markdown(state: Dict[str, Any], *, compact: bool = False) -> List[str]:
     """Render concise, scannable Markdown Fleet & Cloud summary for Mobile Remote Control & CLI."""
     fc = state.get("fleet_cloud") if isinstance(state.get("fleet_cloud"), dict) else None
@@ -235,6 +262,8 @@ def _format_fleet_cloud_markdown(state: Dict[str, Any], *, compact: bool = False
     quota = fc.get("quota") if isinstance(fc.get("quota"), dict) else {}
     cache_ttl = fc.get("cache_ttl") if isinstance(fc.get("cache_ttl"), dict) else {}
     ledger = fc.get("anchor_ledger") if isinstance(fc.get("anchor_ledger"), dict) else {}
+
+    lines.extend(_format_hive_summary_md(fc, compact=compact))
 
     if not configured:
         guidance = str(fc.get("empty_guidance") or "agyis fleet init && agyis fleet status")
