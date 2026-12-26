@@ -35,6 +35,7 @@ from harness.fleet.manifest import FleetManifest
 from harness.fleet.quota import UsageRunner, evaluate_quota_gate
 from harness.fleet.status import collect_fleet_status
 from harness.fleet.sync_git import LocalShellRunner, cleanup_remote_worktree, provision_remote_worktree
+from harness.fleet.workflow_router import resolve_mcp_add_target
 from harness.policy.loader import load_policy_safe
 from harness.policy.models import AgyisPolicy
 from harness.remote.runner import RemoteRunner
@@ -139,6 +140,7 @@ def build_fleet_tool_definitions(mk_tool: MkToolFn) -> List[Dict[str, Any]]:
             {
                 "fleet_id": {"type": "string"}, "name": {"type": "string"}, "brief": {"type": "string"},
                 "node": {"type": "string", "default": "local"},
+                "task_type": {"type": "string"}, "exclude_nodes": {"type": "array", "items": {"type": "string"}},
                 "role": {"type": "string", "default": "worker", "enum": ["worker", "verifier", "monitor", "lead", "coordinator"]},
                 "nested_swarm": {"type": "boolean", "default": False},
                 "transport": {"type": "string", "default": "headless_stream", "enum": ["headless_stream", "visible", "cloud", "cloud_4b", "local"]},
@@ -450,11 +452,16 @@ def _handle_add(server: Any, args: Dict[str, Any], tool_error: ToolErrorFn) -> D
     if ws_mode not in {"inherit", "share"}:
         return tool_error(f"Invalid workspace mode {ws_mode!r}; expected 'inherit' or 'share'.")
 
-    node_alias = "cloud:gemini-api" if is_cloud else (str(args.get("node") or "local").strip() or "local")
     role, model = str(args.get("role") or "worker").strip().lower() or "worker", str(args.get("model") or "").strip()
     effort = str(args.get("effort") or "").strip() or None
     repo_root = Path(str(fleet.get("repo_root") or default_ws)).resolve()
     eff_policy = ctx.policy if ctx.policy is not None else load_policy_safe(workspace_root=repo_root)
+    node_alias, route_info, route_err = resolve_mcp_add_target(
+        args, is_cloud=is_cloud, role=role, manifest=ctx.manifest, manifest_path=ctx.manifest_path,
+        policy=eff_policy, repo_root=repo_root, state_dir=ctx.state_dir or getattr(server, "state_dir", None),
+    )
+    if route_err or not node_alias:
+        return tool_error(route_err or "Failed to resolve target node.")
 
     quota_gate, cleanroom_dict, gate_err = _check_add_gates(
         ctx, repo_root, eff_policy, effort=effort, force=bool(args.get("force", False)), is_cloud=is_cloud
@@ -491,10 +498,10 @@ def _handle_add(server: Any, args: Dict[str, Any], tool_error: ToolErrorFn) -> D
     ledger_path = _refresh_ledger_safe(board_db, fid, fleet, default_ws)
     names_str = ", ".join(f"`{m['name']}`" for m in added_members)
     text = f"Added {len(added_members)} worker(s) to Fleet `{fid}`: {names_str} (node=`{node_alias}`, transport=`{transport}`, workspace=`{ws_mode}`)."
-    return server._build_result(
-        text,
-        {"ok": True, "fleet_id": fid, "members": added_members, "brief_posts": brief_posts, "quota": quota_gate.to_dict(), "cleanroom": cleanroom_dict, "fleet_ledger_path": ledger_path},
-    )
+    payload: Dict[str, Any] = {"ok": True, "fleet_id": fid, "members": added_members, "brief_posts": brief_posts, "quota": quota_gate.to_dict(), "cleanroom": cleanroom_dict, "fleet_ledger_path": ledger_path}
+    if route_info is not None:
+        payload.update({"routed_node": node_alias, "routing_reasons": route_info["reasons"], "same_node_fallback": bool(route_info.get("same_node_fallback"))})
+    return server._build_result(text, payload)
 
 
 def _allow_remote_http(server: Any) -> bool:
