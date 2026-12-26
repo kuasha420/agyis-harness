@@ -6,9 +6,9 @@
   <meta name="color-scheme" content="light dark">
   <script>try{const s=localStorage.getItem("color-scheme");if(s==="light"||s==="dark"){document.querySelector('meta[name="color-scheme"]').content=s;}}catch{}</script>
   <title>KV-Cache &amp; 4-Ring Fleet X-Ray | Agyis Harness v2.2 Horizon</title>
-  <meta name="description" content="Interactive KV-Cache &amp; 4-Ring Fleet X-Ray for Agyis Harness v2.2 Horizon: Turn-0 byte-prefix map, 300s 3P TTL cliff curve, 3-layer read_file compactor comparator, and 4-Ring cockpit-director topology backed by 5,766 sessions.">
+  <meta name="description" content="Interactive KV-Cache &amp; 4-Ring Fleet X-Ray for Agyis Harness v2.2 Horizon: Turn-0 byte-prefix map, 300s 3P TTL cliff curve, 3-layer read_file compactor comparator, and 4-Ring cockpit-director topology backed by 6,303 synced sessions and live v2.2 soak telemetry.">
   <meta property="og:title" content="KV-Cache &amp; 4-Ring Fleet X-Ray | Agyis Harness v2.2 Horizon">
-  <meta property="og:description" content="Explore Turn-0 byte prefixes, the 300s 3P cache cliff, 3-layer read_file compaction, and 4-Ring Fleet &amp; Cloud orchestration backed by 5,766 real sessions.">
+  <meta property="og:description" content="Explore Turn-0 byte prefixes, the 300s 3P cache cliff, 3-layer read_file compaction, and 4-Ring Fleet &amp; Cloud orchestration backed by 6,303 synced empirical sessions.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://kuasha420.github.io/agyis-harness/xray/">
   <link rel="canonical" href="https://kuasha420.github.io/agyis-harness/xray/">
@@ -77,7 +77,7 @@
         <div class="regent-hero-copy">
           <p class="regent-eyebrow">Agyis Harness v2.2 Horizon &middot; Interactive Telemetry Showpiece</p>
           <h1 id="main-content" tabindex="-1">KV-Cache &amp; 4-Ring Fleet X-Ray</h1>
-          <p>Inspect Turn-0 byte prefixes, scrub the 300s 3P cache cliff against Gemini 4 survival, compare 3-layer <code>read_file</code> compaction, and explore 4-Ring local-to-cloud dispatch backed strictly by 5,766 empirical sessions.</p>
+          <p>Inspect Turn-0 byte prefixes, scrub the 300s 3P cache cliff against Gemini 4 survival, compare 3-layer <code>read_file</code> compaction, and explore 4-Ring local-to-cloud dispatch backed by 6,303 synced sessions (1,057,133 steps) and live v2.2 soak telemetry.</p>
           <div class="regent-controls">
             <a href="#panel-turn0" class="btn-primary">Start X-Ray</a>
             <a href="#panel-rings" class="btn-secondary">4-Ring Topology</a>
@@ -94,7 +94,7 @@
             <img src="../assets/art/art-trajectory-optics-light.webp" alt="Porcelain and carmine optical bench visualizing KV-cache byte prefixes and multi-ring fleet routing" width="1344" height="756" fetchpriority="high">
           </picture>
           <figcaption class="xray-hero-hud-badge">
-            <span><span class="xray-hero-hud-dot" aria-hidden="true"></span>5,766 sessions &middot; 997,903 steps &middot; 611,111 calls</span>
+            <span><span class="xray-hero-hud-dot" aria-hidden="true"></span>6,303 synced sessions &middot; 1,057,133 steps</span>
             <span>$0 LLM hook plane &middot; &lt;15 ms</span>
           </figcaption>
         </figure>
@@ -105,20 +105,66 @@
       <div class="container">
         <div class="regent-kpi-strip">
           <div class="regent-kpi-card">
-            <span class="regent-kpi-value tabular-num">5,766</span>
-            <span class="regent-kpi-label">Empirical sessions audited (997,903 steps / 611,111 calls)</span>
+            <span class="regent-kpi-value tabular-num">6,303</span>
+            <span class="regent-kpi-label">Synced empirical sessions (1,057,133 steps / 594,228 calls)</span>
           </div>
           <div class="regent-kpi-card">
-            <span class="regent-kpi-value tabular-num">0/435 -&gt; 18/18</span>
-            <span class="regent-kpi-label">3P Claude cold misses &lt;300s vs hard eviction past 300s</span>
+            <span class="regent-kpi-value tabular-num">95.10% -&gt; 95.57%</span>
+            <span class="regent-kpi-label">Gemini KV-cache hit rate (95.66% post-deploy; 0 hook busts)</span>
           </div>
           <div class="regent-kpi-card">
-            <span class="regent-kpi-value tabular-num">72.08% -&gt; 99.2%</span>
-            <span class="regent-kpi-label">14d read_file share (270.48 MB) vs L1-L3 compactor savings</span>
+            <span class="regent-kpi-value tabular-num">69.15% -&gt; 46.32%</span>
+            <span class="regent-kpi-label">Hook-covered read_file byte share (-22.83 pp post-deploy)</span>
           </div>
           <div class="regent-kpi-card">
-            <span class="regent-kpi-value tabular-num">4 Rings &middot; $0</span>
-            <span class="regent-kpi-label">Inward, Workstation, 3-Device Fleet &amp; Dual Cloud Burst</span>
+            <span class="regent-kpi-value tabular-num">48.8% -&gt; 0.0%</span>
+            <span class="regent-kpi-label">Unintended xhigh on invoke_subagent (3/3 auto-routed)</span>
+          </div>
+        </div>
+
+        <div class="xray-soak-card" aria-labelledby="soak-scorecard-heading">
+          <div class="xray-soak-head">
+            <div>
+              <p class="regent-eyebrow">Live v2.2 Soak Scorecard &middot; Read-Only Production Telemetry</p>
+              <h2 id="soak-scorecard-heading">Verified post-deploy wins across 10,945 local LLM calls</h2>
+            </div>
+            <div class="xray-chip-row">
+              <span class="xray-pill is-pass">0 hook-caused KV busts (-100%)</span>
+              <span class="xray-pill is-accent">$0.00 LiteRT gemma4-e4b</span>
+              <span class="xray-pill is-pass">27 ms warm code index</span>
+            </div>
+          </div>
+          <div class="xray-soak-grid">
+            <div class="xray-soak-item">
+              <span class="xray-soak-kicker">Mid-Session Hook Cold Misses</span>
+              <strong class="xray-soak-val tabular-num">0 / 10,945 (-100%)</strong>
+              <p class="xray-soak-note">Zero hook-caused KV-cache busts post-deploy (down from 3 baseline events / 5.52M tok 14d ref). Gemini hit rate rose 95.10% -&gt; 95.57% (95.66% post-deploy).</p>
+            </div>
+            <div class="xray-soak-item">
+              <span class="xray-soak-kicker">Live Read Compactors</span>
+              <strong class="xray-soak-val tabular-num">-86.96% / -97.7%</strong>
+              <p class="xray-soak-note">[AGYIS:AST_FOLD] fired 11x (364,185 -&gt; 47,493 chars) and [AGYIS:READ_DEDUP] hit 7,635 -&gt; 172 chars live, cutting hook-covered read_file share by -22.83 pp.</p>
+            </div>
+            <div class="xray-soak-item">
+              <span class="xray-soak-kicker">edit_file Reliability</span>
+              <strong class="xray-soak-val tabular-num">1.59% -&gt; 0.82% (-48.4%)</strong>
+              <p class="xray-soak-note">Failure rate nearly halved with 6 live [AGYIS:SYNTAX_ERR] catches (1 real undefined-name bug + 5 unused imports) and 0 tokens injected on clean edits.</p>
+            </div>
+            <div class="xray-soak-item">
+              <span class="xray-soak-kicker">Reasoning-Sandwich Routing</span>
+              <strong class="xray-soak-val tabular-num">48.8% -&gt; 0.0% xhigh</strong>
+              <p class="xray-soak-note">Auto-routed 3/3 omitted non-browser invoke_subagent calls and extended Reasoning-Sandwich coverage to swarm{action:"add"} workers across the 3-node LAN mesh.</p>
+            </div>
+            <div class="xray-soak-item">
+              <span class="xray-soak-kicker">On-Device Local LLM</span>
+              <strong class="xray-soak-val tabular-num">$0.00 / gemma4-e4b</strong>
+              <p class="xray-soak-note">Offline LiteRT synthesis runs macro Watchtower verdicts and telemetry summaries with zero cloud tokens burned.</p>
+            </div>
+            <div class="xray-soak-item">
+              <span class="xray-soak-kicker">Multi-Language Code Index</span>
+              <strong class="xray-soak-val tabular-num">27 ms warm query</strong>
+              <p class="xray-soak-note">Incremental SQLite+FTS5 agyis code index keeps symbol lookup, slicing, and diff-aware impact analysis fast on multi-crate Rust workspaces.</p>
+            </div>
           </div>
         </div>
       </div>
@@ -506,6 +552,7 @@
               <button type="button" class="xray-preset-btn" data-ring-scenario="crosstalk">Context at 92% (succession)</button>
               <button type="button" class="xray-preset-btn" data-ring-scenario="fleet_visible">Interactive GPU build on Device B</button>
               <button type="button" class="xray-preset-btn" data-ring-scenario="fleet_fanout">3-node headless test barrier</button>
+              <button type="button" class="xray-preset-btn" data-ring-scenario="fleet_of_swarms">Fleet-of-Swarms &amp; Peer Relay</button>
               <button type="button" class="xray-preset-btn" data-ring-scenario="cloud_4b">Overnight cloud PR burst (4B)</button>
               <button type="button" class="xray-preset-btn" data-ring-scenario="dirtyroom_block">Cloud burst on .dirtyroom/ repo</button>
             </div>
