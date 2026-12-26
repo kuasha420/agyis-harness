@@ -627,8 +627,8 @@
     window.addEventListener("beforeunload", unmountWatchtowerFleet);
   }
 
-  function syncRefresh() { activeTab = resolveInitialTab(); applyTabVisibility(activeTab); refreshAll(true); }
-  if (el.refresh) el.refresh.addEventListener("click", syncRefresh);
+  function manualRefresh() { refreshAll(true); }
+  if (el.refresh) el.refresh.addEventListener("click", manualRefresh);
   if (el.reSearch) {
     el.reSearch.addEventListener("input", function () { triggerReSearch(false); });
     el.reSearch.addEventListener("search", function () { triggerReSearch(true); });
@@ -638,9 +638,11 @@
   if (el.auto) {
     el.auto.addEventListener("change", function () {
       if (autoTimer) { clearInterval(autoTimer); autoTimer = null; }
-      if (el.auto.checked) autoTimer = setInterval(syncRefresh, AUTO_REFRESH_MS);
+      if (el.auto.checked) autoTimer = setInterval(manualRefresh, AUTO_REFRESH_MS);
     });
   }
 
-  syncRefresh();
+  activeTab = resolveInitialTab();
+  applyTabVisibility(activeTab);
+  refreshAll(true);
 })();

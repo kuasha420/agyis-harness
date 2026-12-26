@@ -509,6 +509,16 @@ class TestWatchtowerFleetCloudTab(unittest.TestCase):
             self.assertTrue(fc_b["quota"]["downgraded"])
             self.assertEqual(fc_b["ring4a"]["sessions"], [])
             self.assertFalse(fc_b["ring4a"]["available"])
+
+            # Hermetic isolation: explicit home_dir=None must never leak host board.db or sub-swarms
+            with _EnvSandbox({"AGYIS_FLEET_BOARD_DB": None}):
+                iso_bs = load_fleet_board_summary(home_dir=None, home_dir_is_explicit=True)
+                iso_ss = load_local_subswarms_summary(home_dir=None, home_dir_is_explicit=True)
+            self.assertFalse(iso_bs["available"])
+            self.assertEqual(iso_bs["active_fleets"], 0)
+            self.assertEqual(iso_bs["total_fleets"], 0)
+            self.assertFalse(iso_ss["available"])
+            self.assertEqual(iso_ss["active_subswarms"], 0)
             tp_b = fc_b["cache_ttl"]["third_party_ttl"]
             self.assertIsNotNone(tp_b)
             self.assertTrue(tp_b["is_cold"])
@@ -969,13 +979,15 @@ function mkNode(tag, id) {
     addEventListener(e, fn){ (listeners[(id || tag) + ":" + e] ||= []).push(fn); }
   };
 }
+const fleetTab = mkNode("button", "tab-fleet");
+fleetTab.setAttribute("data-tab", "fleet");
 const fcTab = mkNode("button", "tab-fc");
 fcTab.setAttribute("data-tab", "fleet_cloud");
-global.window = { location: { port: "40624", search: "?tab=fleet_cloud" }, addEventListener(){} };
+global.window = { location: { port: "40624", search: "" }, addEventListener(){} };
 global.document = {
   getElementById(id){ return (elements[id] ||= mkNode("div", id)); },
   createElement(tag){ return mkNode(tag); },
-  querySelectorAll(sel){ return sel === ".wt-tab" ? [fcTab] : []; }
+  querySelectorAll(sel){ return sel === ".wt-tab" ? [fleetTab, fcTab] : []; }
 };
 global.fetch = async (url) => ({
   ok: true, status: 200,
@@ -983,14 +995,27 @@ global.fetch = async (url) => ({
 });
 """ + wt_js + r"""
 function collect(n) { return (n.textContent || "") + " " + (n.children || []).map(collect).join(" "); }
+// Switch from default Pulse & DAG to Fleet & Cloud via tab click, then verify #wt-refresh preserves activeTab
+(listeners["tab-fc:click"] || []).forEach((fn) => fn({}));
 setTimeout(() => {
   const txt = collect(elements["panel-fleet-cloud"]);
   for (const tok of ["CONFIGURED", "Quota 18.0%", "3P CACHE 03:45", "FORK COLD:", "RTX-GPU", "flt_cloud_77", "PR #42", "PASS"]) {
     if (!txt.includes(tok)) { console.error("Missing wt_v2 token:", tok, txt); process.exit(1); }
   }
-  console.log("WT_V2_FLEET_CLOUD_DOM_OK");
-  process.exit(0);
-}, 30);
+  (listeners["wt-refresh:click"] || []).forEach((fn) => fn({}));
+  setTimeout(() => {
+    if (elements["panel-fleet-cloud"].classList.contains("hidden") || !elements["panel-fleet"].classList.contains("hidden")) {
+      console.error("Clicking #wt-refresh kicked user off Fleet & Cloud tab!");
+      process.exit(1);
+    }
+    if (!fcTab.classList.contains("active") || fcTab.getAttribute("aria-selected") !== "true" || fleetTab.classList.contains("active")) {
+      console.error("Active tab highlight reset after #wt-refresh click!");
+      process.exit(1);
+    }
+    console.log("WT_V2_FLEET_CLOUD_DOM_OK");
+    process.exit(0);
+  }, 20);
+}, 25);
 """
         )
         wt_proc = subprocess.run([node_bin], input=wt_driver, capture_output=True, text=True, timeout=5.0)

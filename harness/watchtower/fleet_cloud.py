@@ -131,6 +131,9 @@ def load_fleet_board_summary(
         "available": False, "active_fleets": 0, "total_fleets": 0,
         "working_members": 0, "total_members": 0, "latest_fleet_id": "", "latest_fleet_title": "",
     }
+    if (board_db_path is None or not str(board_db_path).strip()) and not (os.environ.get("AGYIS_FLEET_BOARD_DB") or "").strip():
+        if home_dir_is_explicit and home_dir is None:
+            return empty
     db_path = resolve_watchtower_board_db_path(
         explicit_path=board_db_path, home_dir=home_dir, home_dir_is_explicit=home_dir_is_explicit,
     )

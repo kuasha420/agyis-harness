@@ -2158,7 +2158,7 @@
     var wtMode = isGlobalSurface() || state.activeTab !== "trajectory";
     if (el.hudTitle) el.hudTitle.textContent = wtMode ? "Watchtower" : "Regent Cockpit";
     if (el.hudHeader && el.hudHeader.classList) {
-      el.hudHeader.classList.toggle("is-wt-mode", wtMode && state.activeTab !== "mcp");
+      el.hudHeader.classList.toggle("is-wt-mode", state.activeTab !== "trajectory" && state.activeTab !== "mcp");
     }
   }
 

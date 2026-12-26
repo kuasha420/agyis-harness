@@ -636,6 +636,14 @@ global.document = {
     if (elements["hud-title"].textContent !== "Watchtower") {
       throw new Error("Expected surface-aware Watchtower title on fleet_cloud tab, got " + elements["hud-title"].textContent);
     }
+    if (!elements["hud-header"].classList.contains("is-wt-mode")) {
+      throw new Error("Expected is-wt-mode on fleet_cloud tab");
+    }
+    // Switching back to Trajectory via Alt+1 on global surface must keep #convo-select visible (is-wt-mode=false)
+    keyListeners[0]({ key: "1", altKey: true, ctrlKey: false, metaKey: false, target: null, preventDefault() {} });
+    if (elements["hud-header"].classList.contains("is-wt-mode")) {
+      throw new Error("Expected is-wt-mode cleared on Trajectory tab even on global surface");
+    }
   }
   if (!elements["quota-pill"].textContent.includes("gemini-4-carbon") || !elements["quota-pill"].textContent.includes("3x")) {
     throw new Error("Bad quota-pill: " + elements["quota-pill"].textContent);
