@@ -150,6 +150,7 @@ def discover_active_broker(
     *,
     verify_health: bool = True,
     timeout: float = 0.5,
+    include_operator_token: bool = False,
 ) -> Optional[Dict[str, Any]]:
     """Discover a live local sidecar or ephemeral Fleet Board broker from broker.json."""
     path = resolve_broker_file_path(broker_file)
@@ -180,7 +181,7 @@ def discover_active_broker(
         finally:
             if conn is not None:
                 conn.close()
-    return {
+    info: Dict[str, Any] = {
         "pid": pid,
         "host": LOOPBACK_HOST,
         "port": port,
@@ -189,36 +190,44 @@ def discover_active_broker(
         "url": f"http://{LOOPBACK_HOST}:{port}",
         "broker_file": str(path),
     }
+    if include_operator_token:
+        info["operator_token"] = str(data.get("operator_token") or "").strip()
+    return info
 
 
-def _parse_loopback_board_url(board_url: str) -> Tuple[str, int, str]:
-    """Validate strict credential-free `http://` loopback board URL and normalize `/api/board` base path."""
-    raw = str(board_url or "").strip()
+def _parse_loopback_url(raw_url: str, *, default_base_path: str = "/api/board") -> Tuple[str, int, str]:
+    """Validate strict credential-free `http://` loopback URL and normalize base path."""
+    raw = str(raw_url or "").strip()
     if not raw or any(ch.isspace() or ord(ch) < 32 for ch in raw):
-        raise ValueError(f"Invalid loopback board URL: {board_url!r}")
+        raise ValueError(f"Invalid loopback board URL: {raw_url!r}")
     try:
         parsed = urlparse(raw)
         port = parsed.port
     except ValueError as exc:
-        raise ValueError(f"Invalid loopback board URL: {board_url!r}") from exc
+        raise ValueError(f"Invalid loopback board URL: {raw_url!r}") from exc
     host = (parsed.hostname or "").strip().lower()
     if parsed.scheme != "http" or parsed.username is not None or parsed.password is not None:
-        raise ValueError(f"Board URL must be credential-free http:// loopback URL, got {board_url!r}")
+        raise ValueError(f"Board URL must be credential-free http:// loopback URL, got {raw_url!r}")
     if host not in ALLOWED_LOOPBACK_HOSTS:
         raise ValueError(f"Board URL host must be loopback (127.0.0.1/localhost/::1), got {host!r}")
     if parsed.query or parsed.fragment or parsed.params:
-        raise ValueError(f"Board URL must not include query/fragment parameters: {board_url!r}")
+        raise ValueError(f"Board URL must not include query/fragment parameters: {raw_url!r}")
     eff_port = 80 if port is None else int(port)
     if not (1 <= eff_port <= 65535):
         raise ValueError(f"Board URL port out of range: {eff_port}")
     raw_path = (parsed.path or "").rstrip("/")
     if not raw_path or raw_path == "/api":
-        base_path = "/api/board"
-    elif raw_path.endswith("/api/board"):
+        base_path = default_base_path
+    elif raw_path.endswith(default_base_path):
         base_path = raw_path
     else:
         base_path = raw_path
     return host, eff_port, base_path
+
+
+def _parse_loopback_board_url(board_url: str) -> Tuple[str, int, str]:
+    """Validate strict credential-free `http://` loopback board URL and normalize `/api/board` base path."""
+    return _parse_loopback_url(board_url, default_base_path="/api/board")
 
 
 def resolve_remote_board_env(env: Optional[Mapping[str, str]] = None) -> Optional[Dict[str, str]]:
@@ -240,17 +249,19 @@ def resolve_remote_board_env(env: Optional[Mapping[str, str]] = None) -> Optiona
     }
 
 
-def _request_board_json(
-    board_url: str,
+def _request_loopback_json(
+    base_url: str,
     token: str,
     method: str,
     endpoint: str,
     *,
+    base_default: str = "/api/board",
     query: Optional[Mapping[str, str]] = None,
     payload: Optional[Dict[str, Any]] = None,
     timeout: float = 5.0,
+    error_prefix: str = "Board HTTP request failed",
 ) -> Dict[str, Any]:
-    host, port, base_path = _parse_loopback_board_url(board_url)
+    host, port, base_path = _parse_loopback_url(base_url, default_base_path=base_default)
     tok = str(token or "").strip()
     if not tok:
         raise ValueError("Bearer token must not be empty.")
@@ -287,10 +298,27 @@ def _request_board_json(
         parsed.setdefault("ok", True)
         return parsed
     except (OSError, http.client.HTTPException) as exc:
-        return {"ok": False, "error": f"Board HTTP request failed: {exc}"}
+        return {"ok": False, "error": f"{error_prefix}: {exc}"}
     finally:
         if conn is not None:
             conn.close()
+
+
+def _request_board_json(
+    board_url: str,
+    token: str,
+    method: str,
+    endpoint: str,
+    *,
+    query: Optional[Mapping[str, str]] = None,
+    payload: Optional[Dict[str, Any]] = None,
+    timeout: float = 5.0,
+) -> Dict[str, Any]:
+    return _request_loopback_json(
+        board_url, token, method, endpoint,
+        base_default="/api/board", query=query, payload=payload, timeout=timeout,
+        error_prefix="Board HTTP request failed",
+    )
 
 
 def remote_board_post(
@@ -395,6 +423,71 @@ def notify_broker_wake(
     return _request_board_json(broker_url, token, "POST", "wake", payload=body, timeout=timeout)
 
 
+def remote_crosstalk_threads(
+    broker_url: str,
+    operator_token: str,
+    *,
+    query: str = "",
+    limit: int = 25,
+    surface: str = "all",
+    include_archived: bool = False,
+    timeout: float = 10.0,
+) -> Dict[str, Any]:
+    """GET live Antigravity conversation threads via sidecar `GET /api/crosstalk/threads`."""
+    q: Dict[str, str] = {"limit": str(max(1, min(100, int(limit))))}
+    if query and str(query).strip():
+        q["query"] = str(query).strip()
+    if surface and str(surface).strip():
+        q["surface"] = str(surface).strip().lower()
+    if include_archived:
+        q["include_archived"] = "1"
+    return _request_loopback_json(
+        broker_url, operator_token, "GET", "threads",
+        base_default="/api/crosstalk", query=q, timeout=timeout,
+        error_prefix="Crosstalk HTTP request failed",
+    )
+
+
+def remote_crosstalk_send(
+    broker_url: str,
+    operator_token: str,
+    *,
+    target_cid: str,
+    message: str,
+    title: str = "",
+    caller_cid: str = "",
+    intent: str = "fleet_send",
+    hop: int = 1,
+    max_hops: int = 2,
+    from_project: str = "",
+    artifacts: Optional[Sequence[str]] = None,
+    dry_run: bool = False,
+    timeout: float = 15.0,
+) -> Dict[str, Any]:
+    """POST a sanitized steering message via sidecar `POST /api/crosstalk/send`."""
+    body: Dict[str, Any] = {
+        "target_cid": str(target_cid or "").strip(),
+        "message": str(message),
+        "intent": str(intent or "fleet_send").strip() or "fleet_send",
+        "hop": int(hop),
+        "max_hops": int(max_hops),
+        "dry_run": bool(dry_run),
+    }
+    if title and str(title).strip():
+        body["title"] = str(title).strip()
+    if caller_cid and str(caller_cid).strip():
+        body["caller_cid"] = str(caller_cid).strip()
+    if from_project and str(from_project).strip():
+        body["from_project"] = str(from_project).strip()
+    if artifacts is not None:
+        body["artifacts"] = [str(a).strip() for a in artifacts if str(a).strip()]
+    return _request_loopback_json(
+        broker_url, operator_token, "POST", "send",
+        base_default="/api/crosstalk", payload=body, timeout=timeout,
+        error_prefix="Crosstalk HTTP request failed",
+    )
+
+
 __all__ = [
     "ALLOWED_LOOPBACK_HOSTS",
     "LOOPBACK_HOST",
@@ -407,6 +500,8 @@ __all__ = [
     "remote_board_activity",
     "remote_board_post",
     "remote_board_read",
+    "remote_crosstalk_send",
+    "remote_crosstalk_threads",
     "resolve_broker_file_path",
     "resolve_fleet_data_dir",
     "resolve_nodes_snapshot_path",
