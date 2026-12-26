@@ -35,6 +35,7 @@ from typing import Any, Callable, Dict, IO, Iterable, List, Mapping, Optional, S
 
 from harness.fleet.board_client import discover_active_broker, read_token_map, register_fleet_token, resolve_token_file_path
 from harness.fleet.board_db import FleetBoardDB
+from harness.fleet.board_mentions import resolve_wake_targets
 from harness.fleet.board_server import FleetBoardServer, start_ephemeral_broker
 from harness.fleet.board_wakeups import (
     ClockFn, DEFAULT_WAKEUP_WINDOW_SECONDS, LsSenderFn, MAX_FLEET_TOKENS, MAX_PENDING_WAKE_EVENTS, WakeupCoalescer,
@@ -751,10 +752,12 @@ def supervise_stream_worker(spec: Mapping[str, Any]) -> int:
             if (mem and mem.get("state") == "killed") or (fl and fl.get("status") == "done"):
                 driver.stop_worker(fid, w_name)
                 break
-            for msg in db.read_messages(fid, since=last_seq, limit=20):
-                last_seq = max(last_seq, int(msg.get("seq") or 0))
-                if w_name in (msg.get("wake_targets") or ()) and handle.is_alive():
-                    send_turn_to_worker(handle, f"[FLEET-BOARD #{msg['seq']} {msg['agent']} #{msg['channel']}] {msg['text']}", board_db=db)
+            if new_msgs := db.read_messages(fid, since=last_seq, limit=20):
+                members, channels = db.list_members(fid), db.list_channels(fid, include_archived=True)
+                for msg in new_msgs:
+                    last_seq = max(last_seq, int(msg.get("seq") or 0))
+                    if w_name in resolve_wake_targets(msg, members, channels) and handle.is_alive():
+                        send_turn_to_worker(handle, f"[FLEET-BOARD #{msg['seq']} {msg['agent']} #{msg['channel']}] {msg['text']}", board_db=db)
             stop_ev.wait(0.05)
         for t in (handle._stdout_thread, handle._stderr_thread):
             if t is not None and t.is_alive():

@@ -494,6 +494,12 @@ def _spawn_detached_stream_supervisor(spec: Dict[str, Any]) -> Dict[str, Any]:
         sup.stdout.close()
     if not raw:
         rc = sup.poll()
+        if rc is None:
+            try:
+                sup.terminate()
+                sup.wait(timeout=2.0)
+            except Exception:  # noqa: BLE001
+                pass
         return {"ok": False, "transport": "headless_stream", "error": f"Detached worker supervisor failed before readiness (rc={rc})"}
     try:
         parsed = json.loads(raw)

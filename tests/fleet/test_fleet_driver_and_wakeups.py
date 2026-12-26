@@ -518,8 +518,14 @@ class TestStreamSSHCommandAndTokenSecurity(unittest.TestCase):
             fake_agy = fake_bin / "agy"
             fake_agy.write_text(
                 "#!/bin/sh\n"
-                "IFS= read -r _line\n"
-                'printf \'%s\\n\' \'{"event":"result","result":{"conversation_id":"cid-cli-sup","status":"success","response":"CLI detached OK","usage":{"total_tokens":777}}}\'\n',
+                "IFS= read -r _turn1 || exit 1\n"
+                'printf \'%s\\n\' \'{"event":"result","result":{"conversation_id":"cid-cli-sup","status":"success","response":"turn 1 ok","usage":{"total_tokens":500}}}\'\n'
+                "IFS= read -r _turn2 || exit 1\n"
+                "case \"$_turn2\" in\n"
+                "  *follow-up-turn-2*)\n"
+                '    printf \'%s\\n\' \'{"event":"result","result":{"conversation_id":"cid-cli-sup","status":"success","response":"turn 2 ok","usage":{"total_tokens":777}}}\'\n'
+                "    ;;\n"
+                "esac\n",
                 encoding="utf-8",
             )
             fake_agy.chmod(fake_agy.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
@@ -547,7 +553,18 @@ class TestStreamSSHCommandAndTokenSecurity(unittest.TestCase):
             sup_pid = int(det_data["launch"].get("supervisor_pid") or 0)
             self.assertGreater(sup_pid, 0)
 
+            # Wait for turn 1 result, then post @w-detached follow-up turn 2 to prove live mention forwarding!
             deadline = time.monotonic() + 3.0
+            mem_t1: Dict[str, Any] = {}
+            while time.monotonic() < deadline:
+                mem_t1 = db.get_member("flt_sup", "w-detached") or {}
+                if mem_t1.get("state") == "waiting" and mem_t1.get("tokens_used") == 500:
+                    break
+                time.sleep(0.02)
+            self.assertEqual(mem_t1.get("tokens_used"), 500)
+            self.assertEqual(mem_t1.get("activity"), "turn 1 ok")
+            db.post_message("flt_sup", "coordinator", "@w-detached follow-up-turn-2")
+
             mem_det: Dict[str, Any] = {}
             sup_gone = False
             while time.monotonic() < deadline:
@@ -564,6 +581,7 @@ class TestStreamSSHCommandAndTokenSecurity(unittest.TestCase):
             self.assertEqual(mem_det.get("state"), "waiting")
             self.assertEqual(mem_det.get("steps"), 1)
             self.assertEqual(mem_det.get("tokens_used"), 777)
+            self.assertEqual(mem_det.get("activity"), "turn 2 ok")
             self.assertEqual(mem_det.get("conversation_id"), "cid-cli-sup")
             self.assertFalse(sup_broker.exists())
 
