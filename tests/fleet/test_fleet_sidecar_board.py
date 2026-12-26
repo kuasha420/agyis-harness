@@ -29,6 +29,8 @@ from harness.fleet.board_server import (
     start_ephemeral_broker,
     unregister_fleet_token,
 )
+from harness.fleet.board_wakeups import WakeupCoalescer
+from harness.fleet.status import write_fleet_nodes_snapshot
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 SIDECAR_DIR = REPO_ROOT / "sidecars" / "fleet_board"
@@ -67,6 +69,10 @@ class TestFleetSidecarBoard(unittest.TestCase):
     """End-to-end loopback tests for FleetBoardServer, security invariants, and sidecar manifest."""
 
     def setUp(self) -> None:
+        self._saved_ls_env = {
+            k: os.environ.pop(k, None)
+            for k in ("ANTIGRAVITY_AGENTAPI_EXE", "ANTIGRAVITY_LS_ADDRESS", "ANTIGRAVITY_CSRF_TOKEN")
+        }
         self._tmp = tempfile.TemporaryDirectory()
         self.base = Path(self._tmp.name)
         self.db_path = self.base / "board.db"
@@ -80,6 +86,9 @@ class TestFleetSidecarBoard(unittest.TestCase):
 
     def tearDown(self) -> None:
         self._tmp.cleanup()
+        for k, v in self._saved_ls_env.items():
+            if v is not None:
+                os.environ[k] = v
 
     def _start_server(self, **overrides) -> FleetBoardServer:
         cfg = {
@@ -147,6 +156,7 @@ class TestFleetSidecarBoard(unittest.TestCase):
             st, hdrs, body = _http_request(srv.port, "GET", "/")
             self.assertEqual(st, 200)
             self.assertIn("text/html", hdrs.get("content-type", ""))
+            self.assertEqual(HTML_CSP, "frame-src 'none'; child-src 'none'")
             self.assertEqual(hdrs.get("content-security-policy"), HTML_CSP)
             self.assertEqual(hdrs.get("x-content-type-options"), "nosniff")
             self.assertIn(b"Fleet Board", body)
@@ -214,6 +224,8 @@ class TestFleetSidecarBoard(unittest.TestCase):
             self.db.upsert_member(fleet["fleet_id"], "coordinator", node_alias="anchor", role="coordinator", transport="local", local=True, state="working")
             self.db.upsert_member(fleet["fleet_id"], "worker-1", node_alias="laptop-gpu", role="worker", transport="headless_stream", state="working", branch_name="fleet/flt_srv_1/worker-1")
             self.db.record_harvest(fleet["fleet_id"], "worker-1", branch_name="fleet/flt_srv_1/worker-1", status="landed", gate2_verdict="PASS")
+            self.db.record_harvest(fleet["fleet_id"], "worker-2", branch_name="refs/remotes/fleet/flt_srv_1/worker-2", status="landed", gate2_verdict="PASS")
+            self.db.record_harvest(fleet["fleet_id"], "worker-3", branch_name="feature/plain-branch", status="landed", gate2_verdict="PASS")
             m1 = self.db.post_message(fleet["fleet_id"], "coordinator", "@worker-1 start")
             m2 = self.db.post_message(fleet["fleet_id"], "worker-1", f"@coordinator progress\nScreenshot: {shot_file} | Live board")
 
@@ -226,6 +238,10 @@ class TestFleetSidecarBoard(unittest.TestCase):
             self.assertEqual(len(full["messages"]), 2)
             self.assertEqual(full["quota"]["remaining_pct"], 82.5)
             self.assertEqual(full["nodes"][0]["gpu"], "RTX 3050 Mobile")
+            harvest_cmds = {h["worker_name"]: h.get("merge_command") for h in full["harvests"]}
+            self.assertEqual(harvest_cmds["worker-1"], "git merge --no-ff -S refs/remotes/fleet/flt_srv_1/worker-1")
+            self.assertEqual(harvest_cmds["worker-2"], "git merge --no-ff -S refs/remotes/fleet/flt_srv_1/worker-2")
+            self.assertEqual(harvest_cmds["worker-3"], "git merge --no-ff -S feature/plain-branch")
             w1 = next(m for m in full["members"] if m["name"] == "worker-1")
             self.assertEqual(w1["hw"]["gpu"], "RTX 3050 Mobile")
             self.assertTrue(w1["hw"]["reachable"])
@@ -320,7 +336,7 @@ class TestFleetSidecarBoard(unittest.TestCase):
                 )
                 self.assertEqual(st_o, 403, f"Expected 403 for Origin={bad_origin}")
 
-            # Bearer-authenticated /api/board/read & status view
+            # Bearer-authenticated /api/board/read & ?status=1 status table view
             st_r, _, raw_r = _http_request(
                 srv.port, "GET", "/api/board/read?fleet_id=flt_auth_1&since=0",
                 headers={"Authorization": f"Bearer {tok_a}"},
@@ -328,6 +344,17 @@ class TestFleetSidecarBoard(unittest.TestCase):
             self.assertEqual(st_r, 200)
             read_data = json.loads(raw_r.decode("utf-8"))
             self.assertEqual(len(read_data["messages"]), 2)
+
+            st_rs, _, raw_rs = _http_request(
+                srv.port, "GET", "/api/board/read?fleet_id=flt_auth_1&status=1",
+                headers={"Authorization": f"Bearer {tok_a}"},
+            )
+            self.assertEqual(st_rs, 200)
+            status_data = json.loads(raw_rs.decode("utf-8"))
+            self.assertTrue(status_data["ok"])
+            self.assertEqual(status_data["fleet_id"], "flt_auth_1")
+            self.assertEqual(len(status_data["members"]), 2)
+            self.assertIn("| `worker-a` |", status_data["markdown"])
 
             st_r401, _, _ = _http_request(srv.port, "GET", "/api/board/read?fleet_id=flt_auth_1")
             self.assertEqual(st_r401, 401)
@@ -602,6 +629,121 @@ class TestFleetSidecarBoard(unittest.TestCase):
 
         self.broker_file.write_text(json.dumps({"pid": os.getpid(), "host": "0.0.0.0", "port": 44444, "mode": "sidecar"}), encoding="utf-8")
         self.assertIsNone(discover_active_broker(self.broker_file, verify_health=False))
+
+    def test_sidecar_auto_wakeup_on_post_and_wake_endpoint(self) -> None:
+        fleet = self.db.create_fleet("Wakeup Fleet", fleet_id="flt_wake_1", coordinator_cid="cid-coord-wake")
+        self.db.upsert_member("flt_wake_1", "coordinator", role="coordinator", local=True, state="waiting")
+        self.db.upsert_member("flt_wake_1", "worker-1", node_alias="laptop", role="worker", state="working")
+
+        delivered: list[tuple[str, str, dict]] = []
+
+        def _fake_ls(cid: str, text: str, ctx: dict) -> dict:
+            delivered.append((cid, text, ctx))
+            return {"success": True, "transport_used": "agentapi"}
+
+        coalescer = WakeupCoalescer(ls_sender=_fake_ls, board_db=self.db)
+        with self._start_server(wakeup_coalescer=coalescer) as srv:
+            tok = register_fleet_token(fleet["fleet_id"], "wake_bearer_secret", token_file=self.token_file)
+
+            # Coordinator brief should NOT wake coordinator
+            st_b, _, _ = _http_request(
+                srv.port, "POST", "/api/board/post",
+                headers={"X-Sidecar-Token": self.ui_token},
+                json_body={"fleet_id": "flt_wake_1", "agent": "coordinator", "kind": "brief", "text": "@worker-1 ship it and reply `@coordinator [done]`"},
+            )
+            self.assertEqual(st_b, 201)
+            self.assertEqual(delivered, [])
+
+            # Remote worker post mentioning @coordinator [done] auto-triggers Desktop LS wake
+            st_p, _, raw_p = _http_request(
+                srv.port, "POST", "/api/board/post",
+                headers={"Authorization": f"Bearer {tok}"},
+                json_body={"fleet_id": "flt_wake_1", "agent": "worker-1", "text": "@coordinator [done] tests passing"},
+            )
+            self.assertEqual(st_p, 201)
+            p_data = json.loads(raw_p.decode("utf-8"))
+            self.assertEqual(len(delivered), 1)
+            self.assertEqual(delivered[0][0], "cid-coord-wake")
+            self.assertIn(f"[FLEET-WAKE fleet=flt_wake_1 seqs={p_data['seq']}]", delivered[0][1])
+
+            # POST /api/board/wake from local MCP fleet_post triggers Desktop LS wake for new DB message
+            mcp_msg = self.db.post_message("flt_wake_1", "worker-1", "@coordinator [stall] waiting on schema")
+            st_w, _, raw_w = _http_request(
+                srv.port, "POST", "/api/board/wake",
+                headers={"Authorization": f"Bearer {tok}"},
+                json_body={"fleet_id": "flt_wake_1", "message": mcp_msg},
+            )
+            self.assertEqual(st_w, 200)
+            w_data = json.loads(raw_w.decode("utf-8"))
+            self.assertTrue(w_data["ok"])
+            self.assertTrue(w_data["woken"])
+            self.assertEqual(w_data["wakeup"]["mode"], "desktop_ls")
+            self.assertEqual(len(delivered), 2)
+            self.assertIn(f"seqs={mcp_msg['seq']}", delivered[1][1])
+
+            # Duplicate /api/board/wake for same seq is idempotently deduplicated
+            st_w2, _, raw_w2 = _http_request(
+                srv.port, "POST", "/api/board/wake",
+                headers={"Authorization": f"Bearer {tok}"},
+                json_body={"fleet_id": "flt_wake_1", "message": mcp_msg},
+            )
+            self.assertEqual(st_w2, 200)
+            self.assertFalse(json.loads(raw_w2.decode("utf-8"))["woken"])
+            self.assertEqual(len(delivered), 2)
+
+            # Unauthorized /api/board/wake rejected with 401
+            st_401, _, _ = _http_request(
+                srv.port, "POST", "/api/board/wake",
+                json_body={"fleet_id": "flt_wake_1", "message": mcp_msg},
+            )
+            self.assertEqual(st_401, 401)
+
+    def test_unified_fleet_nodes_under_divergent_plugin_data(self) -> None:
+        data_dir = self.base / "shared_data"
+        plugin_data = self.base / "plugin_data_sidecar"
+        data_dir.mkdir(parents=True, exist_ok=True)
+        plugin_data.mkdir(parents=True, exist_ok=True)
+
+        env_keys = ("AGYIS_DATA_DIR", "AGYIS_HARNESS_STATE_DIR", "AGYIS_FLEET_NODES_FILE", "PLUGIN_DATA")
+        saved = {k: os.environ.get(k) for k in env_keys}
+        try:
+            # 1) CLI process (no PLUGIN_DATA) writes fleet_nodes.json to canonical data_dir/fleet/
+            os.environ["AGYIS_DATA_DIR"] = str(data_dir)
+            os.environ.pop("AGYIS_HARNESS_STATE_DIR", None)
+            os.environ.pop("AGYIS_FLEET_NODES_FILE", None)
+            os.environ.pop("PLUGIN_DATA", None)
+            written = write_fleet_nodes_snapshot(
+                {
+                    "nodes": [{"alias": "shared-gpu", "reachable": True, "gpu": "RTX 4090", "cpu_cores": 24}],
+                    "quota": {"available": True, "decision": "allow", "remaining_pct": 91.0},
+                }
+            )
+            self.assertEqual(written, (data_dir / "fleet" / "fleet_nodes.json").resolve())
+
+            # 2) Sidecar process runs with divergent PLUGIN_DATA and NO explicit nodes_file
+            os.environ["PLUGIN_DATA"] = str(plugin_data)
+            with FleetBoardServer(
+                port=0,
+                mode="sidecar",
+                board_db=self.db,
+                brain_root=self.brain_root,
+                broker_file=self.broker_file,
+                token_file=self.token_file,
+                ui_token=self.ui_token,
+                fleet_token="",
+            ) as srv:
+                st, _, raw = _http_request(srv.port, "GET", "/api/fleet", headers={"X-Sidecar-Token": self.ui_token})
+                self.assertEqual(st, 200)
+                snap = json.loads(raw.decode("utf-8"))
+                self.assertEqual(len(snap["nodes"]), 1)
+                self.assertEqual(snap["nodes"][0]["alias"], "shared-gpu")
+                self.assertEqual(snap["quota"]["remaining_pct"], 91.0)
+        finally:
+            for k, v in saved.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
 
 
 if __name__ == "__main__":

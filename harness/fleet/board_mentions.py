@@ -27,6 +27,9 @@ _CHANNEL_MENTION_RE = re.compile(r"(?<![A-Za-z0-9_.-])@#([A-Za-z0-9][A-Za-z0-9_-
 _DONE_TAG_RE = re.compile(r"\[done\]", re.IGNORECASE)
 _STALL_TAG_RE = re.compile(r"\[stall\]", re.IGNORECASE)
 _SEQ_REF_RE = re.compile(r"(?<![A-Za-z0-9_@#])#(\d+)\b")
+_FENCED_CODE_RE = re.compile(r"(`{3,})[\s\S]*?\1")
+_DOUBLE_INLINE_CODE_RE = re.compile(r"``[^\n]*?``")
+_INLINE_CODE_RE = re.compile(r"`[^`\n]*`")
 _NUMBERED_MEMBER_RE = re.compile(r"^(.+)-(\d+)$")
 _ALL_CHANNEL_ROLES = frozenset({"coordinator", "monitor", "narrator"})
 _ROLE_WORKER_RE = re.compile(r"^(?:narrator|monitor|fleet-monitor)(?:-\d+)?$", re.IGNORECASE)
@@ -49,12 +52,21 @@ def _normalize_caption(raw: Optional[str]) -> str:
     return clipped[:MAX_CAPTION_CHARS].rstrip()
 
 
+def _strip_code_spans(text: str) -> str:
+    """Strip fenced code blocks (```...```) and inline code spans (`...`) from text."""
+    if not text or "`" not in text:
+        return text or ""
+    cleaned = _FENCED_CODE_RE.sub("\n", text)
+    cleaned = _DOUBLE_INLINE_CODE_RE.sub(" ", cleaned)
+    return _INLINE_CODE_RE.sub(" ", cleaned)
+
+
 def extract_mentions(text: str) -> Tuple[List[str], bool]:
     """Extract unique lowercased @name / @prefix tokens (excluding @all) and @all broadcast flag."""
     mentions: List[str] = []
     seen: Set[str] = set()
     broadcast = False
-    for match in _MENTION_RE.finditer(text or ""):
+    for match in _MENTION_RE.finditer(_strip_code_spans(text or "")):
         token = match.group(1).lower()
         if token == "all":
             broadcast = True
@@ -69,7 +81,7 @@ def extract_channel_mentions(text: str) -> List[str]:
     """Extract unique lowercased @#channel references in order of appearance."""
     channels: List[str] = []
     seen: Set[str] = set()
-    for match in _CHANNEL_MENTION_RE.finditer(text or ""):
+    for match in _CHANNEL_MENTION_RE.finditer(_strip_code_spans(text or "")):
         ch = match.group(1).lower()
         if ch not in seen:
             seen.add(ch)
@@ -94,7 +106,7 @@ def extract_seq_refs(text: str) -> List[int]:
     """Extract unique #seq integer references from post text."""
     refs: List[int] = []
     seen: Set[int] = set()
-    for match in _SEQ_REF_RE.finditer(text or ""):
+    for match in _SEQ_REF_RE.finditer(_strip_code_spans(text or "")):
         num = int(match.group(1))
         if num > 0 and num not in seen:
             seen.add(num)
@@ -102,13 +114,15 @@ def extract_seq_refs(text: str) -> List[int]:
     return refs
 
 
-def parse_post(text: str) -> Dict[str, Any]:
+def parse_post(text: str, *, kind: Optional[str] = None) -> Dict[str, Any]:
     """Parse a Fleet Board post into mentions, channel mentions, tags, screenshots, and seq refs."""
     body = str(text or "")
-    mentions, broadcast = extract_mentions(body)
-    channel_mentions = extract_channel_mentions(body)
-    is_done = bool(_DONE_TAG_RE.search(body))
-    is_stall = bool(_STALL_TAG_RE.search(body))
+    stripped = _strip_code_spans(body)
+    mentions, broadcast = extract_mentions(stripped)
+    channel_mentions = extract_channel_mentions(stripped)
+    is_brief = (kind or "").strip().lower() == "brief"
+    is_done = False if is_brief else bool(_DONE_TAG_RE.search(stripped))
+    is_stall = False if is_brief else bool(_STALL_TAG_RE.search(stripped))
     tags: List[str] = []
     if is_done:
         tags.append("done")
@@ -122,7 +136,7 @@ def parse_post(text: str) -> Dict[str, Any]:
         "is_done": is_done,
         "is_stall": is_stall,
         "screenshots": extract_screenshots(body),
-        "seq_refs": extract_seq_refs(body),
+        "seq_refs": extract_seq_refs(stripped),
     }
 
 
@@ -218,7 +232,8 @@ def resolve_wake_targets(
     elif isinstance(post, Mapping):
         sender = str(post.get("agent") or post.get("sender") or "").strip().lower()
         if "text" in post and isinstance(post.get("text"), str):
-            parsed = parse_post(post["text"])
+            raw_kind = post.get("kind")
+            parsed = parse_post(post["text"], kind=str(raw_kind) if raw_kind is not None else None)
         else:
             parsed = {
                 "mentions": [str(m).lower() for m in (post.get("mentions") or [])],

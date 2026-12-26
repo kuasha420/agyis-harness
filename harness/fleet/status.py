@@ -21,12 +21,13 @@ import subprocess
 import time
 from typing import Any, Callable, Dict, List, Optional, Sequence, Union
 
+from harness.fleet.board_client import resolve_nodes_snapshot_path
 from harness.fleet.manifest import FleetManifest, FleetNode, load_manifest
 from harness.fleet.quota import UsageRunner, evaluate_quota_gate
 from harness.policy.loader import load_policy_safe
 from harness.policy.models import AgyisPolicy
 from harness.remote.runner import RemoteRunner
-from harness.utils.state import atomic_write_json, get_state_dir, utc_now_iso
+from harness.utils.state import atomic_write_json, utc_now_iso
 
 LocalProbeRunner = Callable[[str, float], subprocess.CompletedProcess[str]]
 MAX_STATUS_WORKERS = 8
@@ -111,7 +112,13 @@ def build_node_probe_command(repo_roots: Sequence[str] = ()) -> str:
         "LS_VAL=$(pgrep -fc '[l]anguage_server' 2>/dev/null); echo LS_COUNT=${LS_VAL:-0}",
     ]
     for root in list(repo_roots)[:MAX_PROBED_REPO_ROOTS]:
-        q_root = shlex.quote(root)
+        if root == "~":
+            q_root = '"$HOME"'
+        elif root.startswith("~/"):
+            rest = root[2:]
+            q_root = f'"$HOME"/{shlex.quote(rest)}' if rest else '"$HOME"'
+        else:
+            q_root = shlex.quote(root)
         parts.append(
             f"if [ -d {q_root}/.git ] || [ -f {q_root}/.git ]; then "
             f"BR=$(git -C {q_root} rev-parse --abbrev-ref HEAD 2>/dev/null || echo detached); "
@@ -249,8 +256,8 @@ def write_fleet_nodes_snapshot(
     *,
     snapshot_path: Optional[Union[str, Path]] = None,
 ) -> Path:
-    """Atomically persist `fleet_nodes.json` under state dir for Watchtower UI consumption."""
-    target = Path(snapshot_path).resolve() if snapshot_path is not None else (get_state_dir() / "fleet_nodes.json")
+    """Atomically persist `fleet_nodes.json` at the canonical fleet data path (or explicit override)."""
+    target = resolve_nodes_snapshot_path(snapshot_path, for_write=True)
     atomic_write_json(target, snapshot, indent=2, trailing_newline=True)
     return target
 
