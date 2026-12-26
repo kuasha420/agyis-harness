@@ -92,7 +92,51 @@ function normState(m) {
  if (r === "stalled" || r === "needs_you" || r === "issue") return "stalled";
  return (r === "stopped" || r === "done" || r === "completed") ? "stopped" : "waiting";
 }
+const LIVE_TOK_TIP = "Live streaming — tokens update from worker telemetry or turn completion";
 const fmtTok = (n) => { const v = Number(n || 0); return (!Number.isFinite(v) || v <= 0) ? "0" : v >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : v >= 1e3 ? `${(v / 1e3).toFixed(1)}k` : String(Math.round(v)); };
+const isLiveStreamingTok = (m) => normState(m) === "working" && Number(m?.steps || 0) > 0 && Number(m?.tokens_used || 0) === 0;
+function fmtMemberTok(m, compact = false) {
+ if (isLiveStreamingTok(m)) return { text: "live…", title: LIVE_TOK_TIP, live: true };
+ const t = fmtTok(m?.tokens_used);
+ return { text: compact ? t : `${t} tok`, title: "", live: false };
+}
+function fmtGpuPart(part) {
+ let s = String(part || "").trim();
+ if (!s) return "";
+ const bs = [...s.matchAll(/\[([^\]]+)\]/g)].map((x) => x[1].trim()).filter((x) => x && !/^(?:AMD\/ATI|NVIDIA|Intel)$/i.test(x));
+ if (bs.length) {
+  s = bs[bs.length - 1];
+  if (s.includes(" / ")) s = s.split(" / ")[0].trim();
+  s = s.replace(/^GeForce\s+/i, "").replace(/\s+Series$/i, "").trim();
+ } else {
+  s = s.replace(/^(?:NVIDIA Corporation|Advanced Micro Devices, Inc\.?|Intel Corporation)\s+/i, "").replace(/\s+\(rev\s+[0-9a-f]+\)$/i, "").trim();
+ }
+ return s;
+}
+function fmtGpuShort(raw, maxLen = 40) {
+ const src = String(raw || "").trim();
+ if (!src) return "";
+ const parts = src.split(/\s+\+\s+/).map(fmtGpuPart).filter(Boolean);
+ const joined = parts.join(" + ");
+ if (joined.length <= maxLen) return joined;
+ if (parts.length > 1) {
+  const each = Math.max(10, Math.floor((maxLen - 3 * (parts.length - 1)) / parts.length));
+  return trunc(parts.map((p) => trunc(p, each)).join(" + "), maxLen);
+ }
+ return trunc(joined, maxLen);
+}
+function stripMdInline(text) {
+ return String(text ?? "")
+  .replace(/(^|\r?\n)[ \t]*#{1,6}[ \t]+/g, "$1")
+  .replace(/(^|\r?\n)[ \t]*>[ \t]+/g, "$1")
+  .replace(/```[a-z0-9_-]*[ \t]*/gi, " ")
+  .replace(/\[([^\]\n]+)\]\((?:[^)\n]+)\)/g, "$1")
+  .replace(/`([^`\n]+)`/g, "$1")
+  .replace(/\*\*((?:[^*\n]|\*(?!\*))+)\*\*/g, "$1")
+  .replace(/~~([^~\n]+)~~/g, "$1")
+  .replace(/\s+/g, " ")
+  .trim();
+}
 const fmtMs = (n) => { const v = Number(n); return !Number.isFinite(v) ? "" : (v >= 10 || Number.isInteger(v) ? String(Math.round(v)) : v.toFixed(1)); };
 const isDirectPeerEdge = (_msg, from, to) => Boolean(from && to && from !== "coordinator" && to !== "coordinator" && from !== to);
 function isDirectPeerMsg(msg) {
@@ -146,18 +190,16 @@ function reconcileList(container, items, getKey, createEl, updateEl) {
  return { count: desired.length, created, updated, removed, nodes: desired };
 }
 function createShimmerText(doc, initialText, plainCls = "") {
- const wrap = mk(doc, "span", "fb-shimmer"), text = initialText == null ? "" : String(initialText);
- const plain = mk(doc, "span", plainCls ? `fb-shimmer-plain ${plainCls}` : "fb-shimmer-plain", text);
- const mask = mk(doc, "span", "fb-shimmer-mask"), track = mk(doc, "span", "fb-shimmer-track");
- mask.setAttribute("aria-hidden", "true"); track.setAttribute("data-text", text);
- add(wrap, plain, add(mask, track)); wrap.setAttribute("data-shimmer", "0");
- wrap._fbShimmer = { plain, track, text, active: false }; return wrap;
+ const text = initialText == null ? "" : String(initialText);
+ const el = mk(doc, "span", plainCls ? `fb-shimmer ${plainCls}` : "fb-shimmer", text);
+ el.setAttribute("data-shimmer", "0");
+ el._fbShimmer = { text, active: false }; return el;
 }
 function updateShimmerText(el, text, active) {
  if (!el) return false;
  const nextText = text == null ? "" : String(text), nextAct = Boolean(active) && nextText.length > 0, refs = el._fbShimmer || {};
  let changed = false;
- if (refs.text !== nextText) { patchText(refs.plain || el, nextText); if (refs.track) patchAttr(refs.track, "data-text", nextText); refs.text = nextText; changed = true; }
+ if (refs.text !== nextText) { patchText(el, nextText); refs.text = nextText; changed = true; }
  if (refs.active !== nextAct) { el.classList?.toggle("is-active", nextAct); patchAttr(el, "data-shimmer", nextAct ? "1" : "0"); refs.active = nextAct; changed = true; }
  el._fbShimmer = refs; return changed;
 }
@@ -254,8 +296,8 @@ function renderReplayCaption(cap, doc, act, live, total, replayIdx, onJumpSeq) {
  }
  patchAttr(cap._r.btn, "data-seq", String(act.seq ?? replayIdx));
  patchText(cap._r.btn, `#${act.seq ?? replayIdx}`);
- patchText(cap._r.txt, ` ${act.agent || "agent"}: ${trunc(String(act.text || "").replace(/\s+/g, " "), 140)}`);
+ patchText(cap._r.txt, ` ${act.agent || "agent"}: ${trunc(stripMdInline(act.text || ""), 140)}`);
 }
 const peerEdgeLabel = (e) => (e.relayLatencyMs != null ? `direct · ${fmtMs(e.relayLatencyMs)}ms` : `direct ×${e.count}`);
-return { SVG_NS, RING_META, arr, lo, trunc, stateFill, classifyRing, indexNodes, resolveHost, fmtHostLabel, nodeRingId, edgeCurve, peerEdgeLabel, peerPillPos, findSubRaw, buildMentionEdges, renderReplayCaption, mk, add, svgEl, patchText, patchAttr, patchAttrs, patchClass, isSvgNode, normState, fmtTok, fmtMs, isDirectPeerEdge, isDirectPeerMsg, parseMentions, reconcileList, createShimmerText, updateShimmerText, appendFeedDelta };
+return { SVG_NS, RING_META, LIVE_TOK_TIP, arr, lo, trunc, stateFill, classifyRing, indexNodes, resolveHost, fmtHostLabel, nodeRingId, edgeCurve, peerEdgeLabel, peerPillPos, findSubRaw, buildMentionEdges, renderReplayCaption, mk, add, svgEl, patchText, patchAttr, patchAttrs, patchClass, isSvgNode, normState, fmtTok, isLiveStreamingTok, fmtMemberTok, fmtGpuShort, stripMdInline, fmtMs, isDirectPeerEdge, isDirectPeerMsg, parseMentions, reconcileList, createShimmerText, updateShimmerText, appendFeedDelta };
 });

@@ -8,7 +8,7 @@
 })(typeof globalThis !== "undefined" ? globalThis : this, function (domMod) {
 "use strict";
 const MAX_GRAPH_NODES = 64, MAX_GRAPH_EDGES = 256, MAX_LAYOUT_CACHE = 16, MAX_SEEN_SEQS = 512, REPLAY_MS = 750;
-const { RING_META, arr, trunc, stateFill, classifyRing, indexNodes, resolveHost, nodeRingId, edgeCurve, peerEdgeLabel, peerPillPos, findSubRaw, buildMentionEdges, renderReplayCaption, svgEl, normState } = domMod;
+const { RING_META, arr, trunc, fmtGpuShort, stateFill, classifyRing, indexNodes, resolveHost, nodeRingId, edgeCurve, peerEdgeLabel, peerPillPos, findSubRaw, buildMentionEdges, renderReplayCaption, svgEl, normState } = domMod;
 const layoutCache = new Map();
 const clearNode = (n) => { while (n?.firstChild) n.removeChild(n.firstChild); };
 function subSwarmCounts(m, snapSubs) {
@@ -91,7 +91,7 @@ function renderFleetGraph(svgNode, snapshot, opts = {}, callbacks = {}) {
   const g = svgEl(doc, "g", { "data-host": cl.host });
   g.appendChild(svgEl(doc, "rect", { x: cl.x, y: cl.y, width: cl.w, height: cl.h, rx: 8, fill: "var(--fb-bg)", stroke: "var(--fb-bd)", "stroke-width": "1" }));
   g.appendChild(svgEl(doc, "circle", { cx: cl.x + 13, cy: cl.y + 15, r: 4, fill: cl.node?.reachable === false ? "var(--fb-err)" : "var(--fb-ok)" }));
-  const hw = cl.node?.gpu ? ` · ${trunc(cl.node.gpu, 18)}` : "";
+  const hw = cl.node?.gpu ? ` · ${trunc(fmtGpuShort(cl.node.gpu), 18)}` : "";
   g.appendChild(svgEl(doc, "text", { x: cl.x + 23, y: cl.y + 19, fill: "var(--fb-fg)", "font-size": "11.5", "font-weight": "600" }, `${cl.host}${hw}`));
   if (!cl.members.length) g.appendChild(svgEl(doc, "text", { x: cl.x + 12, y: cl.y + 46, fill: "var(--fb-mfg)", "font-size": "11" }, "Idle node"));
   for (const m of cl.members) {

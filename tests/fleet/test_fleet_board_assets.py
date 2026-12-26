@@ -425,7 +425,12 @@ class TestFleetBoardAssets(unittest.TestCase):
             self.assertIn(raw_id, index_html)
         for raw_cls in (".json-key", ".json-str", ".json-num", ".json-bool", ".json-null", ".json-punc", ".json-hit", ".diff-added", ".diff-changed", ".diff-removed", ".json-trunc"):
             self.assertIn(raw_cls, css_txt)
-        self.assertIn(".fb-shimmer.is-active .fb-shimmer-plain{color:transparent}", css_txt)
+        self.assertIn("@keyframes fb-shim-bg", css_txt)
+        self.assertIn("-webkit-background-clip:text;background-clip:text;color:transparent;animation:fb-shim-bg", css_txt)
+        for legacy_shim in (".fb-shimmer-mask", ".fb-shimmer-track", "@keyframes fb-shim-m", "@keyframes fb-shim-t", "width:200%"):
+            self.assertNotIn(legacy_shim, css_txt, f"Legacy left-clipping shimmer CSS must stay removed: {legacy_shim}")
+        self.assertIn(".md-code{", css_txt)
+        self.assertIn(".host-hw-meta{", css_txt)
         self.assertIn(".goal-ring-fg.is-done{stroke:var(--fb-ok)}", css_txt)
         self.assertIn(".dot-done{background:var(--fb-ok)}", css_txt)
         self.assertRegex(css_txt, re.compile(r"\.header\{[^}]*background:var\(--fb-bg\)"))
