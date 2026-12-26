@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import importlib.resources
 import json
+import math
 from pathlib import Path
 import shlex
 import subprocess
@@ -102,13 +103,23 @@ def _parse_bridge_json(raw_stdout: str) -> Optional[Dict[str, Any]]:
     return None
 
 
+def _clamp_timeout(raw: Any, *, default: float = 15.0, low: float = 1.0, high: float = 300.0) -> float:
+    if raw is None or isinstance(raw, bool):
+        return default
+    try:
+        val = float(raw)
+    except (TypeError, ValueError, OverflowError):
+        return default
+    return max(low, min(high, val)) if math.isfinite(val) else default
+
+
 def _invoke_bridge(
     node: FleetNode, request_obj: Dict[str, Any], *,
     runner: Optional[RemoteRunner] = None, local_runner: Optional[LocalExecRunner] = None, timeout: float = 15.0,
 ) -> Tuple[int, Dict[str, Any]]:
     cmd = _build_bridge_command()
     stdin_json = json.dumps(request_obj, separators=(",", ":"))
-    eff_timeout = max(1.0, float(timeout))
+    eff_timeout = _clamp_timeout(timeout, default=15.0)
     ssh_timeout = max(5, int(round(eff_timeout)) + 5)
     if node.is_local:
         proc = (
@@ -161,28 +172,29 @@ def list_remote_threads(
     if norm_surface not in VALID_SURFACES:
         return {"ok": False, "node": node_alias, "code": "INVALID_SURFACE", "count": 0, "threads": [], "error": f"Invalid surface {surface!r}; expected all, desktop, or cli."}
     eff_limit = max(1, min(100, int(limit)))
+    eff_timeout = _clamp_timeout(timeout, default=15.0)
     node, err = _resolve_node(node_alias, manifest=manifest, manifest_path=manifest_path)
     if err is not None or node is None:
         return {**(err or {"ok": False, "error": "Unknown node"}), "count": 0, "threads": []}
 
     if node.is_local and local_runner is None:
-        broker = discover_active_broker(broker_file, verify_health=True, timeout=min(2.0, max(0.2, float(timeout))), include_operator_token=True)
+        broker = discover_active_broker(broker_file, verify_health=True, timeout=min(2.0, max(0.2, eff_timeout)), include_operator_token=True)
         op_tok = str((broker or {}).get("operator_token") or "").strip()
         if broker is None or not op_tok:
             return {**_not_running_response(node, "local_sidecar"), "count": 0, "threads": []}
         raw_res = remote_crosstalk_threads(
             str(broker["url"]), op_tok, query=query, limit=eff_limit,
-            surface=norm_surface, include_archived=include_archived, timeout=timeout,
+            surface=norm_surface, include_archived=include_archived, timeout=eff_timeout,
         )
         transport, ok = "local_sidecar", bool(raw_res.get("ok"))
     else:
         bridge_req: Dict[str, Any] = {
-            "action": "threads", "timeout": float(timeout),
+            "action": "threads", "timeout": eff_timeout,
             "payload": {"query": (query or "").strip(), "limit": eff_limit, "surface": norm_surface, "include_archived": bool(include_archived)},
         }
         if broker_file is not None and str(broker_file).strip():
             bridge_req["broker_file"] = str(broker_file).strip()
-        rc, raw_res = _invoke_bridge(node, bridge_req, runner=runner, local_runner=local_runner, timeout=timeout)
+        rc, raw_res = _invoke_bridge(node, bridge_req, runner=runner, local_runner=local_runner, timeout=eff_timeout)
         transport, ok = "ssh_sidecar_bridge", bool(raw_res.get("ok")) and rc == 0
 
     threads = list(raw_res.get("threads") or []) if isinstance(raw_res.get("threads"), list) else []
@@ -262,8 +274,9 @@ def _deliver_send_request(
     runner: Optional[RemoteRunner], local_runner: Optional[LocalExecRunner],
     broker_file: Optional[Union[str, Path]], timeout: float,
 ) -> Tuple[bool, str, Dict[str, Any]]:
+    eff_timeout = _clamp_timeout(timeout, default=20.0)
     if node.is_local and local_runner is None:
-        broker = discover_active_broker(broker_file, verify_health=True, timeout=min(2.0, max(0.2, float(timeout))), include_operator_token=True)
+        broker = discover_active_broker(broker_file, verify_health=True, timeout=min(2.0, max(0.2, eff_timeout)), include_operator_token=True)
         op_tok = str((broker or {}).get("operator_token") or "").strip()
         if broker is None or not op_tok:
             return False, "local_sidecar", _not_running_response(node, "local_sidecar")
@@ -271,7 +284,7 @@ def _deliver_send_request(
             str(broker["url"]), op_tok, target_cid=prepared["target_cid"], message=prepared["baton_prompt"],
             title=str(title or "").strip(), caller_cid=prepared["caller_cid"] or "", intent=prepared["intent"],
             hop=int(hop), max_hops=int(max_hops), from_project=prepared["from_project"],
-            artifacts=prepared["artifacts"], dry_run=False, timeout=timeout,
+            artifacts=prepared["artifacts"], dry_run=False, timeout=eff_timeout,
         )
         return bool(res.get("ok")), "local_sidecar", res
 
@@ -284,10 +297,10 @@ def _deliver_send_request(
         send_payload["title"] = str(title).strip()
     if prepared["caller_cid"]:
         send_payload["caller_cid"] = prepared["caller_cid"]
-    bridge_req: Dict[str, Any] = {"action": "send", "timeout": float(timeout), "payload": send_payload}
+    bridge_req: Dict[str, Any] = {"action": "send", "timeout": eff_timeout, "payload": send_payload}
     if broker_file is not None and str(broker_file).strip():
         bridge_req["broker_file"] = str(broker_file).strip()
-    rc, res = _invoke_bridge(node, bridge_req, runner=runner, local_runner=local_runner, timeout=timeout)
+    rc, res = _invoke_bridge(node, bridge_req, runner=runner, local_runner=local_runner, timeout=eff_timeout)
     return bool(res.get("ok")) and rc == 0, "ssh_sidecar_bridge", res
 
 
@@ -332,10 +345,11 @@ def _record_send_job_and_ledger(
             configure_git_exclude(git_root)
         except (OSError, ValueError):
             pass
+    ledger_base = git_root if git_root is not None else src_ws
     target = (
         Path(ledger_out).expanduser().resolve()
         if ledger_out is not None and str(ledger_out).strip()
-        else (src_ws / FLEET_LEDGER_SUBDIR / f"crosstalk_send_{job_id}.md").resolve()
+        else (ledger_base / FLEET_LEDGER_SUBDIR / f"crosstalk_send_{job_id}.md").resolve()
     )
     atomic_write_text(target, ledger_md)
     return job, target, ledger_md

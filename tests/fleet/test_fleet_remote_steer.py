@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import contextlib
+from http.server import BaseHTTPRequestHandler, HTTPServer
 import io
 import json
 import os
@@ -16,6 +17,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from typing import Any, Dict, List, Optional
 
@@ -353,6 +355,23 @@ class TestFleetRemoteSteer(unittest.TestCase):
         git_st = subprocess.run(["git", "status", "--short"], cwd=repo, capture_output=True, text=True, check=True)
         self.assertEqual(git_st.stdout.strip(), "", f"Expected 0 dirty files, got: {git_st.stdout!r}")
 
+        # Subdir workspace_root anchors default ledger to git_root so repo remains 0 dirty
+        subdir = repo / "packages" / "subapp"
+        subdir.mkdir(parents=True, exist_ok=True)
+        res_sub = send_to_remote_conversation(
+            "anchor-1",
+            "cid-live-1",
+            "Subdir workspace nudge",
+            manifest=self.manifest,
+            workspace_root=subdir,
+            db=self.jobs_db,
+            broker_file=self.broker_file,
+        )
+        self.assertTrue(res_sub["ok"], res_sub)
+        self.assertEqual(Path(res_sub["ledger_path"]).parent, (repo / ".agents" / "artifacts" / "fleet").resolve())
+        git_st_sub = subprocess.run(["git", "status", "--short"], cwd=repo, capture_output=True, text=True, check=True)
+        self.assertEqual(git_st_sub.stdout.strip(), "", f"Subdir ledger left dirty files: {git_st_sub.stdout!r}")
+
         res_local = send_to_remote_conversation(
             "anchor-1",
             "cid-live-1",
@@ -491,6 +510,95 @@ class TestFleetRemoteSteer(unittest.TestCase):
         r_env = list_remote_threads("gpu-1", manifest=self.manifest, runner=env_runner)  # type: ignore[arg-type]
         self.assertTrue(r_env["ok"], r_env)
         self.assertEqual(r_env["count"], 2)
+
+    def test_bridge_hardening_symlink_nul_token_pid_timeout_and_http_normalization(self) -> None:
+        fast_runner = InProcessBridgeRunner()
+
+        # 1) Symlink broker.json rejected even when pointing to live broker.json
+        sym_broker = self.root / "symlink_broker.json"
+        sym_broker.symlink_to(self.broker_file)
+        r_sym = list_remote_threads("gpu-1", manifest=self.manifest, runner=fast_runner, broker_file=sym_broker)  # type: ignore[arg-type]
+        self.assertFalse(r_sym["ok"])
+        self.assertEqual(r_sym.get("code"), SIDECAR_NOT_RUNNING_CODE)
+
+        # 2) NUL-byte broker_file path caught cleanly without uncaught ValueError
+        r_nul = list_remote_threads("gpu-1", manifest=self.manifest, runner=fast_runner, broker_file="/tmp/bad\x00broker.json")  # type: ignore[arg-type]
+        self.assertFalse(r_nul["ok"])
+        self.assertEqual(r_nul.get("code"), SIDECAR_NOT_RUNNING_CODE)
+
+        # 3) Oversized broker.json (> 64 KiB) rejected cleanly
+        big_broker = self.root / "big_broker.json"
+        big_broker.write_text(json.dumps({"pid": os.getpid(), "host": "127.0.0.1", "port": self.server.port, "operator_token": "tok", "pad": "x" * 70000}), encoding="utf-8")
+        r_big = list_remote_threads("gpu-1", manifest=self.manifest, runner=fast_runner, broker_file=big_broker)  # type: ignore[arg-type]
+        self.assertFalse(r_big["ok"])
+        self.assertEqual(r_big.get("code"), SIDECAR_NOT_RUNNING_CODE)
+
+        # 4) Malformed operator_token with CRLF rejected pre-HTTP and NEVER leaked to stdout/stderr
+        crlf_tok = "leak_secret_crlf\r\nX-Injected: 1"
+        crlf_broker = self.root / "crlf_broker.json"
+        crlf_broker.write_text(json.dumps({"pid": os.getpid(), "host": "127.0.0.1", "port": self.server.port, "operator_token": crlf_tok}), encoding="utf-8")
+        proc_crlf = fast_runner.run("dev@gpu-1", remote_cmd="", input=json.dumps({"action": "threads", "broker_file": str(crlf_broker)}))
+        self.assertEqual(proc_crlf.returncode, 42)
+        self.assertEqual(json.loads(proc_crlf.stdout)["code"], SIDECAR_NOT_RUNNING_CODE)
+        self.assertNotIn("leak_secret_crlf", proc_crlf.stdout + proc_crlf.stderr)
+
+        # 5) Huge pid (10**30) caught cleanly without uncaught OverflowError
+        huge_pid_broker = self.root / "huge_pid_broker.json"
+        huge_pid_broker.write_text(json.dumps({"pid": 10**30, "host": "127.0.0.1", "port": self.server.port, "operator_token": "tok"}), encoding="utf-8")
+        r_pid = list_remote_threads("gpu-1", manifest=self.manifest, runner=fast_runner, broker_file=huge_pid_broker)  # type: ignore[arg-type]
+        self.assertFalse(r_pid["ok"])
+        self.assertEqual(r_pid.get("code"), SIDECAR_NOT_RUNNING_CODE)
+
+        # 6) Non-finite / bool / huge timeout clamped cleanly in both bridge and remote_steer
+        for bad_timeout in (float("inf"), float("nan"), 1e20, True):
+            r_to = list_remote_threads("gpu-1", manifest=self.manifest, runner=fast_runner, broker_file=self.broker_file, timeout=bad_timeout)  # type: ignore[arg-type]
+            self.assertTrue(r_to["ok"], f"timeout={bad_timeout!r} res={r_to}")
+        proc_inf = fast_runner.run("dev@gpu-1", remote_cmd="", input=json.dumps({"action": "threads", "broker_file": str(self.broker_file), "timeout": "inf"}))
+        self.assertEqual(proc_inf.returncode, 0)
+        self.assertTrue(json.loads(proc_inf.stdout)["ok"])
+
+        # 7) HTTP response normalization: empty 2xx -> INVALID_RESPONSE; 422 overwrites spoofed http_status
+        mode_holder = {"mode": "empty200"}
+
+        class _NormHandler(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:  # noqa: N802
+                if mode_holder["mode"] == "empty200":
+                    self.send_response(200)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                body = json.dumps({"ok": True, "http_status": 200, "error": "blocked"}).encode("utf-8")
+                self.send_response(422)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+                return
+
+        stub = HTTPServer(("127.0.0.1", 0), _NormHandler)
+        stub_port = stub.server_address[1]
+        stub_broker = self.root / "stub_broker.json"
+        stub_broker.write_text(json.dumps({"pid": os.getpid(), "host": "127.0.0.1", "port": stub_port, "operator_token": "tok_stub"}), encoding="utf-8")
+        t_stub = threading.Thread(target=lambda: (stub.handle_request(), stub.handle_request()), daemon=True)
+        t_stub.start()
+        try:
+            p_empty = fast_runner.run("dev@gpu-1", remote_cmd="", input=json.dumps({"action": "threads", "broker_file": str(stub_broker)}))
+            self.assertEqual(p_empty.returncode, 1)
+            empty_obj = json.loads(p_empty.stdout)
+            self.assertEqual(empty_obj["code"], "INVALID_RESPONSE")
+            self.assertEqual(empty_obj["http_status"], 200)
+
+            mode_holder["mode"] = "spoof422"
+            p_422 = fast_runner.run("dev@gpu-1", remote_cmd="", input=json.dumps({"action": "threads", "broker_file": str(stub_broker)}))
+            self.assertEqual(p_422.returncode, 1)
+            err_obj = json.loads(p_422.stdout)
+            self.assertFalse(err_obj["ok"])
+            self.assertEqual(err_obj["http_status"], 422)
+        finally:
+            t_stub.join(timeout=2.0)
+            stub.server_close()
 
     def test_handoff_to_node_to_cid_steers_existing_without_dispatch_task(self) -> None:
         ws = self.root / "handoff_ws"
