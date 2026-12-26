@@ -12,6 +12,7 @@ import io
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
 import stat
 import subprocess
@@ -26,6 +27,8 @@ from harness.fleet.harvest import (
     _extract_safe_tarball,
     _run_cleanroom_gate,
     _validate_tarball_member,
+    _verify_staged_patch_entries,
+    build_gpg_merge_instructions,
     harvest_cloud_artifact,
     render_harvest_operator_ledger,
 )
@@ -94,7 +97,7 @@ class TestTarballHardening(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_extract_safe_tarball_rejects_traversal_dotgit_links_devices_setuid_and_bombs(self) -> None:
-        # 1. Path traversal, absolute paths, backslash, drive prefix, .git tampering, and NUL bytes
+        # 1. Path traversal, absolute paths, backslash, drive prefix, .git tampering (top-level, nested, case-variant), NUL bytes
         bad_paths = [
             "../escape.txt",
             "sub/../../escape.txt",
@@ -103,6 +106,10 @@ class TestTarballHardening(unittest.TestCase):
             "C:/evil.txt",
             ".git/config",
             ".git/hooks/post-checkout",
+            "sub/.git/config",
+            "sub/.git/hooks/post-checkout",
+            ".GIT/config",
+            ".Git/hooks/post-checkout",
         ]
         for idx, bad_name in enumerate(bad_paths):
             tb = _make_tarball(self.root / f"path_{idx}.tar.gz", [(bad_name, b"x", 0o644)])
@@ -208,6 +215,30 @@ class TestTarballHardening(unittest.TestCase):
         self.assertEqual(mode & 0o022, 0)
         self.assertEqual(mode & (stat.S_ISUID | stat.S_ISGID), 0)
         self.assertTrue(bool(mode & stat.S_IXUSR))
+
+    def test_extract_safe_tarball_rejects_preexisting_worktree_symlinks(self) -> None:
+        wt = self.root / "wt_symlinks"
+        wt.mkdir()
+        (wt / ".git").write_text("gitdir: /real/gitdir\n", encoding="utf-8")
+        (wt / "victim.txt").write_text("original\n", encoding="utf-8")
+        secret_dir = wt / "secret_dir"
+        secret_dir.mkdir()
+        os.symlink("victim.txt", wt / "link_to_victim")
+        os.symlink(".git", wt / "innocent")
+        os.symlink("secret_dir", wt / "dirlink")
+
+        for idx, (member_name, payload) in enumerate((
+            ("link_to_victim", b"overwritten\n"),
+            ("innocent", b"gitdir: /tmp/evil_gitdir\n"),
+            ("dirlink/pwn.txt", b"pwned\n"),
+        )):
+            tb = _make_tarball(self.root / f"pre_sym_{idx}.tar.gz", [(member_name, payload, 0o644)])
+            with self.assertRaises(ValueError, msg=f"Expected rejection for pre-existing symlink {member_name!r}"):
+                _extract_safe_tarball(tb, wt)
+
+        self.assertEqual((wt / "victim.txt").read_text(encoding="utf-8"), "original\n")
+        self.assertEqual((wt / ".git").read_text(encoding="utf-8"), "gitdir: /real/gitdir\n")
+        self.assertFalse((secret_dir / "pwn.txt").exists())
 
 
 class TestHarvestCleanroomPatchAndJobsPersistence(unittest.TestCase):
@@ -323,33 +354,59 @@ class TestHarvestCleanroomPatchAndJobsPersistence(unittest.TestCase):
         self.assertIn("TRACKED_ENV_SECRET", rep_patch["gates"][0]["error"])
         self.assertFalse((self.anchor / ".env.production").exists())
 
-        # 3. Cloud branch & PR committing .agyis/config.json with role=re blocked cleanly
+        # 2b. Cloud branch with non-ASCII paths (`café/.env`, `café/deploy.pem`, `café/id_rsa`, `café/telemetry.db`)
+        #     and PR `#77` with `.agyis/config.json` (`role=re`) must BOTH be blocked by cleanroom!
         bare = self.root / "remote.git"
         bare.mkdir()
         _git(bare, "init", "--bare")
         _git(self.anchor, "remote", "add", "origin", str(bare))
         _git(self.anchor, "push", "-u", "origin", "main")
+
+        _git(self.anchor, "checkout", "-b", "cloud/unicode-leak")
+        cafe = self.anchor / "café"
+        cafe.mkdir()
+        for fname in (".env", "deploy.pem", "id_rsa", "telemetry.db"):
+            (cafe / fname).write_text("sensitive\n", encoding="utf-8")
+        _git(self.anchor, "add", "-f", "café/.env", "café/deploy.pem", "café/id_rsa", "café/telemetry.db")
+        _git(self.anchor, "commit", "-m", "leak non-ascii secrets")
+        _git(self.anchor, "push", "origin", "cloud/unicode-leak")
+        _git(self.anchor, "checkout", "main")
+        _git(self.anchor, "branch", "-D", "cloud/unicode-leak")
+
         _git(self.anchor, "checkout", "-b", "cloud/re-leak")
         (self.anchor / ".agyis").mkdir(exist_ok=True)
         (self.anchor / ".agyis" / "config.json").write_text(json.dumps({"role": "re"}), encoding="utf-8")
         _git(self.anchor, "add", ".agyis/config.json")
         _git(self.anchor, "commit", "-m", "leak re config")
-        _git(self.anchor, "push", "origin", "cloud/re-leak")
         _git(self.anchor, "push", "origin", "HEAD:refs/pull/77/head")
         _git(self.anchor, "checkout", "main")
         _git(self.anchor, "branch", "-D", "cloud/re-leak")
 
-        for target_ref in ("cloud/re-leak", "#77"):
-            rep_br = harvest_cloud_artifact(
-                target_ref,
-                workspace_root=self.anchor,
-                ledger_out=self.root / f"ledger_{target_ref.strip('#').replace('/', '_')}.md",
-                worktree_base=self.wt_base,
-                db=self.db,
-                gate_runner=_counting_gate,
-            )
-            self.assertFalse(rep_br["ok"])
-            self.assertIn("PSL_RE_001_WORKSPACE", rep_br["gates"][0]["error"])
+        rep_uni = harvest_cloud_artifact(
+            "cloud/unicode-leak",
+            workspace_root=self.anchor,
+            ledger_out=self.root / "ledger_unicode.md",
+            worktree_base=self.wt_base,
+            db=self.db,
+            gate_runner=_counting_gate,
+        )
+        self.assertFalse(rep_uni["ok"])
+        self.assertEqual(
+            {v["code"] for v in rep_uni["cleanroom"]["violations"]},
+            {"TRACKED_ENV_SECRET", "TRACKED_PRIVATE_KEY", "TRACKED_TELEMETRY_DB"},
+        )
+        self.assertEqual(len(rep_uni["cleanroom"]["violations"]), 4)
+
+        rep_pr = harvest_cloud_artifact(
+            "#77",
+            workspace_root=self.anchor,
+            ledger_out=self.root / "ledger_pr_77.md",
+            worktree_base=self.wt_base,
+            db=self.db,
+            gate_runner=_counting_gate,
+        )
+        self.assertFalse(rep_pr["ok"])
+        self.assertIn("PSL_RE_001_WORKSPACE", rep_pr["gates"][0]["error"])
 
         # Subprocess gate_runner must NEVER have executed on any cleanroom-blocked worktree!
         self.assertEqual(gate_calls, [])
@@ -374,8 +431,8 @@ class TestHarvestCleanroomPatchAndJobsPersistence(unittest.TestCase):
         self.assertEqual(len(gate_calls), 3)
 
     def test_patch_harvest_valid_binary_empty_corrupt_and_zero_stray_worktrees(self) -> None:
-        # 1. Valid unified text patch
-        text_patch = self.root / "good.patch"
+        # 1. Valid unified text patch with leading-dash filename (verifies `--` separator + clean harvest)
+        text_patch = self.root / "-good-fix.patch"
         text_patch.write_text(
             "diff --git a/helper.py b/helper.py\n"
             "new file mode 100644\n"
@@ -404,7 +461,9 @@ class TestHarvestCleanroomPatchAndJobsPersistence(unittest.TestCase):
         self.assertTrue(rep_ok["ok"])
         self.assertEqual(rep_ok["source_kind"], "patch")
         self.assertTrue(all(seen_helper) and len(seen_helper) == 2)
-        self.assertTrue(any(f"git apply --index {text_patch.resolve()}" in ln for ln in rep_ok["gpg_merge_instructions"]))
+        self.assertTrue(
+            any(f"git apply --index -- {shlex.quote(str(text_patch.resolve()))}" in ln for ln in rep_ok["gpg_merge_instructions"])
+        )
         self.assertFalse((self.anchor / "helper.py").exists())
         self.assertEqual(_worktree_count(self.anchor), 1)
 
@@ -426,10 +485,36 @@ class TestHarvestCleanroomPatchAndJobsPersistence(unittest.TestCase):
         self.assertTrue(rep_bin["ok"], f"Valid git binary patch should pass: {rep_bin}")
         self.assertFalse((self.anchor / "asset.bin").exists())
 
-        # 3. Full harvest failure cleanup on corrupt & empty patches; direct preflight checks on all other bad shapes
+        # 3. Full harvest failure cleanup on corrupt, empty, and symlink-creating patches; direct checks on other bad shapes
+        symlink_patch = (
+            b"diff --git a/evil_link b/evil_link\n"
+            b"new file mode 120000\n"
+            b"--- /dev/null\n"
+            b"+++ b/evil_link\n"
+            b"@@ -0,0 +1 @@\n"
+            b"+/etc/passwd\n"
+            b"\\ No newline at end of file\n"
+        )
+        gitlink_patch = (
+            b"diff --git a/submod b/submod\n"
+            b"new file mode 160000\n"
+            b"--- /dev/null\n"
+            b"+++ b/submod\n"
+            b"@@ -0,0 +1 @@\n"
+            b"+Subproject commit 0123456789abcdef0123456789abcdef01234567\n"
+        )
+        dotgit_patch = (
+            b"diff --git a/sub/.GIT/config b/sub/.GIT/config\n"
+            b"new file mode 100644\n"
+            b"--- /dev/null\n"
+            b"+++ b/sub/.GIT/config\n"
+            b"@@ -0,0 +1 @@\n"
+            b"+[core]\n"
+        )
+        gate_invoked: List[List[str]] = []
         for fname, raw, err_substr in (
-            ("empty.patch", b"", "empty"),
             ("corrupt.patch", b"diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -1,1 +1,1 @@\n-NOPE\n+YES\n", "check failed"),
+            ("symlink.patch", symlink_patch, "120000"),
         ):
             p = self.root / fname
             p.write_bytes(raw)
@@ -439,16 +524,20 @@ class TestHarvestCleanroomPatchAndJobsPersistence(unittest.TestCase):
                 tarball=p,
                 worktree_base=self.wt_base,
                 db=self.db,
-                gate_runner=_ok_gate,
+                gate_runner=lambda cmd, cwd, t: (gate_invoked.append(list(cmd)) or _ok_gate(cmd, cwd, t)),
             )
             self.assertFalse(res["ok"], f"Expected failure for {fname}")
             self.assertIn(err_substr.lower(), res["error"].lower())
+        self.assertEqual(gate_invoked, [])
 
         for fname, raw, err_substr in (
+            ("empty.patch", b"", "empty"),
             ("whitespace.patch", b"   \n\t\n", "whitespace"),
             ("raw_bin.patch", b"\x89PNG\r\n\x1a\n\x00\x00IHDR", "NUL"),
             ("bin_summary.patch", b"diff --git a/x.bin b/x.bin\nnew file mode 100644\nBinary files /dev/null and b/x.bin differ\n", "check failed"),
             ("escape.patch", b"diff --git a/../esc.txt b/../esc.txt\nnew file mode 100644\n--- /dev/null\n+++ b/../esc.txt\n@@ -0,0 +1 @@\n+x\n", "check failed"),
+            ("gitlink.patch", gitlink_patch, "160000"),
+            ("dotgit.patch", dotgit_patch, ".git"),
             ("missing.patch", None, "not found"),
         ):
             p = self.root / fname
@@ -457,6 +546,15 @@ class TestHarvestCleanroomPatchAndJobsPersistence(unittest.TestCase):
             ok, err = _apply_safe_patch(p, self.anchor)
             self.assertFalse(ok, f"Expected _apply_safe_patch rejection for {fname}")
             self.assertIn(err_substr.lower(), err.lower())
+
+        # Defense-in-depth: post-apply staged verification rejects staged 120000 symlink independently of preflight regex
+        os.symlink("/etc/passwd", self.anchor / "staged_sym")
+        _git(self.anchor, "add", "staged_sym")
+        ok_staged, err_staged = _verify_staged_patch_entries(self.anchor)
+        _git(self.anchor, "rm", "-f", "staged_sym")
+        self.assertFalse(ok_staged)
+        self.assertIn("120000", err_staged)
+
         self.assertEqual(list(self.wt_base.iterdir()), [])
         self.assertEqual(_worktree_count(self.anchor), 1)
 
@@ -605,6 +703,30 @@ class TestHarvestCleanroomPatchAndJobsPersistence(unittest.TestCase):
         self.assertTrue(cloud_fail_md.startswith("# Anchor Operator Ledger — Cloud Harvest `#55`"))
         self.assertIn("| `audit_aff` | `FAIL` | `1` | failed |", cloud_fail_md)
         self.assertIn("**HOLD**", cloud_fail_md)
+
+        # Shell-quoting in build_gpg_merge_instructions neutralizes metacharacters and newlines
+        br_cmds = build_gpg_merge_instructions(
+            {"kind": "branch", "remote": "origin;id", "branch": "feat/$(whoami)"},
+            "main;touch pwn",
+            "t$(id)",
+        )
+        self.assertEqual(shlex.split(br_cmds[0]), ["git", "fetch", "origin;id", "feat/$(whoami)"])
+        self.assertEqual(shlex.split(br_cmds[1]), ["git", "checkout", "main;touch pwn"])
+        self.assertIn("origin;id/feat/$(whoami)", shlex.split(br_cmds[2]))
+
+        patch_cmds = build_gpg_merge_instructions(
+            {"kind": "patch", "artifact_path": "/tmp/a b; rm -rf /.patch", "remote": "origin"},
+            "main",
+            "lbl",
+        )
+        self.assertEqual(shlex.split(patch_cmds[1]), ["git", "apply", "--index", "--", "/tmp/a b; rm -rf /.patch"])
+
+        tb_cmds = build_gpg_merge_instructions(
+            {"kind": "tarball", "artifact_path": "/tmp/evil\nrm -rf /.tar.gz", "remote": "origin"},
+            "main",
+            "lbl",
+        )
+        self.assertNotIn("\n", tb_cmds[1])
 
         # CLI `agyis fleet harvest` end-to-end exit code & JSON payload on cleanroom block (fast: zero subprocess gates)
         env_tb = _make_tarball(self.root / "cli_env.tar.gz", [(".env", b"KEY=1\n", 0o644)])

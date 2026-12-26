@@ -20,6 +20,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -43,6 +44,11 @@ from harness.utils.state import atomic_write_text, get_state_dir, sanitize_conv_
 GateRunner = Callable[[Sequence[str], Path, float], subprocess.CompletedProcess[str]]
 _PR_NUM_RE = re.compile(r"^#?(\d+)$")
 _PR_URL_RE = re.compile(r"/pull/(\d+)(?:[/#?].*)?$")
+_FORBIDDEN_PATCH_MODE_RE = re.compile(
+    r"^(?:(?:new file mode|new mode)\s+|index\s+[0-9a-fA-F]+\.\.[0-9a-fA-F]+\s+)(120000|160000)\b",
+    re.MULTILINE,
+)
+_PATCH_PATH_HEADER_RE = re.compile(r"^(?:diff --git\s+a/(.+?)\s+b/(.+)|(?:\+\+\+|---)\s+[ab]/(.+))$", re.MULTILINE)
 MAX_TARBALL_MEMBERS = 5000
 MAX_TARBALL_BYTES = 100 * 1024 * 1024
 MAX_PATCH_BYTES = 20 * 1024 * 1024
@@ -75,7 +81,7 @@ def _validate_tarball_member(member: tarfile.TarInfo, dest_resolved: Path) -> Tu
     if Path(name).is_absolute() or ".." in Path(name).parts or ".." in name.split("/"):
         raise ValueError(f"Unsafe tarball member path rejected: {name!r}")
     norm_parts = [p for p in Path(name).parts if p not in ("", ".")]
-    if norm_parts and norm_parts[0] == ".git":
+    if any(p.lower() == ".git" for p in norm_parts):
         raise ValueError(f"Refusing to extract .git metadata from cloud tarball: {name!r}")
     if member.issym() or member.islnk():
         raise ValueError(f"Symlink/hardlink member rejected in cloud tarball: {name!r}")
@@ -90,11 +96,19 @@ def _validate_tarball_member(member: tarfile.TarInfo, dest_resolved: Path) -> Tu
         raise ValueError(f"Setuid/setgid mode ({oct(member.mode)}) rejected in cloud tarball: {name!r}")
     if member.size < 0:
         raise ValueError(f"Negative member size rejected in cloud tarball: {name!r}")
-    target = (dest_resolved / name).resolve()
+
+    cur = dest_resolved
+    for part in norm_parts:
+        cur = cur / part
+        if cur.is_symlink():
+            raise ValueError(f"Refusing to traverse or overwrite symlink inside worktree: {name!r}")
+
+    target = cur.resolve()
     if not target.is_relative_to(dest_resolved):
         raise ValueError(f"Tarball member escapes isolated worktree: {name!r}")
-    if target.is_symlink():
-        raise ValueError(f"Refusing to overwrite symlink inside worktree: {name!r}")
+    rel_resolved = target.relative_to(dest_resolved)
+    if any(p.lower() == ".git" for p in rel_resolved.parts):
+        raise ValueError(f"Resolved tarball target references .git metadata: {name!r}")
     return target, (Path(*norm_parts).as_posix() if norm_parts else "")
 
 
@@ -140,7 +154,9 @@ def _extract_safe_tarball(
                 src = tf.extractfile(member)
                 if src is None:
                     raise ValueError(f"Unable to read regular tarball member: {member.name!r}")
-                with src, target.open("wb") as dst:
+                open_flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
+                fd = os.open(target, open_flags, 0o600)
+                with src, os.fdopen(fd, "wb") as dst:
                     while (chunk := src.read(65536)):
                         actual_bytes += len(chunk)
                         if actual_bytes > max_total_bytes:
@@ -153,6 +169,32 @@ def _extract_safe_tarball(
             raise
         raise ValueError(f"Invalid or corrupt cloud tarball: {exc}") from exc
     return extracted
+
+
+def _verify_staged_patch_entries(wt_dir: Path) -> Tuple[bool, str]:
+    """Verify staged patch entries contain no symlink (120000), gitlink (160000), or .git paths."""
+    raw_proc = run_git(["-c", "core.quotePath=false", "diff", "--cached", "--raw", "-z"], cwd=wt_dir, timeout=15.0)
+    if raw_proc is None or raw_proc.returncode != 0:
+        return False, "Failed to verify staged cloud patch file modes."
+    tokens = (raw_proc.stdout or "").split("\x00")
+    i = 0
+    while i < len(tokens):
+        meta = tokens[i]
+        if not meta:
+            i += 1
+            continue
+        fields = meta.lstrip(":").split()
+        new_mode = fields[1] if len(fields) >= 2 else ""
+        status = fields[4] if len(fields) >= 5 else ""
+        path_count = 2 if status.startswith(("R", "C")) else 1
+        paths = tokens[i + 1 : i + 1 + path_count]
+        if new_mode in {"120000", "160000"}:
+            return False, f"Cloud patch rejected: forbidden git mode {new_mode} (symlink/gitlink) on {paths[-1] if paths else ''!r}."
+        for rel_p in paths:
+            if any(part.lower() == ".git" for part in Path(rel_p).parts):
+                return False, f"Cloud patch rejected: refuses to touch .git path {rel_p!r}."
+        i += 1 + path_count
+    return True, ""
 
 
 def _apply_safe_patch(patch_path: Path, wt_dir: Path, *, max_bytes: int = MAX_PATCH_BYTES) -> Tuple[bool, str]:
@@ -172,16 +214,24 @@ def _apply_safe_patch(patch_path: Path, wt_dir: Path, *, max_bytes: int = MAX_PA
         return False, "Cloud patch file is empty or whitespace-only."
     if b"\x00" in raw:
         return False, "Cloud patch contains raw NUL bytes (corrupt or raw binary input rejected)."
+    text = raw.decode("utf-8", errors="replace")
+    mode_hit = _FORBIDDEN_PATCH_MODE_RE.search(text)
+    if mode_hit is not None:
+        return False, f"Cloud patch rejected: forbidden git mode {mode_hit.group(1)} (symlink/gitlink)."
+    for m_path in _PATCH_PATH_HEADER_RE.finditer(text):
+        for cand in m_path.groups():
+            if cand and any(part.lower() == ".git" for part in Path(cand.strip().strip('"')).parts):
+                return False, f"Cloud patch rejected: refuses to touch .git path {cand.strip()!r}."
 
-    chk = run_git(["apply", "--check", "--index", str(patch_path)], cwd=wt_dir, timeout=20.0)
+    chk = run_git(["apply", "--check", "--index", "--", str(patch_path)], cwd=wt_dir, timeout=20.0)
     if chk is None or chk.returncode != 0:
         err_msg = (chk.stderr or chk.stdout) if chk is not None else "git apply --check failed"
         return False, f"Cloud patch check failed: {(err_msg or '').strip()}"
-    ap = run_git(["apply", "--index", str(patch_path)], cwd=wt_dir, timeout=20.0)
+    ap = run_git(["apply", "--index", "--", str(patch_path)], cwd=wt_dir, timeout=20.0)
     if ap is None or ap.returncode != 0:
         err_msg = (ap.stderr or ap.stdout) if ap is not None else "git apply failed"
         return False, f"Failed to apply cloud patch: {(err_msg or '').strip()}"
-    return True, ""
+    return _verify_staged_patch_entries(wt_dir)
 
 
 def _run_cleanroom_gate(
@@ -204,7 +254,7 @@ def _run_cleanroom_gate(
         extra_norm.append(".dirtyroom")
 
     def _worktree_ls_files(cmd: Sequence[str], cwd: Optional[Path], timeout: float) -> subprocess.CompletedProcess[str]:
-        proc = run_git(["ls-files", "--cached", "--others"], cwd=cwd or wt_dir, timeout=timeout)
+        proc = run_git(["-c", "core.quotePath=false", "ls-files", "--cached", "--others", "-z"], cwd=cwd or wt_dir, timeout=timeout)
         if proc is None or proc.returncode != 0:
             return subprocess.CompletedProcess(
                 args=list(cmd), returncode=proc.returncode if proc is not None else 1,
@@ -212,12 +262,13 @@ def _run_cleanroom_gate(
             )
         lines: List[str] = []
         seen: set[str] = set()
-        for raw_ln in [*(proc.stdout or "").splitlines(), *extra_norm]:
+        for raw_ln in [*(proc.stdout or "").split("\x00"), *extra_norm]:
             ln = raw_ln.strip().replace("\\", "/")
             if ln and ln not in seen:
                 seen.add(ln)
                 lines.append(ln)
-        return subprocess.CompletedProcess(args=list(cmd), returncode=0, stdout="\n".join(lines) + ("\n" if lines else ""), stderr="")
+        sep = "\x00" if "-z" in cmd else "\n"
+        return subprocess.CompletedProcess(args=list(cmd), returncode=0, stdout=sep.join(lines) + (sep if lines else ""), stderr="")
 
     cr = check_cloud_cleanroom(wt_dir, policy=policy, git_runner=_worktree_ls_files)
     cr_dict = cr.to_dict()
@@ -313,40 +364,50 @@ def build_gpg_merge_instructions(
 ) -> List[str]:
     """Generate exact local GPG-signed merge instructions for operator approval (never auto-merged)."""
     remote = str(source.get("remote") or "origin")
+    q_remote = shlex.quote(remote)
+    q_base = shlex.quote(base_branch)
     kind = source.get("kind")
     if kind == "pr":
-        pr_num = source["pr_number"]
+        pr_num = str(source["pr_number"])
+        q_spec = shlex.quote(f"pull/{pr_num}/head:refs/heads/harvest/pr-{pr_num}")
+        q_ref = shlex.quote(f"refs/heads/harvest/pr-{pr_num}")
+        q_msg = shlex.quote(f"merge: harvest PR #{pr_num} (Gate 2 certified)")
         return [
-            f"git fetch {remote} pull/{pr_num}/head:refs/heads/harvest/pr-{pr_num}",
-            f"git checkout {base_branch}",
-            f"git merge --no-ff -S refs/heads/harvest/pr-{pr_num} -m \"merge: harvest PR #{pr_num} (Gate 2 certified)\"",
+            f"git fetch {q_remote} {q_spec}",
+            f"git checkout {q_base}",
+            f"git merge --no-ff -S {q_ref} -m {q_msg}",
         ]
     if kind == "local_ref":
-        ref = source["local_ref"]
+        q_ref = shlex.quote(str(source["local_ref"]))
+        q_msg = shlex.quote(f"merge: land {target_label} (Gate 2 certified)")
         return [
-            f"git checkout {base_branch}",
-            f"git merge --no-ff -S {ref} -m \"merge: land {target_label} (Gate 2 certified)\"",
+            f"git checkout {q_base}",
+            f"git merge --no-ff -S {q_ref} -m {q_msg}",
         ]
     if kind == "branch":
-        br = source["branch"]
+        br = str(source["branch"])
+        q_msg = shlex.quote(f"merge: harvest {br} (Gate 2 certified)")
         return [
-            f"git fetch {remote} {br}",
-            f"git checkout {base_branch}",
-            f"git merge --no-ff -S {remote}/{br} -m \"merge: harvest {br} (Gate 2 certified)\"",
+            f"git fetch {q_remote} {shlex.quote(br)}",
+            f"git checkout {q_base}",
+            f"git merge --no-ff -S {shlex.quote(f'{remote}/{br}')} -m {q_msg}",
         ]
     art = str(source.get("artifact_path") or target_label)
+    q_hbr = shlex.quote(f"harvest/{sanitize_conv_id(target_label)}")
+    q_art = shlex.quote(art)
+    q_msg = shlex.quote(f"feat: harvest {target_label} (Gate 2 certified)")
     if kind == "patch":
         return [
-            f"git checkout -b harvest/{sanitize_conv_id(target_label)} {base_branch}",
-            f"git apply --index {art}",
-            f"git commit -S -m \"feat: harvest {target_label} (Gate 2 certified)\"",
-            f"git checkout {base_branch} && git merge --no-ff -S harvest/{sanitize_conv_id(target_label)}",
+            f"git checkout -b {q_hbr} {q_base}",
+            f"git apply --index -- {q_art}",
+            f"git commit -S -m {q_msg}",
+            f"git checkout {q_base} && git merge --no-ff -S {q_hbr}",
         ]
     return [
-        f"git checkout -b harvest/{sanitize_conv_id(target_label)} {base_branch}",
-        f"# Apply verified artifact from {art}, review diff, and sign commit locally:",
-        f"git commit -S -m \"feat: harvest {target_label} (Gate 2 certified)\"",
-        f"git checkout {base_branch} && git merge --no-ff -S harvest/{sanitize_conv_id(target_label)}",
+        f"git checkout -b {q_hbr} {q_base}",
+        f"# Apply verified artifact from {shlex.quote(art.replace(chr(13), ' ').replace(chr(10), ' '))}, review diff, and sign commit locally:",
+        f"git commit -S -m {q_msg}",
+        f"git checkout {q_base} && git merge --no-ff -S {q_hbr}",
     ]
 
 
