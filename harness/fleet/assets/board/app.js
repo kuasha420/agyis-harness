@@ -45,8 +45,11 @@ function safeFrameUrl(s) {
 }
 function parseTags(m) {
   const out = [], txt = String(m?.text || ""), k = String(m?.kind || "").toLowerCase();
-  if (m?.is_done || k === "done" || /\[done\]/i.test(txt)) out.push("done");
-  if (m?.is_stall || k === "stall" || /\[stall\]/i.test(txt)) out.push("stall");
+  const isBrief = k === "brief";
+  const isDone = k === "done" || (typeof m?.is_done === "boolean" ? m.is_done : (!isBrief && /\[done\]/i.test(txt)));
+  const isStall = k === "stall" || (typeof m?.is_stall === "boolean" ? m.is_stall : (!isBrief && /\[stall\]/i.test(txt)));
+  if (isDone) out.push("done");
+  if (isStall) out.push("stall");
   if (k === "error") out.push("error");
   return out;
 }

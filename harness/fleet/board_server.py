@@ -443,9 +443,7 @@ class FleetBoardServer:
                 sys.stderr.write(f"[fleet-board] on_post callback error: {exc}\n")
         return 201, {"ok": True, "fleet_id": eff_id, **{k: msg[k] for k in ("seq", "channel", "agent", "kind", "mentions", "channel_mentions", "broadcast", "wake_targets")}, "message": msg}
 
-    def _trigger_coordinator_wakeup(
-        self, fleet_id: str, msg: Mapping[str, Any], *, coordinator_cid: str = ""
-    ) -> Dict[str, Any]:
+    def _trigger_coordinator_wakeup(self, fleet_id: str, msg: Mapping[str, Any]) -> Dict[str, Any]:
         if not should_wake_coordinator(msg):
             return {"ok": True, "woken": False, "reason": "not_wakeable", "fleet_id": fleet_id}
         if self._wakeup is None:
@@ -453,10 +451,8 @@ class FleetBoardServer:
                 self._wakeup = WakeupCoalescer(board_db=self.board_db)
             else:
                 return {"ok": True, "woken": False, "reason": "wakeup_unavailable", "fleet_id": fleet_id}
-        eff_cid = coordinator_cid.strip()
-        if not eff_cid:
-            fleet = self.board_db.get_fleet(fleet_id)
-            eff_cid = str(fleet.get("coordinator_cid") or "").strip() if fleet else ""
+        fleet = self.board_db.get_fleet(fleet_id)
+        eff_cid = str(fleet.get("coordinator_cid") or "").strip() if fleet else ""
         wake_res = self._wakeup.enqueue(
             fleet_id, msg, coordinator_cid=eff_cid, force_flush=True, board_db=self.board_db
         )
@@ -473,8 +469,7 @@ class FleetBoardServer:
         raw_msg = body.get("message")
         if not isinstance(raw_msg, dict):
             return 400, {"ok": False, "error": "Field 'message' must be an object"}
-        coord_cid = str(body.get("coordinator_cid") or "").strip()
-        return 200, self._trigger_coordinator_wakeup(eff_id, raw_msg, coordinator_cid=coord_cid)
+        return 200, self._trigger_coordinator_wakeup(eff_id, raw_msg)
 
     def handle_board_activity(self, body: Dict[str, Any], *, fallback_fleet_id: str) -> Tuple[int, Dict[str, Any]]:
         req_fleet = str(body.get("fleet_id") or "").strip() or fallback_fleet_id or None

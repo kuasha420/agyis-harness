@@ -698,6 +698,64 @@ class TestFleetSidecarBoard(unittest.TestCase):
             )
             self.assertEqual(st_401, 401)
 
+    def test_board_wake_ignores_caller_coordinator_cid_override(self) -> None:
+        bound_fleet = self.db.create_fleet("Bound Fleet", fleet_id="flt_wake_bound", coordinator_cid="cid-coord-bound")
+        unbound_fleet = self.db.create_fleet("Unbound Fleet", fleet_id="flt_wake_unbound", coordinator_cid="")
+        self.db.upsert_member("flt_wake_bound", "coordinator", role="coordinator", local=True, state="waiting")
+        self.db.upsert_member("flt_wake_bound", "worker-1", node_alias="laptop", role="worker", state="working")
+        self.db.upsert_member("flt_wake_unbound", "coordinator", role="coordinator", local=True, state="waiting")
+        self.db.upsert_member("flt_wake_unbound", "worker-2", node_alias="deck", role="worker", state="working")
+
+        delivered: list[tuple[str, str, dict]] = []
+
+        def _fake_ls(cid: str, text: str, ctx: dict) -> dict:
+            delivered.append((cid, text, ctx))
+            return {"success": True, "transport_used": "agentapi"}
+
+        coalescer = WakeupCoalescer(ls_sender=_fake_ls, board_db=self.db)
+        with self._start_server(wakeup_coalescer=coalescer) as srv:
+            tok_bound = register_fleet_token(bound_fleet["fleet_id"], "bound_bearer_secret", token_file=self.token_file)
+            tok_unbound = register_fleet_token(unbound_fleet["fleet_id"], "unbound_bearer_secret", token_file=self.token_file)
+
+            # Malicious Bearer caller supplies coordinator_cid="cid-victim": MUST ignore override and deliver strictly to DB-bound CID
+            msg_bound = self.db.post_message("flt_wake_bound", "worker-1", "@coordinator [done] finished")
+            st_b, _, raw_b = _http_request(
+                srv.port, "POST", "/api/board/wake",
+                headers={"Authorization": f"Bearer {tok_bound}"},
+                json_body={
+                    "fleet_id": "flt_wake_bound",
+                    "coordinator_cid": "cid-victim",
+                    "message": msg_bound,
+                },
+            )
+            self.assertEqual(st_b, 200)
+            b_data = json.loads(raw_b.decode("utf-8"))
+            self.assertTrue(b_data["ok"])
+            self.assertTrue(b_data["woken"])
+            self.assertEqual(b_data["wakeup"]["mode"], "desktop_ls")
+            self.assertEqual(b_data["wakeup"]["coordinator_cid"], "cid-coord-bound")
+            self.assertEqual(len(delivered), 1)
+            self.assertEqual(delivered[0][0], "cid-coord-bound")
+
+            # Even when the fleet has no DB coordinator_cid, caller-supplied coordinator_cid="cid-victim" MUST NOT trigger LS delivery
+            msg_unbound = self.db.post_message("flt_wake_unbound", "worker-2", "@coordinator [done] unbound")
+            st_u, _, raw_u = _http_request(
+                srv.port, "POST", "/api/board/wake",
+                headers={"Authorization": f"Bearer {tok_unbound}"},
+                json_body={
+                    "fleet_id": "flt_wake_unbound",
+                    "coordinator_cid": "cid-victim",
+                    "message": msg_unbound,
+                },
+            )
+            self.assertEqual(st_u, 200)
+            u_data = json.loads(raw_u.decode("utf-8"))
+            self.assertTrue(u_data["ok"])
+            self.assertEqual(u_data["wakeup"]["mode"], "cli_wait_event")
+            self.assertEqual(u_data["wakeup"]["coordinator_cid"], "")
+            self.assertEqual(len(delivered), 1)
+            self.assertNotIn("cid-victim", [cid for cid, _, _ in delivered])
+
     def test_unified_fleet_nodes_under_divergent_plugin_data(self) -> None:
         data_dir = self.base / "shared_data"
         plugin_data = self.base / "plugin_data_sidecar"

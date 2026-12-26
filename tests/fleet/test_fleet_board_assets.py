@@ -234,7 +234,9 @@ def _sample_fleet_snapshot() -> dict:
                 "node_alias": "anchor-node",
                 "channel": "main",
                 "kind": "brief",
-                "text": "@worker-gpu start build; see @all",
+                "text": "@worker-gpu start build; reply `@coordinator [done]` or `[stall]`; see @all",
+                "is_done": False,
+                "is_stall": False,
                 "mentions": ["worker-gpu"],
                 "all": True,
                 "ts": 1798260000000,
@@ -546,6 +548,21 @@ async function runClassicBrowserVmScenario(responsePayload, label) {
   const imgNodes = allDomNodes.filter((n) => n.tagName === "IMG");
   if (imgNodes.some((img) => !String(img.src).startsWith("/api/"))) throw new Error("Unsafe IMG src rendered");
 
+  // Verify Board tag pills: kind:"brief" mentioning `@coordinator [done]`/`[stall]` (is_done:false) renders zero [done]/[stall] pills; genuine kind:"done" still renders [done]
+  const cardPills = (seq) => {
+    const card = byId["feed"].querySelector(`[data-seq="${seq}"]`);
+    if (!card) throw new Error("Missing message card for seq " + seq);
+    return walk(card).filter((n) => n.tagName === "SPAN" && n.classList.contains("pill")).map((n) => n.textContent);
+  };
+  const briefPills = cardPills(1);
+  if (briefPills.includes("[done]") || briefPills.includes("[stall]")) {
+    throw new Error("Brief message rendered false [done]/[stall] pill: " + JSON.stringify(briefPills));
+  }
+  const donePills = cardPills(2);
+  if (!donePills.includes("[done]")) {
+    throw new Error("Genuine done message missing [done] pill: " + JSON.stringify(donePills));
+  }
+
   // Verify Board #seq jump & channel filtering & composer POST with X-Sidecar-Token
   const seqBtn = walk(byId["feed"]).find((n) => n.getAttribute && n.getAttribute("data-seq-ref") === "1");
   if (!seqBtn) throw new Error("Missing clickable #1 seq pill");
@@ -594,12 +611,27 @@ async function runClassicBrowserVmScenario(responsePayload, label) {
   if (copied[0] !== expectedSsh) throw new Error("Unexpected SSH attach cmd: " + JSON.stringify(copied[0]));
 
   // Verify Delta append merges seq 3 cleanly (using board_db mentions_json {mentions, broadcast} schema)
+  // Also verify kind:"brief" without boolean flags and kind:"post" with code-span `[done]` + is_done:false suppress false pills
   app.applySnapshot({
     delta: true,
     etag: "etag-delta-3",
-    messages: [{ seq: 3, agent: "coordinator", channel: "main", text: "@worker-cloud ping", mentions_json: JSON.stringify({ mentions: ["worker-cloud"], broadcast: false }) }],
+    messages: [
+      { seq: 3, agent: "coordinator", channel: "main", text: "@worker-cloud ping", mentions_json: JSON.stringify({ mentions: ["worker-cloud"], broadcast: false }) },
+      { seq: 4, agent: "coordinator", channel: "main", kind: "brief", text: "@worker-cloud reply `@coordinator [done]` or `[stall]`" },
+      { seq: 5, agent: "worker-gpu", channel: "main", kind: "post", is_done: false, is_stall: false, text: "Documented `[done]` and `[stall]` markers" },
+      { seq: 6, agent: "worker-gpu", channel: "main", kind: "post", is_done: true, is_stall: false, text: "@coordinator [done] ready" },
+    ],
   });
-  if (app.state.snap.messages.length !== 3 || app.state.lastSeq !== 3) throw new Error("Delta merge failed");
+  if (app.state.snap.messages.length !== 6 || app.state.lastSeq !== 6) throw new Error("Delta merge failed");
+  for (const seq of [4, 5]) {
+    const pills = cardPills(seq);
+    if (pills.includes("[done]") || pills.includes("[stall]")) {
+      throw new Error(`False [done]/[stall] pill on seq ${seq}: ` + JSON.stringify(pills));
+    }
+  }
+  if (!cardPills(6).includes("[done]")) {
+    throw new Error("Missing [done] pill on seq 6 with is_done:true: " + JSON.stringify(cardPills(6)));
+  }
 
   // Verify Graph tab renders Rings 1/3/4 and directed @mention edges (including mentions_json schema)
   app.switchTab("graph");
