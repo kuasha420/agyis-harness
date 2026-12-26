@@ -26,7 +26,9 @@ import re
 import secrets
 import select
 import shlex
+import signal
 import subprocess
+import sys
 import threading
 import time
 from typing import Any, Callable, Dict, IO, Iterable, List, Mapping, Optional, Sequence, Tuple, Union
@@ -97,6 +99,16 @@ def build_bootstrap_stdin_payload(
     return json.dumps({"event": "fleet_bootstrap", "env": env_map}, separators=(",", ":")) + "\n"
 
 
+def _shell_path(raw: str) -> str:
+    """Quote a remote shell path while allowing leading `~` / `~/` to expand via `$HOME`."""
+    if raw == "~":
+        return '"$HOME"'
+    if raw.startswith("~/"):
+        rest = raw[2:]
+        return f'"$HOME"/{shlex.quote(rest)}' if rest else '"$HOME"'
+    return shlex.quote(raw)
+
+
 def build_stream_ssh_command(
     node: FleetNode, *, anchor_port: int = DEFAULT_ANCHOR_BROKER_PORT, remote_bind_port: int = 0,
     workspace_path: str = "", model: str = "", effort: str = "", agy_bin: str = "agy",
@@ -105,6 +117,8 @@ def build_stream_ssh_command(
     """Build persistent multi-turn `agy --input-format stream-json --output-format stream-json` argv.
 
     Security invariant: `AGYIS_FLEET_TOKEN` is NEVER accepted or placed on argv.
+    When `anchor_port > 0`, bypasses OpenSSH ControlMaster multiplexing so `-R` and
+    `Allocated port <N>` work reliably even when a ControlMaster socket already exists.
     """
     agy_argv: List[str] = [agy_bin, "--input-format", "stream-json", "--output-format", "stream-json"]
     if model and model.strip():
@@ -116,15 +130,25 @@ def build_stream_ssh_command(
     if node.is_local:
         return exec_tokens
 
-    remote_exec = shlex.join(exec_tokens)
-    body = f"cd {shlex.quote(workspace_path.strip())} && exec {remote_exec}" if workspace_path.strip() else f"exec {remote_exec}"
+    remote_exec, ws = shlex.join(exec_tokens), workspace_path.strip()
+    body = f"cd {_shell_path(ws)} && exec {remote_exec}" if ws else f"exec {remote_exec}"
     remote_cmd = f"{REMOTE_PATH_EXPORT}; {body}"
     eff_runner = runner or RemoteRunner(default_timeout=30)
-    extra_opts: List[str] = ["-T"]
     if anchor_port > 0:
-        extra_opts.extend(build_reverse_tunnel_args(anchor_port, remote_bind_port=remote_bind_port))
+        cmd: List[str] = [
+            eff_runner._ssh_bin(),
+            "-o", "ControlMaster=no", "-o", "ControlPath=none", "-o", "ControlPersist=no",
+            "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
+            "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3",
+        ]
+        if node.ssh_port is not None:
+            cmd.extend(["-p", str(node.ssh_port)])
+        cmd.extend(["-T", *build_reverse_tunnel_args(anchor_port, remote_bind_port=remote_bind_port), node.ssh_host])
+        escaped = remote_cmd.replace("'", "'\\''")
+        cmd.append(f"bash -l -c '{escaped}'")
+        return cmd
     return eff_runner.build_command(
-        target=node.ssh_host, remote_cmd=remote_cmd, port=node.ssh_port, extra_options=extra_opts, login_shell=True
+        target=node.ssh_host, remote_cmd=remote_cmd, port=node.ssh_port, extra_options=["-T"], login_shell=True
     )
 
 
@@ -150,8 +174,7 @@ def _read_allocated_remote_port(stderr: Optional[IO[Any]], *, timeout: float = 5
             for raw in stderr:
                 line = (raw.decode("utf-8", errors="replace") if isinstance(raw, (bytes, bytearray)) else str(raw)).rstrip("\r\n")
                 captured.append(line)
-                port = _match_allocated_port(line)
-                if port is not None:
+                if (port := _match_allocated_port(line)) is not None:
                     return port, captured
         except (OSError, ValueError):
             pass
@@ -159,8 +182,8 @@ def _read_allocated_remote_port(stderr: Optional[IO[Any]], *, timeout: float = 5
 
     deadline, buf = time.monotonic() + max(0.0, float(timeout)), bytearray()
 
-    def _flush_buf() -> Optional[int]:
-        if not buf:
+    def _flush_buf(*, force: bool = False) -> Optional[int]:
+        if not buf and not force:
             return None
         line = buf.decode("utf-8", errors="replace").rstrip("\r\n")
         buf.clear()
@@ -181,23 +204,17 @@ def _read_allocated_remote_port(stderr: Optional[IO[Any]], *, timeout: float = 5
         except (OSError, ValueError):
             break
         if not ch:
-            port = _flush_buf()
-            return (port, captured) if port is not None else (None, captured)
+            return _flush_buf(), captured
         if ch == b"\n" or len(buf) >= 16384:
             if ch != b"\n":
                 buf.extend(ch)
-            line = buf.decode("utf-8", errors="replace").rstrip("\r\n")
-            buf.clear()
-            captured.append(line)
-            port = _match_allocated_port(line)
-            if port is not None:
+            if (port := _flush_buf(force=True)) is not None:
                 return port, captured
             if time.monotonic() >= deadline:
                 break
         else:
             buf.extend(ch)
-    port = _flush_buf()
-    return (port, captured) if port is not None else (None, captured)
+    return _flush_buf(), captured
 
 
 def _first_nonempty_str(*values: Any) -> str:
@@ -261,16 +278,12 @@ def parse_stream_json_event(raw_line: Union[str, bytes]) -> Optional[Dict[str, A
         status_val = _first_nonempty_str(nested.get("status"), obj.get("status")).lower()
         is_err = bool(obj.get("is_error") or nested.get("is_error") or err_val or status_val in {"error", "failed", "failure"})
         raw_str_result = obj.get("result") if isinstance(obj.get("result"), str) else ""
-        summary = _first_nonempty_str(
-            nested.get("response"), nested.get("summary"), nested.get("text"), raw_str_result, obj.get("summary"), obj.get("text"), err_val
-        )
-        res_ev: Dict[str, Any] = {
+        summary = _first_nonempty_str(nested.get("response"), nested.get("summary"), nested.get("text"), raw_str_result, obj.get("summary"), obj.get("text"), err_val)
+        return {
             "kind": "result", "state": "stopped" if is_err else "waiting", "is_error": is_err,
-            "activity": (summary or ("turn failed" if is_err else "turn complete; waiting"))[:240], **base,
+            "activity": (summary or ("turn failed" if is_err else "turn complete; waiting"))[:240],
+            **({"error": err_val[:400]} if is_err and err_val else {}), **base,
         }
-        if is_err and err_val:
-            res_ev["error"] = err_val[:400]
-        return res_ev
     if raw_kind in {"error", "fatal", "exception"}:
         err_msg = _extract_error_text(obj.get("error") or obj.get("message")) or "stream error"
         return {"kind": "error", "state": "stopped", "is_error": True, "activity": f"error: {err_msg}"[:240], "error": err_msg[:400], **base}
@@ -278,11 +291,7 @@ def parse_stream_json_event(raw_line: Union[str, bytes]) -> Optional[Dict[str, A
 
 
 def apply_stream_event(
-    board_db: FleetBoardDB,
-    fleet_id: str,
-    worker_name: str,
-    event: Union[str, bytes, Mapping[str, Any]],
-    *,
+    board_db: FleetBoardDB, fleet_id: str, worker_name: str, event: Union[str, bytes, Mapping[str, Any]], *,
     handle: Optional[WorkerHandle] = None,
 ) -> Optional[Dict[str, Any]]:
     """Ingest a stream-json event (raw line or parsed dict) into `board_db.update_member_activity`."""
@@ -292,10 +301,8 @@ def apply_stream_event(
     kind, state = str(parsed.get("kind") or ""), str(parsed.get("state") or "working")
     activity, steps, tokens_used = str(parsed.get("activity") or ""), parsed.get("steps"), parsed.get("tokens_used")
     conv_id, model = str(parsed.get("conversation_id") or ""), str(parsed.get("model") or "")
-
     if handle is not None:
-        handle.state = state
-        handle.last_event_at = utc_now_iso(strip_microseconds=True)
+        handle.state, handle.last_event_at = state, utc_now_iso(strip_microseconds=True)
         if conv_id:
             handle.remote_conversation_id = conv_id
         if isinstance(steps, int):
@@ -304,21 +311,17 @@ def apply_stream_event(
             handle.steps += 1
             steps = handle.steps
         elif kind == "result" and handle.steps == 0:
-            handle.steps = 1
-            steps = 1
+            handle.steps = steps = 1
         if isinstance(tokens_used, int):
             handle.tokens_used = max(handle.tokens_used, tokens_used)
         if parsed.get("error"):
             handle.last_error = str(parsed["error"])
-
     meta_patch = {"last_event_kind": kind} if kind else None
     if parsed.get("error"):
         meta_patch = {**(meta_patch or {}), "last_error": str(parsed["error"])[:300]}
-
     updated = board_db.update_member_activity(
         fleet_id, worker_name, state=state, activity=activity or None,
-        steps=steps if isinstance(steps, int) else None,
-        tokens_used=tokens_used if isinstance(tokens_used, int) else None,
+        steps=steps if isinstance(steps, int) else None, tokens_used=tokens_used if isinstance(tokens_used, int) else None,
         conversation_id=conv_id or None, model=model or None, metadata_patch=meta_patch,
     )
     return {"event": parsed, "member": updated}
@@ -362,27 +365,20 @@ class WorkerHandle:
     def is_alive(self) -> bool:
         if self.state in {"stopped", "killed", "failed"}:
             return False
-        if self.proc is not None and hasattr(self.proc, "poll"):
-            return self.proc.poll() is None
-        return self.stdin is not None or self.transport in {"visible", "cloud_4b"}
+        return self.proc.poll() is None if (self.proc is not None and hasattr(self.proc, "poll")) else (self.stdin is not None or self.transport in {"visible", "cloud_4b"})
 
     def to_summary(self) -> Dict[str, Any]:
         return {
             "fleet_id": self.fleet_id, "worker_name": self.worker_name, "node_alias": self.node_alias,
-            "transport": self.transport, "state": self.state, "alive": self.is_alive(),
-            "turns_sent": self.turns_sent, "steps": self.steps, "tokens_used": self.tokens_used,
-            "remote_conversation_id": self.remote_conversation_id, "remote_job_id": self.remote_job_id,
-            "workspace_path": self.workspace_path, "branch_name": self.branch_name,
-            "remote_bind_port": self.remote_bind_port,
-            "started_at": self.started_at, "last_event_at": self.last_event_at,
+            "transport": self.transport, "state": self.state, "alive": self.is_alive(), "turns_sent": self.turns_sent,
+            "steps": self.steps, "tokens_used": self.tokens_used, "remote_conversation_id": self.remote_conversation_id,
+            "remote_job_id": self.remote_job_id, "workspace_path": self.workspace_path, "branch_name": self.branch_name,
+            "remote_bind_port": self.remote_bind_port, "started_at": self.started_at, "last_event_at": self.last_event_at,
         }
 
 
 def send_turn_to_worker(
-    worker_handle: WorkerHandle,
-    content: str,
-    *,
-    board_db: Optional[FleetBoardDB] = None,
+    worker_handle: WorkerHandle, content: str, *, board_db: Optional[FleetBoardDB] = None,
 ) -> Dict[str, Any]:
     """Write a multi-turn user message as NDJSON onto a persistent worker's stdin pipe."""
     if worker_handle.state == "killed":
@@ -393,21 +389,16 @@ def send_turn_to_worker(
     if worker_handle.proc is not None and hasattr(worker_handle.proc, "poll") and worker_handle.proc.poll() is not None:
         worker_handle.state = "stopped"
         return {"ok": False, "worker": worker_handle.worker_name, "error": f"Worker process already exited ({worker_handle.proc.poll()})."}
-
     payload_obj = {"event": "user", "message": {"content": str(content)}}
-    line = json.dumps(payload_obj, separators=(",", ":")) + "\n"
     try:
         with worker_handle._write_lock:
-            stream.write(line)
+            stream.write(json.dumps(payload_obj, separators=(",", ":")) + "\n")
             stream.flush()
             worker_handle.turns_sent += 1
-            worker_handle.state = "working"
-            worker_handle.last_event_at = utc_now_iso(strip_microseconds=True)
+            worker_handle.state, worker_handle.last_event_at = "working", utc_now_iso(strip_microseconds=True)
     except (OSError, ValueError) as exc:
-        worker_handle.state = "stopped"
-        worker_handle.last_error = str(exc)
+        worker_handle.state, worker_handle.last_error = "stopped", str(exc)
         return {"ok": False, "worker": worker_handle.worker_name, "error": f"Failed writing turn to stdin: {exc}"}
-
     if board_db is not None:
         board_db.update_member_activity(
             worker_handle.fleet_id, worker_handle.worker_name,
@@ -429,7 +420,6 @@ class WorkerRegistry:
             return len(self._handles)
 
     def register(self, handle: WorkerHandle) -> WorkerHandle:
-        """Register or replace a worker handle, enforcing the strict MAX_ACTIVE_WORKERS bound."""
         with self._lock:
             if handle.key in self._handles:
                 self._handles.move_to_end(handle.key)
@@ -468,27 +458,20 @@ def dispatch_visible_worker(
     """Bridge `--visible` remote workers via `harness.fleet.dispatch.dispatch_task` into `board_db`."""
     res = dispatch_task(
         node_alias, prompt=brief, mode="visible", model=model, effort=effort, force=force,
-        repo_root=workspace_path or None, title=f"Fleet {fleet_id}: {worker_name}",
-        manifest=manifest, manifest_path=manifest_path, policy=policy, db=jobs_db,
-        runner=runner, local_runner=local_runner, usage_runner=usage_runner,
+        repo_root=workspace_path or None, title=f"Fleet {fleet_id}: {worker_name}", manifest=manifest,
+        manifest_path=manifest_path, policy=policy, db=jobs_db, runner=runner, local_runner=local_runner, usage_runner=usage_runner,
     )
-    ok = bool(res.get("ok"))
-    remote_cid = str(res.get("remote_conversation_id") or "")
-    job_obj = res.get("job") if isinstance(res.get("job"), dict) else {}
-    job_id = str(job_obj.get("job_id") or "")
+    ok, remote_cid = bool(res.get("ok")), str(res.get("remote_conversation_id") or "")
+    job_id = str((res.get("job") if isinstance(res.get("job"), dict) else {}).get("job_id") or "")
     state = "working" if ok else "stopped"
-    activity = (
-        f"visible dispatch ({remote_cid[:8]})" if ok and remote_cid
-        else ("visible dispatch active" if ok else f"visible dispatch failed: {str(res.get('error') or '')[:120]}")
-    )
+    activity = f"visible dispatch ({remote_cid[:8]})" if ok and remote_cid else ("visible dispatch active" if ok else f"visible dispatch failed: {str(res.get('error') or '')[:120]}")
     member = board_db.update_member_activity(
         fleet_id, worker_name, state=state, activity=activity, conversation_id=remote_cid or None,
         metadata_patch={"visible_job_id": job_id, "effective_mode": res.get("effective_mode", "visible")},
     )
     handle = WorkerHandle(
         fleet_id=fleet_id, worker_name=worker_name, node_alias=node_alias, transport="visible",
-        workspace_path=workspace_path, branch_name=branch_name, remote_conversation_id=remote_cid,
-        remote_job_id=job_id, state=state,
+        workspace_path=workspace_path, branch_name=branch_name, remote_conversation_id=remote_cid, remote_job_id=job_id, state=state,
     )
     if registry is not None and ok:
         registry.register(handle)
@@ -508,27 +491,20 @@ def ingest_cloud_4b_status(
     polled = poll_cloud_4b_job(job_id, db=jobs_db, cli_runner=cli_runner, gemini_bin=gemini_bin)
     if not polled.get("ok"):
         return {"ok": False, "fleet_id": fleet_id, "worker_name": worker_name, "job_id": job_id, "error": str(polled.get("error") or "Failed to poll Ring 4B job")}
-
     job = polled.get("job") if isinstance(polled.get("job"), dict) else {}
     raw_status = str(job.get("status") or "running").strip().lower()
     state_map = {"queued": "starting", "running": "working", "completed": "done", "failed": "failed", "cancelled": "stopped"}
-    tokens_used = int(job.get("tokens_used") or 0)
     branch_or_pr, env_id = str(job.get("branch_or_pr") or ""), str(job.get("environment_id") or "")
-    activity = f"cloud_4b {raw_status}" + (f" ({branch_or_pr})" if branch_or_pr else "")
-
     member = board_db.update_member_activity(
-        fleet_id, worker_name, state=state_map.get(raw_status, "working"), activity=activity, tokens_used=tokens_used,
+        fleet_id, worker_name, state=state_map.get(raw_status, "working"),
+        activity=f"cloud_4b {raw_status}" + (f" ({branch_or_pr})" if branch_or_pr else ""), tokens_used=int(job.get("tokens_used") or 0),
         metadata_patch={"remote_job_id": job_id, "cloud_status": raw_status, "branch_or_pr": branch_or_pr, "environment_id": env_id},
     )
-    posted_msg: Optional[Dict[str, Any]] = None
-    if post_on_terminal and raw_status in {"completed", "failed"}:
-        tag = "[done]" if raw_status == "completed" else "[stall]"
-        detail = f"@coordinator {tag} Ring 4B job {job_id} {raw_status}" + (f" ({branch_or_pr})" if branch_or_pr else "")
-        posted_msg = board_db.post_message(fleet_id, worker_name, detail)
-    return {
-        "ok": True, "fleet_id": fleet_id, "worker_name": worker_name, "job_id": job_id,
-        "cloud_status": raw_status, "member": member, "posted_message": posted_msg, "job": job,
-    }
+    posted_msg = (
+        board_db.post_message(fleet_id, worker_name, f"@coordinator {'[done]' if raw_status == 'completed' else '[stall]'} Ring 4B job {job_id} {raw_status}" + (f" ({branch_or_pr})" if branch_or_pr else ""))
+        if post_on_terminal and raw_status in {"completed", "failed"} else None
+    )
+    return {"ok": True, "fleet_id": fleet_id, "worker_name": worker_name, "job_id": job_id, "cloud_status": raw_status, "member": member, "posted_message": posted_msg, "job": job}
 
 
 class FleetBoardDriver:
@@ -544,16 +520,12 @@ class FleetBoardDriver:
         self.board_db = board_db
         self._explicit_anchor_port = anchor_port is not None
         self.anchor_port = int(anchor_port) if anchor_port is not None else DEFAULT_ANCHOR_BROKER_PORT
-        self.registry = WorkerRegistry(max_workers=max_workers)
-        self._popen: PopenFactory = popen_factory or subprocess.Popen
+        self.registry, self._popen = WorkerRegistry(max_workers=max_workers), popen_factory or subprocess.Popen
         self._ssh_runner = ssh_runner or RemoteRunner(default_timeout=30)
         self.wakeup = wakeup_coalescer or WakeupCoalescer(board_db=board_db)
-        self._broker_file = broker_file
-        self._token_file = token_file
-        self._auto_start_broker = bool(auto_start_broker)
-        self._persist_tokens = bool(persist_tokens)
-        self._start_reader_threads = start_reader_threads
-        self._ephemeral_broker: Optional[FleetBoardServer] = None
+        self._broker_file, self._token_file = broker_file, token_file
+        self._auto_start_broker, self._persist_tokens = bool(auto_start_broker), bool(persist_tokens)
+        self._start_reader_threads, self._ephemeral_broker = start_reader_threads, None
         self._fleet_tokens: OrderedDict[str, str] = OrderedDict()
         self._lock = threading.RLock()
 
@@ -561,8 +533,7 @@ class FleetBoardDriver:
         """Resolve explicit port, discover active sidecar broker, or auto-start ephemeral broker."""
         if self._explicit_anchor_port:
             return {"port": self.anchor_port, "mode": "explicit"}
-        found = discover_active_broker(self._broker_file, verify_health=True)
-        if found is not None:
+        if (found := discover_active_broker(self._broker_file, verify_health=True)) is not None:
             self.anchor_port = int(found["port"])
             return found
         if self._auto_start_broker:
@@ -571,16 +542,14 @@ class FleetBoardDriver:
                     self._ephemeral_broker = start_ephemeral_broker(
                         board_db=self.board_db, broker_file=self._broker_file, token_file=self._token_file
                     )
-                self.anchor_port = int(self._ephemeral_broker.port)
-                url = self._ephemeral_broker.url
+                self.anchor_port, url = int(self._ephemeral_broker.port), self._ephemeral_broker.url
             return {"port": self.anchor_port, "mode": "ephemeral", "url": url}
         return {"port": self.anchor_port, "mode": "default"}
 
     def close(self) -> None:
         """Stop any ephemeral broker started by this driver."""
         with self._lock:
-            broker = self._ephemeral_broker
-            self._ephemeral_broker = None
+            broker, self._ephemeral_broker = self._ephemeral_broker, None
         if broker is not None:
             broker.stop()
 
@@ -590,17 +559,11 @@ class FleetBoardDriver:
         if not fid:
             raise ValueError("fleet_id must not be empty.")
         with self._lock:
-            tok = self._fleet_tokens.get(fid)
-            if tok is not None:
+            if (tok := self._fleet_tokens.get(fid)) is not None:
                 self._fleet_tokens.move_to_end(fid)
                 return tok
-            loaded = False
-            if self._persist_tokens:
-                persisted = read_token_map(resolve_token_file_path(self._token_file)).get(fid)
-                if persisted:
-                    tok, loaded = persisted, True
-            if tok is None:
-                tok = generate_fleet_token()
+            persisted = read_token_map(resolve_token_file_path(self._token_file)).get(fid) if self._persist_tokens else None
+            tok, loaded = (persisted, True) if persisted else (generate_fleet_token(), False)
             self._fleet_tokens[fid] = tok
             while len(self._fleet_tokens) > MAX_FLEET_TOKENS:
                 self._fleet_tokens.popitem(last=False)
@@ -608,44 +571,56 @@ class FleetBoardDriver:
             register_fleet_token(fid, tok, token_file=self._token_file)
         return tok
 
+    def _drain_lines(self, handle: WorkerHandle) -> None:
+        try:
+            for raw in handle.stdout or ():
+                try:
+                    apply_stream_event(self.board_db, handle.fleet_id, handle.worker_name, raw, handle=handle)
+                except Exception:  # noqa: BLE001 — keep draining pipe to avoid deadlock
+                    pass
+        except (OSError, ValueError):
+            pass
+        if handle.state in {"starting", "working"}:
+            handle.state, handle.last_event_at = "stopped", utc_now_iso(strip_microseconds=True)
+            try:
+                self.board_db.update_member_activity(handle.fleet_id, handle.worker_name, state="stopped", activity="stream closed")
+            except Exception:  # noqa: BLE001
+                pass
+
     def _start_handle_reader_threads(self, handle: WorkerHandle) -> None:
         """Start daemon threads draining worker stdout (live DB updates) and stderr (bounded tail)."""
         if handle.stdout is not None:
-            def _drain_stdout() -> None:
-                try:
-                    for raw in handle.stdout or ():
-                        try:
-                            apply_stream_event(self.board_db, handle.fleet_id, handle.worker_name, raw, handle=handle)
-                        except Exception:  # noqa: BLE001 — keep draining pipe to avoid deadlock
-                            pass
-                except (OSError, ValueError):
-                    pass
-                if handle.state in {"starting", "working"}:
-                    handle.state = "stopped"
-                    handle.last_event_at = utc_now_iso(strip_microseconds=True)
-                    try:
-                        self.board_db.update_member_activity(
-                            handle.fleet_id, handle.worker_name, state="stopped", activity="stream closed"
-                        )
-                    except Exception:  # noqa: BLE001
-                        pass
-
-            t_out = threading.Thread(target=_drain_stdout, name=f"agyis-worker-out-{handle.worker_name}", daemon=True)
-            handle._stdout_thread = t_out
-            t_out.start()
-
+            handle._stdout_thread = threading.Thread(target=self._drain_lines, args=(handle,), name=f"agyis-worker-out-{handle.worker_name}", daemon=True)
+            handle._stdout_thread.start()
         if handle.stderr is not None:
-            def _drain_stderr() -> None:
+            def _drain_err() -> None:
                 try:
                     for raw in handle.stderr or ():
-                        line = (raw.decode("utf-8", errors="replace") if isinstance(raw, (bytes, bytearray)) else str(raw)).rstrip("\r\n")
-                        handle.stderr_tail.append(line)
+                        handle.stderr_tail.append((raw.decode("utf-8", errors="replace") if isinstance(raw, (bytes, bytearray)) else str(raw)).rstrip("\r\n"))
                 except (OSError, ValueError):
                     pass
 
-            t_err = threading.Thread(target=_drain_stderr, name=f"agyis-worker-err-{handle.worker_name}", daemon=True)
-            handle._stderr_thread = t_err
-            t_err.start()
+            handle._stderr_thread = threading.Thread(target=_drain_err, name=f"agyis-worker-err-{handle.worker_name}", daemon=True)
+            handle._stderr_thread.start()
+
+    @staticmethod
+    def _terminate_proc(proc: Any) -> None:
+        if proc is None:
+            return
+        try:
+            if hasattr(proc, "terminate"):
+                proc.terminate()
+        except OSError:
+            pass
+        if hasattr(proc, "wait"):
+            try:
+                proc.wait(timeout=2)
+            except Exception:  # noqa: BLE001
+                try:
+                    if hasattr(proc, "kill"):
+                        proc.kill()
+                except OSError:
+                    pass
 
     def spawn_headless_stream_worker(
         self, fleet_id: str, worker_name: str, node: Union[FleetNode, str], *,
@@ -670,55 +645,55 @@ class FleetBoardDriver:
         )
         if any(token in arg for arg in argv):
             raise RuntimeError("Security invariant violated: AGYIS_FLEET_TOKEN must never appear on argv.")
-
-        cwd = workspace_path if (fleet_node.is_local and workspace_path and Path(workspace_path).is_dir()) else None
+        ws_exp = Path(workspace_path).expanduser() if workspace_path.strip() else None
+        cwd = str(ws_exp) if (fleet_node.is_local and ws_exp is not None and ws_exp.is_dir()) else None
         proc = self._popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1, cwd=cwd)
         proc_stderr = getattr(proc, "stderr", None)
-        allocated_port: Optional[int] = None
-        captured_stderr: List[str] = []
-        if not fleet_node.is_local and remote_bind_port == 0 and self.anchor_port > 0 and not board_url:
-            allocated_port, captured_stderr = _read_allocated_remote_port(proc_stderr)
+        allocated_port, captured_stderr = (
+            _read_allocated_remote_port(proc_stderr)
+            if (not fleet_node.is_local and remote_bind_port == 0 and self.anchor_port > 0 and not board_url)
+            else (None, [])
+        )
+        if (rc := proc.poll() if hasattr(proc, "poll") else None) is not None:
+            raise RuntimeError(f"Worker {worker_name!r} exited immediately (rc={rc}): {'; '.join(captured_stderr[-5:]) or 'no stderr'}")
         eff_remote_port = allocated_port or (remote_bind_port if remote_bind_port > 0 else 0)
         eff_board_port = allocated_port or (remote_bind_port if remote_bind_port > 0 else self.anchor_port)
-
         handle = WorkerHandle(
             fleet_id=fleet_id, worker_name=worker_name, node_alias=fleet_node.alias, transport="headless_stream",
-            proc=proc, stdin=getattr(proc, "stdin", None), stdout=getattr(proc, "stdout", None),
-            stderr=proc_stderr, ssh_argv=list(argv), anchor_port=self.anchor_port,
-            remote_bind_port=eff_remote_port, workspace_path=workspace_path,
-            branch_name=branch_name, state="starting",
+            proc=proc, stdin=getattr(proc, "stdin", None), stdout=getattr(proc, "stdout", None), stderr=proc_stderr,
+            ssh_argv=list(argv), anchor_port=self.anchor_port, remote_bind_port=eff_remote_port,
+            workspace_path=workspace_path, branch_name=branch_name, state="starting",
         )
-        for ln in captured_stderr:
-            handle.stderr_tail.append(ln)
-        self.registry.register(handle)
-
+        handle.stderr_tail.extend(captured_stderr)
         if handle.stdin is not None:
             bootstrap = build_bootstrap_stdin_payload(
                 fleet_id=fleet_id, worker_name=worker_name, fleet_token=token,
                 board_url=board_url or f"http://127.0.0.1:{eff_board_port}/api/board",
             )
-            with handle._write_lock:
-                handle.stdin.write(bootstrap)
-                handle.stdin.flush()
-
+            try:
+                with handle._write_lock:
+                    handle.stdin.write(bootstrap)
+                    handle.stdin.flush()
+            except (OSError, ValueError) as exc:
+                handle.state = "failed"
+                self._terminate_proc(proc)
+                detail = "; ".join(list(handle.stderr_tail)[-5:])
+                raise RuntimeError(f"Failed writing bootstrap to worker {worker_name!r}: {exc}" + (f" ({detail})" if detail else "")) from exc
+        self.registry.register(handle)
         if brief and brief.strip():
-            send_turn_to_worker(handle, brief.strip(), board_db=self.board_db)
-
-        should_start_threads = (
-            self._start_reader_threads if self._start_reader_threads is not None else (self._popen is subprocess.Popen)
-        )
-        if should_start_threads:
+            turn_res = send_turn_to_worker(handle, brief.strip(), board_db=self.board_db)
+            if not turn_res.get("ok"):
+                self.registry.remove(fleet_id, worker_name)
+                self._terminate_proc(proc)
+                detail = "; ".join(list(handle.stderr_tail)[-5:])
+                raise RuntimeError(str(turn_res.get("error") or "Failed sending brief") + (f" ({detail})" if detail else ""))
+        if self._start_reader_threads if self._start_reader_threads is not None else (self._popen is subprocess.Popen):
             self._start_handle_reader_threads(handle)
         return handle
 
     def consume_worker_stream(self, handle: WorkerHandle, lines: Optional[Iterable[Union[str, bytes]]] = None) -> List[Dict[str, Any]]:
         """Consume NDJSON lines from a worker stream (or explicit iterable) and update `board_db`."""
-        ingested: List[Dict[str, Any]] = []
-        for raw_line in (lines if lines is not None else (handle.stdout or ())):
-            res = apply_stream_event(self.board_db, handle.fleet_id, handle.worker_name, raw_line, handle=handle)
-            if res is not None:
-                ingested.append(res)
-        return ingested
+        return [res for raw in (lines if lines is not None else (handle.stdout or ())) if (res := apply_stream_event(self.board_db, handle.fleet_id, handle.worker_name, raw, handle=handle)) is not None]
 
     def stop_worker(self, fleet_id: str, worker_name: str) -> Dict[str, Any]:
         """Gracefully close stdin / terminate an active worker handle and remove it from registry."""
@@ -731,25 +706,69 @@ class FleetBoardDriver:
                 handle.stdin.close()
             except OSError:
                 pass
-        if handle.proc is not None:
-            if hasattr(handle.proc, "terminate"):
-                try:
-                    handle.proc.terminate()
-                except OSError:
-                    pass
-            if hasattr(handle.proc, "wait"):
-                try:
-                    handle.proc.wait(timeout=2)
-                except Exception:  # noqa: BLE001
-                    if hasattr(handle.proc, "kill"):
-                        try:
-                            handle.proc.kill()
-                        except OSError:
-                            pass
+        self._terminate_proc(handle.proc)
         for t in (handle._stdout_thread, handle._stderr_thread):
             if t is not None and t.is_alive() and threading.current_thread() is not t:
                 t.join(timeout=1.0)
         return {"ok": True, "stopped": True, "worker_name": worker_name, "fleet_id": fleet_id}
+
+
+def _redirect_fd_devnull(fd: int, flags: int) -> None:
+    try:
+        dn = os.open(os.devnull, flags)
+        try:
+            os.dup2(dn, fd)
+        finally:
+            os.close(dn)
+    except OSError:
+        pass
+
+
+def supervise_stream_worker(spec: Mapping[str, Any]) -> int:
+    """Detached supervisor owning a headless_stream worker, its pipes, and ephemeral broker until exit."""
+    fid, w_name = str(spec.get("fleet_id") or "").strip(), str(spec.get("worker_name") or "").strip()
+    db = FleetBoardDB(spec.get("db_path") or None)
+    driver = FleetBoardDriver(db, anchor_port=None, auto_start_broker=True, start_reader_threads=True)
+    stop_ev, emitted = threading.Event(), False
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        try:
+            signal.signal(sig, lambda _s, _f: stop_ev.set())
+        except (ValueError, OSError):
+            pass
+    try:
+        handle = driver.spawn_headless_stream_worker(
+            fid, w_name, str(spec.get("node") or "local"), brief=str(spec.get("brief") or ""),
+            workspace_path=str(spec.get("workspace_path") or ""), branch_name=str(spec.get("branch_name") or ""),
+            model=str(spec.get("model") or ""), effort=str(spec.get("effort") or ""), manifest_path=spec.get("manifest_path") or None,
+        )
+        sys.stdout.write(json.dumps({"ok": True, "transport": "headless_stream", "supervisor_pid": os.getpid(), "handle": handle.to_summary()}, separators=(",", ":")) + "\n")
+        sys.stdout.flush()
+        emitted = True
+        _redirect_fd_devnull(1, os.O_WRONLY)
+        last_seq = max((int(m.get("seq") or 0) for m in db.read_messages(fid, limit=1)), default=0)
+        while not stop_ev.is_set() and not (handle.proc is not None and hasattr(handle.proc, "poll") and handle.proc.poll() is not None):
+            mem, fl = db.get_member(fid, w_name), db.get_fleet(fid)
+            if (mem and mem.get("state") == "killed") or (fl and fl.get("status") == "done"):
+                driver.stop_worker(fid, w_name)
+                break
+            for msg in db.read_messages(fid, since=last_seq, limit=20):
+                last_seq = max(last_seq, int(msg.get("seq") or 0))
+                if w_name in (msg.get("wake_targets") or ()) and handle.is_alive():
+                    send_turn_to_worker(handle, f"[FLEET-BOARD #{msg['seq']} {msg['agent']} #{msg['channel']}] {msg['text']}", board_db=db)
+            stop_ev.wait(0.05)
+        for t in (handle._stdout_thread, handle._stderr_thread):
+            if t is not None and t.is_alive():
+                t.join(timeout=2.0)
+        if stop_ev.is_set():
+            driver.stop_worker(fid, w_name)
+        return 0
+    except Exception as exc:  # noqa: BLE001 — report launch failure to parent CLI cleanly
+        if not emitted:
+            sys.stdout.write(json.dumps({"ok": False, "transport": "headless_stream", "error": str(exc)}, separators=(",", ":")) + "\n")
+            sys.stdout.flush()
+        return 1
+    finally:
+        driver.close()
 
 
 __all__ = [
@@ -759,5 +778,10 @@ __all__ = [
     "WorkerRegistry", "_read_allocated_remote_port", "apply_stream_event",
     "build_bootstrap_stdin_payload", "build_reverse_tunnel_args", "build_stream_ssh_command",
     "dispatch_visible_worker", "generate_fleet_token", "ingest_cloud_4b_status",
-    "parse_stream_json_event", "send_turn_to_worker",
+    "parse_stream_json_event", "send_turn_to_worker", "supervise_stream_worker",
 ]
+
+if __name__ == "__main__":
+    raw_spec = sys.stdin.readline().strip()
+    _redirect_fd_devnull(0, os.O_RDONLY)
+    raise SystemExit(supervise_stream_worker(json.loads(raw_spec) if raw_spec else {}))

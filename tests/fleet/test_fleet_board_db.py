@@ -430,10 +430,11 @@ class TestFleetBoardDBAndCLI(unittest.TestCase):
         rc, _ = _run_cli(["fleet", "start", "--title", "CLI Auto", "--fleet-id", "flt_auto", "--repo", str(self.root), "--db", str(db_file), "--json"])
         self.assertEqual(rc, 0)
 
-        # 1) Default `agyis fleet add --workspace share` auto-provisions & invokes FleetBoardDriver
+        # 1) Default `agyis fleet add --workspace share --wait` auto-provisions, invokes FleetBoardDriver, and calls close()
         prov_calls: List[Dict[str, Any]] = []
         driver_init_calls: List[Dict[str, Any]] = []
         spawn_calls: List[Dict[str, Any]] = []
+        closed_count = [0]
 
         def _fake_provision(node: str, repo: Any, fid: str, worker: str, **kw: Any) -> Dict[str, Any]:
             prov_calls.append({"node": node, "repo": str(repo), "fid": fid, "worker": worker, **kw})
@@ -449,7 +450,7 @@ class TestFleetBoardDBAndCLI(unittest.TestCase):
                 return WorkerHandle(fleet_id=fid, worker_name=name, node_alias=node, state="working", workspace_path=kw.get("workspace_path", ""))
 
             def close(self) -> None:
-                pass
+                closed_count[0] += 1
 
         with (
             patch("harness.fleet.sync_git.provision_remote_worktree", side_effect=_fake_provision),
@@ -458,7 +459,7 @@ class TestFleetBoardDBAndCLI(unittest.TestCase):
             rc, out = _run_cli([
                 "fleet", "add", "w-auto", "--fleet", "flt_auto", "--node", "gpu-node",
                 "--workspace", "share", "--effort", "high", "--brief", "build kernel",
-                "--db", str(db_file), "--json",
+                "--wait", "--db", str(db_file), "--json",
             ])
         self.assertEqual(rc, 0)
         res = json.loads(out)
@@ -470,10 +471,11 @@ class TestFleetBoardDBAndCLI(unittest.TestCase):
         self.assertEqual(len(spawn_calls), 1)
         self.assertEqual(spawn_calls[0]["workspace_path"], "/srv/wt/w-auto")
         self.assertEqual(spawn_calls[0]["effort"], "high")
+        self.assertEqual(closed_count[0], 1)
         self.assertTrue(res["launch"]["ok"])
         self.assertEqual(res["member"]["workspace_path"], "/srv/wt/w-auto")
 
-        # Launch failure returns exit 1 cleanly
+        # Launch failure returns exit 1 cleanly and marks member state="failed" in board_db
         class _FailDriver(_MockDriver):
             def spawn_headless_stream_worker(self, fid: str, name: str, node: str, **kw: Any) -> WorkerHandle:
                 raise RuntimeError("ssh mux dead")
@@ -481,13 +483,34 @@ class TestFleetBoardDBAndCLI(unittest.TestCase):
         with patch("harness.fleet.board_driver.FleetBoardDriver", _FailDriver):
             rc_fail, out_fail = _run_cli([
                 "fleet", "add", "w-fail", "--fleet", "flt_auto", "--node", "gpu-node",
-                "--workspace", "share", "--no-provision", "--db", str(db_file), "--json",
+                "--workspace", "share", "--no-provision", "--wait", "--db", str(db_file), "--json",
             ])
         self.assertEqual(rc_fail, 1)
         fail_data = json.loads(out_fail)
         self.assertFalse(fail_data["ok"])
         self.assertFalse(fail_data["launch"]["ok"])
+        self.assertEqual(fail_data["member"]["state"], "failed")
         self.assertIn("ssh mux dead", fail_data["launch"]["error"])
+
+        # 1b) Default detached CLI `agyis fleet add` (without --wait) dispatches detached supervisor spec cleanly
+        sup_specs: List[Dict[str, Any]] = []
+
+        def _fake_detached_sup(spec: Dict[str, Any]) -> Dict[str, Any]:
+            sup_specs.append(dict(spec))
+            return {"ok": True, "transport": "headless_stream", "supervisor_pid": 42424, "handle": {"state": "working"}}
+
+        with patch("harness.commands.fleet._spawn_detached_stream_supervisor", side_effect=_fake_detached_sup):
+            rc_det, out_det = _run_cli([
+                "fleet", "add", "w-detached", "--fleet", "flt_auto", "--node", "local",
+                "--brief", "run detached", "--db", str(db_file), "--json",
+            ])
+        self.assertEqual(rc_det, 0)
+        det_data = json.loads(out_det)
+        self.assertTrue(det_data["launch"]["ok"])
+        self.assertEqual(det_data["launch"]["supervisor_pid"], 42424)
+        self.assertEqual(len(sup_specs), 1)
+        self.assertEqual(sup_specs[0]["worker_name"], "w-detached")
+        self.assertEqual(sup_specs[0]["db_path"], str(db_file))
 
         # 2) CLI `agyis fleet post` & `read` forward over loopback HTTP when AGYIS_FLEET_BOARD_URL+TOKEN are set
         anchor_db = FleetBoardDB(self.root / "anchor_http.db")

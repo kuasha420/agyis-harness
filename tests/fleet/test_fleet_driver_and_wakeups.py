@@ -14,15 +14,20 @@ Hermetic tests for `harness.fleet.board_driver` (Wave 6 Phase 2 F2 + F4):
 
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import os
 from pathlib import Path
+import stat
 import subprocess
 import tempfile
+import time
 from typing import Any, Dict, List, Optional
 import unittest
 from unittest.mock import patch
+
+from harness.cli import main as cli_main
 
 from harness.fleet.board_client import remote_board_post, remote_board_read
 from harness.fleet.board_db import FleetBoardDB, wait_for_board_event
@@ -155,10 +160,15 @@ class TestStreamSSHCommandAndTokenSecurity(unittest.TestCase):
             self.assertEqual(len(launched), 1)
             argv = launched[0].argv
             joined = " ".join(argv)
-            # Tunnel & stream-json flags present
+            # Tunnel & stream-json flags present, with ControlMaster explicitly disabled so -R works!
             self.assertIn("-T", argv)
             self.assertIn("-R", argv)
             self.assertIn("127.0.0.1:0:127.0.0.1:40912", argv)
+            self.assertIn("ControlMaster=no", argv)
+            self.assertIn("ControlPath=none", argv)
+            self.assertIn("ControlPersist=no", argv)
+            self.assertFalse(any("ControlMaster=auto" in a for a in argv))
+            self.assertFalse(any("cm_%C" in a for a in argv))
             self.assertIn("-p", argv)
             self.assertIn("2222", argv)
             self.assertIn("worker@gpu-node.example.test", argv)
@@ -227,12 +237,54 @@ class TestStreamSSHCommandAndTokenSecurity(unittest.TestCase):
             self.assertNotIn("-R", local_argv)
             self.assertIn("stream-json", local_argv)
 
-            # Verify remote PATH export precedes cd/exec in build_stream_ssh_command and stdin bootstrapper
+            # Verify remote PATH export precedes cd/exec, tilde ~/ expands via "$HOME"/..., and stdin bootstrapper
             self.assertIn(f"{REMOTE_PATH_EXPORT}; cd ", joined)
             no_ws_argv = build_stream_ssh_command(node, anchor_port=40912, runner=runner)
             self.assertIn(f"{REMOTE_PATH_EXPORT}; exec ", " ".join(no_ws_argv))
+            tilde_argv = build_stream_ssh_command(
+                node, anchor_port=40912, workspace_path="~/repos/proj/.worktrees/w1", runner=runner
+            )
+            tilde_joined = " ".join(tilde_argv)
+            self.assertIn('cd "$HOME"/repos/proj/.worktrees/w1 && exec ', tilde_joined)
+            self.assertNotIn("'~/repos/proj/.worktrees/w1'", tilde_joined)
             self.assertIn(".local", _REMOTE_STDIN_ENV_EXEC)
             self.assertIn("antigravity", _REMOTE_STDIN_ENV_EXEC)
+
+            # Verify immediate SSH exit and BrokenPipeError on bootstrap never leak dead handles
+            class _DeadExitProc(_FakePipeProc):
+                def __init__(self, argv: List[str]) -> None:
+                    super().__init__(argv, stderr_lines=["ssh: connect to host gpu port 22: Connection refused\n"])
+                    self._rc = 255
+
+            dead_driver = FleetBoardDriver(
+                db, anchor_port=40912, token_file=root / "tokens.json",
+                popen_factory=lambda a, **_kw: _DeadExitProc(a), ssh_runner=runner,
+            )
+            with self.assertRaises(RuntimeError) as ctx_dead:
+                dead_driver.spawn_headless_stream_worker("flt_stream", "dead-w", node, brief="fail fast")
+            self.assertIn("Connection refused", str(ctx_dead.exception))
+            self.assertIsNone(dead_driver.registry.get("flt_stream", "dead-w"))
+
+            class _BrokenPipeStdin:
+                def write(self, _s: str) -> int:
+                    raise BrokenPipeError("broken stdin pipe")
+
+                def flush(self) -> None:
+                    pass
+
+            class _BrokenPipeProc(_FakePipeProc):
+                def __init__(self, argv: List[str]) -> None:
+                    super().__init__(argv, stderr_lines=["Permission denied (publickey)\n"])
+                    self.stdin = _BrokenPipeStdin()  # type: ignore[assignment]
+
+            bp_driver = FleetBoardDriver(
+                db, anchor_port=40912, token_file=root / "tokens.json",
+                popen_factory=lambda a, **_kw: _BrokenPipeProc(a), ssh_runner=runner,
+            )
+            with self.assertRaises(RuntimeError) as ctx_bp:
+                bp_driver.spawn_headless_stream_worker("flt_stream", "bp-w", node, brief="broken pipe")
+            self.assertIn("Permission denied", str(ctx_bp.exception))
+            self.assertIsNone(bp_driver.registry.get("flt_stream", "bp-w"))
 
     def test_broker_discovery_persisted_token_ephemeral_fallback_and_allocated_port(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -454,6 +506,66 @@ class TestStreamSSHCommandAndTokenSecurity(unittest.TestCase):
                 port_none, cap = _read_allocated_remote_port(rf, timeout=5.0)
             self.assertIsNone(port_none)
             self.assertEqual(cap, ["no port here"])
+
+    def test_cli_detached_supervisor_real_subprocess_no_sigpipe_and_broker_cleanup(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            db_file = root / "sup_board.db"
+            db = FleetBoardDB(db_file)
+            db.create_fleet("Detached CLI", fleet_id="flt_sup", repo_root=str(root))
+            fake_bin = root / "fake_bin"
+            fake_bin.mkdir(parents=True, exist_ok=True)
+            fake_agy = fake_bin / "agy"
+            fake_agy.write_text(
+                "#!/bin/sh\n"
+                "IFS= read -r _line\n"
+                'printf \'%s\\n\' \'{"event":"result","result":{"conversation_id":"cid-cli-sup","status":"success","response":"CLI detached OK","usage":{"total_tokens":777}}}\'\n',
+                encoding="utf-8",
+            )
+            fake_agy.chmod(fake_agy.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+            sup_broker = root / "sup_broker.json"
+            sup_tokens = root / "sup_tokens.json"
+
+            buf = io.StringIO()
+            with patch.dict(
+                os.environ,
+                {
+                    "PATH": f"{fake_bin}{os.pathsep}{os.environ.get('PATH', '')}",
+                    "AGYIS_FLEET_BROKER_FILE": str(sup_broker),
+                    "AGYIS_FLEET_TOKEN_FILE": str(sup_tokens),
+                    "AGYIS_HARNESS_STATE_DIR": str(root / "sup_state"),
+                    "AGYIS_DATA_DIR": str(root / "sup_data"),
+                },
+            ), contextlib.redirect_stdout(buf):
+                rc = cli_main([
+                    "fleet", "add", "w-detached", "--fleet", "flt_sup", "--node", "local",
+                    "--brief", "run detached fake agy", "--db", str(db_file), "--json",
+                ])
+            self.assertEqual(rc, 0)
+            det_data = json.loads(buf.getvalue())
+            self.assertTrue(det_data["launch"]["ok"])
+            sup_pid = int(det_data["launch"].get("supervisor_pid") or 0)
+            self.assertGreater(sup_pid, 0)
+
+            deadline = time.monotonic() + 3.0
+            mem_det: Dict[str, Any] = {}
+            sup_gone = False
+            while time.monotonic() < deadline:
+                mem_det = db.get_member("flt_sup", "w-detached") or {}
+                try:
+                    os.kill(sup_pid, 0)
+                    sup_gone = False
+                except OSError:
+                    sup_gone = True
+                if mem_det.get("state") == "waiting" and mem_det.get("tokens_used") == 777 and not sup_broker.exists() and sup_gone:
+                    break
+                time.sleep(0.02)
+            self.assertTrue(sup_gone)
+            self.assertEqual(mem_det.get("state"), "waiting")
+            self.assertEqual(mem_det.get("steps"), 1)
+            self.assertEqual(mem_det.get("tokens_used"), 777)
+            self.assertEqual(mem_det.get("conversation_id"), "cid-cli-sup")
+            self.assertFalse(sup_broker.exists())
 
 
 class TestStreamEventIngestionAndBridges(unittest.TestCase):

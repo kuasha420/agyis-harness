@@ -324,26 +324,29 @@ def _launch_worker_transport(
     model: str, eff_effort: str, eff_policy: AgyisPolicy, max_tokens: Optional[int],
 ) -> Optional[str]:
     """Launch worker transport when ctx.auto_launch=True; returns error string on failure or None."""
-    if transport == "visible":
-        v_res = dispatch_visible_worker(
-            board_db, fid, w_name, node_alias, post_body, model=model or None, effort=eff_effort or None,
-            workspace_path=wt_path, branch_name=branch_name, force=True, manifest=ctx.manifest,
-            manifest_path=ctx.manifest_path, policy=eff_policy, jobs_db=ctx.jobs_db,
-            runner=ctx.ssh_runner, local_runner=ctx.local_runner, usage_runner=ctx.usage_runner, registry=driver.registry,
-        )
-        return None if v_res.get("ok") else str(v_res.get("error") or "Visible dispatch failed")
-    if transport == "cloud_4b":
-        c_res = dispatch_cloud_4b(
-            post_body, repo_root=repo_root, policy=eff_policy, db=ctx.jobs_db, model=model or None,
-            max_total_tokens=max_tokens, cli_runner=ctx.cloud_runner, git_runner=ctx.git_runner,
-        )
-        return None if c_res.get("ok") else str(c_res.get("error") or c_res.get("reason") or "Cloud dispatch failed")
-    if transport == "headless_stream":
-        driver.spawn_headless_stream_worker(
-            fid, w_name, node_alias, brief=post_body, workspace_path=wt_path, branch_name=branch_name,
-            model=model, effort=eff_effort, manifest=ctx.manifest, manifest_path=ctx.manifest_path,
-        )
-    return None
+    try:
+        if transport == "visible":
+            v_res = dispatch_visible_worker(
+                board_db, fid, w_name, node_alias, post_body, model=model or None, effort=eff_effort or None,
+                workspace_path=wt_path, branch_name=branch_name, force=True, manifest=ctx.manifest,
+                manifest_path=ctx.manifest_path, policy=eff_policy, jobs_db=ctx.jobs_db,
+                runner=ctx.ssh_runner, local_runner=ctx.local_runner, usage_runner=ctx.usage_runner, registry=driver.registry,
+            )
+            return None if v_res.get("ok") else str(v_res.get("error") or "Visible dispatch failed")
+        if transport == "cloud_4b":
+            c_res = dispatch_cloud_4b(
+                post_body, repo_root=repo_root, policy=eff_policy, db=ctx.jobs_db, model=model or None,
+                max_total_tokens=max_tokens, cli_runner=ctx.cloud_runner, git_runner=ctx.git_runner,
+            )
+            return None if c_res.get("ok") else str(c_res.get("error") or c_res.get("reason") or "Cloud dispatch failed")
+        if transport == "headless_stream":
+            driver.spawn_headless_stream_worker(
+                fid, w_name, node_alias, brief=post_body, workspace_path=wt_path, branch_name=branch_name,
+                model=model, effort=eff_effort, manifest=ctx.manifest, manifest_path=ctx.manifest_path,
+            )
+        return None
+    except (OSError, RuntimeError, ValueError) as exc:
+        return str(exc)
 
 
 def _check_add_gates(
@@ -407,6 +410,10 @@ def _register_shard_worker(
             eff_effort=eff_effort, eff_policy=eff_policy, max_tokens=max_tokens,
         )
         if launch_err:
+            board_db.update_member_activity(
+                fid, w_name, state="failed", activity=f"launch failed: {launch_err[:200]}",
+                metadata_patch={"last_error": launch_err[:300]},
+            )
             return None, None, launch_err
         member = board_db.get_member(fid, w_name) or member
     return member, brief_post, None
@@ -741,7 +748,7 @@ def dispatch_fleet_tool(server: Any, name: str, args: Dict[str, Any], *, tool_er
         return tool_error(f"Unknown fleet tool: {name!r}")
     try:
         return handler(server, args, tool_error)
-    except (ValueError, KeyError, FileNotFoundError, RuntimeError) as exc:
+    except (ValueError, KeyError, FileNotFoundError, RuntimeError, OSError) as exc:
         return tool_error(str(exc))
 
 

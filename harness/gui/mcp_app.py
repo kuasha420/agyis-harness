@@ -625,21 +625,27 @@ class MCPAppServer:
         """Runs the newline-delimited JSON-RPC 2.0 stdio loop until EOF."""
         in_stream = stdin if stdin is not None else sys.stdin
         out_stream = stdout if stdout is not None else sys.stdout
-        for raw_line in in_stream:
-            line = raw_line.strip()
-            if not line:
-                continue
-            try:
-                msg = json.loads(line)
-            except json.JSONDecodeError:
-                out_stream.write(json.dumps(_jsonrpc_error(None, -32700, "Parse error")) + "\n")
-                out_stream.flush()
-                continue
-            resp = self.handle_message(msg)
-            if resp is not None:
-                out_stream.write(json.dumps(resp) + "\n")
-                out_stream.flush()
-        return 0
+        try:
+            for raw_line in in_stream:
+                line = raw_line.strip()
+                if not line:
+                    continue
+                try:
+                    msg = json.loads(line)
+                except json.JSONDecodeError:
+                    out_stream.write(json.dumps(_jsonrpc_error(None, -32700, "Parse error")) + "\n")
+                    out_stream.flush()
+                    continue
+                resp = self.handle_message(msg)
+                if resp is not None:
+                    out_stream.write(json.dumps(resp) + "\n")
+                    out_stream.flush()
+            return 0
+        finally:
+            fleet_ctx = self._fleet_context
+            driver = getattr(fleet_ctx, "driver", None) if fleet_ctx is not None else None
+            if driver is not None and hasattr(driver, "close"):
+                driver.close()
 
 
 def run_mcp_app_server(

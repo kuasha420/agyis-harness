@@ -15,6 +15,7 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 from typing import Any, Dict, List, Optional
@@ -80,12 +81,25 @@ class _FakeAliveProc:
 class TestFleetMcpToolsAndKillSwitch(unittest.TestCase):
     """End-to-end JSON-RPC tests for all 8 `fleet_*` tools via `MCPAppServer`."""
 
+    _template_tmp: tempfile.TemporaryDirectory[str]
+    _template_ws: Path
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls._template_tmp = tempfile.TemporaryDirectory()
+        cls._template_ws = Path(cls._template_tmp.name) / "repo"
+        _init_git_repo(cls._template_ws)
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls._template_tmp.cleanup()
+
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.root = Path(self._tmp.name)
         self.ws = self.root / "repo"
-        _init_git_repo(self.ws)
+        shutil.copytree(self._template_ws, self.ws)
         self.state_dir = self.root / "state"
         self.cfg_dir = self.root / "cfg"
         self.brain_dir = self.root / "brain"
@@ -422,24 +436,25 @@ class TestFleetMcpToolsAndKillSwitch(unittest.TestCase):
         self.assertNotIn("isError", add_opt_out)
         self.assertEqual(add_opt_out["structuredContent"]["members"][0]["workspace_path"], "")
 
-        # 2) Live MCPAppServer() defaults fleet_auto_launch=True and launches worker automatically
+        # 2) Live MCPAppServer() defaults fleet_auto_launch=True, launches worker, and serve() EOF closes ephemeral broker
         launched_argv: List[List[str]] = []
 
         def _fake_popen(argv: List[str], **_kw: Any) -> _FakeAliveProc:
             launched_argv.append(list(argv))
             return _FakeAliveProc()
 
-        live_srv = MCPAppServer(brain_dir=self.brain_dir, workspace_root=self.ws, state_dir=self.state_dir)
-        self.assertTrue(live_srv._fleet_auto_launch)
-        init_live = self._call(live_srv, "fleet_init_session", {"title": "Live Launch", "workspace_root": str(self.ws)})
-        self.assertNotIn("isError", init_live)
-        live_ctx: FleetToolsContext = live_srv._fleet_context
-        self.assertTrue(live_ctx.auto_launch)
-        assert live_ctx.driver is not None
-        self.assertTrue(live_ctx.driver._auto_start_broker)
-        live_ctx.usage_runner = _fake_usage_ok(90.0)
-        live_ctx.driver._popen = _fake_popen
-        try:
+        eph_broker_file = self.root / "mcp_eof_broker.json"
+        with patch.dict(os.environ, {"AGYIS_FLEET_BROKER_FILE": str(eph_broker_file)}):
+            live_srv = MCPAppServer(brain_dir=self.brain_dir, workspace_root=self.ws, state_dir=self.state_dir)
+            self.assertTrue(live_srv._fleet_auto_launch)
+            init_live = self._call(live_srv, "fleet_init_session", {"title": "Live Launch", "workspace_root": str(self.ws)})
+            self.assertNotIn("isError", init_live)
+            live_ctx: FleetToolsContext = live_srv._fleet_context
+            self.assertTrue(live_ctx.auto_launch)
+            assert live_ctx.driver is not None
+            self.assertTrue(live_ctx.driver._auto_start_broker)
+            live_ctx.usage_runner = _fake_usage_ok(90.0)
+            live_ctx.driver._popen = _fake_popen
             add_live = self._call(
                 live_srv,
                 "fleet_add",
@@ -448,19 +463,64 @@ class TestFleetMcpToolsAndKillSwitch(unittest.TestCase):
             self.assertNotIn("isError", add_live)
             self.assertEqual(len(launched_argv), 1)
             self.assertIn("stream-json", launched_argv[0])
-        finally:
-            live_ctx.driver.close()
+            self.assertTrue(eph_broker_file.is_file())
 
-        # 3) Remote HTTP forwarding for fleet_post & fleet_read (never touches remote local SQLite!)
-        anchor_db = FleetBoardDB(self.root / "anchor_remote.db")
-        anchor_db.create_fleet("Remote Tunnel", fleet_id="flt_rem", coordinator_cid="cid-rem", repo_root=str(self.ws))
-        anchor_db.upsert_member("flt_rem", "coordinator", role="coordinator", state="waiting", local=True, channels=["*"])
-        anchor_db.upsert_member("flt_rem", "gpu-w1", node_alias="gpu-node", state="working")
-        rem_broker_file = self.root / "rem_broker.json"
-        rem_token_file = self.root / "rem_tokens.json"
+            # Failed SSH spawn (BrokenPipeError) returns clean isError=True and marks member failed (no crash/leak)
+            class _FailPipeProc:
+                def __init__(self) -> None:
+                    self.stderr = io.StringIO("ssh: Host unreachable\n")
+                    self.stdin = self
+
+                def poll(self) -> Optional[int]:
+                    return None
+
+                def write(self, _s: str) -> int:
+                    raise BrokenPipeError("broken pipe")
+
+                def flush(self) -> None:
+                    pass
+
+                def terminate(self) -> None:
+                    pass
+
+                def wait(self, timeout: Optional[float] = None) -> int:
+                    return 255
+
+            live_ctx.driver._popen = lambda _a, **_kw: _FailPipeProc()
+            bad_add = self._call(
+                live_srv,
+                "fleet_add",
+                {"fleet_id": init_live["structuredContent"]["fleet_id"], "name": "bad-w", "brief": "boom", "node": "local"},
+            )
+            self.assertTrue(bad_add["isError"])
+            self.assertIn("broken pipe", bad_add["content"][0]["text"])
+            self.assertIsNone(live_ctx.driver.registry.get(init_live["structuredContent"]["fleet_id"], "bad-w"))
+            bad_mem = self.board_db.get_member(init_live["structuredContent"]["fleet_id"], "bad-w")
+            assert bad_mem is not None
+            self.assertEqual(bad_mem["state"], "failed")
+
+            # Clean serve() EOF automatically stops ephemeral broker and deletes broker.json
+            self.assertEqual(live_srv.serve(stdin=io.StringIO(""), stdout=io.StringIO()), 0)
+            self.assertFalse(eph_broker_file.exists())
+
+        # 3 & 4) Shared FleetBoardServer verifies BOTH remote HTTP forwarding (never creating remote local DB)
+        #        AND local Anchor sidecar `/api/board/wake` delegation when local MCP process lacks LS env
+        sidecar_wakes: List[Dict[str, Any]] = []
+        sidecar_coalescer = WakeupCoalescer(
+            window_seconds=0.0,
+            ls_sender=lambda cid, msg, _c: (sidecar_wakes.append({"cid": cid, "msg": msg}) or {"success": True, "transport_used": "agentapi"}),
+            board_db=self.board_db,
+        )
+        self.board_db.create_fleet("Shared Sidecar", fleet_id="flt_rem", coordinator_cid="cid-desktop-9", repo_root=str(self.ws))
+        self.board_db.upsert_member("flt_rem", "coordinator", role="coordinator", state="waiting", local=True, channels=["*"])
+        self.board_db.upsert_member("flt_rem", "gpu-w1", node_alias="gpu-node", state="working")
+        sc_broker_file = self.root / "sc_broker.json"
+        sc_token_file = self.root / "sc_tokens.json"
         remote_local_db = self.root / "remote_should_never_exist.db"
 
-        with FleetBoardServer(board_db=anchor_db, broker_file=rem_broker_file, token_file=rem_token_file) as srv_http:
+        with FleetBoardServer(
+            board_db=self.board_db, broker_file=sc_broker_file, token_file=sc_token_file, wakeup_coalescer=sidecar_coalescer
+        ) as srv_http:
             tok = srv_http.register_token("flt_rem")
             long_body = ("A" * 240) + " TAIL_VISIBLE_240"
             very_long_body = "B" * 2150
@@ -486,7 +546,6 @@ class TestFleetMcpToolsAndKillSwitch(unittest.TestCase):
                 self.assertNotIn("isError", r_msgs)
                 self.assertTrue(r_msgs["structuredContent"]["remote"])
                 self.assertEqual(r_msgs["structuredContent"]["count"], 2)
-                # Preview widened to 2000 chars: >180 char tail preserved, >2000 chars ellipsized
                 preview_txt = r_msgs["content"][0]["text"]
                 self.assertIn("TAIL_VISIBLE_240", preview_txt)
                 self.assertIn(("B" * 2000) + "...", preview_txt)
@@ -496,29 +555,11 @@ class TestFleetMcpToolsAndKillSwitch(unittest.TestCase):
                 self.assertIn("| `gpu-w1` |", r_stat["content"][0]["text"])
                 self.assertFalse(remote_local_db.exists())
 
-            # Verify anchor_db received the remote worker posts as agent="gpu-w1"
-            anchor_msgs = anchor_db.read_messages("flt_rem", since=0)
+            anchor_msgs = self.board_db.read_messages("flt_rem", since=0)
             self.assertEqual([m["agent"] for m in anchor_msgs], ["gpu-w1", "gpu-w1"])
+            sidecar_wakes.clear()
 
-        # 4) Local Anchor fleet_post delegates coordinator wakeup to active sidecar /api/board/wake when local process lacks LS env
-        sidecar_wakes: List[Dict[str, Any]] = []
-        sidecar_coalescer = WakeupCoalescer(
-            window_seconds=0.0,
-            ls_sender=lambda cid, msg, _c: (sidecar_wakes.append({"cid": cid, "msg": msg}) or {"success": True, "transport_used": "agentapi"}),
-            board_db=self.board_db,
-        )
-        sc_broker_file = self.root / "sc_broker.json"
-        sc_token_file = self.root / "sc_tokens.json"
-        self.board_db.create_fleet("Sidecar Wake", fleet_id="flt_scw", coordinator_cid="cid-desktop-9", repo_root=str(self.ws))
-        self.board_db.upsert_member("flt_scw", "coordinator", role="coordinator", state="waiting", local=True, channels=["*"])
-        self.board_db.upsert_member("flt_scw", "w1", role="worker", state="working")
-
-        with FleetBoardServer(
-            board_db=self.board_db,
-            broker_file=sc_broker_file,
-            token_file=sc_token_file,
-            wakeup_coalescer=sidecar_coalescer,
-        ):
+            # Local Anchor fleet_post delegates coordinator wakeup to active sidecar /api/board/wake when local process lacks LS env
             no_ls_driver = FleetBoardDriver(self.board_db, broker_file=sc_broker_file, token_file=sc_token_file)
             no_ls_ctx = FleetToolsContext(
                 board_db=self.board_db, jobs_db=self.jobs_db, driver=no_ls_driver, state_dir=self.state_dir
@@ -531,7 +572,7 @@ class TestFleetMcpToolsAndKillSwitch(unittest.TestCase):
                 w_post = self._call(
                     no_ls_srv,
                     "fleet_post",
-                    {"fleet_id": "flt_scw", "agent": "w1", "text": "@coordinator [done] sidecar wake test"},
+                    {"fleet_id": "flt_rem", "agent": "gpu-w1", "text": "@coordinator [done] sidecar wake test"},
                 )
             self.assertNotIn("isError", w_post)
             self.assertEqual(len(sidecar_wakes), 1)
@@ -551,7 +592,7 @@ class TestFleetMcpToolsAndKillSwitch(unittest.TestCase):
             board_db=self.board_db, jobs_db=self.jobs_db, state_dir=plugin_state_dir, usage_runner=_fake_usage_ok(91.5)
         )
         split_srv = MCPAppServer(brain_dir=self.brain_dir, workspace_root=self.ws, state_dir=plugin_state_dir, fleet_context=split_ctx)
-        split_stat = self._call(split_srv, "fleet_status", {"fleet_id": "flt_scw"})
+        split_stat = self._call(split_srv, "fleet_status", {"fleet_id": "flt_rem"})
         self.assertNotIn("isError", split_stat)
         self.assertIn("NVIDIA RTX 5090", split_stat["content"][0]["text"])
         self.assertIn("91.5%", split_stat["content"][0]["text"])
