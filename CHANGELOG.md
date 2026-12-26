@@ -13,19 +13,150 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### v2.2.0 "X-Ray" — Surgical Efficiency & Observability at Scale (Pre-RC on `develop`)
+*No changes.*
 
-*SemVer remains `2.1.6` until the RC cut. All changes below are staged on `develop` across `3,669` hermetic tests (`268` modules), `100.0/100` AFF (`373` Py / `24` JS, `0` baseline entries), `34` CLI subparsers, `31` modular skills, and `6` opt-in Desktop themes across `3` paired eras.*
+---
 
-#### Added & Changed
-- **3-Layer `read_file` Compactor & Context Hygiene**: Added deterministic 3-layer `read_file` compaction (`-83.19%` / `-97.79%` / `-99.52%` savings tiers) preserving full errors and line bounds verbatim.
-- **Silent Hook Guards & KV-Cache Stability**: Introduced silent `PreInvocation`, T4, `edit_guard`, and `subagent_router_hook` guards with `0` hook-caused KV-cache busts observed across `10,945` live soak calls.
-- **Skills Diet & Prefix Audit**: Consolidated core skills (`35 -> 29`, then `+2` fleet skills -> `31` modular skills, `<=130` lines) and added `agyis audit prefix` (`71.2ms`).
-- **`agyis code` Local Code Index**: Added zero-dependency `agyis code` subcommand (`22.66ms` warm index query) bringing the CLI to `34` logical subcommands (`34` subparsers).
-- **Ring 3–4 Fleet/Cloud & Watchtower v2 Refresh**: Unified `Pulse & DAG` (`data-tab="fleet"`) and `Fleet & Cloud` (`data-tab="fleet_cloud"`) views with live read-only `board_summary` + `sub_swarms` rollups, KPI #6 `Active Sessions` (`900s` window), Ring 3 `fleet_nodes.json` micro-bars, and Ring 4 `jobs.db` Gate 2 outcomes.
-- **Flagship `/fleet` Sidecar & Nested Swarms**: Shipped pure-Python `sidecar://agyis-harness/fleet_board/` (`sidecars: 1`), WAL-backed `board.db`, stream-json SSH driver & wakeups, `8` `fleet_*` MCP tools, `role="lead"` nested `/swarm` delegation (`subswarm_watcher`), and the `fleet` + `fleet-monitor` skills.
-- **`/xray/` Observability, Live Soak & Cognitive/Brand Audit**: Published `/xray/` backed by the `6,303`-session empirical corpus, completed live soak verification (`W7–W15.1`, Tracks A–D), and performed cognitive/brand polish.
-- **Phosphor X-Ray Release-Era Theme & `ADR-036`**: Codified the **Release-Era Theme Lifecycle & Permanent Route Locks** (`ADR-036`): **Orbital Aegis** as permanent neutral baseline, **Phosphor X-Ray** (`Radiograph Obsidian` / `Clinical Lightbox`) as the v2.2 default across Watchtower/HUD/Fleet Board and unlocked site pages, `6` opt-in Desktop theme JSONs (`orbital-aegis-{dark,light}.json`, `crimson-regent-{dark,light}.json`, `phosphor-xray-{dark,light}.json`) with `8` SVG wallpapers & `3` CLI templates, 2.5D multi-plane parallax `/xray/` hero, `/blog/xray-v2-2-field-note/`, and permanent route/surface locks (`/regent/`, Regent Field Notes & `.re-accent-scope` RE Overlay stay **Crimson Regent**; `/xray/` & `xray-v2-2-field-note/` stay **Phosphor X-Ray**).
+## [2.2.0-rc0] - 2026-12-27
+
+### Features & Architecture
+- feat(theme,website,docs): ship Phosphor X-Ray release-era theme, ADR-036, art suite & /fleet-first X-Ray launch polish
+  - Codify ADR-036 (Release-Era Theme Lifecycle & Permanent Route Locks) in docs/adr/README.md, docs/plans/v2_2_0_xray_theme_plan.md, roadmap.md, and project-ledger.md
+  - Ship 6 paired Desktop themes (Orbital Aegis, Crimson Regent, Phosphor X-Ray), 8 SVG wallpapers (incl. <6% chatColumn radiograph hairlines), 3 CLI templates, and updated wheel force-include
+  - Switch Watchtower v2, Trajectory HUD, MCP App HUD, and Fleet Board fallbacks to Phosphor X-Ray default while keeping Crimson Regent & Orbital Aegis switchable and .re-accent-scope permanently Crimson Regent
+  - Generate and integrate bespoke Nano Banana X-Ray art suite (dark/light optical tomography, dark/light 4-Ring Fleet beamline, translucent fluorite 3D shield emblem, 2.5D parallax SVGs), archived era marks, and updated Phosphor X-Ray OG card
+  - Launch multi-era website default (Phosphor X-Ray), permanent Crimson Regent locks (/regent/, Regent Field Notes), permanent Phosphor X-Ray locks (/xray/ Panel 01 /fleet + 2.5D parallax, /fleet-first v2.2 Field Note), Brand Multi-Era Archive, and universal X-Ray nav parity
+- feat(website): refresh X-Ray with v2.2 soak data, Fleet-of-Swarms preset, and mobile QA fixes
+- feat(cockpit): align 4-Ring cockpit-director and rings.py with v2.2 parity
+- feat(fleet-board): fix Overview done-while-waiting UX, alert auto-resolution, and blocker surfacing
+- feat(fleet): add bounded auto-resume nudge controller and stall escalation
+- feat(hooks): extend subagent router to swarm add and relax readonly MCP anti-loop
+- feat(fleet): stream live mid-turn tokens & step activity via multi-pod isolated watcher
+- feat(fleet): harden Ring 4 Gate 2 harvest cleanroom, tarball/patch safety, and jobs.db verdict persistence
+- feat(fleet-board): upgrade Raw tab into interactive JSON inspector
+- feat(fleet): Wave 14 live-telemetry routing, A-L workflow planner, auto-node & offload CLI
+- feat(fleet): ultra-low-latency adaptive peer relay, direct peer observability, and fast-path coalescer
+- feat(fleet): add leaf PeerWakeupRelay for direct sidecar-to-MCP peer wakeups
+- feat(fleet): wire PeerWakeupRelay into FleetBoardDriver and MCP fleet_post
+- feat(watchtower): holistic Watchtower refresh (Pulse & DAG, live Fleet-of-Swarms summary, Light theme, zero-innerHTML cohesion)
+- feat(fleet): enable nested /swarm leads (--mode auto, subswarm_watcher -R push, agyis fleet swarms) and fix PATH append
+- feat(fleet): build zero-token animated Fleet-of-Swarms Hive UI, SSE live ticks, keyed DOM diff, and steer drawer
+- feat(fleet): add subswarm reader, SSE /api/events, /api/crosstalk/{swarms,create}, UI steer action, and synthetic snapshot guard
+- feat(fleet): extend sidecar bridge for /api/crosstalk/{swarms,create} and sidecar-first --visible dispatch
+- feat(fleet): add cross-host steering (agyis fleet send/threads/handoff --to-cid) via sidecar bridge
+- feat(fleet): add operator-token /api/crosstalk/{send,threads} on sidecar and anchor hw lookup
+- feat(v2.2-w6): native pure-Python sidecar://agyis-harness/fleet_board/ server
+- feat(v2.2-w6): stream-json SSH driver, reactive wakeups & 8 fleet_* MCP tools
+- feat(v2.2-w6): native Fleet Board UI assets, Watchtower link, sidecar installer & local logo
+- feat(v2.2-w6): WAL fleet_board, mentions, LAN worktree landing and CLI
+- feat(v2.2-w6): add /fleet coordinator and fleet-monitor watchdog skills
+- feat(v2.2-w4): Watchtower Fleet & Cloud MCP App tab and mobile text fallback
+- feat(v2.2-w5): interactive KV-Cache and 4-Ring Fleet X-Ray web showpiece
+- feat(v2.2-w4): 4-Ring cockpit-director, fleet-ops skill & stack/test skill consolidation
+- feat(v2.2-w2): prefix audit, swarm barrier, 3P 300s-TTL HUD & opt-in LiteRT
+- feat(v2.2-w1): subagent model router, edit guard, 4B wire_compat & hooks dispatch
+- feat(v2.2-w1): 3-layer read compactor, AST folder, tool & MCP pruners
+- feat(v2.2-w4): Ring 3 local fleet and Ring 4 dual-surface remote agents
+- feat(v2.2-w3): pure-stdlib SQLite+FTS5 agyis code index and CLI
+- feat(v2.2-w0): silence nominal hooks, explicit Turn-0 role pinning, strict RE gating
+- feat(v2.2-w0): policy v2 schema and skill duplication fix
+
+### Bug Fixes & Hardening
+- fix(website): align Ring 3 CLI and fleet MCP syntax in xray.js
+- fix(ux): guard lineage graph hops/prototype keys/cap and preserve host body theme
+- fix(cockpit): use positional message syntax for agyis fleet send
+- fix(code): reject internal dir symlinks pre-resolve, guard killpg pid>0, and parse generic Rust trait impls
+- fix(llm): address audit blockers for NUL bytes, JSON scan, tag escape, and error anonymization
+- fix(ux): harden light-mode detection, WCAG contrast, compact height, and lineage SVG
+- fix(llm): match real litert-lm 0.21 CLI contract and harden opt-in D9 summarizers
+- fix(code): harden slice/patch symlink traversal, Rust lifetime/raw-string parsing, and LSP pgid cleanup
+- fix(fleet,harvest): harden base_branch SHA resolution, double-slash normalization, and split gate tests
+- fix(fleet-board): eliminate ledger parser ReDoS, guard brief @all and traversal
+- fix(hooks): reject mutating tokens inside readonly-prefixed MCP subtools
+- fix(fleet): guard blocker kinds, quote stall tags, and exempt canonical role names in auto_resume
+- fix(fleet,harvest): make Gate 2 AFF diff-aware and add concise failure summaries
+- fix(fleet): harden claimed_cids isolation, activity int64 bounds, pb caps, and watcher retry
+- fix(fleet-ui): eliminate quadratic backtracking in stripMdInline link regex
+- fix(fleet): remediate Ring 4 harvest audit defects (symlinks, non-ASCII cleanroom, .git, patch modes, shlex)
+- fix(fleet,onboard): harden Ring 4 cleanroom quoting, 4B input validation, symlink bounds, and int64 parsing
+- fix(fleet,onboard): align Ring 4B gemini-api contract, headless 4A discovery, and Turn-0 cloud budget
+- fix(fleet-ui): resolve live soak shimmer clip, dual-GPU wrap, markdown & live tokens
+- fix(gui): isolate HUD from host Tailwind cascade, detect Antigravity Light/Dark theme, and harden MCP App SEP-1865 contrast
+- fix(hooks): restore subst paren/case depth, denylist exec wrappers, and tighten sed/perl -i regex
+- fix(hooks): harden drift shell guard against audit bypasses and cap parser recursion
+- fix(hooks): polish inline python promotion, coordinator shell guard, and swarm anti-loop cycles
+- fix(gui): polish Trajectory HUD 3P TTL & Fork bar wrap, Light/Dark WCAG AA+, pure DOM tooltip, and reinject timer
+- fix(prefix,skills): audit active plugin rules and transparent skill dedup breakdown
+  - Scan active (non-disabled) global plugin rules (<cfg>/plugins/<plugin>/rules/*.md
+  - Harden skill_dedup.detect_duplicate_skills and enforce_single_source_skills:
+  - Expose self_repo_dual_load_count, plugin_collision_count, and
+- fix(fleet): raise lspci probe timeout to 0.6s, boost explicit offload bonus to +40, and populate offload reasons
+- perf(tests): keep test_fleet_board_assets strictly under 0.70s
+- fix(fleet): wave 15 audit fixes - relay safety-net/drain-cap/lstat, :memory: guard, quota_fut fail-open
+- fix(fleet): guard NaN/Inf/corrupt nodes, bare exclude_nodes, and virtual-only offload cloud routing
+- fix(fleet): seed lastHostBg before manual theme writes to prevent MutationObserver revert
+- fix(fleet): resolve Wave 13 Fleet Board UI QA bugs and eliminate /api/fleet sub-swarm duplication
+- perf(fleet): wave 15 quota TTL cache, concurrent status, bg node refresh, WAL stat fast-skip
+- fix(watchtower): resolve Wave 13 P0-P2 visual/UX QA defects and standalone Fleet HTTP fallback
+- fix(fleet-ui): wave 12.1 hive ring1 routing, pod liveness, collapsed board cards, hot asset reload
+- fix(hooks,test): enforce ASCII hex tree_sig validation and exclude --branch from pkg receipts
+- fix(fleet-ui): gate direct_peer edge classification on non-coordinator endpoints and explicit targets
+- fix(fleet): exclude @all broadcasts from direct_peer targets and relay telemetry
+- fix(onboard,hooks): make corepack hint hermetic and add tree-sig commit test receipts
+- fix(fleet-ui): fix blank Hive SVG patchClass, active fleet auto-follow, GPU liveness, and direct peer comms
+- fix(fleet): fix P1-1 cursor-seed/Turn-1 ordering and P1-2 durable cursor advancement
+- fix(fleet): auto-stop PeerWakeupRelay when backing DB vanishes and log errors at debug
+- fix(fleet): harden subswarm_reader with O_NOFOLLOW, S_ISREG, and 256 KiB JSON cap
+- fix(fleet): harden subswarm_watcher against symlink/unbounded reads and tighten driver test wall time
+- fix(watchtower): preserve active tab on refresh, close home_dir=None board.db isolation, keep convo selector on global Trajectory
+- fix(fleet,doctor): wire anchor hw fallback in Members UI and harden broker/hygiene checks
+- fix(fleet): harden sidecar_crosstalk_bridge and remote_steer against symlink, token-header, timeout, and subdir ledger edges
+- fix(fleet,doctor): normalize plan.json objects in board UI and allow guarded UMD in node hygiene
+- fix(fleet): resolve wake_targets in detached supervisor and terminate on readiness timeout
+- fix(fleet): address audit findings — ControlMaster bypass, detached CLI supervisor, tilde cd, spawn cleanup, and EOF shutdown
+- fix(fleet): enforce DB-bound coordinator_cid on /api/board/wake and suppress brief [done] pill
+- fix(fleet): wire auto-launch, broker discovery, tunnel port, stream reader, remote HTTP client, and MCP wakeups
+- fix(fleet): add board_client/wakeups, sidecar LS wake, unified fleet_nodes, and board UX polish
+- fix(fleet): keep remote .worktrees clean, prepend remote SSH PATH, and fix LAN harvest title
+- fix(fleet): convert board UI assets to classic scripts and swarm_board CSP (P0-1)
+- fix(tests): isolate TestReaDoctorFastPath with hermetic config_dir
+- fix(v2.2-w6): fail-closed UI-only auth on /api/action & /api/frame and surface 422 error
+- fix(v2.2-w6): address auditor findings (DESC unread scan, visible error propagation, remote_bind_port URL)
+- fix(v2.2-w6): dedup stall alerts, harden SSH attach quoting & guard null theme/mentions_json
+- fix(v2.2-w6): address auditor findings (since=0 paging, cross-channel @all, plan --json, UTF-8 ledger cap)
+- fix(v2.2-soak): address verifier audit (ADR-015 timing, leading --, lspci gsub)
+- fix(v2.2-soak): AMD/DRM GPU probe fallback and fleet exec trailing flag parsing
+- fix(v2.2-soak): read_board small-fetch passthrough and fleet status probe accuracy/latency
+- fix(v2.2-w5): align xray.js CLI flags and edit_guard wire tags with merged v2.2
+- fix(v2.2-w4): align fleet manifest schema, 4-stage recover & fleet/code CLI flags (#109)
+- fix(v2.2-w4): resolve all 7 auditor-2 defects in visible dispatch, quota, 4B hooks, handoff, wait, and harvest
+- fix(v2.2-w0): align reverse-symlink & alt-agents dedup parity and --target-dir sync
+
+### Documentation & Usability
+- docs(fleet): bring fleet-board-and-plan to Wave 8-10 parity
+- docs(watchtower): bring Watchtower skill and user guide to Wave 8-10 parity
+
+### Maintenance & Release
+- docs,refactor(cognitive,brand): align Swarm x Fleet terminology and v2.2 Agyis brand guide
+  - Benchmark all 31 skills, rules, docs, manifests, CLI help, Fleet Board UI,
+  - Establish conflict-free Swarm (Ring 1) x Fleet (Ring 3/4) cohesion across
+  - Remove legacy knot-mesh/adjacent-project prose jargon (Anchor, Hive, Pod,
+  - Fix sync_check.py CLI subparser inventory (32 -> 34 including code & fleet),
+- chore(ssot): sync Track C test and module counts
+- chore(ssot): sync Stage 2 test and module counts
+- chore(ssot): reconcile cloud harvest gate assertion and Track B test counts
+- chore(ssot,tests): sync Track A test/module counts and isolate TestCLIDiffIntegration from host code_index.db
+- chore(v2.2-w13-w15): sync SSOT test counts
+- chore(v2.2-w12.1): sync SSOT test counts
+- chore(v2.2-w12): sync SSOT test counts
+- test(fleet): add hermetic Wave 8-10 docs-parity contract test
+- test(fleet): add hermetic PeerWakeupRelay unit & integration suite
+- chore(v2.2-w9-w10): sync SSOT test counts
+- test(fleet): verify handoff --to-cid preserves role_hint, artifacts, and hop lineage
+- chore(v2.2-w8): sync SSOT test counts (3,512 tests / 250 modules)
+- chore(v2.2-w7): sync SSOT test counts (3,502 tests / 249 modules)
+- chore(v2.2-w6): reconcile Wave 6 SSOT sync-check parity for flagship /fleet
+- chore(v2.2-w5): reconcile SSOT sync-check parity, website routes & empirical baselines
 
 ---
 
@@ -1121,7 +1252,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial release candidate for Agyis Harness for Google Antigravity™.
 - Autonomous agent runtime harness, empirical audit telemetry pipeline, and lifecycle hooks immune system.
 
-[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.1.6...HEAD
+[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc0...HEAD
+[2.2.0-rc0]: https://github.com/kuasha420/agyis-harness/compare/v2.1.6...v2.2.0-rc0
 [2.1.6]: https://github.com/kuasha420/agyis-harness/compare/v2.1.5...v2.1.6
 [2.1.5]: https://github.com/kuasha420/agyis-harness/compare/v2.1.4...v2.1.5
 [2.1.4]: https://github.com/kuasha420/agyis-harness/compare/v2.1.3...v2.1.4
