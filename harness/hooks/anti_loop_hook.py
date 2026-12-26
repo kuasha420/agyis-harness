@@ -42,6 +42,7 @@ from harness.hooks.anti_loop_classifiers import (  # noqa: F401 - re-exported fo
     _is_idempotent_status_command,
     _is_manage_task_status,
     _is_peer_heartbeat,
+    _is_readonly_observation_item,
     _is_spec_file,
     _is_swarm_readonly_observation,
     _is_task_log_inspection,
@@ -76,6 +77,7 @@ MAX_CUA_OBSERVATION_FREQUENCY_REPEATS = 12
 MAX_SWARM_OBSERVATION_FREQUENCY_REPEATS = 10
 SPEC_WINDOW_MAX_CALLS = 8
 CYCLE_PERIODS = (2, 3, 4, 5)
+OBSERVATION_CYCLE_MIN_REPEATS = 4
 MAX_TASK_INSPECTION_CONSECUTIVE = 2
 MAX_TASK_INSPECTION_WINDOW_FREQUENCY = 3
 TASK_INSPECTION_WINDOW = 10
@@ -276,19 +278,28 @@ def _evaluate_cyclic_pattern(sig: dict, history: list[dict]) -> dict | None:
     for p in CYCLE_PERIODS:
         if len(full_seq) < 2 * p:
             continue
-        cycle1 = full_seq[-2 * p : -p]
-        cycle2 = full_seq[-p :]
-        if all(_signatures_match(cycle2[0], item) for item in cycle2):
+        cycle_tail = full_seq[-p:]
+        if all(_signatures_match(cycle_tail[0], item) for item in cycle_tail):
             continue
-        if all(_is_idempotent_status_command(item) for item in cycle2):
+        if all(_is_idempotent_status_command(item) for item in cycle_tail):
             continue
-        if all(_signatures_match(cycle1[i], cycle2[i]) for i in range(p)):
-            cycle_names = " -> ".join(item.get("name", "unknown") for item in cycle2)
+        min_cycles = (
+            OBSERVATION_CYCLE_MIN_REPEATS
+            if all(_is_readonly_observation_item(item) for item in cycle_tail)
+            else 2
+        )
+        if len(full_seq) < min_cycles * p:
+            continue
+        if all(
+            all(_signatures_match(full_seq[-c * p + i], cycle_tail[i]) for i in range(p))
+            for c in range(2, min_cycles + 1)
+        ):
+            cycle_names = " -> ".join(item.get("name", "unknown") for item in cycle_tail)
             return {
                 "decision": "deny",
                 "reason": (
                     f"[AGYIS ANTI-LOOP] Intercepted cyclic tool execution pattern of period {p} "
-                    f"({cycle_names}) repeating >= 2 consecutive cycles. "
+                    f"({cycle_names}) repeating >= {min_cycles} consecutive cycles. "
                     "Break the cycle by altering parameters, inspecting past outputs, or changing approach."
                 ),
             }

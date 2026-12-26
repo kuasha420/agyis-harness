@@ -284,6 +284,17 @@ def _is_idempotent_status_command(sig: dict) -> bool:
     return False
 
 
+def _is_readonly_observation_item(sig: dict) -> bool:
+    """Returns True for idempotent status, read-only swarm observation, or read-only CUA observation calls."""
+    if _is_idempotent_status_command(sig):
+        return True
+    name = str(sig.get("name") or "")
+    args = sig.get("args")
+    if not isinstance(args, dict):
+        args = {}
+    return _is_swarm_readonly_observation(name, args) or _is_cua_readonly_observation(name, args)
+
+
 def _is_manage_task_status(sig: dict) -> bool:
     """Helper to detect manage_task(Action='status') background task inspections."""
     if sig.get("name") != "manage_task":
@@ -414,6 +425,7 @@ __all__ = [
     "_is_idempotent_status_command",
     "_is_manage_task_status",
     "_is_peer_heartbeat",
+    "_is_readonly_observation_item",
     "_is_spec_file",
     "_is_swarm_readonly_observation",
     "_is_task_log_inspection",

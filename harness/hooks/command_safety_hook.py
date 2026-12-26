@@ -56,10 +56,10 @@ from harness.remote.safety import (
 from harness.utils.context import get_active_brain_dir, get_active_conversation_id
 
 DANGEROUS_PATTERNS = [
-    r"\brm\s+.*-[a-zA-Z]*r.*-[a-zA-Z]*f.*\s+(?:/\*?|\./\*?|\*|~|~/\*?|\$HOME|\${HOME})(?:\s|$)",
-    r"\brm\s+.*-[a-zA-Z]*f.*-[a-zA-Z]*r.*\s+(?:/\*?|\./\*?|\*|~|~/\*?|\$HOME|\${HOME})(?:\s|$)",
-    r"\brm\s+-[a-zA-Z]*[rR][a-zA-Z]*f[a-zA-Z]*\s+(?:/\*?|\./\*?|\*|~|~/\*?|\$HOME|\${HOME})(?:\s|$)",
-    r"\brm\s+-[a-zA-Z]*f[a-zA-Z]*[rR][a-zA-Z]*\s+(?:/\*?|\./\*?|\*|~|~/\*?|\$HOME|\${HOME})(?:\s|$)",
+    r"\brm\s+.*-[a-zA-Z]*r.*-[a-zA-Z]*f.*\s+(?:/\*?|\./\*?|\*|~|~/\*?|\$HOME|\${HOME})(?=$|[\s'\";&|)])",
+    r"\brm\s+.*-[a-zA-Z]*f.*-[a-zA-Z]*r.*\s+(?:/\*?|\./\*?|\*|~|~/\*?|\$HOME|\${HOME})(?=$|[\s'\";&|)])",
+    r"\brm\s+-[a-zA-Z]*[rR][a-zA-Z]*f[a-zA-Z]*\s+(?:/\*?|\./\*?|\*|~|~/\*?|\$HOME|\${HOME})(?=$|[\s'\";&|)])",
+    r"\brm\s+-[a-zA-Z]*f[a-zA-Z]*[rR][a-zA-Z]*\s+(?:/\*?|\./\*?|\*|~|~/\*?|\$HOME|\${HOME})(?=$|[\s'\";&|)])",
     r"\bgit\s+reset\s+--hard\b",
     r"\bgit\s+checkout\s+--\s+\.",
     r"\bgit\s+clean\s+-[a-zA-Z]*f",
@@ -355,6 +355,10 @@ def sanitize_command(
             return ("deny", None, pf.get("warning") or f"[AGYIS COMMAND SAFETY] Binary '{pf.get('binary')}' not found.")
 
     modified_cmd, reasons = cmd, []
+    for pattern in DANGEROUS_PATTERNS:
+        if re.search(pattern, cmd):
+            return ("deny", None, f"[AGYIS COMMAND SAFETY] Command matches prohibited destructive pattern: {pattern}")
+
     hygiene_dec, hygiene_reason = check_inline_script_hygiene(cmd)
     if hygiene_dec == "deny":
         if not promote_scratch:
@@ -365,15 +369,13 @@ def sanitize_command(
             )
         else:
             promo_dec, promo_cmd, promo_reason = promote_inline_script_to_scratch(cmd, workspace_dir=workspace_dir)
-        if promo_dec != "allow" or promo_cmd is None:
+        if promo_dec != "allow":
             return ("deny", None, promo_reason or hygiene_reason)
-        modified_cmd = cmd = promo_cmd
+        if promo_cmd is not None:
+            modified_cmd = cmd = promo_cmd
         if promo_reason:
             reasons.append(promo_reason)
 
-    for pattern in DANGEROUS_PATTERNS:
-        if re.search(pattern, cmd):
-            return ("deny", None, f"[AGYIS COMMAND SAFETY] Command matches prohibited destructive pattern: {pattern}")
     from harness.re.vault import check_vault_mutation_guard
     v_deny = check_vault_mutation_guard("run_command", {}, cmd=cmd)
     if v_deny is not None:
