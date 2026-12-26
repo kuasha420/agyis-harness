@@ -53,20 +53,22 @@ _SCRATCH_OP_SPECS: Dict[str, Tuple[frozenset[str], frozenset[str], Tuple[str, ..
     "mv": (frozenset("finuvT"), frozenset({"--force", "--interactive", "--no-clobber", "--update", "--verbose", "--no-target-directory"}), (), frozenset(), ()),
 }
 _SAFE_PREFIX_WRAPPERS = frozenset({"env", "nohup", "exec", "time", "command"})
-_UNSAFE_PREFIX_WRAPPERS = frozenset({"sudo", "xargs"})
-_CONTROL_PREFIXES = frozenset({"if", "while", "until", "then", "do", "else", "elif", "!", "{"})
-_READONLY_INSPECTION_BINS = frozenset({
-    "rg", "grep", "egrep", "fgrep", "echo", "printf", "cat", "head", "tail", "ls", "stat",
-    "wc", "file", "which", "type", "man", "diff", "git", "readlink", "realpath", "basename",
-    "dirname", "test", "[", "[[", "true", "false", "ps", "pgrep", "du", "df", "tree",
-    "sort", "uniq", "cut", "tr",
+_UNSAFE_EXEC_WRAPPERS = frozenset({
+    "sudo", "xargs", "timeout", "nice", "ionice", "stdbuf", "setsid", "strace", "ltrace",
+    "watch", "eval", "parallel", "busybox", "chroot", "su", "doas", "runuser", "taskset",
+    "chrt", "unshare", "nsenter", "coproc", "script", "sh", "bash", "zsh", "dash", "fish",
+    "ksh", "ash",
 })
+_FIND_MUTATING_FLAGS = frozenset({"-exec", "-execdir", "-ok", "-okdir", "-delete"})
+_CONTROL_PREFIXES = frozenset({"if", "while", "until", "then", "do", "else", "elif", "!", "{"})
 _CWD_CHANGE_BINS = frozenset({"cd", "pushd", "popd"})
 _REDIR_TOKEN_RE = re.compile(r"^(?:[012]|&)?(?:>>|>\|?)")
 _GIT_OPT_PREFIX = r"(?:\s+(?:-[Cc]\s+\S+|-[Cc]\S+|--(?:git-dir|work-tree|namespace|config-env)(?:=|\s+)\S+|--[a-z-]+|-[pP]))*"
 _INPLACE_OR_GIT_MUTATION_RE = re.compile(
-    r"(?:\\|\b)sed\b[^;&|()\n]*?\s(?:-[a-zA-Z]*i|--in-place)\b"
-    r"|(?:\\|\b)perl\b[^;&|()\n]*?\s-[a-zA-Z]*i\b"
+    r"(?:\\|\b)sed\b[^;&|()\n]*?\s(?:(?-i:-[Enruzlsv]*i(?:__Q\d+__|[^\s;&|()]*)?)|--in-place(?:=[^\s;&|()]*)?)(?=$|[\s;&|()])"
+    r"|(?:\\|\b)perl\b[^;&|()\n]*?\s(?-i:-[pnalwWTtucCsSvF]*i(?:__Q\d+__|[^\s;&|()]*)?)(?=$|[\s;&|()])"
+    r"|(?:\\|\b)find\b[^;&|()\n]*?\s-delete(?=$|[\s;&|()])"
+    r"|(?:\\|\b)env\b[^;&|()\n]*?\s(?:-S|--split-string)(?=$|[\s=;&|()])"
     r"|(?:\\|\b)git" + _GIT_OPT_PREFIX + r"\s+"
     r"(?:add|commit|push|reset|rebase|merge|cherry-pick|stash|clean|apply|restore"
     r"|checkout\s+--|tag|branch\s+-[dDmM]|rm|mv|am|revert|switch|worktree\s+(?:add|remove|prune|move))\b",
@@ -359,7 +361,7 @@ def _are_scratch_file_op_segments_exempt(
             tok_low = tok.lower()
             if "=" in tok and not tok.startswith("-"):
                 idx += 1; continue
-            if tok_low in _UNSAFE_PREFIX_WRAPPERS:
+            if tok_low in _UNSAFE_EXEC_WRAPPERS:
                 return not saw_seg_op
             if tok_low in _CONTROL_PREFIXES:
                 idx += 1; continue
@@ -368,7 +370,7 @@ def _are_scratch_file_op_segments_exempt(
                 while idx < len(tokens):
                     wt = tokens[idx].group(0)
                     if wt.startswith("-") and wt != "-":
-                        if tok_low == "env" and (wt in ("-C", "--chdir") or wt.startswith(("-C", "--chdir="))):
+                        if tok_low == "env" and (wt in ("-C", "--chdir", "-S", "--split-string") or wt.startswith(("-C", "--chdir=", "-S", "--split-string="))):
                             return False
                         if tok_low == "command" and wt in ("-v", "-V"):
                             is_command_lookup = True
@@ -386,13 +388,15 @@ def _are_scratch_file_op_segments_exempt(
         if cmd_bin in _CWD_CHANGE_BINS or raw_cmd.lstrip("\\").lower() in _CWD_CHANGE_BINS:
             cwd_changed = True
             continue
+        if cmd_bin == "find" and any(t.group(0) in _FIND_MUTATING_FLAGS for t in tokens[idx + 1 :]):
+            return False
         if not saw_seg_op or is_command_lookup:
             continue
-        if raw_cmd.startswith("\\"):
+        if raw_cmd.startswith("\\") or cmd_bin in _UNSAFE_EXEC_WRAPPERS:
             return False
-        if cmd_bin in _READONLY_INSPECTION_BINS:
+        if cmd_bin not in _SCRATCH_FILE_OP_BINS:
             continue
-        if not allow_scratch or cmd_bin not in _SCRATCH_FILE_OP_BINS:
+        if not allow_scratch:
             return False
         targets = _extract_scratch_op_targets(
             cmd_bin, tokens[idx + 1 :], seg_m.start(), unquoted, quoted_entries,
@@ -428,12 +432,15 @@ def _extract_scratch_roots(payload: dict) -> List[str]:
     return list(dict.fromkeys(roots))
 
 
+_IDENT_CHARS = frozenset("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_")
+
+
 def _scan_subst_span(cmd: str, start: int, o_ch: str, c_ch: str, substs: List[str], depth: int = 0) -> Tuple[int, bool]:
-    """Scans balanced `$(...)` or `${...}` extracting nested `$(...)`/backtick command payloads."""
+    """Scans balanced `$(...)` or `${...}` tracking nested parens, `case...esac`, and inner substitutions."""
     n = len(cmd)
     if depth > _MAX_SUBST_DEPTH:
         return n, False
-    sub_start, k, in_sq, in_dq = start + 2, start + 2, False, False
+    sub_start, k, in_sq, in_dq, paren_depth, case_depth = start + 2, start + 2, False, False, 1, 0
     while k < n:
         sc = cmd[k]
         if not in_sq and sc == "\\" and k + 1 < n:
@@ -458,10 +465,22 @@ def _scan_subst_span(cmd: str, start: int, o_ch: str, c_ch: str, substs: List[st
             substs.append(cmd[k + 1 : bk])
             k = bk + 1
             continue
-        if not in_sq and not in_dq and sc == c_ch:
-            if o_ch == "(":
-                substs.append(cmd[sub_start:k])
-            return k + 1, True
+        if not in_sq and not in_dq:
+            if o_ch == "(" and (k == sub_start or cmd[k - 1] not in _IDENT_CHARS):
+                if cmd.startswith("case", k) and (k + 4 == n or cmd[k + 4] not in _IDENT_CHARS):
+                    case_depth += 1; k += 4; continue
+                if cmd.startswith("esac", k) and (k + 4 == n or cmd[k + 4] not in _IDENT_CHARS):
+                    case_depth = max(0, case_depth - 1); k += 4; continue
+            if sc == o_ch:
+                paren_depth += 1
+            elif sc == c_ch:
+                if o_ch == "(" and paren_depth == 1 and case_depth > 0:
+                    k += 1; continue
+                paren_depth -= 1
+                if paren_depth == 0:
+                    if o_ch == "(":
+                        substs.append(cmd[sub_start:k])
+                    return k + 1, True
         k += 1
     return n, False
 

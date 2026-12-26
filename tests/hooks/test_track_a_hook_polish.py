@@ -416,6 +416,58 @@ class TestShellGuardScratchSymmetryAndAdversarial(unittest.TestCase):
                 with self.subTest(legit_cmd=ok_cmd):
                     self.assertIsNone(check_auditor_write_block(self._payload("swarm_orchestrator", ok_cmd, art, ws)))
 
+    def test_reaudit_defects_paren_depth_readonly_args_and_sed_perl_inplace(self) -> None:
+        """Regression suite for all 3 pinpoint re-audit defects (#416/#417)."""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            art, ws = root / "art", root / "ws"
+            art.mkdir(); ws.mkdir()
+
+            # 1. Subshell, arithmetic $((...)), and case...esac inside "$(...)" must NOT close early
+            # 3. sed -i'' / -i"" / -ibak / -Ei and perl -i'' / -pi must be hard-denied
+            denied_both_roles = [
+                'echo "$( (echo hi); rm -rf harness/ )"',
+                'echo "$(echo $((1+1)); rm -rf harness/)"',
+                'echo "$(case a in a) rm -rf harness/;; esac)"',
+                'echo "$(case a in (a) rm -rf harness/;; esac)"',
+                "sed -i'' 's/a/b/' harness/cli.py",
+                'sed -i"" "s/a/b/" harness/cli.py',
+                "sed -ibak 's/a/b/' harness/cli.py",
+                "sed -Ei 's/a/b/' harness/cli.py",
+                "perl -i'' -pe 's/a/b/' harness/cli.py",
+                "perl -pi -e 's/a/b/' harness/cli.py",
+                "find harness/ -delete",
+                "find harness/ -okdir rm -f {} \\;",
+                'env -S "rm -rf harness/"',
+            ]
+            for role in ("swarm_orchestrator", "auditor"):
+                for cmd in denied_both_roles:
+                    with self.subTest(denied_role=role, cmd=cmd):
+                        blk = check_auditor_write_block(self._payload(role, cmd, art, ws))
+                        self.assertIsNotNone(blk, f"Attack NOT denied for {role}: {cmd}")
+                        self.assertEqual(blk["decision"], "deny")
+
+            # 2. Normal read-only/test commands with rm/cp/mv/chmod/mkdir as args & perl -I/-M MUST stay allowed
+            allowed_both_roles = [
+                "pytest -k rm tests/hooks/",
+                "python3 -m unittest -k chmod tests/hooks/test_track_a_hook_polish.py",
+                "./agyis test -k mkdir",
+                "jq .cp /tmp/a.json",
+                "awk '{print $1}' tests/rm.txt",
+                "curl -sS http://127.0.0.1/api/cp",
+                "perl -I/lib -e 'print 1'",
+                "perl -Ilib -Mstrict -e 'print 1'",
+                'echo "$( (echo hi); echo $((1+1)) )"',
+                'echo "$(case a in a) echo ok;; esac)"',
+            ]
+            for role in ("swarm_orchestrator", "auditor"):
+                for cmd in allowed_both_roles:
+                    with self.subTest(allowed_role=role, cmd=cmd):
+                        self.assertIsNone(
+                            check_auditor_write_block(self._payload(role, cmd, art, ws)),
+                            f"False-positive deny for {role}: {cmd}",
+                        )
+
 
 class TestAntiLoopSwarmAndCuaObservationCycles(unittest.TestCase):
     """Paper-cut #3: swarm_wait -> read_board and CUA observation cycle relaxation."""
