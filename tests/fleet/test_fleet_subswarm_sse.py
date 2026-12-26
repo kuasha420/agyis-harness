@@ -32,7 +32,12 @@ from harness.fleet.board_sse import BoardEventHub
 from harness.fleet.manifest import init_manifest, load_manifest
 from harness.fleet.status import collect_fleet_status, write_fleet_nodes_snapshot
 from harness.fleet.subswarm_reader import (
+    MAX_BOARD_TAIL_BYTES,
+    MAX_JSON_BYTES,
     _BOARD_TAIL_CACHE,
+    _file_sig,
+    _read_board_tail,
+    _read_json_cached,
     clear_subswarm_caches,
     list_local_subswarms,
     read_subswarm_for_cid,
@@ -354,6 +359,168 @@ class TestSubswarmSSEAndRoutes(unittest.TestCase):
         self.assertEqual({s["swarm_id"] for s in all_swarms}, {"cid-desk-1", "cid-cli-2", "cid-cli-dead"})
         active_swarms = list_local_subswarms(app_data_roots=roots, limit=16, active_only=True)
         self.assertEqual({s["swarm_id"] for s in active_swarms}, {"cid-desk-1", "cid-cli-2"})
+
+    def test_subswarm_reader_rejects_symlinks_nonregular_and_oversized_json(self) -> None:
+        self.assertEqual(MAX_JSON_BYTES, 256 * 1024)
+        self.assertGreater(MAX_BOARD_TAIL_BYTES, 0)
+        roots = (self.desktop_root, self.cli_root)
+
+        outside = self.base / "outside_secrets"
+        outside.mkdir(parents=True, exist_ok=True)
+        outside_members = outside / "secret_members.json"
+        outside_members.write_text(
+            json.dumps({
+                "title": "LEAKED_OUTSIDE_TITLE",
+                "members": {"leaked-worker": {"conversation_id": "cid-leak", "role": "worker", "phase": "RUNNING", "killed": False}},
+            }),
+            encoding="utf-8",
+        )
+        outside_board = outside / "secret_board.jsonl"
+        outside_board.write_text(
+            json.dumps({"seq": 99, "agent": "leaked-agent", "text": "LEAKED_BOARD_SECRET", "time": "2026-12-26 12:00:00"}) + "\n",
+            encoding="utf-8",
+        )
+
+        # Outside full swarm directory target for symlinked swarm/ / .system_generated/ / brain/<cid>
+        outside_swarm_root = outside / "outside_cid" / ".system_generated" / "swarm"
+        outside_swarm_root.mkdir(parents=True, exist_ok=True)
+        (outside_swarm_root / "swarm.json").write_text(json.dumps({"swarm_id": "cid-outside"}), encoding="utf-8")
+        (outside_swarm_root / "members.json").write_text(outside_members.read_text(encoding="utf-8"), encoding="utf-8")
+        (outside_swarm_root / "board.jsonl").write_text(outside_board.read_text(encoding="utf-8"), encoding="utf-8")
+
+        # 1) Standalone symlinked members.json -> ignored completely (None + omitted from list_local_subswarms)
+        sym_only_dir = self.desktop_root / "brain" / "cid-sym-only" / ".system_generated" / "swarm"
+        sym_only_dir.mkdir(parents=True, exist_ok=True)
+        (sym_only_dir / "members.json").symlink_to(outside_members)
+        self.assertEqual(_file_sig(sym_only_dir / "members.json"), (0, 0, 0))
+        self.assertEqual(_read_json_cached(sym_only_dir / "members.json"), (None, 0.0))
+        self.assertIsNone(read_subswarm_for_cid("cid-sym-only", app_data_roots=roots))
+
+        # 2) Symlinked members.json alongside valid swarm.json + board.jsonl -> never reads outside target
+        sym_mem_dir = _write_synthetic_swarm(
+            self.desktop_root,
+            "cid-sym-mem",
+            title="Real Title",
+            members={"real-w": {"role": "worker", "phase": "RUNNING", "killed": False}},
+            messages=[{"seq": 1, "agent": "coordinator", "text": "real msg", "time": "2026-12-26 10:00:00"}],
+        )
+        (sym_mem_dir / "members.json").unlink()
+        (sym_mem_dir / "members.json").symlink_to(outside_members)
+        res_sym_mem = read_subswarm_for_cid("cid-sym-mem", app_data_roots=roots)
+        self.assertIsNotNone(res_sym_mem)
+        assert res_sym_mem is not None
+        self.assertEqual(res_sym_mem["workers"], [])
+        self.assertEqual(res_sym_mem["total_count"], 0)
+        self.assertNotEqual(res_sym_mem["title"], "LEAKED_OUTSIDE_TITLE")
+        self.assertEqual(res_sym_mem["head"], 1)
+
+        # 3) Symlinked board.jsonl alongside valid swarm.json + members.json -> never reads outside target
+        sym_board_dir = _write_synthetic_swarm(
+            self.desktop_root,
+            "cid-sym-board",
+            title="Board Sym Test",
+            members={"w1": {"role": "worker", "phase": "RUNNING", "killed": False}},
+            messages=[{"seq": 1, "agent": "w1", "text": "initial", "time": "2026-12-26 10:00:00"}],
+        )
+        (sym_board_dir / "board.jsonl").unlink()
+        (sym_board_dir / "board.jsonl").symlink_to(outside_board)
+        self.assertEqual(_file_sig(sym_board_dir / "board.jsonl"), (0, 0, 0))
+        board_snap, board_mt = _read_board_tail(sym_board_dir / "board.jsonl")
+        self.assertEqual(board_mt, 0.0)
+        self.assertEqual(board_snap["recent_messages"], [])
+        res_sym_board = read_subswarm_for_cid("cid-sym-board", app_data_roots=roots)
+        self.assertIsNotNone(res_sym_board)
+        assert res_sym_board is not None
+        self.assertEqual(res_sym_board["head"], 0)
+        self.assertEqual(res_sym_board["recent_messages"], [])
+        self.assertEqual(res_sym_board["recent_edges"], [])
+        self.assertEqual(res_sym_board["screenshots"], [])
+        self.assertNotIn("LEAKED_BOARD_SECRET", json.dumps(res_sym_board))
+
+        # 4) Symlinked swarm/ dir, .system_generated/ dir, and brain/<cid> dir -> all rejected
+        sym_swarm_parent = self.desktop_root / "brain" / "cid-sym-swarm" / ".system_generated"
+        sym_swarm_parent.mkdir(parents=True, exist_ok=True)
+        (sym_swarm_parent / "swarm").symlink_to(outside_swarm_root, target_is_directory=True)
+        self.assertIsNone(read_subswarm_for_cid("cid-sym-swarm", app_data_roots=roots))
+
+        sym_sysgen_parent = self.desktop_root / "brain" / "cid-sym-sysgen"
+        sym_sysgen_parent.mkdir(parents=True, exist_ok=True)
+        (sym_sysgen_parent / ".system_generated").symlink_to(outside_swarm_root.parent, target_is_directory=True)
+        self.assertIsNone(read_subswarm_for_cid("cid-sym-sysgen", app_data_roots=roots))
+
+        (self.desktop_root / "brain" / "cid-sym-cid").symlink_to(outside / "outside_cid", target_is_directory=True)
+        self.assertIsNone(read_subswarm_for_cid("cid-sym-cid", app_data_roots=roots))
+
+        # 5) FIFO / non-regular files are rejected immediately without blocking
+        if hasattr(os, "mkfifo"):
+            fifo_dir = self.desktop_root / "brain" / "cid-fifo" / ".system_generated" / "swarm"
+            fifo_dir.mkdir(parents=True, exist_ok=True)
+            os.mkfifo(fifo_dir / "members.json")
+            os.mkfifo(fifo_dir / "board.jsonl")
+            self.assertEqual(_file_sig(fifo_dir / "members.json"), (0, 0, 0))
+            self.assertEqual(_read_json_cached(fifo_dir / "members.json"), (None, 0.0))
+            self.assertEqual(_read_board_tail(fifo_dir / "board.jsonl")[1], 0.0)
+            self.assertIsNone(read_subswarm_for_cid("cid-fifo", app_data_roots=roots))
+
+        # 6) Oversized members.json (> 256 KiB) safely ignored without crashing or reading unbounded memory
+        oversized_payload = json.dumps({
+            "title": "OVERSIZED_TITLE",
+            "members": {"huge-w": {"role": "worker", "phase": "RUNNING", "killed": False, "activity": "x" * (MAX_JSON_BYTES + 2048)}},
+        })
+        self.assertGreater(len(oversized_payload.encode("utf-8")), MAX_JSON_BYTES)
+
+        # 6a) Standalone oversized members.json -> ignored completely
+        big_only_dir = self.desktop_root / "brain" / "cid-big-only" / ".system_generated" / "swarm"
+        big_only_dir.mkdir(parents=True, exist_ok=True)
+        (big_only_dir / "members.json").write_text(oversized_payload, encoding="utf-8")
+        self.assertEqual(_read_json_cached(big_only_dir / "members.json"), (None, 0.0))
+        self.assertIsNone(read_subswarm_for_cid("cid-big-only", app_data_roots=roots))
+
+        # 6b) Oversized members.json alongside valid swarm.json + board.jsonl -> workers ignored cleanly
+        big_mem_dir = _write_synthetic_swarm(
+            self.desktop_root,
+            "cid-big-mem",
+            title="Initial",
+            members={},
+            messages=[{"seq": 2, "agent": "coordinator", "text": "still alive", "time": "2026-12-26 10:05:00"}],
+        )
+        (big_mem_dir / "members.json").write_text(oversized_payload, encoding="utf-8")
+        res_big = read_subswarm_for_cid("cid-big-mem", app_data_roots=roots)
+        self.assertIsNotNone(res_big)
+        assert res_big is not None
+        self.assertEqual(res_big["workers"], [])
+        self.assertEqual(res_big["total_count"], 0)
+        self.assertNotEqual(res_big["title"], "OVERSIZED_TITLE")
+        self.assertEqual(res_big["head"], 2)
+
+        # 7) list_local_subswarms must never include any symlink-dir, symlink-only, fifo, or oversized-only swarm
+        listed_ids = {s["swarm_id"] for s in list_local_subswarms(app_data_roots=roots, limit=32)}
+        for forbidden in ("cid-sym-only", "cid-sym-swarm", "cid-sym-sysgen", "cid-sym-cid", "cid-outside", "cid-fifo", "cid-big-only"):
+            self.assertNotIn(forbidden, listed_ids)
+        self.assertTrue({"cid-sym-mem", "cid-sym-board", "cid-big-mem"}.issubset(listed_ids))
+
+        # 8) Bounded board.jsonl tail scan (> MAX_BOARD_TAIL_BYTES) skips head cleanly and parses tail
+        tail_dir = _write_synthetic_swarm(
+            self.desktop_root,
+            "cid-big-board",
+            title="Large Board",
+            members={"coordinator": {"role": "coordinator", "phase": "RUNNING", "killed": False}},
+            messages=[],
+        )
+        big_board = tail_dir / "board.jsonl"
+        first_line = json.dumps({"seq": 1, "agent": "coordinator", "text": "TOO_OLD_HEAD", "time": "2026-12-26 00:00:00"}) + "\n"
+        filler_line = (" " * 4095) + "\n"
+        last_line = json.dumps({"seq": 777, "agent": "coordinator", "text": "TAIL_MARKER", "time": "2026-12-26 12:00:00"}) + "\n"
+        repeat_count = (MAX_BOARD_TAIL_BYTES // len(filler_line)) + 2
+        with open(big_board, "wb") as fh:
+            fh.write(first_line.encode("utf-8"))
+            fh.write((filler_line * repeat_count).encode("utf-8"))
+            fh.write(last_line.encode("utf-8"))
+        res_tail = read_subswarm_for_cid("cid-big-board", app_data_roots=roots)
+        self.assertIsNotNone(res_tail)
+        assert res_tail is not None
+        self.assertEqual(res_tail["head"], 777)
+        self.assertEqual([m["text"] for m in res_tail["recent_messages"]], ["TAIL_MARKER"])
 
     def test_sse_board_event_hub_and_live_events_stream_clean_stop(self) -> None:
         # Direct BoardEventHub contract

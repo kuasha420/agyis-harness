@@ -21,6 +21,7 @@ import json
 import os
 from pathlib import Path
 import re
+import stat
 import threading
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
@@ -32,14 +33,17 @@ MAX_RECENT_MESSAGES = 40
 MAX_RECENT_EDGES = 64
 MAX_SCREENSHOTS = 24
 MAX_MSG_TEXT_CHARS = 1000
-MAX_COLD_SCAN_BYTES = 4 * 1024 * 1024
+MAX_JSON_BYTES = 256 * 1024
+MAX_BOARD_TAIL_BYTES = 4 * 1024 * 1024
+MAX_COLD_SCAN_BYTES = MAX_BOARD_TAIL_BYTES
+_OPEN_RO_FLAGS = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
 
 _FENCED_CODE_RE = re.compile(r"(`{3,})[\s\S]*?\1")
 _INLINE_CODE_RE = re.compile(r"`[^`\n]*`")
 _MENTION_RE = re.compile(r"(?<![A-Za-z0-9_.-])@([A-Za-z0-9][A-Za-z0-9_-]{0,63})(?![A-Za-z0-9_-])")
 
 _CACHE_LOCK = threading.Lock()
-_JSON_CACHE: OrderedDict[Tuple[str, int, int], Any] = OrderedDict()
+_JSON_CACHE: OrderedDict[Tuple[str, int, int, int], Any] = OrderedDict()
 _BOARD_TAIL_CACHE: OrderedDict[str, Dict[str, Any]] = OrderedDict()
 _ROLLUP_CACHE: OrderedDict[Tuple[str, Tuple[Any, ...]], Dict[str, Any]] = OrderedDict()
 
@@ -62,24 +66,105 @@ def _infer_surface(app_root: Path) -> str:
 
 
 def _is_safe_cid(cid: str) -> bool:
-    return bool(cid) and "/" not in cid and "\\" not in cid and ".." not in cid and "\x00" not in cid
+    return (
+        bool(cid)
+        and cid != "."
+        and "/" not in cid
+        and "\\" not in cid
+        and ".." not in cid
+        and "\x00" not in cid
+    )
+
+
+def _is_real_dir(path: Path) -> bool:
+    """Return True iff `path` is an existing real directory (never a symlink)."""
+    try:
+        st = os.lstat(path)
+        return not stat.S_ISLNK(st.st_mode) and stat.S_ISDIR(st.st_mode)
+    except OSError:
+        return False
+
+
+def _resolve_safe_swarm_dir(brain_dir: Path, cid: str) -> Optional[Path]:
+    """Resolve `brain/<cid>/.system_generated/swarm` rejecting any symlinked component."""
+    if not _is_safe_cid(cid):
+        return None
+    cid_dir = brain_dir / cid
+    if not _is_real_dir(cid_dir):
+        return None
+    sys_gen_dir = cid_dir / ".system_generated"
+    if not _is_real_dir(sys_gen_dir):
+        return None
+    swarm_dir = sys_gen_dir / "swarm"
+    if not _is_real_dir(swarm_dir):
+        return None
+    return swarm_dir
+
+
+def _open_regular_ro(path: Path) -> Optional[Tuple[int, os.stat_result]]:
+    """Open `path` read-only with O_NOFOLLOW|O_NONBLOCK and verify S_ISREG on fstat."""
+    try:
+        st_l = os.lstat(path)
+        if stat.S_ISLNK(st_l.st_mode) or not stat.S_ISREG(st_l.st_mode):
+            return None
+        fd = os.open(path, _OPEN_RO_FLAGS)
+    except OSError:
+        return None
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            os.close(fd)
+            return None
+        return fd, st
+    except OSError:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+        return None
 
 
 def _read_json_cached(path: Path) -> Tuple[Optional[Any], float]:
-    """Read a JSON file using bounded `(path, mtime_ns, size)` OrderedDict cache."""
+    """Read a regular, bounded (`<= MAX_JSON_BYTES`) JSON file via bounded OrderedDict cache."""
     try:
-        st = path.stat()
+        st_l = os.lstat(path)
     except OSError:
         return None, 0.0
-    mtime_sec = float(st.st_mtime)
-    ck = (str(path), st.st_mtime_ns, st.st_size)
+    if stat.S_ISLNK(st_l.st_mode) or not stat.S_ISREG(st_l.st_mode):
+        return None, 0.0
+    if st_l.st_size > MAX_JSON_BYTES:
+        return None, 0.0
+    mtime_sec = float(st_l.st_mtime)
+    ck = (str(path), st_l.st_ino, st_l.st_mtime_ns, st_l.st_size)
     with _CACHE_LOCK:
         if ck in _JSON_CACHE:
             _JSON_CACHE.move_to_end(ck)
             return _JSON_CACHE[ck], mtime_sec
+    opened = _open_regular_ro(path)
+    if opened is None:
+        return None, 0.0
+    fd, st = opened
     try:
-        parsed = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError):
+        if st.st_size > MAX_JSON_BYTES:
+            return None, 0.0
+        with os.fdopen(fd, "rb") as fh:
+            fd = -1
+            raw_bytes = fh.read(MAX_JSON_BYTES + 1)
+    except OSError:
+        return None, 0.0
+    finally:
+        if fd >= 0:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+    if len(raw_bytes) > MAX_JSON_BYTES:
+        return None, 0.0
+    mtime_sec = float(st.st_mtime)
+    ck = (str(path), st.st_ino, st.st_mtime_ns, st.st_size)
+    try:
+        parsed = json.loads(raw_bytes.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError, ValueError):
         return None, mtime_sec
     with _CACHE_LOCK:
         _JSON_CACHE[ck] = parsed
@@ -182,34 +267,50 @@ def _consume_board_chunk(chunk: bytes, state: Dict[str, Any]) -> int:
     return consumed
 
 
-def _read_board_tail(board_path: Path) -> Tuple[Dict[str, Any], float]:
-    """Incrementally tail `board.jsonl` using `(inode, size, first_64_bytes)` verification."""
-    try:
-        st = board_path.stat()
-    except OSError:
-        return _empty_board_state(), 0.0
-    mtime_sec = float(st.st_mtime)
-    key = str(board_path)
+def _snapshot_board_state(state: Mapping[str, Any]) -> Dict[str, Any]:
+    return {
+        "head_seq": state["head_seq"],
+        "last_post_seq": dict(state["last_post_seq"]),
+        "last_post_mentions": dict(state["last_post_mentions"]),
+        "last_post_text": dict(state["last_post_text"]),
+        "recent_messages": list(state["recent_messages"]),
+        "recent_edges": list(state["recent_edges"]),
+        "screenshots": list(state["screenshots"].values()),
+    }
 
-    with _CACHE_LOCK:
-        entry = _BOARD_TAIL_CACHE.get(key)
-        try:
-            with open(board_path, "rb") as fh:
+
+def _read_board_tail(board_path: Path) -> Tuple[Dict[str, Any], float]:
+    """Incrementally tail regular `board.jsonl` (`<= MAX_BOARD_TAIL_BYTES`) with O_NOFOLLOW + S_ISREG."""
+    key = str(board_path)
+    opened = _open_regular_ro(board_path)
+    if opened is None:
+        with _CACHE_LOCK:
+            _BOARD_TAIL_CACHE.pop(key, None)
+        return _snapshot_board_state(_empty_board_state()), 0.0
+    fd, st = opened
+    mtime_sec = float(st.st_mtime)
+
+    try:
+        with _CACHE_LOCK:
+            entry = _BOARD_TAIL_CACHE.get(key)
+            with os.fdopen(fd, "rb") as fh:
+                fd = -1
                 first_64 = fh.read(64)
                 prefix_ok = False
                 if entry is not None and entry["inode"] == st.st_ino and st.st_size >= entry["offset"]:
                     prev_sig = entry["head_sig"]
                     prefix_ok = (first_64 == prev_sig) if entry["offset"] >= 64 else first_64.startswith(prev_sig)
+                delta = (st.st_size - entry["offset"]) if entry is not None else -1
 
-                if prefix_ok and entry is not None and (
-                    st.st_size > entry["offset"]
+                if prefix_ok and entry is not None and 0 <= delta <= MAX_BOARD_TAIL_BYTES and (
+                    delta > 0
                     or (st.st_size == entry["size"] and entry["offset"] == st.st_size and st.st_mtime_ns == entry["mtime_ns"])
                 ):
-                    if st.st_size > entry["offset"]:
+                    if delta > 0:
                         fh.seek(entry["offset"])
-                        chunk = fh.read()
+                        chunk = fh.read(MAX_BOARD_TAIL_BYTES)
                         entry["offset"] += _consume_board_chunk(chunk, entry)
-                        entry["size"] = st.st_size
+                        entry["size"] = max(st.st_size, entry["offset"])
                         entry["mtime_ns"] = st.st_mtime_ns
                         entry["head_sig"] = first_64
                     _BOARD_TAIL_CACHE.move_to_end(key)
@@ -220,34 +321,34 @@ def _read_board_tail(board_path: Path) -> Tuple[Dict[str, Any], float]:
                     entry["mtime_ns"] = st.st_mtime_ns
                     entry["head_sig"] = first_64
                     start_off = 0
-                    if st.st_size > MAX_COLD_SCAN_BYTES:
-                        start_off = st.st_size - MAX_COLD_SCAN_BYTES
+                    if st.st_size > MAX_BOARD_TAIL_BYTES:
+                        start_off = st.st_size - MAX_BOARD_TAIL_BYTES
                         fh.seek(start_off)
-                        raw = fh.read()
+                        raw = fh.read(MAX_BOARD_TAIL_BYTES)
                         first_nl = raw.find(b"\n")
                         if first_nl >= 0:
                             start_off += first_nl + 1
                             raw = raw[first_nl + 1 :]
+                        else:
+                            start_off += len(raw)
+                            raw = b""
                     else:
                         fh.seek(0)
-                        raw = fh.read()
+                        raw = fh.read(MAX_BOARD_TAIL_BYTES)
                     entry["offset"] = start_off + _consume_board_chunk(raw, entry)
                     _BOARD_TAIL_CACHE[key] = entry
                     _BOARD_TAIL_CACHE.move_to_end(key)
                     while len(_BOARD_TAIL_CACHE) > MAX_SWARM_CACHE:
                         _BOARD_TAIL_CACHE.popitem(last=False)
-        except OSError:
-            return _empty_board_state(), mtime_sec
-
-        snap = {
-            "head_seq": entry["head_seq"],
-            "last_post_seq": dict(entry["last_post_seq"]),
-            "last_post_mentions": dict(entry["last_post_mentions"]),
-            "last_post_text": dict(entry["last_post_text"]),
-            "recent_messages": list(entry["recent_messages"]),
-            "recent_edges": list(entry["recent_edges"]),
-            "screenshots": list(entry["screenshots"].values()),
-        }
+            snap = _snapshot_board_state(entry)
+    except OSError:
+        return _snapshot_board_state(_empty_board_state()), 0.0
+    finally:
+        if fd >= 0:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
     return snap, mtime_sec
 
 
@@ -298,18 +399,34 @@ def _normalize_waiting_on(
 
 def _file_sig(path: Path) -> Tuple[int, int, int]:
     try:
-        st = path.stat()
+        st = os.lstat(path)
+        if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+            return (0, 0, 0)
         return (st.st_ino, st.st_mtime_ns, st.st_size)
     except OSError:
         return (0, 0, 0)
 
 
 def _board_head_sig(path: Path) -> bytes:
+    opened = _open_regular_ro(path)
+    if opened is None:
+        return b""
+    fd, _st = opened
     try:
-        with open(path, "rb") as fh:
-            return fh.read(64)
+        buf = bytearray()
+        while len(buf) < 64:
+            chunk = os.read(fd, 64 - len(buf))
+            if not chunk:
+                break
+            buf.extend(chunk)
+        return bytes(buf)
     except OSError:
         return b""
+    finally:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
 
 
 def _build_workers_and_edges(
@@ -363,6 +480,8 @@ def _build_workers_and_edges(
 
 
 def _build_rollup(swarm_dir: Path, cid: str, surface: str) -> Optional[Dict[str, Any]]:
+    if not _is_real_dir(swarm_dir):
+        return None
     board_path = swarm_dir / "board.jsonl"
     s_swarm, s_members, s_plan, s_board = (
         _file_sig(swarm_dir / "swarm.json"),
@@ -436,8 +555,11 @@ def read_subswarm_for_cid(
     if not _is_safe_cid(clean_cid):
         return None
     for app_root in resolve_app_data_roots(app_data_roots=app_data_roots):
-        swarm_dir = app_root / "brain" / clean_cid / ".system_generated" / "swarm"
-        if not swarm_dir.is_dir():
+        brain_dir = app_root / "brain"
+        if not _is_real_dir(brain_dir):
+            continue
+        swarm_dir = _resolve_safe_swarm_dir(brain_dir, clean_cid)
+        if swarm_dir is None:
             continue
         rollup = _build_rollup(swarm_dir, clean_cid, _infer_surface(app_root))
         if rollup is not None:
@@ -449,9 +571,13 @@ def _dir_latest_mtime(swarm_dir: Path) -> float:
     best = 0.0
     for fname in ("board.jsonl", "members.json", "plan.json", "swarm.json"):
         try:
-            mt = (swarm_dir / fname).stat().st_mtime
-            if mt > best:
-                best = mt
+            st = os.lstat(swarm_dir / fname)
+            if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+                continue
+            if fname != "board.jsonl" and st.st_size > MAX_JSON_BYTES:
+                continue
+            if st.st_mtime > best:
+                best = st.st_mtime
         except OSError:
             continue
     return best
@@ -468,27 +594,30 @@ def list_local_subswarms(
     candidates: List[Tuple[float, Path, str, str]] = []
     for app_root in resolve_app_data_roots(app_data_roots=app_data_roots):
         brain_dir = app_root / "brain"
-        if not brain_dir.is_dir():
+        if not _is_real_dir(brain_dir):
             continue
         surface = _infer_surface(app_root)
         try:
             with os.scandir(brain_dir) as it:
                 for ent in it:
-                    if not ent.is_dir(follow_symlinks=False) or not _is_safe_cid(ent.name):
+                    if ent.is_symlink() or not ent.is_dir(follow_symlinks=False) or not _is_safe_cid(ent.name):
                         continue
-                    swarm_dir = Path(ent.path) / ".system_generated" / "swarm"
-                    if not swarm_dir.is_dir():
+                    swarm_dir = _resolve_safe_swarm_dir(brain_dir, ent.name)
+                    if swarm_dir is None:
                         continue
                     mt = _dir_latest_mtime(swarm_dir)
                     if mt > 0.0:
-                        candidates.append((mt, swarm_dir, ent.name, surface))
+                        candidates.append((mt, brain_dir, ent.name, surface))
         except OSError:
             continue
 
     candidates.sort(key=lambda item: (item[0], item[2]), reverse=True)
     results: List[Dict[str, Any]] = []
     seen_ids = set()
-    for _mt, swarm_dir, cid, surface in candidates:
+    for _mt, brain_dir, cid, surface in candidates:
+        swarm_dir = _resolve_safe_swarm_dir(brain_dir, cid)
+        if swarm_dir is None:
+            continue
         rollup = _build_rollup(swarm_dir, cid, surface)
         if rollup is None:
             continue
@@ -505,6 +634,8 @@ def list_local_subswarms(
 
 
 __all__ = [
+    "MAX_BOARD_TAIL_BYTES",
+    "MAX_JSON_BYTES",
     "MAX_RECENT_EDGES",
     "MAX_RECENT_MESSAGES",
     "MAX_SCREENSHOTS",
