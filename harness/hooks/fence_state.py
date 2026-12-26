@@ -11,11 +11,15 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import hashlib
+import hmac
 import json
+import math
 import os
 from pathlib import Path
 import re
+import subprocess
 import sys
+import time
 from typing import List, Optional
 
 from harness.discovery import is_git_repo
@@ -26,10 +30,16 @@ from harness.hooks.fence_classifiers import (
     is_cleanroom_contract_file,
     is_code_file,
 )
-from harness.utils.git import run_git_stdout
+from harness.utils.git import find_git_root, run_git_stdout
 from harness.utils.state import get_state_dir
 
 _ORIG_GET_STATE_DIR = get_state_dir
+_TEST_RECEIPTS_FILENAME = "test_verification_receipts.json"
+_MAX_TEST_RECEIPT_ENTRIES = 16
+_DEFAULT_TEST_RECEIPT_MAX_AGE_S = 600.0
+_MAX_UNTRACKED_HASH_FILES = 256
+_MAX_UNTRACKED_FILE_BYTES = 4 * 1024 * 1024
+_HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 
 
 def _resolve_state_dir(state_dir: Path | None) -> Path:
@@ -143,6 +153,171 @@ def load_repo_mutation_receipt(
     return None
 
 
+def _resolve_git_repo_root(repo_root: Path | str) -> Optional[Path]:
+    """Resolve canonical git repository or linked worktree root, returning None outside git."""
+    try:
+        target = Path(repo_root).expanduser().resolve()
+    except (OSError, ValueError):
+        return None
+    target = target.parent if target.is_file() else target
+    return find_git_root(target) if target.is_dir() else None
+
+
+def _run_git_bytes(args: List[str], cwd: Path, timeout: float = 5.0) -> Optional[bytes]:
+    """Run a bounded read-only git command returning raw stdout bytes on exit 0, else None."""
+    try:
+        proc = subprocess.run(["git", "--no-optional-locks", *args], cwd=str(cwd), capture_output=True, timeout=timeout, check=False)
+    except (subprocess.SubprocessError, OSError):
+        return None
+    return proc.stdout if proc.returncode == 0 else None
+
+
+def compute_repo_tree_sig(repo_root: Path | str) -> Optional[str]:
+    """Compute SHA-256 over HEAD, porcelain status, working diff, staged diff, and untracked files."""
+    top = _resolve_git_repo_root(repo_root)
+    if top is None:
+        return None
+    hasher = hashlib.sha256()
+    status_b: Optional[bytes] = None
+    for label, git_args in (
+        (b"HEAD", ["rev-parse", "HEAD"]),
+        (b"STATUS", ["status", "--porcelain=v1", "-uall", "-z"]),
+        (b"DIFF_HEAD", ["diff", "HEAD"]),
+        (b"DIFF_CACHED", ["diff", "--cached"]),
+    ):
+        blob = _run_git_bytes(git_args, top)
+        if blob is None:
+            return None
+        if label == b"HEAD":
+            blob = blob.strip()
+        elif label == b"STATUS":
+            status_b = blob
+        hasher.update(label + b"\x00" + str(len(blob)).encode("ascii") + b"\x00" + blob + b"\x00")
+
+    tokens = (status_b or b"").split(b"\x00")
+    idx, hashed = 0, 0
+    while idx < len(tokens) and hashed < _MAX_UNTRACKED_HASH_FILES:
+        entry = tokens[idx]
+        idx += 1
+        if len(entry) < 4:
+            continue
+        xy = entry[:2]
+        if xy[:1] in (b"R", b"C") or xy[1:2] in (b"R", b"C"):
+            idx += 1
+            continue
+        if xy != b"??":
+            continue
+        rel_b = entry[3:]
+        cand = top / os.fsdecode(rel_b)
+        hasher.update(b"UNTRACKED\x00" + rel_b + b"\x00")
+        try:
+            if cand.is_symlink():
+                link_b = os.fsencode(os.readlink(cand))
+                hasher.update(b"L\x00" + str(len(link_b)).encode("ascii") + b"\x00" + link_b + b"\x00")
+            elif cand.is_file():
+                st = cand.stat()
+                hasher.update(f"F:{st.st_size}:".encode("ascii"))
+                rem = _MAX_UNTRACKED_FILE_BYTES
+                with cand.open("rb") as fh:
+                    while rem > 0 and (chunk := fh.read(min(65536, rem))):
+                        hasher.update(chunk)
+                        rem -= len(chunk)
+                if st.st_size > _MAX_UNTRACKED_FILE_BYTES:
+                    hasher.update(f":MTIME:{st.st_mtime_ns}".encode("ascii"))
+                hasher.update(b"\x00")
+        except OSError:
+            hasher.update(b"ERR\x00")
+        hashed += 1
+    return hasher.hexdigest()
+
+
+def _finite_ts(raw_ts: object) -> Optional[float]:
+    if isinstance(raw_ts, (int, float)) and not isinstance(raw_ts, bool):
+        val = float(raw_ts)
+        return val if math.isfinite(val) else None
+    return None
+
+
+def _load_test_receipts_map(receipt_path: Path) -> dict[str, dict]:
+    """Load bounded repo_root -> receipt mapping from test_verification_receipts.json."""
+    if not receipt_path.is_file() or receipt_path.is_symlink():
+        return {}
+    try:
+        raw = json.loads(receipt_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, ValueError):
+        return {}
+    entries = raw.get("entries") if isinstance(raw, dict) else None
+    return {k: v for k, v in entries.items() if isinstance(k, str) and isinstance(v, dict)} if isinstance(entries, dict) else {}
+
+
+def save_test_verification_receipt(
+    repo_root: Path | str, *, tier: str, exit_code: int = 0, state_dir: Path | None = None, ts: Optional[float] = None,
+) -> Optional[dict]:
+    """Atomically write (0600, LRU <= 16) a tree-sig-bound exit-0 pkg/full receipt, or clear on failure."""
+    from harness.utils.state import atomic_write_json
+
+    top = _resolve_git_repo_root(repo_root)
+    if top is None:
+        return None
+    repo_key = str(top)
+    target_dirs = _iter_bridge_state_dirs(_resolve_state_dir(state_dir), _has_explicit_state_override(state_dir))
+    valid_pass = isinstance(exit_code, int) and not isinstance(exit_code, bool) and exit_code == 0 and TIER_RANKS.get(tier or "", 0) >= TIER_RANKS["pkg"]
+    receipt: Optional[dict] = None
+    if valid_pass:
+        tree_sig = compute_repo_tree_sig(top)
+        if not tree_sig:
+            return None
+        receipt = {"repo_root": repo_key, "tree_sig": tree_sig, "tier": tier, "exit_code": 0, "ts": float(time.time() if ts is None else ts)}
+
+    for target_dir in target_dirs:
+        rpath = target_dir / _TEST_RECEIPTS_FILENAME
+        entries = _load_test_receipts_map(rpath)
+        if receipt is None:
+            if repo_key not in entries:
+                continue
+            entries.pop(repo_key, None)
+        else:
+            entries.pop(repo_key, None)
+            entries[repo_key] = receipt
+            if len(entries) > _MAX_TEST_RECEIPT_ENTRIES:
+                entries = dict(sorted(entries.items(), key=lambda it: _finite_ts(it[1].get("ts")) or 0.0)[-_MAX_TEST_RECEIPT_ENTRIES:])
+        try:
+            atomic_write_json(rpath, {"version": 1, "entries": entries}, indent=2, mode=0o600, reject_symlink=True)
+        except OSError:
+            pass
+    return receipt
+
+
+def load_valid_test_receipt(
+    repo_root: Path | str, *, state_dir: Path | None = None, max_age_s: float = _DEFAULT_TEST_RECEIPT_MAX_AGE_S, now: Optional[float] = None,
+) -> Optional[dict]:
+    """Return a fresh exit-0 pkg/full receipt iff live repo tree_sig matches bit-for-bit."""
+    top = _resolve_git_repo_root(repo_root)
+    cur_now = float(time.time() if now is None else now)
+    if top is None or not math.isfinite(cur_now) or not math.isfinite(float(max_age_s)) or max_age_s < 0:
+        return None
+    repo_key = str(top)
+    candidates: List[dict] = []
+    for target_dir in _iter_bridge_state_dirs(_resolve_state_dir(state_dir), _has_explicit_state_override(state_dir)):
+        entry = _load_test_receipts_map(target_dir / _TEST_RECEIPTS_FILENAME).get(repo_key)
+        if not isinstance(entry, dict) or entry.get("repo_root") != repo_key:
+            continue
+        ec, tier, sig, ts_val = entry.get("exit_code"), entry.get("tier"), entry.get("tree_sig"), _finite_ts(entry.get("ts"))
+        if not (isinstance(ec, int) and not isinstance(ec, bool) and ec == 0):
+            continue
+        if not isinstance(tier, str) or TIER_RANKS.get(tier, 0) < TIER_RANKS["pkg"]:
+            continue
+        if ts_val is not None and 0.0 <= cur_now - ts_val <= float(max_age_s) and isinstance(sig, str) and bool(_HEX64_RE.fullmatch(sig)):
+            candidates.append(entry)
+    live_sig = compute_repo_tree_sig(top) if candidates else None
+    if not live_sig:
+        return None
+    for entry in sorted(candidates, key=lambda e: float(e["ts"]), reverse=True):
+        if hmac.compare_digest(entry["tree_sig"], live_sig):
+            return dict(entry)
+    return None
+
+
 def get_state_file(conv_id: str = "default", state_dir: Path | None = None) -> Path:
     """Returns the state file path for a specific conversation."""
     target_dir = _resolve_state_dir(state_dir)
@@ -150,10 +325,9 @@ def get_state_file(conv_id: str = "default", state_dir: Path | None = None) -> P
     return target_dir / f"verification_state_{safe_conv_id}.json"
 
 
-def load_state(conv_id: str = "default", state_dir: Path | None = None) -> dict:
-    """Loads state for conversation or returns clean baseline."""
-    state_file = get_state_file(conv_id, state_dir)
-    default_state = {
+def _default_state(conv_id: str = "default") -> dict:
+    """Return a clean baseline verification state dictionary."""
+    return {
         "conversation_id": conv_id,
         "code_dirty": False,
         "spec_dirty": False,
@@ -176,6 +350,12 @@ def load_state(conv_id: str = "default", state_dir: Path | None = None) -> dict:
         "pending_background_tests": {},
         "processed_task_ids": [],
     }
+
+
+def load_state(conv_id: str = "default", state_dir: Path | None = None) -> dict:
+    """Loads state for conversation or returns clean baseline."""
+    state_file = get_state_file(conv_id, state_dir)
+    default_state = _default_state(conv_id)
     if state_file.exists():
         try:
             content = state_file.read_text(encoding="utf-8")
@@ -561,29 +741,7 @@ def reset_state(
     state_dir: Path | None = None,
 ) -> dict:
     """Resets the verification state to clean baseline."""
-    state = {
-        "conversation_id": conv_id,
-        "code_dirty": False,
-        "spec_dirty": False,
-        "handoff_modified": False,
-        "verified_tier": None,
-        "mutation_verified": False,  # agyis: no-mutant clean state default
-        "mutation_receipt": None,
-        "surviving_mutants": [],
-        "last_mutation_timestamp": None,
-        "session_modified_files": [],
-        "turn_mutated": False,
-        "turn_modified_files": [],
-        "active_turn_id": None,
-        "last_modified_files": [],
-        "block_count": 0,
-        "gate2_block_count": 0,
-        "last_verified_at": None,
-        "last_dirtied_at": None,
-        "cwd": None,
-        "pending_background_tests": {},
-        "processed_task_ids": [],
-    }
+    state = _default_state(conv_id)
     save_state(state, conv_id=conv_id, state_dir=state_dir)
     return state
 

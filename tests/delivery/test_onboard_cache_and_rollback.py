@@ -16,13 +16,14 @@ from __future__ import annotations
 
 import io
 import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
 
-from harness.commands.onboard import cmd_onboard
+from harness.commands.onboard import _collect_scoped_runtime_path_hints, cmd_onboard
 from harness.delivery.cache import purge_workspace_build_caches
 
 
@@ -178,17 +179,69 @@ class TestOnboardCacheAndRollback(unittest.TestCase):
         subprocess.run(["git", "commit", "-m", "init"], cwd=ws, check=True, stdout=subprocess.DEVNULL)
 
         out_buf = io.StringIO()
-        with patch("sys.stdout", out_buf), patch(
-            "harness.commands.onboard.run_onboard_verification",
-            return_value={"ran": True, "passed": False, "skipped": False, "command": "pnpm test", "exit_code": 1, "error": "node mismatch"},
-        ):
+        isolated_env = {
+            "NVM_DIR": str(self.root / "missing-nvm"),
+            "VIRTUAL_ENV": "",
+        }
+        # Hermetic even when host has pnpm satisfying packageManager (status=OK) and lacks corepack/nvm.
+        fake_probe = {
+            "binary": "/fake/bin/pnpm",
+            "version": "10.6.5",
+            "stderr": None,
+            "fallback_used": False,
+            "workspace_warning": None,
+        }
+        with patch.dict(os.environ, isolated_env, clear=False), \
+             patch("harness.commands.onboard.shutil.which", return_value=None), \
+             patch("harness.runtime.engine_checks._probe_cli_version_detail", return_value=fake_probe), \
+             patch("sys.stdout", out_buf), \
+             patch(
+                 "harness.commands.onboard.run_onboard_verification",
+                 return_value={"ran": True, "passed": False, "skipped": False, "command": "pnpm test", "exit_code": 1, "error": "node mismatch"},
+             ):
             rc = cmd_onboard(ws, verify=True, json_output=True, config_dir=self.cfg_dir)
         self.assertEqual(rc, 1)
         payload = json.loads(out_buf.getvalue())
+        self.assertEqual(payload["engine_check"]["status"], "OK")
         hints_joined = "\n".join(payload["runtime_path_hints"])
         self.assertIn("nvm scope", hints_joined)
         self.assertIn("corepack scope", hints_joined)
         self.assertIn("venv scope", hints_joined)
+
+    def test_runtime_path_hints_hermetic_without_corepack_or_nvm_on_host(self) -> None:
+        ws = self.root / "missing-corepack-host"
+        ws.mkdir()
+        (ws / ".venv" / "bin").mkdir(parents=True)
+        (ws / ".venv" / "bin" / "python").write_text("#!/bin/sh\n", encoding="utf-8")
+
+        isolated_env = {
+            "NVM_DIR": str(self.root / "no-such-nvm"),
+            "VIRTUAL_ENV": "",
+        }
+        with patch.dict(os.environ, isolated_env, clear=False), \
+             patch("harness.commands.onboard.shutil.which", return_value=None):
+            # Declared packageManager emits corepack hint even when corepack binary is absent and engine status is OK.
+            hints_with_pm = _collect_scoped_runtime_path_hints(
+                ws, ws, {"status": "OK", "package_manager": "pnpm@10.0.0"},
+            )
+            self.assertTrue(any("corepack scope" in h and "pnpm@10.0.0" in h for h in hints_with_pm))
+            self.assertFalse(any("nvm scope" in h for h in hints_with_pm))
+            self.assertTrue(any("venv scope" in h for h in hints_with_pm))
+
+            # Absent packageManager emits no corepack hint; missing NVM_DIR suppresses nvm hint even on ERROR.
+            hints_no_pm = _collect_scoped_runtime_path_hints(
+                ws, ws, {"status": "ERROR", "package_manager": None},
+            )
+            self.assertFalse(any("corepack scope" in h for h in hints_no_pm))
+            self.assertFalse(any("nvm scope" in h for h in hints_no_pm))
+
+        # Active VIRTUAL_ENV suppresses venv hint.
+        with patch.dict(os.environ, {**isolated_env, "VIRTUAL_ENV": str(ws / ".venv")}, clear=False), \
+             patch("harness.commands.onboard.shutil.which", return_value=None):
+            hints_active = _collect_scoped_runtime_path_hints(
+                ws, ws, {"status": "OK", "package_manager": None},
+            )
+            self.assertEqual(hints_active, [])
 
 
 if __name__ == "__main__":

@@ -38,7 +38,12 @@ from harness.hooks.fence_gates_steps import (  # noqa: F401 - re-exported for te
     _sync_turn_and_truth_anchor,
     is_repo_onboarded_for_mutation,
 )
-from harness.hooks.fence_state import load_state, reconcile_clean_git_state, save_state
+from harness.hooks.fence_state import (
+    load_state,
+    load_valid_test_receipt,
+    reconcile_clean_git_state,
+    save_state,
+)
 from harness.hooks.fence_tasks import _resolve_transcript_path, resolve_turn_id, sync_background_tasks  # noqa: F401
 from harness.hooks.role_lineage import resolve_hook_role_and_agent
 from harness.hooks.wire_compat import emit_stderr_diagnostic
@@ -134,20 +139,20 @@ def evaluate_commit_gate(
         ) or bool(state.get("code_dirty"))
     if not session_has_code and not (is_git_commit and not has_commit_all):
         return None
+    repo_root = Path(effective_cwd or Path.cwd())
     eff_tier = verified_tier if verified_tier is not None else state.get("verified_tier")
     if session_has_code and TIER_RANKS.get(eff_tier or "", 0) < TIER_RANKS["pkg"]:
-        return {
-            "decision": "deny",
-            "reason": (
-                "Commit Verification Required: Git commit and PR creation require full package or workspace test suite "
-                "('agyis test', 'agyis test --full', or 'pnpm test:full') before committing."
-            ),
-        }
+        if load_valid_test_receipt(repo_root, state_dir=state_dir, max_age_s=600.0) is None:
+            return {
+                "decision": "deny",
+                "reason": (
+                    "Commit Verification Required: Git commit and PR creation require full package or workspace test suite "
+                    "('agyis test', 'agyis test --full', or 'pnpm test:full') before committing."
+                ),
+            }
     mutation_bypass = bool(os.environ.get("AGYIS_NO_MUTATION") == "1" or os.environ.get("AGYIS_FENCE_BYPASS") == "1")  # agyis: no-mutant bypass check
     if mutation_bypass:
         return None
-
-    repo_root = Path(effective_cwd or Path.cwd())
 
     if is_git_commit and not has_commit_all:
         has_staged_changes, staged_deny = _check_staged_commit_mutation(repo_root, state, state_dir)
