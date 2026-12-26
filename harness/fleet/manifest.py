@@ -88,6 +88,7 @@ class FleetManifest:
     nodes: List[FleetNode] = field(default_factory=list)
     virtual_targets: List[VirtualTarget] = field(default_factory=list)
     updated_at: str = field(default_factory=lambda: utc_now_iso(strip_microseconds=True))
+    is_synthetic: bool = False
 
     def get_node(self, alias: str) -> Optional[FleetNode]:
         needle = (alias or "").strip()
@@ -304,6 +305,7 @@ def load_manifest(
                 anchor=local_alias,
                 nodes=[FleetNode(alias=local_alias, ssh_host="localhost", role="anchor", is_local=True)],
                 virtual_targets=default_virtual_targets(),
+                is_synthetic=True,
             )
         raise FileNotFoundError(
             f"Fleet manifest not found at {path}. Run 'agyis fleet init' to create one."

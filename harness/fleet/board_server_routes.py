@@ -1,0 +1,620 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Arafat Zahan (@kuasha420)
+# Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL)
+# Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
+
+"""
+Route & snapshot helpers for `FleetBoardServer` (`harness/fleet/board_server_routes.py`).
+
+Extracted from `board_server.py` to keep the HTTP server concise (`<=680L`, `<=25` methods)
+while preserving a strictly acyclic import graph (ZERO imports from `board_server.py`).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import time
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union
+from urllib.parse import quote
+
+from harness.crosstalk.crosstalk import discover_conversations, steer_conversation
+from harness.crosstalk.crosstalk_baton import MAX_CROSSTALK_HOPS, validate_crosstalk_guards
+from harness.fleet.board_sse import SSE_KEEPALIVE_BYTES, format_sse_event
+from harness.fleet.harvest import land_fleet_worker
+from harness.fleet.ops import recover_node
+from harness.fleet.remote_steer import send_to_remote_conversation
+from harness.fleet.subswarm_reader import list_local_subswarms, read_subswarm_for_cid
+from harness.telemetry.redaction import sanitize_crosstalk_payload
+from harness.utils.conversation_api import call_conversation_service, resolve_ls_credentials
+
+LOCAL_NODE_ALIASES = frozenset({"", "local", "localhost", "anchor"})
+_UUID_RE = re.compile(r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b")
+
+
+def _resolve_existing_fleet(board_db: Any, requested: Optional[str]) -> Optional[str]:
+    eff_id = board_db.resolve_active_fleet_id(requested)
+    return eff_id if (eff_id and board_db.get_fleet(eff_id) is not None) else None
+
+
+def _enrich_fleet_snapshot(
+    snap: Dict[str, Any],
+    nodes_list: List[Dict[str, Any]],
+    quota_obj: Dict[str, Any],
+    *,
+    ui_token: str,
+    include_frame_token: bool,
+    anchor_alias: str = "",
+) -> Dict[str, Any]:
+    """Attach cached hardware telemetry, owner badges, merge commands, and frame URLs."""
+    dict_nodes = [n for n in nodes_list if isinstance(n, dict)]
+    node_by_alias = {str(n["alias"]): n for n in dict_nodes if n.get("alias")}
+    eff_anchor = str(anchor_alias or "").strip()
+    local_anchor_node = (
+        node_by_alias.get(eff_anchor)
+        or next((n for n in dict_nodes if n.get("is_local") is True), None)
+        or next((n for n in dict_nodes if str(n.get("role") or "").lower() == "anchor"), None)
+    )
+    member_nodes: Dict[str, str] = {}
+    for mem in snap.get("members") or ():
+        name = str(mem.get("name") or "")
+        alias = str(mem.get("node_alias") or mem.get("host_label") or "").strip()
+        member_nodes[name] = alias
+        host_lbl = str(mem.get("host_label") or alias or ("anchor" if mem.get("local") else "remote"))
+        mem.setdefault("owner", {"label": f"{name}@{host_lbl}", "kind": "AGENT"})
+        tr = str(mem.get("transport") or "").lower()
+        mem.setdefault("ring", "ring4b" if tr.startswith("cloud") else ("ring1" if mem.get("local") else "ring3"))
+        ni = node_by_alias.get(alias)
+        if ni is None and (alias.lower() in LOCAL_NODE_ALIASES or bool(mem.get("local"))):
+            ni = local_anchor_node
+            if ni is not None:
+                mem["resolved_node"] = str(ni.get("alias") or "")
+        if ni is not None:
+            hw = {k: ni.get(k) for k in ("gpu", "ram_used_mb", "ram_total_mb", "cpu_load", "cpu_cores", "latency_ms")}
+            hw["reachable"] = bool(ni.get("reachable", True))
+            mem["hw"] = hw
+        else:
+            mem["hw"] = None
+    for msg in snap.get("messages") or ():
+        msg["node_alias"] = msg.get("node_alias") or member_nodes.get(str(msg.get("agent") or ""), "")
+    for h in snap.get("harvests") or ():
+        if not h.get("merge_command") and h.get("branch_name"):
+            br = str(h["branch_name"]).strip()
+            ref = br if br.startswith("refs/") else (f"refs/remotes/{br}" if br.startswith("fleet/") else br)
+            h["merge_command"] = f"git merge --no-ff -S {ref}"
+    tok_q = f"&token={quote(ui_token, safe='')}" if include_frame_token and ui_token else ""
+    for shot in snap.get("screenshots") or ():
+        if str(shot.get("path") or "").startswith("/"):
+            shot["url"] = f"/api/frame?path={quote(str(shot['path']), safe='')}{tok_q}"
+    snap["nodes"], snap["quota"] = nodes_list, quota_obj
+    return snap
+
+
+def collect_member_subswarms(
+    members: Sequence[Mapping[str, Any]],
+    fleet: Optional[Mapping[str, Any]],
+    *,
+    app_data_roots: Optional[Sequence[Union[str, Path]]] = None,
+) -> Tuple[Dict[str, Dict[str, Any]], str]:
+    """Resolve per-member sub-swarm rollups (pushed metadata or live local disk) and cache sig."""
+    by_member: Dict[str, Dict[str, Any]] = {}
+    sig_parts: List[str] = []
+    coord_cid = str((fleet or {}).get("coordinator_cid") or "").strip()
+    for mem in members:
+        name = str(mem.get("name") or "").strip()
+        if not name:
+            continue
+        meta = mem.get("metadata") if isinstance(mem.get("metadata"), Mapping) else {}
+        sub: Optional[Dict[str, Any]] = None
+        if isinstance(meta.get("sub_swarm"), Mapping) and meta["sub_swarm"]:
+            sub = dict(meta["sub_swarm"])
+        else:
+            alias_low = str(mem.get("node_alias") or "").strip().lower()
+            is_local = bool(mem.get("local")) or alias_low in LOCAL_NODE_ALIASES
+            if is_local:
+                cid = str(mem.get("conversation_id") or "").strip()
+                if not cid and str(mem.get("role") or "").lower() == "coordinator":
+                    cid = coord_cid
+                if cid:
+                    live = read_subswarm_for_cid(cid, app_data_roots=app_data_roots)
+                    if live is not None:
+                        sub = live
+        if sub is not None:
+            by_member[name] = sub
+            sig_parts.append(
+                f"{name}:{sub.get('swarm_id', '')}:{sub.get('head', 0)}:{sub.get('active_count', 0)}:{sub.get('updated_at', '')}"
+            )
+    return by_member, "|".join(sig_parts)
+
+
+def attach_subswarms_to_snapshot(
+    snap: Dict[str, Any],
+    sub_map: Mapping[str, Dict[str, Any]],
+    *,
+    ui_token: str,
+    include_frame_token: bool,
+) -> Dict[str, Any]:
+    """Expose `mem['sub_swarm']` and top-level `snap['sub_swarms']` with safe frame URLs."""
+    tok_q = f"&token={quote(ui_token, safe='')}" if include_frame_token and ui_token else ""
+    summary_list: List[Dict[str, Any]] = []
+    for mem in snap.get("members") or ():
+        name = str(mem.get("name") or "").strip()
+        raw_sub = sub_map.get(name)
+        if not isinstance(raw_sub, Mapping):
+            continue
+        sub = dict(raw_sub)
+        shots = []
+        for shot in raw_sub.get("screenshots") or ():
+            if not isinstance(shot, Mapping):
+                continue
+            item = dict(shot)
+            if str(item.get("path") or "").startswith("/"):
+                item["url"] = f"/api/frame?path={quote(str(item['path']), safe='')}{tok_q}"
+            shots.append(item)
+        sub["screenshots"] = shots
+        mem["sub_swarm"] = sub
+        summary_list.append({
+            **sub,
+            "member_name": name,
+            "node_alias": str(mem.get("node_alias") or mem.get("resolved_node") or ("local" if mem.get("local") else "")),
+        })
+    snap["sub_swarms"] = summary_list
+    return snap
+
+
+def handle_sse_events(handler: Any, ctrl: Any, query: Dict[str, List[str]]) -> None:
+    """Serve `GET /api/events` as `text/event-stream` backed by `BoardEventHub`."""
+    ui_tok = handler._ui_token(query)
+    if ctrl.ui_token and not ctrl.verify_ui_token(ui_tok):
+        return handler._send_json(401, {"ok": False, "error": "Unauthorized events stream"})
+    hub = ctrl._event_hub
+    if not hub.client_enter():
+        return handler._send_json(503, {"ok": False, "error": "SSE client capacity reached"})
+    req_fleet = (query.get("fleet_id") or [""])[0].strip()
+    try:
+        handler.close_connection = True
+        handler.send_response(200)
+        for k, v in (
+            ("Content-Type", "text/event-stream; charset=utf-8"),
+            ("Cache-Control", "no-store"),
+            ("Connection", "close"),
+            ("X-Accel-Buffering", "no"),
+            ("X-Content-Type-Options", "nosniff"),
+        ):
+            handler.send_header(k, v)
+        handler.end_headers()
+        last_ver = hub.version
+        eff_fleet = req_fleet or (ctrl.board_db.resolve_active_fleet_id(None) or "")
+        handler.wfile.write(
+            format_sse_event("hello", {"ok": True, "version": last_ver, "fleet_id": eff_fleet, "ts": round(time.time(), 3)})
+        )
+        handler.wfile.flush()
+        keepalive = float(getattr(ctrl, "_sse_keepalive", 25.0))
+        while True:
+            next_ver, ev, closed = hub.wait_next(last_ver, timeout=keepalive)
+            if closed:
+                break
+            if ev is None:
+                handler.wfile.write(SSE_KEEPALIVE_BYTES)
+                handler.wfile.flush()
+                continue
+            last_ver = next_ver
+            ev_fleet = str(ev.get("fleet_id") or "")
+            if req_fleet and ev_fleet and ev_fleet != req_fleet:
+                continue
+            handler.wfile.write(format_sse_event("tick", ev, event_id=next_ver))
+            handler.wfile.flush()
+    except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+        pass
+    finally:
+        hub.client_exit()
+
+
+def handle_crosstalk_threads(ctrl: Any, query: Dict[str, List[str]]) -> Tuple[int, Dict[str, Any]]:
+    """Discover live Desktop/CLI Antigravity conversation threads using sidecar LS credentials."""
+    q_text = (query.get("query") or [""])[0].strip() or None
+    raw_limit = (query.get("limit") or ["25"])[0].strip()
+    try:
+        limit = max(1, min(100, int(raw_limit)))
+    except ValueError:
+        limit = 25
+    raw_surface = (query.get("surface") or ["all"])[0].strip().lower() or "all"
+    if raw_surface not in {"all", "desktop", "cli"}:
+        return 400, {"ok": False, "error": f"Invalid surface {raw_surface!r}; expected all, desktop, or cli"}
+    include_archived = (query.get("include_archived") or [""])[0].strip().lower() in {"1", "true", "yes"}
+    try:
+        res = (
+            ctrl._threads_handler(query=q_text, limit=limit, surface=raw_surface, include_archived=include_archived)
+            if ctrl._threads_handler is not None
+            else discover_conversations(
+                query=q_text, limit=limit, surface=None if raw_surface == "all" else raw_surface, include_archived=include_archived
+            )
+        )
+    except Exception as exc:  # noqa: BLE001 — return structured JSON error
+        return 500, {"ok": False, "error": f"Crosstalk thread discovery failed: {exc}"}
+    if not isinstance(res, dict):
+        return 500, {"ok": False, "error": "Unexpected crosstalk thread discovery result"}
+    if res.get("success") is False or res.get("ok") is False:
+        return 422, {"ok": False, "error": str(res.get("error") or "Crosstalk thread discovery failed"), "result": res}
+    raw_threads = res.get("threads") if isinstance(res.get("threads"), list) else res.get("conversations")
+    threads = list(raw_threads) if isinstance(raw_threads, list) else []
+    sources = res.get("sources") if isinstance(res.get("sources"), dict) else {
+        "sqlite_counts": res.get("sqlite_counts") or {},
+        "rpc": res.get("rpc") or {},
+        "surfaces_queried": res.get("surfaces_queried") or [],
+    }
+    return 200, {"ok": True, "count": len(threads), "threads": threads, "sources": sources}
+
+
+def handle_crosstalk_swarms(ctrl: Any, query: Dict[str, List[str]]) -> Tuple[int, Dict[str, Any]]:
+    """Serve `GET /api/crosstalk/swarms` (operator_token-only) returning Desktop + CLI sub-swarms."""
+    cid = (query.get("cid") or [""])[0].strip()
+    active_only = (query.get("active_only") or [""])[0].strip().lower() in {"1", "true", "yes"}
+    raw_limit = (query.get("limit") or ["16"])[0].strip()
+    try:
+        limit = max(1, min(64, int(raw_limit)))
+    except ValueError:
+        limit = 16
+    try:
+        if ctrl._swarms_handler is not None:
+            res = ctrl._swarms_handler(cid=cid, active_only=active_only, limit=limit)
+            if isinstance(res, dict):
+                if res.get("ok") is False:
+                    return 422, {"ok": False, "error": str(res.get("error") or "Sub-swarm query failed"), "result": res}
+                swarms = list(res.get("swarms") or []) if isinstance(res.get("swarms"), list) else []
+            elif isinstance(res, list):
+                swarms = list(res)
+            else:
+                return 500, {"ok": False, "error": "Unexpected sub-swarm handler result"}
+        elif cid:
+            item = read_subswarm_for_cid(cid, app_data_roots=ctrl._app_data_roots)
+            swarms = [item] if (item is not None and (not active_only or int(item.get("active_count") or 0) > 0)) else []
+        else:
+            swarms = list_local_subswarms(app_data_roots=ctrl._app_data_roots, limit=limit, active_only=active_only)
+    except Exception as exc:  # noqa: BLE001 — structured JSON failure
+        return 500, {"ok": False, "error": f"Sub-swarm scan failed: {exc}"}
+    return 200, {"ok": True, "count": len(swarms), "swarms": swarms}
+
+
+def _extract_cid_from_agentapi_stdout(stdout: str) -> Tuple[str, Any]:
+    text = (stdout or "").strip()
+    if not text:
+        return "", ""
+    try:
+        parsed = json.loads(text)
+    except json.JSONDecodeError:
+        parsed = None
+    if isinstance(parsed, dict):
+        conv = parsed.get("conversation") if isinstance(parsed.get("conversation"), dict) else {}
+        cid = str(parsed.get("conversation_id") or parsed.get("conversationId") or parsed.get("id") or conv.get("id") or "").strip()
+        return cid, parsed
+    match = _UUID_RE.search(text)
+    return (match.group(0) if match else text.splitlines()[0].strip()), text
+
+
+def _create_via_ls_or_agentapi(
+    prompt: str, *, title: str, project_id: str, model: str, tags: List[str],
+) -> Tuple[int, Dict[str, Any]]:
+    addr, csrf = resolve_ls_credentials()
+    ls_err = ""
+    if addr and csrf:
+        payload: Dict[str, Any] = {"title": title, "prompt": [{"text": prompt}]}
+        if project_id:
+            payload["projectId"] = project_id
+        if model:
+            payload["model"] = model
+        if tags:
+            payload["tags"] = tags
+        rpc_res = call_conversation_service("CreateConversation", payload, ls_address=addr, csrf_token=csrf, timeout=10.0)
+        if rpc_res.get("ok") and isinstance(rpc_res.get("data"), dict):
+            data = rpc_res["data"]
+            conv = data.get("conversation") if isinstance(data.get("conversation"), dict) else data
+            cid = str((conv or {}).get("id") or data.get("conversationId") or "").strip()
+            if cid:
+                return 200, {"ok": True, "conversation_id": cid, "transport_used": "ls_connect", "result": data}
+        ls_err = str(rpc_res.get("error") or "CreateConversation RPC failed")
+
+    exe = (os.environ.get("ANTIGRAVITY_AGENTAPI_EXE") or "").strip() or shutil.which("agentapi")
+    if exe:
+        is_ls = Path(exe).stem.lower().startswith("language_server") or "language_server" in Path(exe).name.lower()
+        cmd = [exe, *(("agentapi", "new-conversation") if is_ls else ("new-conversation",)), "--", prompt]
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=15.0, check=False)
+            if proc.returncode == 0:
+                cid, parsed = _extract_cid_from_agentapi_stdout(proc.stdout or "")
+                if cid:
+                    return 200, {"ok": True, "conversation_id": cid, "transport_used": "agentapi", "result": parsed}
+            err_msg = (proc.stderr or proc.stdout or f"agentapi exited with code {proc.returncode}").strip()
+            status = 503 if "connection refused" in err_msg.lower() or "not set" in err_msg.lower() else 422
+            return status, {"ok": False, "transport_used": "agentapi", "error": err_msg}
+        except (OSError, subprocess.SubprocessError) as exc:
+            return 503, {"ok": False, "transport_used": "agentapi", "error": str(exc)}
+
+    if ls_err:
+        return 503, {"ok": False, "code": "NO_ACTIVE_LS", "error": ls_err}
+    return 503, {"ok": False, "code": "NO_ACTIVE_LS", "error": "No active Desktop LS credentials or agentapi binary available"}
+
+
+def handle_crosstalk_create(ctrl: Any, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+    """Serve `POST /api/crosstalk/create` (operator_token-only) creating a visible conversation."""
+    raw_prompt = body.get("prompt")
+    prompt = str(raw_prompt) if raw_prompt is not None else ""
+    if not prompt.strip():
+        return 400, {"ok": False, "error": "Field 'prompt' must not be empty"}
+    raw_tags = body.get("tags")
+    if raw_tags is not None and not isinstance(raw_tags, list):
+        return 400, {"ok": False, "error": "Field 'tags' must be a list of strings"}
+    tags = [str(t).strip() for t in (raw_tags or []) if str(t).strip()]
+    title = str(body.get("title") or "Fleet Dispatch").strip() or "Fleet Dispatch"
+    project_id = str(body.get("project_id") or "").strip()
+    model = str(body.get("model") or "").strip()
+
+    allowed, reason, guard_err = validate_crosstalk_guards(hop=1, max_hops=MAX_CROSSTALK_HOPS, raw_text=f"{title}\n{prompt}")
+    if not allowed:
+        return 422, {"ok": False, "blocked": True, "reason": reason or "guard_blocked", "error": guard_err or "Crosstalk create blocked"}
+    sanitized_prompt, redaction = sanitize_crosstalk_payload(prompt)
+    sanitized_title, title_redaction = sanitize_crosstalk_payload(title)
+    if redaction.get("dirtyroom_detected") or title_redaction.get("dirtyroom_detected"):
+        return 422, {"ok": False, "blocked": True, "reason": "dirtyroom_leakage", "redaction": redaction, "error": "Outbound prompt referenced `.dirtyroom/` and was blocked cleanly."}
+    title = sanitized_title.strip() or "Fleet Dispatch"
+
+    if ctrl._create_handler is not None:
+        try:
+            res = ctrl._create_handler(prompt=sanitized_prompt, title=title, project_id=project_id, model=model, tags=tags)
+        except Exception as exc:  # noqa: BLE001 — return structured JSON error
+            return 500, {"ok": False, "redaction": redaction, "error": f"Crosstalk create failed: {exc}"}
+        if not isinstance(res, dict):
+            return 422, {"ok": False, "redaction": redaction, "error": "Unexpected crosstalk create result"}
+        ok = bool(res.get("ok") or res.get("success"))
+        conv = res.get("conversation") if isinstance(res.get("conversation"), dict) else {}
+        cid = str(res.get("conversation_id") or res.get("conversationId") or res.get("id") or conv.get("id") or "").strip()
+        transport = str(res.get("transport_used") or "ls_connect").strip()
+        if ok and cid:
+            return 200, {"ok": True, "conversation_id": cid, "transport_used": transport, "redaction": redaction, "result": res}
+        code = int(res.get("http_status") or 422)
+        return code, {"ok": False, "conversation_id": cid, "transport_used": transport, "redaction": redaction, "result": res, "error": str(res.get("error") or "Crosstalk create failed")}
+
+    status, res = _create_via_ls_or_agentapi(sanitized_prompt, title=title, project_id=project_id, model=model, tags=tags)
+    res["redaction"] = redaction
+    return status, res
+
+
+def handle_crosstalk_send(ctrl: Any, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+    """Run D6 guards + secret redaction and steer a target Antigravity thread via sidecar LS/agentapi."""
+    target_cid = str(body.get("target_cid") or "").strip()
+    raw_msg = body.get("message")
+    message = str(raw_msg) if raw_msg is not None else ""
+    if not target_cid or not message.strip():
+        return 400, {"ok": False, "error": "Fields 'target_cid' and 'message' must not be empty"}
+    raw_hop, raw_max = body.get("hop", 1), body.get("max_hops", MAX_CROSSTALK_HOPS)
+    if isinstance(raw_hop, bool) or isinstance(raw_max, bool):
+        return 400, {"ok": False, "error": "Fields 'hop' and 'max_hops' must be integers"}
+    try:
+        hop, max_hops = int(raw_hop), int(raw_max)
+    except (TypeError, ValueError):
+        return 400, {"ok": False, "error": "Fields 'hop' and 'max_hops' must be integers"}
+    raw_artifacts = body.get("artifacts")
+    if raw_artifacts is not None and not isinstance(raw_artifacts, list):
+        return 400, {"ok": False, "error": "Field 'artifacts' must be a list of strings"}
+    artifacts = [str(a).strip() for a in (raw_artifacts or []) if str(a).strip()]
+    title = str(body.get("title") or "").strip() or None
+    caller_cid = str(body.get("caller_cid") or "").strip() or None
+    intent = str(body.get("intent") or "fleet_send").strip() or "fleet_send"
+    from_project = str(body.get("from_project") or "").strip() or None
+    dry_run = bool(body.get("dry_run", False))
+
+    allowed, reason, guard_err = validate_crosstalk_guards(
+        hop=hop, max_hops=max_hops, caller_cid=caller_cid, target_cid=target_cid,
+        from_project=from_project, artifacts=artifacts, raw_text=message,
+    )
+    if not allowed:
+        return 422, {"ok": False, "blocked": True, "reason": reason or "guard_blocked", "target_cid": target_cid, "error": guard_err or "Crosstalk send blocked"}
+    sanitized_msg, redaction = sanitize_crosstalk_payload(message)
+    if redaction.get("dirtyroom_detected"):
+        return 422, {"ok": False, "blocked": True, "reason": "dirtyroom_leakage", "target_cid": target_cid, "redaction": redaction, "error": "Outbound message referenced `.dirtyroom/` and was blocked cleanly."}
+    steer_fn = ctrl._steer_handler if ctrl._steer_handler is not None else steer_conversation
+    try:
+        res = steer_fn(
+            target_cid, sanitized_msg, title=title, caller_cid=caller_cid,
+            intent=intent, hop=hop, max_hops=max_hops, transport="auto", dry_run=dry_run,
+        )
+    except Exception as exc:  # noqa: BLE001 — return structured JSON error
+        return 500, {"ok": False, "target_cid": target_cid, "redaction": redaction, "error": f"Crosstalk steer failed: {exc}"}
+    if not isinstance(res, dict):
+        return 422, {"ok": False, "target_cid": target_cid, "transport_used": "", "redaction": redaction, "result": res, "error": "Unexpected crosstalk steer result"}
+    ok = bool(res.get("success") or res.get("ok"))
+    transport_used = str(res.get("transport_used") or ("dry_run" if dry_run and ok else ""))
+    out: Dict[str, Any] = {"ok": ok, "target_cid": target_cid, "transport_used": transport_used, "redaction": redaction, "result": res}
+    if not ok:
+        if res.get("blocked"):
+            out["blocked"] = True
+        out["error"] = str(res.get("error") or res.get("status") or "Crosstalk send failed")
+    return (200 if ok else 422), out
+
+
+def _find_subswarm_worker_target(
+    members: Sequence[Mapping[str, Any]],
+    fleet: Optional[Mapping[str, Any]],
+    member_name: str,
+    app_data_roots: Optional[Sequence[Union[str, Path]]],
+) -> Tuple[str, str, bool]:
+    sub_map, _ = collect_member_subswarms(members, fleet, app_data_roots=app_data_roots)
+    for parent_mem in members:
+        sub = sub_map.get(str(parent_mem.get("name") or ""))
+        workers = sub.get("workers") if isinstance(sub, Mapping) else None
+        for worker in workers or ():
+            if isinstance(worker, Mapping) and str(worker.get("name") or "") == member_name:
+                cid = str(worker.get("conversation_id") or "").strip()
+                is_local = bool(parent_mem.get("local"))
+                alias = str(parent_mem.get("node_alias") or ("local" if is_local else "")).strip()
+                return alias, cid, is_local
+    return "", "", False
+
+
+def _is_node_alias_local(ctrl: Any, node_alias: str) -> bool:
+    if node_alias.lower() in LOCAL_NODE_ALIASES:
+        return True
+    nodes_snap = ctrl._read_nodes_snapshot()[0]
+    anchor = str(nodes_snap.get("anchor") or "").strip()
+    if anchor and node_alias == anchor:
+        return True
+    for nd in nodes_snap.get("nodes") or ():
+        if isinstance(nd, Mapping) and str(nd.get("alias") or "") == node_alias and bool(nd.get("is_local")):
+            return True
+    return False
+
+
+def _resolve_steer_target(
+    ctrl: Any, eff_id: Optional[str], body: Dict[str, Any],
+) -> Tuple[str, str, str, bool]:
+    node_alias = str(body.get("node_alias") or "").strip()
+    target_cid = str(body.get("target_cid") or "").strip()
+    member_name = str(body.get("member_name") or body.get("member") or body.get("name") or "").strip()
+    is_local = False
+
+    if eff_id and member_name and (not target_cid or not node_alias):
+        fleet = ctrl.board_db.get_fleet(eff_id)
+        members = ctrl.board_db.list_members(eff_id)
+        mem = next((m for m in members if str(m.get("name") or "") == member_name), None)
+        if mem is not None:
+            is_local = bool(mem.get("local"))
+            node_alias = node_alias or str(mem.get("node_alias") or ("local" if is_local else "")).strip()
+            target_cid = target_cid or str(mem.get("conversation_id") or "").strip()
+        else:
+            sub_alias, sub_cid, sub_local = _find_subswarm_worker_target(members, fleet, member_name, ctrl._app_data_roots)
+            node_alias = node_alias or sub_alias
+            target_cid = target_cid or sub_cid
+            is_local = is_local or sub_local
+        if not target_cid and member_name == "coordinator" and isinstance(fleet, Mapping):
+            target_cid = str(fleet.get("coordinator_cid") or "").strip()
+            is_local = True
+
+    if not is_local:
+        is_local = _is_node_alias_local(ctrl, node_alias)
+    return node_alias, target_cid, member_name, is_local
+
+
+def _handle_action_steer(ctrl: Any, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+    raw_msg = body.get("message")
+    message = str(raw_msg) if raw_msg is not None else ""
+    if not message.strip():
+        return 400, {"ok": False, "action": "steer", "error": "Field 'message' must not be empty for steer"}
+    req_fleet = str(body.get("fleet_id") or "").strip() or None
+    eff_id = _resolve_existing_fleet(ctrl.board_db, req_fleet)
+    node_alias, target_cid, member_name, is_local = _resolve_steer_target(ctrl, eff_id, body)
+    if not target_cid:
+        return 400, {"ok": False, "action": "steer", "error": "Unable to resolve 'target_cid' for steer"}
+    dry_run = bool(body.get("dry_run", False))
+
+    if is_local:
+        status, res = handle_crosstalk_send(
+            ctrl,
+            {
+                "target_cid": target_cid,
+                "message": message,
+                "dry_run": dry_run,
+                "intent": "ui_steer",
+                "title": str(body.get("title") or "").strip(),
+            },
+        )
+        out = {**res, "action": "steer", "route": "local", "node_alias": node_alias or "local", "member_name": member_name}
+        if status == 200 and out.get("ok"):
+            ctrl.publish_tick(eff_id or "", kind="action:steer")
+        return status, out
+
+    allowed, reason, guard_err = validate_crosstalk_guards(
+        hop=1, max_hops=MAX_CROSSTALK_HOPS, target_cid=target_cid, raw_text=message,
+    )
+    if not allowed:
+        return 422, {"ok": False, "action": "steer", "blocked": True, "reason": reason or "guard_blocked", "node_alias": node_alias, "target_cid": target_cid, "error": guard_err or "Steer blocked"}
+    sanitized_msg, redaction = sanitize_crosstalk_payload(message)
+    if redaction.get("dirtyroom_detected"):
+        return 422, {"ok": False, "action": "steer", "blocked": True, "reason": "dirtyroom_leakage", "node_alias": node_alias, "target_cid": target_cid, "redaction": redaction, "error": "Outbound steer message referenced `.dirtyroom/` and was blocked cleanly."}
+
+    try:
+        res = (
+            ctrl._remote_steer_handler(
+                node_alias, target_cid, sanitized_msg,
+                dry_run=dry_run, member_name=member_name, fleet_id=eff_id or "",
+            )
+            if ctrl._remote_steer_handler is not None
+            else send_to_remote_conversation(node_alias, target_cid, sanitized_msg, intent="ui_steer", dry_run=dry_run)
+        )
+    except Exception as exc:  # noqa: BLE001 — return structured JSON error
+        return 500, {"ok": False, "action": "steer", "route": "remote", "node_alias": node_alias, "target_cid": target_cid, "error": f"Remote steer failed: {exc}"}
+    ok = bool(isinstance(res, dict) and (res.get("ok") or res.get("success")))
+    out = {
+        "ok": ok,
+        "action": "steer",
+        "route": "remote",
+        "node_alias": node_alias,
+        "target_cid": target_cid,
+        "member_name": member_name,
+        "transport_used": str((res.get("transport_used") if isinstance(res, dict) else "") or ""),
+        "redaction": redaction,
+        "result": res,
+    }
+    if ok:
+        ctrl.publish_tick(eff_id or "", kind="action:steer")
+    else:
+        out["error"] = str((res.get("error") if isinstance(res, dict) else "") or "Remote steer failed")
+    return (200 if ok else 422), out
+
+
+def handle_action(ctrl: Any, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+    """Dispatch UI-authenticated `/api/action` mutations (`kill`, `land`, `recover`, `steer`)."""
+    action = str(body.get("action") or "").strip().lower()
+    if action not in {"kill", "land", "recover", "steer"}:
+        return 400, {"ok": False, "error": f"Unsupported action {action!r}; expected kill, land, recover, or steer"}
+    if action == "steer":
+        return _handle_action_steer(ctrl, body)
+    if action == "recover":
+        node_alias = str(body.get("node_alias") or body.get("node") or "").strip()
+        if not node_alias:
+            return 400, {"ok": False, "error": "Field 'node_alias' (or 'node') is required for recover"}
+        res = ctrl._recover_handler(node_alias) if ctrl._recover_handler is not None else recover_node(node_alias)
+        ok = bool(isinstance(res, dict) and res.get("ok"))
+        if ok:
+            ctrl.publish_tick("", kind="action:recover")
+        return (200 if ok else 422), {"ok": ok, "action": "recover", "node_alias": node_alias, "result": res, **({} if ok else {"error": str((res.get("error") if isinstance(res, dict) else "") or "recover failed")})}
+    req_fleet = str(body.get("fleet_id") or "").strip() or None
+    eff_id = _resolve_existing_fleet(ctrl.board_db, req_fleet)
+    if not eff_id:
+        return 404, {"ok": False, "error": f"Unknown fleet_id: {req_fleet!r}"}
+    if action == "kill":
+        member_name = str(body.get("member_name") or body.get("member") or body.get("name") or "").strip()
+        if not member_name:
+            return 400, {"ok": False, "error": "Field 'member_name' is required for kill"}
+        reason = str(body.get("reason") or "killed via Fleet Board").strip()
+        res = ctrl._kill_handler(eff_id, member_name, reason=reason) if ctrl._kill_handler is not None else ctrl.board_db.mark_member_killed(eff_id, member_name, reason=reason)
+        if res is None:
+            return 404, {"ok": False, "error": f"Member {member_name!r} not found"}
+        ctrl.publish_tick(eff_id, kind="action:kill")
+        return 200, {"ok": True, "action": "kill", "fleet_id": eff_id, "member": res}
+    worker_name = str(body.get("worker_name") or body.get("member_name") or body.get("name") or "").strip()
+    if not worker_name:
+        return 400, {"ok": False, "error": "Field 'worker_name' is required for land"}
+    run_certify, repo_root = bool(body.get("run_certify", False)), body.get("repo_root")
+    res = ctrl._land_handler(eff_id, worker_name, run_certify=run_certify, repo_root=repo_root) if ctrl._land_handler is not None else land_fleet_worker(ctrl.board_db, eff_id, worker_name, repo_root=repo_root, run_certify=run_certify)
+    ok = bool(isinstance(res, dict) and res.get("ok"))
+    if ok:
+        ctrl.publish_tick(eff_id, kind="action:land")
+    return (200 if ok else 422), {"ok": ok, "action": "land", "fleet_id": eff_id, "worker_name": worker_name, "result": res, **({} if ok else {"error": str((res.get("error") if isinstance(res, dict) else "") or "land failed")})}
+
+
+__all__ = [
+    "LOCAL_NODE_ALIASES",
+    "_enrich_fleet_snapshot",
+    "attach_subswarms_to_snapshot",
+    "collect_member_subswarms",
+    "handle_action",
+    "handle_crosstalk_create",
+    "handle_crosstalk_send",
+    "handle_crosstalk_swarms",
+    "handle_crosstalk_threads",
+    "handle_sse_events",
+]

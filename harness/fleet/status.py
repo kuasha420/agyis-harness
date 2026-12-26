@@ -15,6 +15,7 @@ Writes an atomic `fleet_nodes.json` snapshot under state dir for Watchtower UI.
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
+import json
 from pathlib import Path
 import shlex
 import subprocess
@@ -256,8 +257,20 @@ def write_fleet_nodes_snapshot(
     *,
     snapshot_path: Optional[Union[str, Path]] = None,
 ) -> Path:
-    """Atomically persist `fleet_nodes.json` at the canonical fleet data path (or explicit override)."""
+    """Atomically persist `fleet_nodes.json` at the canonical fleet data path (preserving real snapshots over synthetic fallbacks)."""
     target = resolve_nodes_snapshot_path(snapshot_path, for_write=True)
+    if snapshot.get("synthetic_manifest") and target.is_file():
+        try:
+            existing = json.loads(target.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError, ValueError):
+            existing = None
+        if (
+            isinstance(existing, dict)
+            and not existing.get("synthetic_manifest")
+            and isinstance(existing.get("nodes"), list)
+            and len(existing["nodes"]) >= 1
+        ):
+            return target
     atomic_write_json(target, snapshot, indent=2, trailing_newline=True)
     return target
 
@@ -330,6 +343,7 @@ def collect_fleet_status(
         "schema_version": "fleet.nodes.v1",
         "generated_at": utc_now_iso(strip_microseconds=True),
         "anchor": eff_manifest.anchor,
+        "synthetic_manifest": bool(eff_manifest.is_synthetic),
         "summary": {
             "total_nodes": len(ordered_nodes),
             "reachable_nodes": reachable_count,
