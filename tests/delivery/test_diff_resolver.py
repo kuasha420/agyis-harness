@@ -485,6 +485,12 @@ class TestCLIDiffIntegration(unittest.TestCase):
             clear=False,
         )
         self._env_patch.start()
+        index_patcher = patch(
+            "harness.commands.test_runners._resolve_diff_via_code_index",
+            return_value=None,
+        )
+        index_patcher.start()
+        self.addCleanup(index_patcher.stop)
 
     def tearDown(self):
         self._env_patch.stop()
