@@ -11,7 +11,6 @@ import argparse
 from collections import OrderedDict
 import hashlib
 import hmac
-import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import importlib.resources
 import json
@@ -21,22 +20,37 @@ import secrets
 import signal
 import sys
 import threading
-from typing import Any, Callable, Dict, List, Optional, Tuple, Union
+from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple, Union
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
+from harness.fleet.board_client import (
+    LOOPBACK_HOST,
+    MAX_CACHE,
+    discover_active_broker,
+    read_token_map,
+    register_fleet_token,
+    resolve_broker_file_path,
+    resolve_fleet_data_dir,
+    resolve_nodes_snapshot_path,
+    resolve_token_file_path,
+    unregister_fleet_token,
+    write_secure_json,
+)
 from harness.fleet.board_db import FleetBoardDB, MAX_LIMIT
+from harness.fleet.board_wakeups import (
+    WakeupCoalescer,
+    has_desktop_ls_env,
+    should_wake_coordinator,
+)
 from harness.fleet.harvest import land_fleet_worker
 from harness.fleet.ops import recover_node
-from harness.telemetry.config import get_data_dir
 from harness.utils.context import get_active_brain_dir
-from harness.utils.state import atomic_write_json, get_state_dir, utc_now_iso
+from harness.utils.state import utc_now_iso
 
-MAX_CACHE = 256
 MAX_BODY_BYTES = 1 * 1024 * 1024
 MAX_FRAME_BYTES = 8 * 1024 * 1024
-LOOPBACK_HOST = "127.0.0.1"
 ALLOWED_ORIGIN_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
-HTML_CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors *"
+HTML_CSP = "frame-src 'none'; child-src 'none'"
 STATIC_ROUTES: Dict[str, Tuple[str, str]] = {
     "/": ("index.html", "text/html; charset=utf-8"), "/index.html": ("index.html", "text/html; charset=utf-8"),
     "/styles.css": ("styles.css", "text/css; charset=utf-8"), "/bridge.js": ("bridge.js", "application/javascript; charset=utf-8"),
@@ -50,116 +64,10 @@ KillHandler = Callable[..., Optional[Dict[str, Any]]]
 LandHandler = Callable[..., Dict[str, Any]]
 RecoverHandler = Callable[..., Dict[str, Any]]
 
-_TOKEN_FILE_LOCK = threading.Lock()
+_read_token_map = read_token_map
+_write_secure_json = write_secure_json
 _ASSET_CACHE_LOCK = threading.Lock()
 _ASSET_CACHE: OrderedDict[str, bytes] = OrderedDict()
-
-
-def _resolve_path(explicit: Optional[Union[str, Path]], env_var: str, default: Path) -> Path:
-    if explicit is not None and str(explicit).strip():
-        return Path(str(explicit).strip()).expanduser().resolve()
-    env_val = (os.environ.get(env_var) or "").strip()
-    return Path(env_val).expanduser().resolve() if env_val else default.resolve()
-
-
-def resolve_broker_file_path(broker_file: Optional[Union[str, Path]] = None) -> Path:
-    """Resolve 0600 broker.json: explicit > AGYIS_FLEET_BROKER_FILE > data_dir/fleet/broker.json."""
-    return _resolve_path(broker_file, "AGYIS_FLEET_BROKER_FILE", get_data_dir() / "fleet" / "broker.json")
-
-
-def resolve_token_file_path(token_file: Optional[Union[str, Path]] = None) -> Path:
-    """Resolve 0600 broker_tokens.json: explicit > AGYIS_FLEET_TOKEN_FILE > data_dir/fleet/broker_tokens.json."""
-    return _resolve_path(token_file, "AGYIS_FLEET_TOKEN_FILE", get_data_dir() / "fleet" / "broker_tokens.json")
-
-
-def resolve_nodes_snapshot_path(nodes_file: Optional[Union[str, Path]] = None) -> Path:
-    """Resolve cached fleet_nodes.json path without running live SSH probes."""
-    return _resolve_path(nodes_file, "AGYIS_FLEET_NODES_FILE", get_state_dir() / "fleet_nodes.json")
-
-
-def _read_token_map(path: Path) -> OrderedDict[str, str]:
-    tokens: OrderedDict[str, str] = OrderedDict()
-    try:
-        parsed = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
-    except (OSError, json.JSONDecodeError, ValueError):
-        return tokens
-    raw = parsed.get("tokens") if isinstance(parsed, dict) and isinstance(parsed.get("tokens"), dict) else parsed
-    for k, v in (raw.items() if isinstance(raw, dict) else ()):
-        if isinstance(k, str) and k.strip() and isinstance(v, str) and v.strip():
-            tokens[k.strip()] = v.strip()
-            while len(tokens) > MAX_CACHE:
-                tokens.popitem(last=False)
-    return tokens
-
-
-def _write_secure_json(path: Path, payload: Dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        path.parent.chmod(0o700)
-    except OSError:
-        pass
-    atomic_write_json(path, payload, indent=2, trailing_newline=True, mode=0o600, reject_symlink=True)
-
-
-def register_fleet_token(fleet_id: str, token: Optional[str] = None, *, token_file: Optional[Union[str, Path]] = None) -> str:
-    """Persist a per-fleet Bearer token atomically (mode 0600, bounded to MAX_CACHE entries)."""
-    fid = (fleet_id or "").strip()
-    if not fid:
-        raise ValueError("fleet_id must not be empty.")
-    tok, path = (token or "").strip() or secrets.token_hex(32), resolve_token_file_path(token_file)
-    with _TOKEN_FILE_LOCK:
-        tokens = _read_token_map(path)
-        tokens.pop(fid, None)
-        tokens[fid] = tok
-        while len(tokens) > MAX_CACHE:
-            tokens.popitem(last=False)
-        _write_secure_json(path, {"version": 1, "updated_at": utc_now_iso(strip_microseconds=True), "tokens": dict(tokens)})
-    return tok
-
-
-def unregister_fleet_token(fleet_id: str, *, token_file: Optional[Union[str, Path]] = None) -> bool:
-    """Remove a persisted per-fleet Bearer token from the 0600 token registry."""
-    fid, path = (fleet_id or "").strip(), resolve_token_file_path(token_file)
-    with _TOKEN_FILE_LOCK:
-        tokens = _read_token_map(path) if fid and path.is_file() else OrderedDict()
-        if not fid or fid not in tokens:
-            return False
-        tokens.pop(fid, None)
-        _write_secure_json(path, {"version": 1, "updated_at": utc_now_iso(strip_microseconds=True), "tokens": dict(tokens)})
-    return True
-
-
-def discover_active_broker(broker_file: Optional[Union[str, Path]] = None, *, verify_health: bool = True, timeout: float = 0.5) -> Optional[Dict[str, Any]]:
-    """Discover a live local sidecar or ephemeral Fleet Board broker from broker.json."""
-    path = resolve_broker_file_path(broker_file)
-    try:
-        data = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
-        host, port, pid = str(data.get("host") or "").strip(), int(data.get("port") or 0), int(data.get("pid") or 0)
-    except (OSError, AttributeError, TypeError, ValueError, json.JSONDecodeError):
-        return None
-    if host != LOOPBACK_HOST or not (1 <= port <= 65535) or pid <= 0:
-        return None
-    try:
-        os.kill(pid, 0)
-    except PermissionError:
-        pass
-    except OSError:
-        return None
-    if verify_health:
-        conn: Optional[http.client.HTTPConnection] = None
-        try:
-            conn = http.client.HTTPConnection(LOOPBACK_HOST, port, timeout=max(0.05, float(timeout)))
-            conn.request("GET", "/health")
-            resp = conn.getresponse()
-            h = json.loads(resp.read(4096).decode("utf-8"))
-            if resp.status != 200 or not isinstance(h, dict) or not h.get("ok") or int(h.get("port") or 0) != port:
-                return None
-        except (OSError, http.client.HTTPException, ValueError, json.JSONDecodeError):
-            return None
-        finally:
-            if conn is not None:
-                conn.close()
-    return {"pid": pid, "host": LOOPBACK_HOST, "port": port, "started_at": str(data.get("started_at") or ""), "mode": str(data.get("mode") or "sidecar"), "url": f"http://{LOOPBACK_HOST}:{port}", "broker_file": str(path)}
 
 
 def _is_allowed_origin(origin: Optional[str]) -> bool:
@@ -216,7 +124,9 @@ def _enrich_fleet_snapshot(
         msg["node_alias"] = msg.get("node_alias") or member_nodes.get(str(msg.get("agent") or ""), "")
     for h in snap.get("harvests") or ():
         if not h.get("merge_command") and h.get("branch_name"):
-            h["merge_command"] = f"git merge --no-ff -S {h['branch_name']}"
+            br = str(h["branch_name"]).strip()
+            ref = br if br.startswith("refs/") else (f"refs/remotes/{br}" if br.startswith("fleet/") else br)
+            h["merge_command"] = f"git merge --no-ff -S {ref}"
     tok_q = f"&token={quote(ui_token, safe='')}" if include_frame_token and ui_token else ""
     for shot in snap.get("screenshots") or ():
         if str(shot.get("path") or "").startswith("/"):
@@ -314,6 +224,9 @@ class _BoardRequestHandler(BaseHTTPRequestHandler):
         if route == "/api/board/post":
             ok, auth_kind, matched = ctrl.authorize_post(req_fleet, bearer=bearer, ui_tok=ui_tok, has_auth_header=bool(self.headers.get("Authorization")), has_ui_header=bool(self.headers.get("X-Sidecar-Token") or query.get("token")))
             return self._send_json(*ctrl.handle_board_post(body, auth_kind=auth_kind, fallback_fleet_id=matched)) if ok else self._send_json(401, {"ok": False, "error": "Unauthorized board post"})
+        if route == "/api/board/wake":
+            ok, _auth_kind, matched = ctrl.authorize_post(req_fleet, bearer=bearer, ui_tok=ui_tok, has_auth_header=bool(self.headers.get("Authorization")), has_ui_header=bool(self.headers.get("X-Sidecar-Token") or query.get("token")))
+            return self._send_json(*ctrl.handle_board_wake(body, fallback_fleet_id=matched)) if ok else self._send_json(401, {"ok": False, "error": "Unauthorized board wake"})
         if route == "/api/board/activity":
             ok, matched = ctrl.verify_bearer_token(bearer, fleet_id=req_fleet)
             return self._send_json(*ctrl.handle_board_activity(body, fallback_fleet_id=matched)) if ok else self._send_json(401, {"ok": False, "error": "Unauthorized board activity update"})
@@ -331,22 +244,32 @@ class FleetBoardServer:
         brain_root: Optional[Union[str, Path]] = None, broker_file: Optional[Union[str, Path]] = None,
         token_file: Optional[Union[str, Path]] = None, nodes_file: Optional[Union[str, Path]] = None,
         ui_token: Optional[str] = None, fleet_token: Optional[str] = None,
-        on_post: Optional[PostCallback] = None, kill_handler: Optional[KillHandler] = None,
-        land_handler: Optional[LandHandler] = None, recover_handler: Optional[RecoverHandler] = None,
+        on_post: Optional[PostCallback] = None, wakeup_coalescer: Optional[WakeupCoalescer] = None,
+        kill_handler: Optional[KillHandler] = None, land_handler: Optional[LandHandler] = None,
+        recover_handler: Optional[RecoverHandler] = None,
     ) -> None:
         if host != LOOPBACK_HOST or not (0 <= port <= 65535) or mode not in {"sidecar", "ephemeral"}:
             raise ValueError(f"Invalid FleetBoardServer bind config: host={host!r}, port={port!r}, mode={mode!r}")
         self.host, self.mode = LOOPBACK_HOST, mode
         self.board_db = board_db if board_db is not None else FleetBoardDB(db_path)
         self.brain_root = (Path(brain_root) if brain_root is not None else get_active_brain_dir()).expanduser().resolve()
-        self.broker_file, self.token_file, self.nodes_file = resolve_broker_file_path(broker_file), resolve_token_file_path(token_file), resolve_nodes_snapshot_path(nodes_file)
+        self.broker_file = resolve_broker_file_path(broker_file)
+        self.token_file = resolve_token_file_path(token_file)
+        self._nodes_file_explicit = bool(nodes_file is not None and str(nodes_file).strip())
+        self.nodes_file = resolve_nodes_snapshot_path(nodes_file)
+        self._initial_nodes_file = self.nodes_file
         self.ui_token = str(ui_token).strip() if ui_token is not None else (os.environ.get("ANTIGRAVITY_SIDECAR_UI_TOKEN") or "").strip()
         self._explicit_fleet_token = str(fleet_token).strip() if fleet_token is not None else None
-        self._on_post, self._kill_handler, self._land_handler, self._recover_handler = on_post, kill_handler, land_handler, recover_handler
+        self._wakeup: Optional[WakeupCoalescer] = wakeup_coalescer
+        self._on_post = on_post
+        if self.mode == "sidecar" and self._on_post is None and (self._wakeup is not None or has_desktop_ls_env()):
+            self._wakeup = self._wakeup or WakeupCoalescer(board_db=self.board_db)
+            self._on_post = self._default_sidecar_on_post
+        self._kill_handler, self._land_handler, self._recover_handler = kill_handler, land_handler, recover_handler
         self._lock, self._stop_lock = threading.Lock(), threading.Lock()
         self._fleet_tokens: OrderedDict[str, str] = OrderedDict()
         self._file_cache: OrderedDict[Tuple[str, int, int, int], Any] = OrderedDict()
-        self._started_at, self._thread, self._stopped = "", None, False
+        self._started_at, self._thread, self._serving, self._stopped = "", None, False, False
         self._httpd = _LoopbackHTTPServer((self.host, int(port)), self)
         self.port = int(self._httpd.server_address[1])
 
@@ -441,7 +364,12 @@ class FleetBoardServer:
     def build_fleet_response(self, query: Dict[str, List[str]], *, include_frame_token: bool) -> Dict[str, Any]:
         req_fleet, req_etag = (query.get("fleet_id") or [""])[0].strip() or None, (query.get("etag") or [""])[0].strip() or None
         raw_since, raw_tail = (query.get("since") or [""])[0].strip(), (query.get("tail") or [str(MAX_LIMIT)])[0].strip()
-        nodes_snap, nodes_sig = self._load_mtime_cached(self.nodes_file, lambda p: json.loads(p.read_text(encoding="utf-8")))
+        nodes_path = (
+            self.nodes_file
+            if (self._nodes_file_explicit or self.nodes_file != self._initial_nodes_file)
+            else resolve_nodes_snapshot_path(None)
+        )
+        nodes_snap, nodes_sig = self._load_mtime_cached(nodes_path, lambda p: json.loads(p.read_text(encoding="utf-8")))
         nodes_snap = nodes_snap if isinstance(nodes_snap, dict) else {}
         nodes_list = list(nodes_snap.get("nodes") or []) if isinstance(nodes_snap.get("nodes"), list) else []
         quota_obj = nodes_snap.get("quota") if isinstance(nodes_snap.get("quota"), dict) else {"available": False, "decision": "unknown"}
@@ -515,6 +443,39 @@ class FleetBoardServer:
                 sys.stderr.write(f"[fleet-board] on_post callback error: {exc}\n")
         return 201, {"ok": True, "fleet_id": eff_id, **{k: msg[k] for k in ("seq", "channel", "agent", "kind", "mentions", "channel_mentions", "broadcast", "wake_targets")}, "message": msg}
 
+    def _trigger_coordinator_wakeup(
+        self, fleet_id: str, msg: Mapping[str, Any], *, coordinator_cid: str = ""
+    ) -> Dict[str, Any]:
+        if not should_wake_coordinator(msg):
+            return {"ok": True, "woken": False, "reason": "not_wakeable", "fleet_id": fleet_id}
+        if self._wakeup is None:
+            if has_desktop_ls_env():
+                self._wakeup = WakeupCoalescer(board_db=self.board_db)
+            else:
+                return {"ok": True, "woken": False, "reason": "wakeup_unavailable", "fleet_id": fleet_id}
+        eff_cid = coordinator_cid.strip()
+        if not eff_cid:
+            fleet = self.board_db.get_fleet(fleet_id)
+            eff_cid = str(fleet.get("coordinator_cid") or "").strip() if fleet else ""
+        wake_res = self._wakeup.enqueue(
+            fleet_id, msg, coordinator_cid=eff_cid, force_flush=True, board_db=self.board_db
+        )
+        return {"ok": True, "woken": bool(wake_res.get("flushed")), "fleet_id": fleet_id, "wakeup": wake_res}
+
+    def _default_sidecar_on_post(self, fleet_id: str, msg: Dict[str, Any]) -> None:
+        self._trigger_coordinator_wakeup(fleet_id, msg)
+
+    def handle_board_wake(self, body: Dict[str, Any], *, fallback_fleet_id: str = "") -> Tuple[int, Dict[str, Any]]:
+        req_fleet = str(body.get("fleet_id") or "").strip() or fallback_fleet_id or None
+        eff_id = self._resolve_existing_fleet(req_fleet)
+        if not eff_id:
+            return 404, {"ok": False, "error": f"Unknown fleet_id: {req_fleet!r}"}
+        raw_msg = body.get("message")
+        if not isinstance(raw_msg, dict):
+            return 400, {"ok": False, "error": "Field 'message' must be an object"}
+        coord_cid = str(body.get("coordinator_cid") or "").strip()
+        return 200, self._trigger_coordinator_wakeup(eff_id, raw_msg, coordinator_cid=coord_cid)
+
     def handle_board_activity(self, body: Dict[str, Any], *, fallback_fleet_id: str) -> Tuple[int, Dict[str, Any]]:
         req_fleet = str(body.get("fleet_id") or "").strip() or fallback_fleet_id or None
         eff_id = self._resolve_existing_fleet(req_fleet)
@@ -569,17 +530,23 @@ class FleetBoardServer:
         return (200 if ok else 422), {"ok": ok, "action": "land", "fleet_id": eff_id, "worker_name": worker_name, "result": res, **({} if ok else {"error": str((res.get("error") if isinstance(res, dict) else "") or "land failed")})}
 
     def start(self) -> FleetBoardServer:
-        """Write 0600 broker.json and start serving on a background daemon thread."""
-        self._started_at = utc_now_iso(strip_microseconds=True)
-        _write_secure_json(self.broker_file, {"pid": os.getpid(), "host": self.host, "port": self.port, "started_at": self._started_at, "mode": self.mode})
-        self._thread = threading.Thread(target=self._httpd.serve_forever, kwargs={"poll_interval": 0.05}, name=f"agyis-fleet-board-{self.port}", daemon=True)
-        self._thread.start()
+        """Write 0600 broker.json and start serving on a background daemon thread (idempotent)."""
+        with self._stop_lock:
+            if self._serving:
+                return self
+            self._started_at = utc_now_iso(strip_microseconds=True)
+            self._serving = True
+            _write_secure_json(self.broker_file, {"pid": os.getpid(), "host": self.host, "port": self.port, "started_at": self._started_at, "mode": self.mode})
+            self._thread = threading.Thread(target=self._httpd.serve_forever, kwargs={"poll_interval": 0.05}, name=f"agyis-fleet-board-{self.port}", daemon=True)
+            self._thread.start()
         return self
 
     def serve_forever(self) -> None:
         """Write 0600 broker.json and serve blocking in the current thread until stopped."""
-        self._started_at = utc_now_iso(strip_microseconds=True)
-        _write_secure_json(self.broker_file, {"pid": os.getpid(), "host": self.host, "port": self.port, "started_at": self._started_at, "mode": self.mode})
+        with self._stop_lock:
+            self._started_at = utc_now_iso(strip_microseconds=True)
+            self._serving = True
+            _write_secure_json(self.broker_file, {"pid": os.getpid(), "host": self.host, "port": self.port, "started_at": self._started_at, "mode": self.mode})
         try:
             self._httpd.serve_forever(poll_interval=0.2)
         finally:
@@ -591,13 +558,17 @@ class FleetBoardServer:
             if self._stopped:
                 return
             self._stopped = True
-            for fn in (self._httpd.shutdown, self._httpd.server_close):
+            if self._serving:
                 try:
-                    if fn is self._httpd.server_close and self._thread and self._thread.is_alive() and threading.current_thread() is not self._thread:
-                        self._thread.join(timeout=2.0)
-                    fn()
+                    self._httpd.shutdown()
                 except OSError:
                     pass
+            try:
+                if self._thread and self._thread.is_alive() and threading.current_thread() is not self._thread:
+                    self._thread.join(timeout=2.0)
+                self._httpd.server_close()
+            except OSError:
+                pass
             try:
                 data = json.loads(self.broker_file.read_text(encoding="utf-8")) if self.broker_file.is_file() else None
                 if isinstance(data, dict) and int(data.get("pid") or 0) == os.getpid() and int(data.get("port") or 0) == self.port:
@@ -642,8 +613,9 @@ def main(argv: Optional[List[str]] = None) -> int:
 __all__ = [
     "ALLOWED_ORIGIN_HOSTS", "FRAME_MIME_TYPES", "FleetBoardServer", "HTML_CSP", "KillHandler", "LOOPBACK_HOST",
     "LandHandler", "MAX_BODY_BYTES", "MAX_CACHE", "MAX_FRAME_BYTES", "PostCallback", "RecoverHandler", "STATIC_ROUTES",
-    "discover_active_broker", "main", "register_fleet_token", "resolve_broker_file_path", "resolve_nodes_snapshot_path",
-    "resolve_token_file_path", "start_ephemeral_broker", "unregister_fleet_token",
+    "WakeupCoalescer", "discover_active_broker", "main", "read_token_map", "register_fleet_token",
+    "resolve_broker_file_path", "resolve_fleet_data_dir", "resolve_nodes_snapshot_path", "resolve_token_file_path",
+    "start_ephemeral_broker", "unregister_fleet_token", "write_secure_json",
 ]
 
 if __name__ == "__main__":

@@ -123,7 +123,8 @@ def _hydrate_message(row: sqlite3.Row) -> Dict[str, Any]:
     data["seq"] = int(data.get("seq") or 0)
     parsed = _safe_json_loads(data.get("mentions_json"), None)
     if not isinstance(parsed, dict):
-        parsed = parse_post(str(data.get("text") or ""))
+        raw_kind = data.get("kind")
+        parsed = parse_post(str(data.get("text") or ""), kind=str(raw_kind) if raw_kind is not None else None)
     data["mentions"] = list(parsed.get("mentions") or [])
     data["channel_mentions"] = list(parsed.get("channel_mentions") or [])
     data["broadcast"] = bool(parsed.get("broadcast", False))
@@ -476,19 +477,34 @@ class FleetBoardDB:
         if not sender:
             raise ValueError("Message agent must not be empty.")
         ch = (channel or MAIN_CHANNEL).strip().lower().lstrip("#") or MAIN_CHANNEL
-        parsed = parse_post(text)
+        parsed = parse_post(text, kind=kind)
         eff_kind = ("done" if parsed["is_done"] else ("stall" if parsed["is_stall"] else "post")) if kind is None else kind.strip().lower()
         if eff_kind not in VALID_MESSAGE_KINDS:
             raise ValueError(f"Invalid message kind {kind!r}; expected {sorted(VALID_MESSAGE_KINDS)}")
 
+        coord_done = (
+            sender.lower() == "coordinator"
+            and eff_kind != "brief"
+            and bool(parsed["is_done"])
+            and not parsed["mentions"]
+            and not parsed["channel_mentions"]
+            and not parsed["broadcast"]
+        )
         now = utc_now_iso(strip_microseconds=True)
         ins_msg = "INSERT INTO fleet_messages (fleet_id, agent, channel, kind, text, mentions_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
         with contextlib.closing(_connect_db(self.db_path)) as conn:
             with conn:
                 cur = conn.execute(ins_msg, (fleet_id, sender, ch, eff_kind, str(text), json.dumps(parsed, sort_keys=True), now))
                 seq = int(cur.lastrowid or 0)
-                conn.execute("UPDATE fleets SET updated_at = ? WHERE fleet_id = ?", (now, fleet_id))
-                conn.execute("UPDATE fleet_members SET last_post_seq = ?, last_seen = ? WHERE fleet_id = ? AND name = ?", (seq, now, fleet_id, sender))
+                if coord_done:
+                    conn.execute("UPDATE fleets SET status = 'done', updated_at = ? WHERE fleet_id = ?", (now, fleet_id))
+                    conn.execute(
+                        "UPDATE fleet_members SET state = 'stopped', last_post_seq = ?, last_seen = ? WHERE fleet_id = ? AND name = ?",
+                        (seq, now, fleet_id, sender),
+                    )
+                else:
+                    conn.execute("UPDATE fleets SET updated_at = ? WHERE fleet_id = ?", (now, fleet_id))
+                    conn.execute("UPDATE fleet_members SET last_post_seq = ?, last_seen = ? WHERE fleet_id = ? AND name = ?", (seq, now, fleet_id, sender))
             row = conn.execute("SELECT * FROM fleet_messages WHERE seq = ?", (seq,)).fetchone()
             members = [_hydrate_member(r) for r in conn.execute("SELECT * FROM fleet_members WHERE fleet_id = ?", (fleet_id,)).fetchall()]
             channels = [_hydrate_channel(r) for r in conn.execute("SELECT * FROM fleet_channels WHERE fleet_id = ?", (fleet_id,)).fetchall()]

@@ -26,6 +26,7 @@ import sqlite3
 import subprocess
 from typing import Any, Callable, Mapping, Optional, Sequence
 
+from harness.fleet.board_client import resolve_nodes_snapshot_path
 from harness.fleet.jobs_db import is_terminal_status, resolve_jobs_db_path
 from harness.telemetry.redaction import anonymize_paths, strip_secrets
 from harness.utils.sqlite import open_readonly_sqlite
@@ -80,6 +81,9 @@ def resolve_fleet_nodes_path(
         if parent_cand.is_file():
             return parent_cand
     if not state_dir_is_explicit:
+        canon_cand = resolve_nodes_snapshot_path(for_write=False)
+        if canon_cand.is_file():
+            return canon_cand
         state_cand = get_state_dir() / "fleet_nodes.json"
         if state_cand.is_file():
             return state_cand
