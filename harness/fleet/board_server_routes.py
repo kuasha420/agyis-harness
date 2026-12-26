@@ -33,6 +33,10 @@ from harness.telemetry.redaction import sanitize_crosstalk_payload
 from harness.utils.conversation_api import call_conversation_service, resolve_ls_credentials
 
 LOCAL_NODE_ALIASES = frozenset({"", "local", "localhost", "anchor"})
+MAX_SUBSWARM_RETIRED_WORKERS = 12
+MAX_SUBSWARM_RECENT_MESSAGES = 16
+MAX_SUBSWARM_RECENT_EDGES = 32
+MAX_SUBSWARM_MSG_CHARS = 320
 _UUID_RE = re.compile(r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b")
 
 
@@ -94,25 +98,98 @@ def _enrich_fleet_snapshot(
     return snap
 
 
+def _compact_subswarm(raw_sub: Mapping[str, Any], *, tok_q: str) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    """Compact sub-swarm rollup: keep all live workers + <=12 most recent retired, preserving exact counts."""
+    live_workers: List[Dict[str, Any]] = []
+    retired_rows: List[Tuple[int, int, int, Dict[str, Any]]] = []
+    for idx, raw_w in enumerate(raw_sub.get("workers") or ()):
+        if not isinstance(raw_w, Mapping):
+            continue
+        w = dict(raw_w)
+        if isinstance(w.get("activity"), str) and len(w["activity"]) > 160:
+            w["activity"] = w["activity"][:159].rstrip() + "…"
+        st = str(w.get("state") or w.get("phase") or "waiting").strip().lower()
+        is_killed = bool(w.get("killed")) or st in {"killed", "failed", "error"}
+        is_stopped = (not is_killed) and st in {"stopped", "done", "completed"}
+        if is_killed or is_stopped:
+            retired_rows.append((int(w.get("last_post_seq") or 0), int(w.get("last_read_seq") or 0), idx, w))
+        else:
+            live_workers.append(w)
+
+    all_seen = len(live_workers) + len(retired_rows)
+    total_count = max(int(raw_sub.get("total_count") or 0), all_seen)
+    active_count = int(raw_sub["active_count"]) if raw_sub.get("active_count") is not None else len(live_workers)
+    raw_retired = int(raw_sub.get("retired_count") or 0)
+    inferred_retired = max(0, total_count - len(live_workers)) if all_seen else max(0, total_count - active_count)
+    retired_count = max(raw_retired, len(retired_rows), inferred_retired)
+
+    retired_rows.sort(key=lambda r: (r[0], r[1], r[2]), reverse=True)
+    kept_retired = sorted(retired_rows[:MAX_SUBSWARM_RETIRED_WORKERS], key=lambda r: (r[0], r[1], r[2]))
+    compact_workers = [*live_workers, *(r[3] for r in kept_retired)]
+
+    shots: List[Dict[str, Any]] = []
+    for shot in raw_sub.get("screenshots") or ():
+        if not isinstance(shot, Mapping):
+            continue
+        item = dict(shot)
+        if str(item.get("path") or "").startswith("/"):
+            item["url"] = f"/api/frame?path={quote(str(item['path']), safe='')}{tok_q}"
+        shots.append(item)
+
+    recent_msgs: List[Dict[str, Any]] = []
+    for raw_m in list(raw_sub.get("recent_messages") or ())[-MAX_SUBSWARM_RECENT_MESSAGES:]:
+        if not isinstance(raw_m, Mapping):
+            continue
+        m_item = dict(raw_m)
+        txt = str(m_item.get("text") or "")
+        if len(txt) > MAX_SUBSWARM_MSG_CHARS:
+            m_item["text"] = txt[: MAX_SUBSWARM_MSG_CHARS - 1].rstrip() + "…"
+        recent_msgs.append(m_item)
+    recent_edges = [dict(e) for e in list(raw_sub.get("recent_edges") or ())[-MAX_SUBSWARM_RECENT_EDGES:] if isinstance(e, Mapping)]
+
+    summary: Dict[str, Any] = {
+        "swarm_id": str(raw_sub.get("swarm_id") or ""),
+        "surface": str(raw_sub.get("surface") or ""),
+        "title": str(raw_sub.get("title") or ""),
+        "head": int(raw_sub.get("head") or 0),
+        "active_count": active_count,
+        "total_count": total_count,
+        "retired_count": retired_count,
+    }
+    full: Dict[str, Any] = {
+        **summary,
+        "workers": compact_workers,
+        "recent_edges": recent_edges,
+        "recent_messages": recent_msgs,
+        "screenshots": shots,
+        "updated_at": str(raw_sub.get("updated_at") or ""),
+    }
+    return full, summary
+
+
 def collect_member_subswarms(
     members: Sequence[Mapping[str, Any]],
     fleet: Optional[Mapping[str, Any]],
     *,
     app_data_roots: Optional[Sequence[Union[str, Path]]] = None,
 ) -> Tuple[Dict[str, Dict[str, Any]], str]:
-    """Resolve per-member sub-swarm rollups (pushed metadata or live local disk) and cache sig."""
+    """Resolve per-member sub-swarm rollups (pushed metadata; live local disk only on active fleets)."""
     by_member: Dict[str, Dict[str, Any]] = {}
     sig_parts: List[str] = []
+    fleet_active = str((fleet or {}).get("status") or "active").strip().lower() == "active"
     coord_cid = str((fleet or {}).get("coordinator_cid") or "").strip()
     for mem in members:
         name = str(mem.get("name") or "").strip()
         if not name:
             continue
         meta = mem.get("metadata") if isinstance(mem.get("metadata"), Mapping) else {}
-        sub: Optional[Dict[str, Any]] = None
-        if isinstance(meta.get("sub_swarm"), Mapping) and meta["sub_swarm"]:
-            sub = dict(meta["sub_swarm"])
-        else:
+        pushed = (
+            meta.get("pushed_sub_swarm")
+            if isinstance(meta.get("pushed_sub_swarm"), Mapping) and meta["pushed_sub_swarm"]
+            else (meta.get("sub_swarm") if isinstance(meta.get("sub_swarm"), Mapping) and meta["sub_swarm"] else None)
+        )
+        sub: Optional[Dict[str, Any]] = dict(pushed) if pushed is not None else None
+        if sub is None and fleet_active:
             alias_low = str(mem.get("node_alias") or "").strip().lower()
             is_local = bool(mem.get("local")) or alias_low in LOCAL_NODE_ALIASES
             if is_local:
@@ -138,27 +215,25 @@ def attach_subswarms_to_snapshot(
     ui_token: str,
     include_frame_token: bool,
 ) -> Dict[str, Any]:
-    """Expose `mem['sub_swarm']` and top-level `snap['sub_swarms']` with safe frame URLs."""
+    """Expose compact summaries on members and full compacted sub-swarms in top-level `snap['sub_swarms']`."""
     tok_q = f"&token={quote(ui_token, safe='')}" if include_frame_token and ui_token else ""
     summary_list: List[Dict[str, Any]] = []
     for mem in snap.get("members") or ():
+        meta = mem.get("metadata")
+        if isinstance(meta, Mapping) and ("sub_swarm" in meta or "pushed_sub_swarm" in meta):
+            clean_meta = {k: v for k, v in meta.items() if k not in {"sub_swarm", "pushed_sub_swarm"}}
+            mem["metadata"] = clean_meta
+            if "metadata_json" in mem:
+                mem["metadata_json"] = json.dumps(clean_meta, sort_keys=True)
         name = str(mem.get("name") or "").strip()
         raw_sub = sub_map.get(name)
         if not isinstance(raw_sub, Mapping):
             continue
-        sub = dict(raw_sub)
-        shots = []
-        for shot in raw_sub.get("screenshots") or ():
-            if not isinstance(shot, Mapping):
-                continue
-            item = dict(shot)
-            if str(item.get("path") or "").startswith("/"):
-                item["url"] = f"/api/frame?path={quote(str(item['path']), safe='')}{tok_q}"
-            shots.append(item)
-        sub["screenshots"] = shots
-        mem["sub_swarm"] = sub
+        compact_full, compact_summary = _compact_subswarm(raw_sub, tok_q=tok_q)
+        mem["sub_swarm"] = dict(compact_summary)
+        mem["sub_swarm_summary"] = dict(compact_summary)
         summary_list.append({
-            **sub,
+            **compact_full,
             "member_name": name,
             "node_alias": str(mem.get("node_alias") or mem.get("resolved_node") or ("local" if mem.get("local") else "")),
         })

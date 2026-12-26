@@ -833,22 +833,27 @@ class TestSubswarmSSEAndRoutes(unittest.TestCase):
             return {"ok": True, "transport_used": "ssh_sidecar_bridge"}
 
         with self._start_server(steer_handler=fake_local_steer, remote_steer_handler=fake_remote_steer) as srv:
-            # 1) /api/fleet exposes live local sub_swarm + pushed remote sub_swarm + top-level sub_swarms
+            # 1) /api/fleet exposes compact member summary + full deduplicated top-level sub_swarms
             st, _, raw = _http_req(srv.port, "GET", "/api/fleet?fleet_id=flt_hive_1", headers={"X-Sidecar-Token": self.ui_token})
             self.assertEqual(st, 200)
             snap = json.loads(raw.decode("utf-8"))
             coord = next(m for m in snap["members"] if m["name"] == "coordinator")
             rem = next(m for m in snap["members"] if m["name"] == "worker-r")
             self.assertEqual(coord["sub_swarm"]["swarm_id"], "cid-coord-live")
-            self.assertIn(f"token={self.ui_token}", coord["sub_swarm"]["screenshots"][0]["url"])
+            self.assertEqual(coord["sub_swarm_summary"]["swarm_id"], "cid-coord-live")
+            self.assertNotIn("workers", coord["sub_swarm"])
+            self.assertNotIn("recent_messages", coord["sub_swarm"])
             self.assertEqual(rem["sub_swarm"]["swarm_id"], "cid-remote-lead")
+            self.assertNotIn("workers", rem["sub_swarm"])
             self.assertEqual(len(snap["sub_swarms"]), 2)
+            coord_sub = next(s for s in snap["sub_swarms"] if s["member_name"] == "coordinator")
+            self.assertIn(f"token={self.ui_token}", coord_sub["screenshots"][0]["url"])
 
             # Unauthenticated /api/fleet MUST NOT leak ui_token inside sub_swarm screenshot URLs
             st_anon, _, raw_anon = _http_req(srv.port, "GET", "/api/fleet?fleet_id=flt_hive_1")
             self.assertEqual(st_anon, 200)
-            anon_coord = next(m for m in json.loads(raw_anon.decode("utf-8"))["members"] if m["name"] == "coordinator")
-            self.assertNotIn(self.ui_token, anon_coord["sub_swarm"]["screenshots"][0]["url"])
+            anon_sub = next(s for s in json.loads(raw_anon.decode("utf-8"))["sub_swarms"] if s["member_name"] == "coordinator")
+            self.assertNotIn(self.ui_token, anon_sub["screenshots"][0]["url"])
 
             # Local sub-swarm append on disk invalidates /api/fleet ETag automatically
             with open(swarm_dir / "board.jsonl", "a", encoding="utf-8") as fh:
@@ -930,6 +935,120 @@ class TestSubswarmSSEAndRoutes(unittest.TestCase):
             )
             self.assertEqual(st_dirty, 422)
             self.assertTrue(json.loads(raw_dirty.decode("utf-8")).get("blocked"))
+
+    def test_done_fleet_zero_cross_swarm_bleed_and_84_worker_compaction(self) -> None:
+        # Build an 84-worker local Desktop swarm (2 live + 82 killed, 30 long messages, 50 edges)
+        big_members: dict = {
+            "coordinator": {"conversation_id": "cid-big-84", "role": "coordinator", "phase": "RUNNING", "wake_mode": "working", "killed": False, "steps": 40},
+            "w-active": {"conversation_id": "cid-w-act", "role": "worker", "phase": "RUNNING", "wake_mode": "working", "killed": False, "steps": 22},
+        }
+        big_msgs: list[dict] = []
+        for idx in range(1, 83):
+            big_members[f"old-w-{idx:02d}"] = {
+                "conversation_id": f"cid-old-{idx:02d}",
+                "role": "worker",
+                "phase": "KILLED",
+                "killed": True,
+                "steps": idx,
+                "last_post_seq": idx,
+                "last_read_seq": idx,
+                "activity": f"Ancient wave task {idx} " + ("x" * 200),
+            }
+        for seq in range(53, 83):
+            big_msgs.append({
+                "seq": seq,
+                "agent": f"old-w-{seq:02d}",
+                "text": f"@coordinator [done] completed task {seq} " + ("z" * 700),
+                "time": "2026-12-26 11:00:00",
+                "kind": "done",
+            })
+        _write_synthetic_swarm(
+            self.desktop_root,
+            "cid-big-84",
+            title="Huge 84-Worker Desktop Swarm",
+            plan={"goal": {"title": "Huge Plan"}, "tasks": {f"old-w-{i:02d}": "task" * 20 for i in range(1, 83)}},
+            members=big_members,
+            messages=big_msgs,
+        )
+
+        # 1) Active fleet receives compacted non-duplicated sub-swarm (< 25 KB!)
+        self.db.create_fleet("Active Huge Fleet", fleet_id="flt_act_84", coordinator_cid="cid-big-84", status="active")
+        self.db.upsert_member("flt_act_84", "coordinator", node_alias="anchor", role="coordinator", local=True, state="working")
+
+        # 2) Closed (done) fleet with SAME coordinator_cid MUST NOT live-attach unrelated Desktop swarm
+        self.db.create_fleet("Closed Fleet", fleet_id="flt_done_clean", coordinator_cid="cid-big-84", status="done")
+        self.db.upsert_member("flt_done_clean", "coordinator", node_alias="anchor", role="coordinator", local=True, state="stopped")
+
+        # 3) Closed (done) fleet with explicitly pushed metadata.pushed_sub_swarm keeps ONLY that pushed sub-swarm
+        self.db.create_fleet("Closed With Pushed", fleet_id="flt_done_pushed", coordinator_cid="cid-big-84", status="done")
+        self.db.upsert_member("flt_done_pushed", "coordinator", node_alias="anchor", role="coordinator", local=True, state="stopped")
+        self.db.upsert_member(
+            "flt_done_pushed",
+            "worker-p",
+            node_alias="laptop",
+            role="worker",
+            local=False,
+            state="stopped",
+            metadata={
+                "pushed_sub_swarm": {
+                    "swarm_id": "cid-pushed-only",
+                    "surface": "cli",
+                    "title": "Recorded Fleet Sub-Swarm",
+                    "head": 7,
+                    "active_count": 0,
+                    "total_count": 2,
+                    "workers": [
+                        {"name": "p-1", "state": "stopped", "steps": 3, "last_post_seq": 6},
+                        {"name": "p-2", "state": "killed", "steps": 4, "last_post_seq": 7},
+                    ],
+                }
+            },
+        )
+
+        with self._start_server() as srv:
+            st_a, _, raw_a = _http_req(srv.port, "GET", "/api/fleet?fleet_id=flt_act_84", headers={"X-Sidecar-Token": self.ui_token})
+            self.assertEqual(st_a, 200)
+            self.assertLess(len(raw_a), 25 * 1024, f"Compacted active /api/fleet exceeded 25 KB: {len(raw_a)} B")
+            snap_a = json.loads(raw_a.decode("utf-8"))
+            coord_a = next(m for m in snap_a["members"] if m["name"] == "coordinator")
+            self.assertEqual(coord_a["sub_swarm"]["total_count"], 84)
+            self.assertEqual(coord_a["sub_swarm"]["active_count"], 2)
+            self.assertEqual(coord_a["sub_swarm"]["retired_count"], 82)
+            self.assertEqual(coord_a["sub_swarm_summary"], coord_a["sub_swarm"])
+            for heavy_key in ("workers", "recent_messages", "recent_edges", "screenshots", "plan"):
+                self.assertNotIn(heavy_key, coord_a["sub_swarm"])
+            self.assertEqual(len(snap_a["sub_swarms"]), 1)
+            top_a = snap_a["sub_swarms"][0]
+            self.assertEqual(top_a["total_count"], 84)
+            self.assertEqual(top_a["active_count"], 2)
+            self.assertEqual(top_a["retired_count"], 82)
+            self.assertEqual(len(top_a["workers"]), 14)  # 2 live + 12 most recent killed
+            kept_killed_seqs = [w["last_post_seq"] for w in top_a["workers"] if w.get("killed")]
+            self.assertEqual(kept_killed_seqs, list(range(71, 83)))
+            self.assertLessEqual(len(top_a["recent_messages"]), 16)
+            self.assertLessEqual(len(top_a["recent_edges"]), 32)
+            self.assertNotIn("plan", top_a)
+
+            # Done fleet without pushed sub-swarm: ZERO cross-swarm bleed!
+            st_d, _, raw_d = _http_req(srv.port, "GET", "/api/fleet?fleet_id=flt_done_clean", headers={"X-Sidecar-Token": self.ui_token})
+            self.assertEqual(st_d, 200)
+            self.assertLess(len(raw_d), 10 * 1024)
+            snap_d = json.loads(raw_d.decode("utf-8"))
+            self.assertEqual(snap_d["sub_swarms"], [])
+            coord_d = next(m for m in snap_d["members"] if m["name"] == "coordinator")
+            self.assertNotIn("sub_swarm", coord_d)
+            self.assertNotIn("sub_swarm_summary", coord_d)
+
+            # Done fleet with explicitly pushed sub-swarm: ONLY pushed sub-swarm attached, zero metadata duplication
+            st_p, _, raw_p = _http_req(srv.port, "GET", "/api/fleet?fleet_id=flt_done_pushed", headers={"X-Sidecar-Token": self.ui_token})
+            self.assertEqual(st_p, 200)
+            snap_p = json.loads(raw_p.decode("utf-8"))
+            self.assertEqual([s["swarm_id"] for s in snap_p["sub_swarms"]], ["cid-pushed-only"])
+            coord_p = next(m for m in snap_p["members"] if m["name"] == "coordinator")
+            worker_p = next(m for m in snap_p["members"] if m["name"] == "worker-p")
+            self.assertNotIn("sub_swarm", coord_p)
+            self.assertEqual(worker_p["sub_swarm"]["swarm_id"], "cid-pushed-only")
+            self.assertNotIn("pushed_sub_swarm", worker_p.get("metadata") or {})
 
     def test_synthetic_manifest_flag_and_fleet_nodes_overwrite_guard(self) -> None:
         missing_manifest = self.base / "does_not_exist" / "fleet.json"

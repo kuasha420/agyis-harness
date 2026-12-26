@@ -131,7 +131,7 @@ function collectText(n) {
 function createBoardDom(search = "?token=tok_xyz_99&conversationId=cid-coord-1") {
   const byId = {};
   const ids = [
-    "loading","empty-state","board","fleet-select","live-pill","live-label","quota-pill","nodes-pill",
+    "loading","empty-state","board","fleet-select","live-pill","live-label","quota-pill","nodes-pill","theme-toggle",
     "workspace-strip","workspace-label","workspace-clear","tab-badge-overview","tab-count-board","tab-count-members",
     "tab-overview","tab-board","tab-members","tab-graph","tab-raw",
     "ov-alerts","ov-goal","ov-threads","ov-harvests","ov-shots",
@@ -173,7 +173,12 @@ function createBoardDom(search = "?token=tok_xyz_99&conversationId=cid-coord-1")
   const tabBtns = ["overview","board","members","graph","raw"].map((t) => {
     const b = mkNode("button", "tabbtn-" + t); b.setAttribute("data-tab", t); return b;
   });
-  const hostPosts = [], winListeners = {}, docListeners = {}, copied = [], observers = [];
+  const hostPosts = [], winListeners = {}, docListeners = {}, copied = [], observers = [], lsStore = {};
+  const localStorage = {
+    getItem(k){ return Object.prototype.hasOwnProperty.call(lsStore, k) ? lsStore[k] : null; },
+    setItem(k, v){ lsStore[k] = String(v); },
+    removeItem(k){ delete lsStore[k]; },
+  };
   class MockMutationObserver {
     constructor(cb){ this.cb = cb; this.disconnected = false; observers.push(this); }
     observe(target, opts){ this.target = target; this.opts = opts; }
@@ -196,6 +201,7 @@ function createBoardDom(search = "?token=tok_xyz_99&conversationId=cid-coord-1")
   };
   const win = {
     location: { search },
+    localStorage,
     parent: { postMessage(m){ hostPosts.push(m); } },
     navigator: { clipboard: { async writeText(t){ copied.push(t); } } },
     MutationObserver: MockMutationObserver,
@@ -206,7 +212,7 @@ function createBoardDom(search = "?token=tok_xyz_99&conversationId=cid-coord-1")
     addEventListener: (ev, fn) => { (winListeners[ev] ||= []).push(fn); },
     removeEventListener: (ev, fn) => { winListeners[ev] = (winListeners[ev] || []).filter((f) => f !== fn); },
   };
-  return { byId, tabBtns, hostPosts, winListeners, docListeners, copied, observers, doc, win };
+  return { byId, tabBtns, hostPosts, winListeners, docListeners, copied, observers, lsStore, doc, win };
 }
 """
 
@@ -412,6 +418,10 @@ class TestFleetBoardAssets(unittest.TestCase):
         self.assertIn("--fb-peer: #0d9488", css_txt)
         self.assertIn("@keyframes fb-spin-dash", css_txt)
         self.assertIn('id="f-expand-msgs"', index_html)
+        self.assertIn('id="theme-toggle"', index_html)
+        self.assertIn(".fb-shimmer.is-active .fb-shimmer-plain{color:transparent}", css_txt)
+        self.assertIn(".goal-ring-fg.is-done{stroke:var(--fb-ok)}", css_txt)
+        self.assertIn(".dot-done{background:var(--fb-ok)}", css_txt)
         self.assertRegex(css_txt, re.compile(r"\.header\{[^}]*background:var\(--fb-bg\)"))
         self.assertNotRegex(css_txt, re.compile(r"\.header\{[^}]*color-mix\("))
         self.assertIn("html,body,.board,.main{overflow-x:hidden;overflow-x:clip;max-width:100%}", css_txt)
@@ -566,6 +576,7 @@ async function runClassicBrowserVmScenario(responsePayload, label, withEventSour
     throw new Error("[vm-active] set-tab-title IPC missing");
   }
   if (activeVm.doc.title !== expectedTitle) throw new Error("[vm-active] document.title mismatch");
+  if (activeVm.byId["live-label"].textContent !== "Live · Poll") throw new Error("[vm-active] expected Live · Poll when SSE inactive, got: " + activeVm.byId["live-label"].textContent);
   if (!activeVm.scheduledDelays.includes(1500)) throw new Error("[vm-active] expected 1500ms active fallback poll");
 
   // Open Hive tab -> verify Tier 1 pods, Tier 3 sub-swarm micro-dots, and once-only SMIL <animateMotion>
@@ -609,10 +620,10 @@ async function runClassicBrowserVmScenario(responsePayload, label, withEventSour
   // === Part B: CommonJS DOM harness checks (keyed diff, Steer drawer, Compare reel, XSS, regressions) ===
   const { createFleetBoardApp, formatTaskDesc } = require("./app.js");
   const { createFleetBridge, getFleetBridge } = require("./bridge.js");
-  const { patchClass, reconcileList, createShimmerText, updateShimmerText, appendFeedDelta } = require("./dom.js");
-  const { computeHiveModel, createHiveController } = require("./hive.js");
+  const { patchClass, reconcileList, createShimmerText, updateShimmerText, appendFeedDelta, trunc, fmtHostLabel } = require("./dom.js");
+  const { computeHiveModel, createHiveController, resolveSubSwarm } = require("./hive.js");
   const { computeTopologyModel, renderFleetGraph, createGraphController } = require("./graph.js");
-  for (const fn of [createFleetBoardApp, formatTaskDesc, createFleetBridge, getFleetBridge, patchClass, reconcileList, createShimmerText, updateShimmerText, appendFeedDelta, computeHiveModel, createHiveController, computeTopologyModel, renderFleetGraph, createGraphController]) {
+  for (const fn of [createFleetBoardApp, formatTaskDesc, createFleetBridge, getFleetBridge, patchClass, reconcileList, createShimmerText, updateShimmerText, appendFeedDelta, trunc, fmtHostLabel, computeHiveModel, createHiveController, resolveSubSwarm, computeTopologyModel, renderFleetGraph, createGraphController]) {
     if (typeof fn !== "function") throw new Error("Missing CJS export");
   }
   if (!globalThis.FleetBoardBridge || !globalThis.FleetBoardDom || !globalThis.FleetBoardHive || !globalThis.FleetBoardGraph || !globalThis.FleetBoardApp) {
@@ -1185,6 +1196,179 @@ async function runClassicBrowserVmScenario(responsePayload, label, withEventSour
     throw new Error("jumpToSeq(102) did not auto-expand and highlight target message card");
   }
   if (!c101.classList.contains("is-collapsed")) throw new Error("jumpToSeq(102) unexpectedly expanded #101");
+
+  // Wave 13 QA fixes: trunc(), ?theme=light + #theme-toggle + localStorage, Live · Poll, done goal ring + dot-done + suppressed sub working pill,
+  // desktop (anchor) naming, st step units, non-overlapping direct pill & Graph sub/step/curve coords, drawer scrollTop=0, collapsed \n\n trim, Copied! feedback
+  if (trunc("NVIDIA GeForce RTX 3050 Mobile", 11) !== "NVIDIA GeF…") throw new Error("trunc ellipsis mismatch: " + trunc("NVIDIA GeForce RTX 3050 Mobile", 11));
+  if (trunc("short", 11) !== "short") throw new Error("trunc modified short string");
+  if (fmtHostLabel("anchor", "desktop", "desktop") !== "desktop (anchor)") throw new Error("fmtHostLabel anchor failed");
+  if (fmtHostLabel("desktop", "", "desktop") !== "desktop (anchor)") throw new Error("fmtHostLabel local desktop failed");
+  if (fmtHostLabel("laptop", "", "desktop") !== "laptop") throw new Error("fmtHostLabel remote failed");
+
+  // ?theme=light query param boots in light theme even when Desktop host pre-set dark --background and styleObserver fires on colorScheme write
+  const lightDom = createBoardDom("?token=tok_l&theme=light");
+  lightDom.doc.documentElement.style.setProperty("--background", "#1e1e1e");
+  const lightBridge = createFleetBridge(lightDom.win, lightDom.doc, mockFetch);
+  lightDom.observers.forEach((o) => o.trigger());
+  if (lightDom.doc.documentElement.dataset.theme !== "light" || lightDom.doc.documentElement.dataset.themeUser !== "light" || lightBridge.getTheme() !== "light") {
+    throw new Error("?theme=light reverted under pre-set dark --background + MutationObserver");
+  }
+  const lightApp = createFleetBoardApp({ doc: lightDom.doc, win: lightDom.win, bridge: lightBridge, autoPoll: false });
+  if (lightDom.byId["theme-toggle"].textContent !== "Dark" || lightDom.byId["theme-toggle"].getAttribute("aria-pressed") !== "true") {
+    throw new Error("theme-toggle initial light label mismatch: " + lightDom.byId["theme-toggle"].textContent);
+  }
+  lightDom.byId["theme-toggle"].dispatch("click");
+  lightDom.observers.forEach((o) => o.trigger());
+  if (lightDom.doc.documentElement.dataset.theme !== "dark" || lightDom.lsStore["agyis_fleet_theme"] !== "dark" || lightDom.byId["theme-toggle"].textContent !== "Light") {
+    throw new Error("theme-toggle did not flip to dark & persist localStorage");
+  }
+  lightDom.byId["theme-toggle"].dispatch("click");
+  lightDom.observers.forEach((o) => o.trigger());
+  if (lightDom.doc.documentElement.dataset.theme !== "light" || lightDom.doc.documentElement.dataset.themeUser !== "light") {
+    throw new Error("setTheme('light') reverted when styleObserver fired under dark --background");
+  }
+  lightApp.destroy(); lightBridge.destroy();
+
+  // localStorage theme restores on fresh boot even when host pre-set dark --background and styleObserver fires
+  const lsDom = createBoardDom("?token=tok_ls");
+  lsDom.doc.documentElement.style.setProperty("--background", "#1e1e1e");
+  lsDom.lsStore["agyis_fleet_theme"] = "light";
+  const lsBridge = createFleetBridge(lsDom.win, lsDom.doc, mockFetch);
+  lsDom.observers.forEach((o) => o.trigger());
+  if (lsDom.doc.documentElement.dataset.theme !== "light" || lsDom.doc.documentElement.dataset.themeUser !== "light") {
+    throw new Error("localStorage light theme reverted under pre-set dark --background + MutationObserver");
+  }
+  lsBridge.destroy();
+
+  // Overview done fleet: emerald goal-ring-fg.is-done, suppressed sub working pill even with stale active_count, dot-done vs dot-killed
+  app.applySnapshot({
+    etag: "etag-w13-done",
+    fleet: { fleet_id: "flt-w13-d", title: "Closed Wave", status: "done" },
+    fleets: [{ fleet_id: "flt-w13-d", title: "Closed Wave", status: "done" }],
+    nodes: [{ alias: "desktop", is_local: true, role: "anchor", ring: "ring1", reachable: true, gpu: "AMD Radeon RX 6600 XT" }],
+    plan: {
+      goal: { title: "Closed Goal", line: "All finished" },
+      tasks: { "w-ok": "Done work", "w-stop": "Stopped work" },
+      threads: [{ id: "t-w13", title: "Done Thread", tasks: ["w-ok", "w-stop"] }],
+    },
+    members: [
+      { name: "coordinator", node_alias: "anchor", host_label: "anchor", resolved_node: "desktop", local: 1, role: "coordinator", ring: "ring1", state: "stopped", sub_swarm: { swarm_id: "sw-stale", active_count: 6, total_count: 10 } },
+      { name: "w-ok", node_alias: "laptop", state: "killed", role: "worker", ring: "ring3" },
+      { name: "w-stop", node_alias: "steamdeck", state: "stopped", role: "worker", ring: "ring3" },
+    ],
+    messages: [
+      { seq: 29, agent: "coordinator", node_alias: "anchor", channel: "main", text: "\n\n@all Heading line\n\nSecond paragraph content\nThird line" },
+    ],
+  });
+  const doneRing = walk(byId["ov-goal"]).find((n) => n.classList?.contains("goal-ring-fg"));
+  if (!doneRing || !doneRing.classList.contains("is-done")) throw new Error("Done fleet goal-ring-fg missing .is-done emerald class");
+  const doneWorkPill = walk(byId["ov-goal"]).find((n) => n.classList?.contains("goal-working-pill"));
+  if (!doneWorkPill || !doneWorkPill.classList.contains("hidden")) throw new Error("Done fleet failed to suppress N sub working pill");
+  const doneDots = walk(byId["ov-threads"]).filter((n) => n.classList?.contains("dot"));
+  if (doneDots.length !== 2 || !doneDots.every((d) => d.classList.contains("dot-done"))) {
+    throw new Error("Done fleet Plan Threads dots were not emerald dot-done: " + JSON.stringify(doneDots.map((d) => d.className)));
+  }
+
+  // Unified desktop (anchor) host label in Members & Board + collapsed \n\n preview trim
+  app.switchTab("members");
+  const hostTitles = walk(byId["members-list"]).filter((n) => n.classList?.contains("host-title")).map((n) => collectText(n));
+  if (!hostTitles.some((t) => t.includes("desktop (anchor)"))) throw new Error("Members missing unified desktop (anchor) title: " + JSON.stringify(hostTitles));
+  app.switchTab("board");
+  const card29 = byId["feed"].querySelector('[data-seq="29"]');
+  if (!collectText(card29).includes("desktop (anchor)")) throw new Error("Board message #29 missing unified desktop (anchor) pill: " + collectText(card29));
+  const body29 = walk(card29).find((n) => n.classList?.contains("msg-body"));
+  const collapsedTxt29 = collectText(body29);
+  if (collapsedTxt29.startsWith("\n") || collapsedTxt29.includes("\n\n")) throw new Error("Collapsed #29 kept blank lines: " + JSON.stringify(collapsedTxt29));
+  card29.dispatch("click");
+  if (!collectText(body29).includes("\n\n")) throw new Error("Expanded #29 did not restore paragraph break");
+
+  // Inspector drawer scrollTop reset + Raw Copy JSON transient "Copied!" feedback
+  byId["inspector-drawer"].scrollTop = 240;
+  app.openInspector({ kind: "lead", host: "desktop", member: app.state.snap.members[0] });
+  if (byId["inspector-drawer"].scrollTop !== 0) throw new Error("openInspector() did not reset scrollTop to 0: " + byId["inspector-drawer"].scrollTop);
+  byId["raw-copy"].dispatch("click");
+  await new Promise((r) => setTimeout(r, 10));
+  if (byId["raw-copy"].textContent !== "Copied!") throw new Error("Clicking #raw-copy did not show Copied!, got: " + byId["raw-copy"].textContent);
+
+  // Deduplicated snapshot.sub_swarms hydration + Hive/Graph non-overlapping direct peer pills, st units, & Graph sub/step/curve spacing
+  const qaTopoSnap = {
+    fleet: { fleet_id: "flt-qa-topo", title: "QA Geometry", status: "active" },
+    nodes: [
+      { alias: "desktop", is_local: true, role: "anchor", ring: "ring1", reachable: true, gpu: "AMD Radeon RX 6600 XT", latency_ms: 0.4 },
+      { alias: "steamdeck", is_local: false, role: "handheld", ring: "ring3", reachable: true, gpu: "AMD Custom GPU 0405", latency_ms: 329.0 },
+      { alias: "laptop", is_local: false, role: "worker", ring: "ring3", reachable: true, gpu: "NVIDIA GeForce RTX 3050 Mobile", latency_ms: 1021.5 },
+    ],
+    members: [
+      { name: "coordinator", node_alias: "anchor", resolved_node: "desktop", local: 1, role: "coordinator", ring: "ring1", state: "working", steps: 39, sub_swarm: { swarm_id: "sw-dedup", head: 90, active_count: 2, total_count: 84, retired_count: 82 } },
+      { name: "deck-peer", node_alias: "steamdeck", local: 0, role: "worker", ring: "ring3", state: "working", steps: 302, sub_swarm: { swarm_id: "sw-deck", head: 5, active_count: 2, total_count: 5, retired_count: 0 } },
+      { name: "laptop-peer", node_alias: "laptop", local: 0, role: "worker", ring: "ring3", state: "working", steps: 725 },
+    ],
+    sub_swarms: [
+      {
+        swarm_id: "sw-dedup", member_name: "coordinator", head: 90, active_count: 2, total_count: 84, retired_count: 82,
+        workers: [
+          { name: "w-live-1", role: "worker", state: "working", steps: 23 },
+          { name: "w-live-2", role: "worker", state: "working", steps: 19 },
+          { name: "w-old-82", role: "worker", state: "killed", steps: 5 },
+        ],
+      },
+      { swarm_id: "sw-deck", member_name: "deck-peer", head: 5, active_count: 2, total_count: 5, retired_count: 0, workers: [{ name: "d-1", role: "worker", state: "working", steps: 4 }, { name: "d-2", role: "worker", state: "working", steps: 3 }] },
+    ],
+    messages: [
+      { seq: 1, agent: "coordinator", text: "@laptop-peer run check", mentions: ["laptop-peer"] },
+      { seq: 2, agent: "deck-peer", direct_peer: true, relay_latency_ms: 235, text: "@laptop-peer ping", mentions: ["laptop-peer"], peer_targets: ["laptop-peer"] },
+      { seq: 3, agent: "laptop-peer", direct_peer: true, relay_latency_ms: 142, text: "@deck-peer pong", mentions: ["deck-peer"], peer_targets: ["deck-peer"] },
+    ],
+  };
+  const qaHiveSvg = mkNode("svg", "qa-hive", SVG_NS);
+  const qaHiveCtrl = createHiveController({ doc, win, svg: qaHiveSvg });
+  const qaHiveModel = qaHiveCtrl.update(qaTopoSnap);
+  const qaHiveNodes = walk(qaHiveSvg);
+  const qaHiveText = collectText(qaHiveSvg);
+  if (!qaHiveText.includes("39 st") || !qaHiveText.includes("23 st") || qaHiveText.includes("39s")) {
+    throw new Error("Hive did not switch compact step suffix to st: " + qaHiveText);
+  }
+  if (!qaHiveText.includes("+82 retired")) throw new Error("Hive did not preserve exact +82 retired from compacted sub_swarms: " + qaHiveText);
+  const lapPod = qaHiveModel.pods.find((p) => p.host === "laptop");
+  const hivePills = qaHiveNodes.filter((n) => n.classList?.contains("hive-peer-pill"));
+  if (hivePills.length !== 2) throw new Error("Expected 2 bidirectional Hive peer pills, got: " + hivePills.length);
+  const hivePillRects = hivePills.map((p) => p.children[0]);
+  for (const r of hivePillRects) {
+    const rx = Number(r.getAttribute("x")), rw = Number(r.getAttribute("width"));
+    if (rx <= lapPod.x + lapPod.w) throw new Error(`Hive direct pill overlapped Ring 3 pod right border: pillX=${rx} <= podRight=${lapPod.x + lapPod.w}`);
+    if (rx + rw > qaHiveModel.width) throw new Error(`Hive direct pill clipped viewBox width: ${rx + rw} > ${qaHiveModel.width}`);
+  }
+  if (Math.abs(Number(hivePillRects[0].getAttribute("y")) - Number(hivePillRects[1].getAttribute("y"))) < 18) {
+    throw new Error("Bidirectional Hive direct peer pills overlapped vertically");
+  }
+  qaHiveCtrl.destroy();
+
+  const qaGraphSvg = mkNode("svg", "qa-graph", SVG_NS);
+  const qaGraphModel = renderFleetGraph(qaGraphSvg, qaTopoSnap, { doc });
+  const qaGraphNodes = walk(qaGraphSvg);
+  const qaGraphText = collectText(qaGraphSvg);
+  if (!qaGraphText.includes("302 st") || !qaGraphText.includes("725 st") || qaGraphText.includes("725s")) {
+    throw new Error("Graph did not switch step suffix to st: " + qaGraphText);
+  }
+  const deckMemG = qaGraphNodes.find((n) => n.getAttribute?.("data-member") === "deck-peer");
+  const subBadge = walk(deckMemG).find((n) => n.getAttribute?.("data-sub-badge") === "deck-peer");
+  const stepTextEl = walk(deckMemG).find((n) => n.textContent === "302 st");
+  if (!subBadge || !stepTextEl || Number(stepTextEl.getAttribute("x")) - Number(subBadge.getAttribute("x")) < 50) {
+    throw new Error("Graph sub badge too close to step counter: subX=" + subBadge?.getAttribute("x") + " stepX=" + stepTextEl?.getAttribute("x"));
+  }
+  const gLapBox = qaGraphModel.clusters.find((c) => c.host === "laptop");
+  const gPills = qaGraphNodes.filter((n) => n.classList?.contains("graph-peer-pill"));
+  for (const gp of gPills) {
+    const gr = gp.children[0], rx = Number(gr.getAttribute("x")), rw = Number(gr.getAttribute("width"));
+    if (rx <= gLapBox.x + gLapBox.w) throw new Error(`Graph direct pill overlapped laptop box: ${rx} <= ${gLapBox.x + gLapBox.w}`);
+    if (rx + rw > qaGraphModel.width) throw new Error(`Graph direct pill clipped viewBox: ${rx + rw} > ${qaGraphModel.width}`);
+  }
+  const coordToLap = qaGraphNodes.find((n) => n.getAttribute?.("data-edge") === "coordinator->laptop-peer");
+  const dMatch = coordToLap?.getAttribute("d")?.match(/^M\s+([\d.]+)\s+([\d.]+)\s+C\s+([\d.]+)\s+([\d.]+),/);
+  const gDeskBox = qaGraphModel.clusters.find((c) => c.host === "desktop");
+  if (!dMatch || Number(dMatch[3]) <= gDeskBox.x + gDeskBox.w || Number(dMatch[4]) !== Number(dMatch[2])) {
+    throw new Error("Graph coordinator->laptop-peer did not exit horizontally past desktop box: " + coordToLap?.getAttribute("d"));
+  }
 
   app.destroy();
   bridge.destroy();
