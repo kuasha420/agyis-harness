@@ -142,6 +142,7 @@ class TestFleetMcpToolsAndKillSwitch(unittest.TestCase):
                 board_db=self.board_db,
             )
             driver = FleetBoardDriver(self.board_db, wakeup_coalescer=coalescer)
+            self.addCleanup(driver.close)
             ctx = FleetToolsContext(
                 board_db=self.board_db,
                 jobs_db=self.jobs_db,
@@ -564,6 +565,7 @@ class TestFleetMcpToolsAndKillSwitch(unittest.TestCase):
 
             # Local Anchor fleet_post delegates coordinator wakeup to active sidecar /api/board/wake when local process lacks LS env
             no_ls_driver = FleetBoardDriver(self.board_db, broker_file=sc_broker_file, token_file=sc_token_file)
+            self.addCleanup(no_ls_driver.close)
             no_ls_ctx = FleetToolsContext(
                 board_db=self.board_db, jobs_db=self.jobs_db, driver=no_ls_driver, state_dir=self.state_dir
             )
@@ -611,6 +613,7 @@ class TestFleetMcpToolsAndKillSwitch(unittest.TestCase):
             return proc
 
         driver = FleetBoardDriver(self.board_db, anchor_port=40999, popen_factory=_fake_popen, token_file=self.root / "lead_toks.json")
+        self.addCleanup(driver.close)
         vis_prompts: List[str] = []
 
         def _fake_local_vis(_cmd: str, stdin_txt: Optional[str], _timeout: float) -> subprocess.CompletedProcess[str]:

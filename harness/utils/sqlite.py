@@ -41,12 +41,20 @@ def get_db_connection(
     if read_only and path_str != ":memory:":
         resolved = Path(path_str).resolve()
         wal_path = Path(f"{resolved}-wal")
-        has_nonempty_wal = wal_path.exists() and wal_path.stat().st_size > 0
-        db_unwritable = resolved.exists() and (
-            (resolved.stat().st_mode & 0o222) == 0 or not os.access(resolved, os.W_OK)
-        )
+        try:
+            has_nonempty_wal = wal_path.stat().st_size > 0
+        except OSError:
+            has_nonempty_wal = False
+        try:
+            db_stat = resolved.stat()
+        except OSError:
+            db_exists = False
+            db_unwritable = False
+        else:
+            db_exists = True
+            db_unwritable = (db_stat.st_mode & 0o222) == 0 or not os.access(resolved, os.W_OK)
         dir_unwritable = not os.access(resolved.parent, os.W_OK)
-        is_immutable = resolved.exists() and (db_unwritable or dir_unwritable) and not has_nonempty_wal
+        is_immutable = db_exists and (db_unwritable or dir_unwritable) and not has_nonempty_wal
         query = "?mode=ro&immutable=1" if is_immutable else "?mode=ro"
         uri = f"{resolved.as_uri()}{query}"
         connect_kwargs["uri"] = True

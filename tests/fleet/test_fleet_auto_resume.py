@@ -461,31 +461,36 @@ class TestAutoResumeWiringIntegration(unittest.TestCase):
                 auto_nudge_cooldown_s=10.0,
                 clock=lambda: now[0],
             )
-            self.addCleanup(driver.close)
             assert driver.peer_relay is not None
 
             node = FleetNode(alias="local", ssh_host="localhost", role="anchor", is_local=True)
             handle = driver.spawn_headless_stream_worker("flt_rel", "pod-r", node, brief="Run task")
-            self.assertTrue(driver.peer_relay.is_running())
-            driver.peer_relay.stop()
-            proc = launched[0]
-            apply_stream_event(db, "flt_rel", "pod-r", json.dumps({"event": "result", "summary": "turn 1 parked"}), handle=handle, clock=lambda: now[0])
+            try:
+                self.assertTrue(driver.peer_relay.is_running())
+                driver.peer_relay.stop()
+                proc = launched[0]
+                apply_stream_event(db, "flt_rel", "pod-r", json.dumps({"event": "result", "summary": "turn 1 parked"}), handle=handle, clock=lambda: now[0])
 
-            # 1) Pending coordinator @mention posted at cooldown expiry MUST be delivered FIRST (no spurious nudge!)
-            db.post_message("flt_rel", "coordinator", "@pod-r follow-up before nudge")
-            now[0] = 515.0
-            driver.peer_relay.poll_once()
-            turns_after_mention = _read_user_turns(proc)
-            self.assertEqual(len(turns_after_mention), 2)
-            self.assertIn("follow-up before nudge", turns_after_mention[1])
-            self.assertEqual(handle.auto_nudges_sent, 0)
+                # 1) Pending coordinator @mention posted at cooldown expiry MUST be delivered FIRST (no spurious nudge!)
+                db.post_message("flt_rel", "coordinator", "@pod-r follow-up before nudge")
+                now[0] = 515.0
+                driver.peer_relay.poll_once()
+                turns_after_mention = _read_user_turns(proc)
+                self.assertEqual(len(turns_after_mention), 2)
+                self.assertIn("follow-up before nudge", turns_after_mention[1])
+                self.assertEqual(handle.auto_nudges_sent, 0)
 
-            # 2) When worker parks again with NO pending mention, poll_once() fires auto-resume Nudge 1/2
-            apply_stream_event(db, "flt_rel", "pod-r", json.dumps({"event": "result", "summary": "turn 2 parked"}), handle=handle, clock=lambda: now[0])
-            now[0] = 530.0
-            driver.peer_relay.poll_once()
-            self.assertEqual(handle.auto_nudges_sent, 1)
-            self.assertIn("[FLEET-AUTO-RESUME nudge=1/2]", _read_user_turns(proc)[-1])
+                # 2) When worker parks again with NO pending mention, poll_once() fires auto-resume Nudge 1/2
+                apply_stream_event(db, "flt_rel", "pod-r", json.dumps({"event": "result", "summary": "turn 2 parked"}), handle=handle, clock=lambda: now[0])
+                now[0] = 530.0
+                driver.peer_relay.poll_once()
+                self.assertEqual(handle.auto_nudges_sent, 1)
+                self.assertIn("[FLEET-AUTO-RESUME nudge=1/2]", _read_user_turns(proc)[-1])
+            finally:
+                for t in (handle._stdout_thread, handle._stderr_thread):
+                    if t is not None and t.is_alive():
+                        t.join(timeout=2.0)
+                driver.close()
 
     def test_supervise_stream_worker_auto_nudges_escalates_and_respects_env_disable(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

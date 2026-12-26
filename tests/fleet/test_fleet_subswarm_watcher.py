@@ -227,19 +227,31 @@ class TestLiveMidTurnTokenStreaming(unittest.TestCase):
                 ssh_runner=RemoteRunner(socket_dir=root / "ssh"),
             )
 
-            driver.spawn_headless_stream_worker("flt_aw", "pod-reg", node, brief="Implement feature", workspace_path="/srv/wt-reg")
-            reg_boot = json.loads(launched[0].stdin.getvalue().splitlines()[0])
-            self.assertEqual(reg_boot["env"]["AGYIS_FLEET_WATCH_TOKENS"], "1")
-            self.assertEqual(reg_boot["env"]["AGYIS_FLEET_WORKSPACE"], "/srv/wt-reg")
-            self.assertNotIn("AGYIS_FLEET_WATCH_SUBSWARM", reg_boot["env"])
-            self.assertTrue(reg_boot.get("watcher_src"))
-            self.assertNotIn(reg_boot["env"]["AGYIS_FLEET_TOKEN"], reg_boot["watcher_src"])
+            handles: list[WorkerHandle] = []
+            try:
+                handles.append(
+                    driver.spawn_headless_stream_worker("flt_aw", "pod-reg", node, brief="Implement feature", workspace_path="/srv/wt-reg")
+                )
+                reg_boot = json.loads(launched[0].stdin.getvalue().splitlines()[0])
+                self.assertEqual(reg_boot["env"]["AGYIS_FLEET_WATCH_TOKENS"], "1")
+                self.assertEqual(reg_boot["env"]["AGYIS_FLEET_WORKSPACE"], "/srv/wt-reg")
+                self.assertNotIn("AGYIS_FLEET_WATCH_SUBSWARM", reg_boot["env"])
+                self.assertTrue(reg_boot.get("watcher_src"))
+                self.assertNotIn(reg_boot["env"]["AGYIS_FLEET_TOKEN"], reg_boot["watcher_src"])
 
-            driver.spawn_headless_stream_worker("flt_aw", "pod-lead", node, brief="Lead sub-swarm", workspace_path="/srv/wt-lead", nested_swarm=True, role="lead")
-            lead_boot = json.loads(launched[1].stdin.getvalue().splitlines()[0])
-            self.assertEqual(lead_boot["env"]["AGYIS_FLEET_WATCH_TOKENS"], "1")
-            self.assertEqual(lead_boot["env"]["AGYIS_FLEET_WATCH_SUBSWARM"], "1")
-            self.assertTrue(lead_boot.get("watcher_src"))
+                handles.append(
+                    driver.spawn_headless_stream_worker("flt_aw", "pod-lead", node, brief="Lead sub-swarm", workspace_path="/srv/wt-lead", nested_swarm=True, role="lead")
+                )
+                lead_boot = json.loads(launched[1].stdin.getvalue().splitlines()[0])
+                self.assertEqual(lead_boot["env"]["AGYIS_FLEET_WATCH_TOKENS"], "1")
+                self.assertEqual(lead_boot["env"]["AGYIS_FLEET_WATCH_SUBSWARM"], "1")
+                self.assertTrue(lead_boot.get("watcher_src"))
+            finally:
+                for h in handles:
+                    for t in (h._stdout_thread, h._stderr_thread):
+                        if t is not None and t.is_alive():
+                            t.join(timeout=2.0)
+                driver.close()
 
     def test_conv_watcher_multi_pod_isolation_wal_retry_and_adversarial_pb(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

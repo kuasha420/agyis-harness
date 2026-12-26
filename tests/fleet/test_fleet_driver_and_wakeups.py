@@ -160,146 +160,158 @@ class TestStreamSSHCommandAndTokenSecurity(unittest.TestCase):
                 effort="medium",
                 manifest=manifest,
             )
+            driver_handles: List[WorkerHandle] = [handle]
+            try:
 
-            self.assertEqual(len(launched), 1)
-            argv = launched[0].argv
-            joined = " ".join(argv)
-            # Tunnel & stream-json flags present, with ControlMaster explicitly disabled so -R works!
-            self.assertIn("-T", argv)
-            self.assertIn("-R", argv)
-            self.assertIn("127.0.0.1:0:127.0.0.1:40912", argv)
-            self.assertIn("ControlMaster=no", argv)
-            self.assertIn("ControlPath=none", argv)
-            self.assertIn("ControlPersist=no", argv)
-            self.assertFalse(any("ControlMaster=auto" in a for a in argv))
-            self.assertFalse(any("cm_%C" in a for a in argv))
-            self.assertIn("-p", argv)
-            self.assertIn("2222", argv)
-            self.assertIn("worker@gpu-node.example.test", argv)
-            self.assertIn("--input-format", joined)
-            self.assertIn("--output-format", joined)
-            self.assertIn("stream-json", joined)
-            self.assertIn("--mode auto --dangerously-skip-permissions", joined)
-            self.assertIn("--model", joined)
-            self.assertIn("gemini-4-neon", joined)
-            # Opt-out skip_permissions=False omits --mode auto --dangerously-skip-permissions
-            no_skip_joined = " ".join(build_stream_ssh_command(node, anchor_port=40912, runner=runner, skip_permissions=False))
-            self.assertNotIn("--dangerously-skip-permissions", no_skip_joined)
-            self.assertNotIn("--mode", no_skip_joined)
-            # CRITICAL SECURITY INVARIANT: AGYIS_FLEET_TOKEN NEVER on argv!
-            self.assertNotIn(token, joined)
-            self.assertNotIn("AGYIS_FLEET_TOKEN", joined)
+                self.assertEqual(len(launched), 1)
+                argv = launched[0].argv
+                joined = " ".join(argv)
+                # Tunnel & stream-json flags present, with ControlMaster explicitly disabled so -R works!
+                self.assertIn("-T", argv)
+                self.assertIn("-R", argv)
+                self.assertIn("127.0.0.1:0:127.0.0.1:40912", argv)
+                self.assertIn("ControlMaster=no", argv)
+                self.assertIn("ControlPath=none", argv)
+                self.assertIn("ControlPersist=no", argv)
+                self.assertFalse(any("ControlMaster=auto" in a for a in argv))
+                self.assertFalse(any("cm_%C" in a for a in argv))
+                self.assertIn("-p", argv)
+                self.assertIn("2222", argv)
+                self.assertIn("worker@gpu-node.example.test", argv)
+                self.assertIn("--input-format", joined)
+                self.assertIn("--output-format", joined)
+                self.assertIn("stream-json", joined)
+                self.assertIn("--mode auto --dangerously-skip-permissions", joined)
+                self.assertIn("--model", joined)
+                self.assertIn("gemini-4-neon", joined)
+                # Opt-out skip_permissions=False omits --mode auto --dangerously-skip-permissions
+                no_skip_joined = " ".join(build_stream_ssh_command(node, anchor_port=40912, runner=runner, skip_permissions=False))
+                self.assertNotIn("--dangerously-skip-permissions", no_skip_joined)
+                self.assertNotIn("--mode", no_skip_joined)
+                # CRITICAL SECURITY INVARIANT: AGYIS_FLEET_TOKEN NEVER on argv!
+                self.assertNotIn(token, joined)
+                self.assertNotIn("AGYIS_FLEET_TOKEN", joined)
 
-            # Verify token & initial turn delivered strictly on persistent stdin as NDJSON
-            stdin_lines = [json.loads(ln) for ln in launched[0].stdin.getvalue().splitlines() if ln.strip()]
-            self.assertEqual(len(stdin_lines), 2)
-            self.assertEqual(stdin_lines[0]["event"], "fleet_bootstrap")
-            self.assertEqual(stdin_lines[0]["env"]["AGYIS_FLEET_TOKEN"], token)
-            self.assertEqual(stdin_lines[0]["env"]["AGYIS_FLEET_ID"], "flt_stream")
-            self.assertEqual(stdin_lines[0]["env"]["AGYIS_FLEET_WORKER"], "gpu-worker")
-            self.assertEqual(stdin_lines[0]["env"]["AGYIS_FLEET_BOARD_URL"], "http://127.0.0.1:40912/api/board")
-            self.assertEqual(stdin_lines[1], {"event": "user", "message": {"content": "Implement parser tests"}})
-            self.assertEqual(handle.turns_sent, 1)
+                # Verify token & initial turn delivered strictly on persistent stdin as NDJSON
+                stdin_lines = [json.loads(ln) for ln in launched[0].stdin.getvalue().splitlines() if ln.strip()]
+                self.assertEqual(len(stdin_lines), 2)
+                self.assertEqual(stdin_lines[0]["event"], "fleet_bootstrap")
+                self.assertEqual(stdin_lines[0]["env"]["AGYIS_FLEET_TOKEN"], token)
+                self.assertEqual(stdin_lines[0]["env"]["AGYIS_FLEET_ID"], "flt_stream")
+                self.assertEqual(stdin_lines[0]["env"]["AGYIS_FLEET_WORKER"], "gpu-worker")
+                self.assertEqual(stdin_lines[0]["env"]["AGYIS_FLEET_BOARD_URL"], "http://127.0.0.1:40912/api/board")
+                self.assertEqual(stdin_lines[1], {"event": "user", "message": {"content": "Implement parser tests"}})
+                self.assertEqual(handle.turns_sent, 1)
 
-            # Multi-turn follow-up writes cleanly onto the exact same persistent stdin pipe
-            turn2 = send_turn_to_worker(handle, "Address review comment #3", board_db=db)
-            self.assertTrue(turn2["ok"])
-            self.assertEqual(turn2["turns_sent"], 2)
-            all_lines = [json.loads(ln) for ln in launched[0].stdin.getvalue().splitlines() if ln.strip()]
-            self.assertEqual(len(all_lines), 3)
-            self.assertEqual(all_lines[2], {"event": "user", "message": {"content": "Address review comment #3"}})
+                # Multi-turn follow-up writes cleanly onto the exact same persistent stdin pipe
+                turn2 = send_turn_to_worker(handle, "Address review comment #3", board_db=db)
+                self.assertTrue(turn2["ok"])
+                self.assertEqual(turn2["turns_sent"], 2)
+                all_lines = [json.loads(ln) for ln in launched[0].stdin.getvalue().splitlines() if ln.strip()]
+                self.assertEqual(len(all_lines), 3)
+                self.assertEqual(all_lines[2], {"event": "user", "message": {"content": "Address review comment #3"}})
 
-            # Stop worker terminates process and blocks further writes
-            stop_res = driver.stop_worker("flt_stream", "gpu-worker")
-            self.assertTrue(stop_res["stopped"])
-            self.assertTrue(launched[0].terminated)
-            after_stop = send_turn_to_worker(handle, "Should fail after stop")
-            self.assertFalse(after_stop["ok"])
+                # Stop worker terminates process and blocks further writes
+                stop_res = driver.stop_worker("flt_stream", "gpu-worker")
+                self.assertTrue(stop_res["stopped"])
+                self.assertTrue(launched[0].terminated)
+                after_stop = send_turn_to_worker(handle, "Should fail after stop")
+                self.assertFalse(after_stop["ok"])
 
-            # Verify explicit remote_bind_port propagates into default AGYIS_FLEET_BOARD_URL
-            db.upsert_member("flt_stream", "gpu-worker-2", node_alias="gpu-node", transport="headless_stream")
-            driver.spawn_headless_stream_worker(
-                "flt_stream",
-                "gpu-worker-2",
-                "gpu-node",
-                manifest=manifest,
-                remote_bind_port=41001,
-            )
-            self.assertEqual(len(launched), 2)
-            self.assertIn("127.0.0.1:41001:127.0.0.1:40912", launched[1].argv)
-            boot2 = json.loads(launched[1].stdin.getvalue().splitlines()[0])
-            self.assertEqual(boot2["env"]["AGYIS_FLEET_BOARD_URL"], "http://127.0.0.1:41001/api/board")
-            driver.stop_worker("flt_stream", "gpu-worker-2")
+                # Verify explicit remote_bind_port propagates into default AGYIS_FLEET_BOARD_URL
+                db.upsert_member("flt_stream", "gpu-worker-2", node_alias="gpu-node", transport="headless_stream")
+                driver_handles.append(
+                    driver.spawn_headless_stream_worker(
+                        "flt_stream",
+                        "gpu-worker-2",
+                        "gpu-node",
+                        manifest=manifest,
+                        remote_bind_port=41001,
+                    )
+                )
+                self.assertEqual(len(launched), 2)
+                self.assertIn("127.0.0.1:41001:127.0.0.1:40912", launched[1].argv)
+                boot2 = json.loads(launched[1].stdin.getvalue().splitlines()[0])
+                self.assertEqual(boot2["env"]["AGYIS_FLEET_BOARD_URL"], "http://127.0.0.1:41001/api/board")
+                driver.stop_worker("flt_stream", "gpu-worker-2")
 
-            # Verify direct bootstrap payload helper and standalone token entropy
-            t1, t2 = generate_fleet_token(), generate_fleet_token()
-            self.assertNotEqual(t1, t2)
-            boot_line = build_bootstrap_stdin_payload(
-                fleet_id="flt_x", worker_name="w1", fleet_token=t1, board_url="http://127.0.0.1:40625/api/board"
-            )
-            self.assertTrue(boot_line.endswith("\n"))
-            self.assertEqual(json.loads(boot_line)["env"]["AGYIS_FLEET_TOKEN"], t1)
+                # Verify direct bootstrap payload helper and standalone token entropy
+                t1, t2 = generate_fleet_token(), generate_fleet_token()
+                self.assertNotEqual(t1, t2)
+                boot_line = build_bootstrap_stdin_payload(
+                    fleet_id="flt_x", worker_name="w1", fleet_token=t1, board_url="http://127.0.0.1:40625/api/board"
+                )
+                self.assertTrue(boot_line.endswith("\n"))
+                self.assertEqual(json.loads(boot_line)["env"]["AGYIS_FLEET_TOKEN"], t1)
 
-            # Verify local node command skips SSH -R flags while preserving stream-json + default skip_permissions
-            local_node = FleetNode(alias="anchor", ssh_host="localhost", role="anchor", is_local=True)
-            local_argv = build_stream_ssh_command(local_node, anchor_port=40625)
-            self.assertNotIn("-R", local_argv)
-            self.assertIn("stream-json", local_argv)
-            self.assertIn("--mode", local_argv)
-            self.assertIn("auto", local_argv)
-            self.assertIn("--dangerously-skip-permissions", local_argv)
-            local_opt_out = build_stream_ssh_command(local_node, anchor_port=40625, skip_permissions=False)
-            self.assertNotIn("--dangerously-skip-permissions", local_opt_out)
+                # Verify local node command skips SSH -R flags while preserving stream-json + default skip_permissions
+                local_node = FleetNode(alias="anchor", ssh_host="localhost", role="anchor", is_local=True)
+                local_argv = build_stream_ssh_command(local_node, anchor_port=40625)
+                self.assertNotIn("-R", local_argv)
+                self.assertIn("stream-json", local_argv)
+                self.assertIn("--mode", local_argv)
+                self.assertIn("auto", local_argv)
+                self.assertIn("--dangerously-skip-permissions", local_argv)
+                local_opt_out = build_stream_ssh_command(local_node, anchor_port=40625, skip_permissions=False)
+                self.assertNotIn("--dangerously-skip-permissions", local_opt_out)
 
-            # Verify remote PATH export appends user bins AFTER $PATH, tilde ~/ expands via "$HOME"/...
-            self.assertTrue(REMOTE_PATH_EXPORT.startswith('export PATH="$PATH:'))
-            self.assertIn(f"{REMOTE_PATH_EXPORT}; cd ", joined)
-            no_ws_argv = build_stream_ssh_command(node, anchor_port=40912, runner=runner)
-            self.assertIn(f"{REMOTE_PATH_EXPORT}; exec ", " ".join(no_ws_argv))
-            tilde_argv = build_stream_ssh_command(
-                node, anchor_port=40912, workspace_path="~/repos/proj/.worktrees/w1", runner=runner
-            )
-            tilde_joined = " ".join(tilde_argv)
-            self.assertIn('cd "$HOME"/repos/proj/.worktrees/w1 && exec ', tilde_joined)
-            self.assertNotIn("'~/repos/proj/.worktrees/w1'", tilde_joined)
-            self.assertIn(".local", _REMOTE_STDIN_ENV_EXEC)
-            self.assertIn("antigravity", _REMOTE_STDIN_ENV_EXEC)
+                # Verify remote PATH export appends user bins AFTER $PATH, tilde ~/ expands via "$HOME"/...
+                self.assertTrue(REMOTE_PATH_EXPORT.startswith('export PATH="$PATH:'))
+                self.assertIn(f"{REMOTE_PATH_EXPORT}; cd ", joined)
+                no_ws_argv = build_stream_ssh_command(node, anchor_port=40912, runner=runner)
+                self.assertIn(f"{REMOTE_PATH_EXPORT}; exec ", " ".join(no_ws_argv))
+                tilde_argv = build_stream_ssh_command(
+                    node, anchor_port=40912, workspace_path="~/repos/proj/.worktrees/w1", runner=runner
+                )
+                tilde_joined = " ".join(tilde_argv)
+                self.assertIn('cd "$HOME"/repos/proj/.worktrees/w1 && exec ', tilde_joined)
+                self.assertNotIn("'~/repos/proj/.worktrees/w1'", tilde_joined)
+                self.assertIn(".local", _REMOTE_STDIN_ENV_EXEC)
+                self.assertIn("antigravity", _REMOTE_STDIN_ENV_EXEC)
 
-            # Verify immediate SSH exit and BrokenPipeError on bootstrap never leak dead handles
-            class _DeadExitProc(_FakePipeProc):
-                def __init__(self, argv: List[str]) -> None:
-                    super().__init__(argv, stderr_lines=["ssh: connect to host gpu port 22: Connection refused\n"])
-                    self._rc = 255
+                # Verify immediate SSH exit and BrokenPipeError on bootstrap never leak dead handles
+                class _DeadExitProc(_FakePipeProc):
+                    def __init__(self, argv: List[str]) -> None:
+                        super().__init__(argv, stderr_lines=["ssh: connect to host gpu port 22: Connection refused\n"])
+                        self._rc = 255
 
-            dead_driver = FleetBoardDriver(
-                db, anchor_port=40912, token_file=root / "tokens.json",
-                popen_factory=lambda a, **_kw: _DeadExitProc(a), ssh_runner=runner,
-            )
-            with self.assertRaises(RuntimeError) as ctx_dead:
-                dead_driver.spawn_headless_stream_worker("flt_stream", "dead-w", node, brief="fail fast")
-            self.assertIn("Connection refused", str(ctx_dead.exception))
-            self.assertIsNone(dead_driver.registry.get("flt_stream", "dead-w"))
+                dead_driver = FleetBoardDriver(
+                    db, anchor_port=40912, token_file=root / "tokens.json",
+                    popen_factory=lambda a, **_kw: _DeadExitProc(a), ssh_runner=runner,
+                )
+                with self.assertRaises(RuntimeError) as ctx_dead:
+                    dead_driver.spawn_headless_stream_worker("flt_stream", "dead-w", node, brief="fail fast")
+                self.assertIn("Connection refused", str(ctx_dead.exception))
+                self.assertIsNone(dead_driver.registry.get("flt_stream", "dead-w"))
 
-            class _BrokenPipeStdin:
-                def write(self, _s: str) -> int:
-                    raise BrokenPipeError("broken stdin pipe")
+                class _BrokenPipeStdin:
+                    def write(self, _s: str) -> int:
+                        raise BrokenPipeError("broken stdin pipe")
 
-                def flush(self) -> None:
-                    pass
+                    def flush(self) -> None:
+                        pass
 
-            class _BrokenPipeProc(_FakePipeProc):
-                def __init__(self, argv: List[str]) -> None:
-                    super().__init__(argv, stderr_lines=["Permission denied (publickey)\n"])
-                    self.stdin = _BrokenPipeStdin()  # type: ignore[assignment]
+                class _BrokenPipeProc(_FakePipeProc):
+                    def __init__(self, argv: List[str]) -> None:
+                        super().__init__(argv, stderr_lines=["Permission denied (publickey)\n"])
+                        self.stdin = _BrokenPipeStdin()  # type: ignore[assignment]
 
-            bp_driver = FleetBoardDriver(
-                db, anchor_port=40912, token_file=root / "tokens.json",
-                popen_factory=lambda a, **_kw: _BrokenPipeProc(a), ssh_runner=runner,
-            )
-            with self.assertRaises(RuntimeError) as ctx_bp:
-                bp_driver.spawn_headless_stream_worker("flt_stream", "bp-w", node, brief="broken pipe")
-            self.assertIn("Permission denied", str(ctx_bp.exception))
-            self.assertIsNone(bp_driver.registry.get("flt_stream", "bp-w"))
+                bp_driver = FleetBoardDriver(
+                    db, anchor_port=40912, token_file=root / "tokens.json",
+                    popen_factory=lambda a, **_kw: _BrokenPipeProc(a), ssh_runner=runner,
+                )
+                with self.assertRaises(RuntimeError) as ctx_bp:
+                    bp_driver.spawn_headless_stream_worker("flt_stream", "bp-w", node, brief="broken pipe")
+                self.assertIn("Permission denied", str(ctx_bp.exception))
+                self.assertIsNone(bp_driver.registry.get("flt_stream", "bp-w"))
+            finally:
+                for h in driver_handles:
+                    for t in (h._stdout_thread, h._stderr_thread):
+                        if t is not None and t.is_alive():
+                            t.join(timeout=2.0)
+                bp_driver.close() if "bp_driver" in locals() else None
+                dead_driver.close() if "dead_driver" in locals() else None
+                driver.close()
 
     def test_broker_discovery_persisted_token_ephemeral_fallback_and_allocated_port(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -337,25 +349,34 @@ class TestStreamSSHCommandAndTokenSecurity(unittest.TestCase):
                     ssh_runner=runner,
                 )
                 handle = driver.spawn_headless_stream_worker("flt_brk", "gpu-w1", node, brief="Run checks")
-                self.assertEqual(driver.anchor_port, srv.port)
-                self.assertIn(f"127.0.0.1:0:127.0.0.1:{srv.port}", launched[0].argv)
-                self.assertEqual(handle.remote_bind_port, 54321)
-                self.assertIn("Warning: Permanently added 'gpu.example.test'", list(handle.stderr_tail))
-                boot = json.loads(launched[0].stdin.getvalue().splitlines()[0])
-                self.assertEqual(boot["env"]["AGYIS_FLEET_BOARD_URL"], "http://127.0.0.1:54321/api/board")
-                tok = boot["env"]["AGYIS_FLEET_TOKEN"]
+                try:
+                    self.assertEqual(driver.anchor_port, srv.port)
+                    self.assertIn(f"127.0.0.1:0:127.0.0.1:{srv.port}", launched[0].argv)
+                    self.assertEqual(handle.remote_bind_port, 54321)
+                    self.assertIn("Warning: Permanently added 'gpu.example.test'", list(handle.stderr_tail))
+                    boot = json.loads(launched[0].stdin.getvalue().splitlines()[0])
+                    self.assertEqual(boot["env"]["AGYIS_FLEET_BOARD_URL"], "http://127.0.0.1:54321/api/board")
+                    tok = boot["env"]["AGYIS_FLEET_TOKEN"]
 
-                # Persisted token is immediately accepted by the live sidecar FleetBoardServer
-                post_res = remote_board_post(srv.url, tok, fleet_id="flt_brk", agent="gpu-w1", text="@coordinator ready")
-                self.assertTrue(post_res["ok"])
-                read_res = remote_board_read(srv.url, tok, fleet_id="flt_brk", since=0)
-                self.assertTrue(read_res["ok"])
-                self.assertEqual(len(read_res["messages"]), 1)
+                    # Persisted token is immediately accepted by the live sidecar FleetBoardServer
+                    post_res = remote_board_post(srv.url, tok, fleet_id="flt_brk", agent="gpu-w1", text="@coordinator ready")
+                    self.assertTrue(post_res["ok"])
+                    read_res = remote_board_read(srv.url, tok, fleet_id="flt_brk", since=0)
+                    self.assertTrue(read_res["ok"])
+                    self.assertEqual(len(read_res["messages"]), 1)
 
-                # Second driver instance reuses persisted token without invalidating existing workers
-                driver2 = FleetBoardDriver(db, anchor_port=None, broker_file=broker_file, token_file=token_file)
-                self.assertEqual(driver2.get_or_create_token("flt_brk"), tok)
-                driver.stop_worker("flt_brk", "gpu-w1")
+                    # Second driver instance reuses persisted token without invalidating existing workers
+                    driver2 = FleetBoardDriver(db, anchor_port=None, broker_file=broker_file, token_file=token_file)
+                    try:
+                        self.assertEqual(driver2.get_or_create_token("flt_brk"), tok)
+                    finally:
+                        driver2.close()
+                    driver.stop_worker("flt_brk", "gpu-w1")
+                finally:
+                    for t in (handle._stdout_thread, handle._stderr_thread):
+                        if t is not None and t.is_alive():
+                            t.join(timeout=2.0)
+                    driver.close()
 
             # 2) When no broker is active and auto_start_broker=True, ephemeral broker auto-starts & closes cleanly
             eph_broker_file = root / "eph_broker.json"
@@ -428,33 +449,47 @@ class TestStreamSSHCommandAndTokenSecurity(unittest.TestCase):
                 start_reader_threads=True,
             )
             handle = driver.spawn_headless_stream_worker("flt_pipe", "live-w1", node, brief="Run live task")
-            self.assertEqual(handle.remote_bind_port, 55123)
-            boot = json.loads(handle.stdin.getvalue().splitlines()[0])  # type: ignore[union-attr]
-            self.assertEqual(boot["env"]["AGYIS_FLEET_BOARD_URL"], "http://127.0.0.1:55123/api/board")
+            try:
+                self.assertEqual(handle.remote_bind_port, 55123)
+                boot = json.loads(handle.stdin.getvalue().splitlines()[0])  # type: ignore[union-attr]
+                self.assertEqual(boot["env"]["AGYIS_FLEET_BOARD_URL"], "http://127.0.0.1:55123/api/board")
 
-            # Stream trailing stderr + live `agy` nested result JSON through real OS pipes
-            err_wf.write("stderr trailing line after alloc\n")
-            err_wf.close()
-            out_wf.write(
-                json.dumps({
-                    "event": "result",
-                    "result": {
-                        "conversation_id": "cid-live-nested-1",
-                        "status": "success",
-                        "response": "Completed live task cleanly.",
-                        "model": "gemini-4-neon",
-                        "usage": {"total_tokens": 3456},
-                    },
-                })
-                + "\n"
-            )
-            out_wf.close()
+                # Stream trailing stderr + live `agy` nested result JSON through real OS pipes
+                err_wf.write("stderr trailing line after alloc\n")
+                err_wf.close()
+                out_wf.write(
+                    json.dumps({
+                        "event": "result",
+                        "result": {
+                            "conversation_id": "cid-live-nested-1",
+                            "status": "success",
+                            "response": "Completed live task cleanly.",
+                            "model": "gemini-4-neon",
+                            "usage": {"total_tokens": 3456},
+                        },
+                    })
+                    + "\n"
+                )
+                out_wf.close()
 
-            assert handle._stdout_thread is not None and handle._stderr_thread is not None
-            handle._stdout_thread.join(timeout=2.0)
-            handle._stderr_thread.join(timeout=2.0)
-            out_rf.close()
-            err_rf.close()
+                assert handle._stdout_thread is not None and handle._stderr_thread is not None
+                handle._stdout_thread.join(timeout=2.0)
+                handle._stderr_thread.join(timeout=2.0)
+                out_rf.close()
+                err_rf.close()
+            finally:
+                with contextlib.suppress(OSError):
+                    err_wf.close()
+                with contextlib.suppress(OSError):
+                    out_wf.close()
+                for t in (handle._stdout_thread, handle._stderr_thread):
+                    if t is not None and t.is_alive():
+                        t.join(timeout=2.0)
+                with contextlib.suppress(OSError):
+                    out_rf.close()
+                with contextlib.suppress(OSError):
+                    err_rf.close()
+                driver.close()
 
             # Clean `result` preserves "waiting" on EOF, increments single-turn steps to 1, and drains stderr tail
             self.assertEqual(handle.state, "waiting")
@@ -481,9 +516,15 @@ class TestStreamSSHCommandAndTokenSecurity(unittest.TestCase):
                 start_reader_threads=True,
             )
             h_eof = driver_eof.spawn_headless_stream_worker("flt_pipe", "eof-w2", node, brief="Crash mid-turn")
-            assert h_eof._stdout_thread is not None and h_eof._stderr_thread is not None
-            h_eof._stdout_thread.join(timeout=2.0)
-            h_eof._stderr_thread.join(timeout=2.0)
+            try:
+                assert h_eof._stdout_thread is not None and h_eof._stderr_thread is not None
+                h_eof._stdout_thread.join(timeout=2.0)
+                h_eof._stderr_thread.join(timeout=2.0)
+            finally:
+                for t in (h_eof._stdout_thread, h_eof._stderr_thread):
+                    if t is not None and t.is_alive():
+                        t.join(timeout=2.0)
+                driver_eof.close()
             self.assertEqual(h_eof.state, "stopped")
             m2 = db.get_member("flt_pipe", "eof-w2")
             assert m2 is not None
@@ -649,15 +690,21 @@ class TestStreamSSHCommandAndTokenSecurity(unittest.TestCase):
                 popen_factory=lambda a, **_kw: (launched.append(p := _FakePipeProc(a)) or p),
                 ssh_runner=RemoteRunner(socket_dir=root / "ssh"),
             )
-            driver.spawn_headless_stream_worker("flt_nest", "lead-1", node, brief="@lead-1 Coordinate backend", nested_swarm=True, role="lead")
-            lines = [json.loads(ln) for ln in launched[0].stdin.getvalue().splitlines() if ln.strip()]
-            self.assertEqual(lines[0]["env"]["AGYIS_FLEET_WATCH_SUBSWARM"], "1")
-            self.assertTrue(lines[0].get("watcher_src"))
-            self.assertNotIn(lines[0]["env"]["AGYIS_FLEET_TOKEN"], lines[0]["watcher_src"])
-            self.assertEqual(lines[1]["message"]["content"], "/swarm @lead-1 Coordinate backend")
-            m_lead = db.get_member("flt_nest", "lead-1")
-            assert m_lead is not None
-            self.assertTrue(m_lead["metadata"].get("nested_swarm"))
+            h_lead = driver.spawn_headless_stream_worker("flt_nest", "lead-1", node, brief="@lead-1 Coordinate backend", nested_swarm=True, role="lead")
+            try:
+                lines = [json.loads(ln) for ln in launched[0].stdin.getvalue().splitlines() if ln.strip()]
+                self.assertEqual(lines[0]["env"]["AGYIS_FLEET_WATCH_SUBSWARM"], "1")
+                self.assertTrue(lines[0].get("watcher_src"))
+                self.assertNotIn(lines[0]["env"]["AGYIS_FLEET_TOKEN"], lines[0]["watcher_src"])
+                self.assertEqual(lines[1]["message"]["content"], "/swarm @lead-1 Coordinate backend")
+                m_lead = db.get_member("flt_nest", "lead-1")
+                assert m_lead is not None
+                self.assertTrue(m_lead["metadata"].get("nested_swarm"))
+            finally:
+                for t in (h_lead._stdout_thread, h_lead._stderr_thread):
+                    if t is not None and t.is_alive():
+                        t.join(timeout=2.0)
+                driver.close()
 
             # 3) In-process security & bounds regression checks on subswarm_watcher (zero extra subprocesses!)
             watcher_src = load_subswarm_watcher_script()
