@@ -258,6 +258,11 @@ class TestCockpitFourRings(unittest.TestCase):
             "[blocker]/[need-human]",
         ):
             self.assertIn(tok, fleet_blob, f"Ring 3 fleet route missing '{tok}'")
+        self.assertIn('agyis fleet send <node> <cid> "<msg>" [--dry-run]', fleet_blob)
+        self.assertNotIn("--message", fleet_blob)
+        ring3 = next(r for r in CONCENTRIC_RINGS if r.ring == 3)
+        self.assertIn('agyis fleet send <node> <cid> "<msg>" [--dry-run]', ring3.primary_cli)
+        self.assertNotIn("--message", " ".join(ring3.primary_cli))
 
         cloud = get_ring_route("cloud")
         self.assertIsNotNone(cloud)
