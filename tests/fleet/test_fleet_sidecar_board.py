@@ -19,11 +19,16 @@ import tempfile
 import unittest
 from urllib.parse import quote
 
+from harness.fleet.board_client import (
+    remote_crosstalk_send,
+    remote_crosstalk_threads,
+)
 from harness.fleet.board_db import FleetBoardDB
 from harness.fleet.board_server import (
     HTML_CSP,
     MAX_FRAME_BYTES,
     FleetBoardServer,
+    _enrich_fleet_snapshot,
     discover_active_broker,
     register_fleet_token,
     start_ephemeral_broker,
@@ -802,6 +807,272 @@ class TestFleetSidecarBoard(unittest.TestCase):
                     os.environ.pop(k, None)
                 else:
                     os.environ[k] = v
+
+    def test_anchor_hardware_telemetry_lookup_fallback(self) -> None:
+        fleet = self.db.create_fleet("Anchor HW Fleet", fleet_id="flt_anchor_hw")
+        self.db.upsert_member(fleet["fleet_id"], "coordinator", node_alias="anchor", role="coordinator", transport="local", local=True, state="working")
+        self.db.upsert_member(fleet["fleet_id"], "worker-unprobed", node_alias="missing-box", role="worker", transport="headless_stream", local=False, state="working")
+        self.nodes_file.write_text(
+            json.dumps(
+                {
+                    "nodes": [
+                        {
+                            "alias": "laptop",
+                            "is_local": True,
+                            "role": "anchor",
+                            "reachable": True,
+                            "gpu": "AMD Radeon 780M",
+                            "ram_used_mb": 10240,
+                            "ram_total_mb": 32768,
+                            "cpu_load": "0.42",
+                            "cpu_cores": 16,
+                            "latency_ms": 0.3,
+                        },
+                        {
+                            "alias": "desktop-worker",
+                            "is_local": False,
+                            "role": "worker",
+                            "reachable": True,
+                            "gpu": "RTX 4090",
+                            "ram_used_mb": 16384,
+                            "ram_total_mb": 65536,
+                            "cpu_load": "0.80",
+                            "cpu_cores": 24,
+                            "latency_ms": 1.1,
+                        },
+                    ],
+                    "quota": {"available": True, "decision": "allow", "remaining_pct": 88.0},
+                }
+            ),
+            encoding="utf-8",
+        )
+        with self._start_server() as srv:
+            st, _, raw = _http_request(
+                srv.port, "GET", f"/api/fleet?fleet_id={fleet['fleet_id']}",
+                headers={"X-Sidecar-Token": self.ui_token},
+            )
+            self.assertEqual(st, 200)
+            snap = json.loads(raw.decode("utf-8"))
+            coord = next(m for m in snap["members"] if m["name"] == "coordinator")
+            remote = next(m for m in snap["members"] if m["name"] == "worker-unprobed")
+            self.assertIsNotNone(coord["hw"])
+            self.assertEqual(coord["resolved_node"], "laptop")
+            self.assertEqual(coord["hw"]["gpu"], "AMD Radeon 780M")
+            self.assertEqual(coord["hw"]["ram_used_mb"], 10240)
+            self.assertEqual(coord["hw"]["ram_total_mb"], 32768)
+            self.assertEqual(coord["hw"]["cpu_load"], "0.42")
+            self.assertEqual(coord["hw"]["cpu_cores"], 16)
+            self.assertEqual(coord["hw"]["latency_ms"], 0.3)
+            self.assertTrue(coord["hw"]["reachable"])
+            self.assertIsNone(remote["hw"])
+
+        # Precedence check: explicit anchor_alias > is_local > role=="anchor"
+        nodes_pref = [
+            {"alias": "desk-anchor", "is_local": False, "role": "worker", "gpu": "RTX 4090", "reachable": True},
+            {"alias": "laptop-local", "is_local": True, "role": "worker", "gpu": "AMD 780M", "reachable": True},
+        ]
+        s_anchor = _enrich_fleet_snapshot(
+            {"members": [{"name": "coordinator", "node_alias": "anchor", "local": True}]},
+            nodes_pref, {}, ui_token="", include_frame_token=False, anchor_alias="desk-anchor",
+        )
+        self.assertEqual(s_anchor["members"][0]["resolved_node"], "desk-anchor")
+        self.assertEqual(s_anchor["members"][0]["hw"]["gpu"], "RTX 4090")
+
+        s_role = _enrich_fleet_snapshot(
+            {"members": [{"name": "coordinator", "node_alias": "local", "local": True}]},
+            [{"alias": "role-anchor", "is_local": False, "role": "anchor", "gpu": "Intel Arc", "reachable": True}],
+            {}, ui_token="", include_frame_token=False, anchor_alias="",
+        )
+        self.assertEqual(s_role["members"][0]["resolved_node"], "role-anchor")
+        self.assertEqual(s_role["members"][0]["hw"]["gpu"], "Intel Arc")
+
+    def test_operator_token_discovery_and_crosstalk_endpoints(self) -> None:
+        fleet = self.db.create_fleet("Crosstalk Fleet", fleet_id="flt_ct_1")
+        fleet_tok = register_fleet_token(fleet["fleet_id"], "per_fleet_worker_secret", token_file=self.token_file)
+
+        threads_calls: list[dict] = []
+        steer_calls: list[dict] = []
+
+        def fake_threads(*, query=None, limit=25, surface="all", include_archived=False) -> dict:
+            threads_calls.append({"query": query, "limit": limit, "surface": surface, "include_archived": include_archived})
+            return {
+                "success": True,
+                "conversations": [
+                    {"conversation_id": "cid-live-1", "title": "Wave 8 Desktop Thread", "surface": "desktop", "run_state": "RUN_STATE_IDLE"},
+                ],
+                "sqlite_counts": {"desktop": 1},
+                "rpc": {"ok": True, "count": 1},
+                "surfaces_queried": ["/tmp/antigravity"],
+            }
+
+        def fake_steer(target_cid, message, **kwargs) -> dict:
+            steer_calls.append({"target_cid": target_cid, "message": message, **kwargs})
+            return {"success": True, "status": "sent", "conversation_id": target_cid, "transport_used": "agentapi"}
+
+        with self._start_server(
+            fleet_token="global_fleet_secret",
+            threads_handler=fake_threads,
+            steer_handler=fake_steer,
+        ) as srv:
+            # 1) 0600 broker.json persists operator_token; discover_active_broker hides it by default
+            self.assertEqual(stat.S_IMODE(self.broker_file.stat().st_mode), 0o600)
+            raw_broker = json.loads(self.broker_file.read_text(encoding="utf-8"))
+            self.assertTrue(raw_broker.get("operator_token"))
+            self.assertEqual(raw_broker["operator_token"], srv.operator_token)
+
+            pub = discover_active_broker(self.broker_file)
+            self.assertIsNotNone(pub)
+            assert pub is not None
+            self.assertNotIn("operator_token", pub)
+
+            priv = discover_active_broker(self.broker_file, include_operator_token=True)
+            self.assertIsNotNone(priv)
+            assert priv is not None
+            op_tok = priv["operator_token"]
+            self.assertEqual(op_tok, srv.operator_token)
+
+            st_h, _, raw_h = _http_request(srv.port, "GET", "/health")
+            self.assertEqual(st_h, 200)
+            self.assertNotIn("operator_token", json.loads(raw_h.decode("utf-8")))
+
+            # 2) Missing auth, invalid Bearer, per-fleet Bearer, global fleet_token, and UI token ALL rejected with 401
+            bad_auth_cases = (
+                {},
+                {"Authorization": "Bearer invalid_operator_tok"},
+                {"Authorization": f"Bearer {fleet_tok}"},
+                {"Authorization": "Bearer global_fleet_secret"},
+                {"X-Sidecar-Token": self.ui_token},
+                {"Authorization": f"Bearer {self.ui_token}"},
+            )
+            for hdrs in bad_auth_cases:
+                st_t, _, _ = _http_request(srv.port, "GET", "/api/crosstalk/threads", headers=hdrs)
+                self.assertEqual(st_t, 401, f"Expected 401 on /api/crosstalk/threads for {hdrs}")
+                st_s, _, _ = _http_request(
+                    srv.port, "POST", "/api/crosstalk/send",
+                    headers=hdrs,
+                    json_body={"target_cid": "cid-live-1", "message": "hello"},
+                )
+                self.assertEqual(st_s, 401, f"Expected 401 on /api/crosstalk/send for {hdrs}")
+            self.assertEqual(threads_calls, [])
+            self.assertEqual(steer_calls, [])
+
+            # 3) Cross-origin POST /api/crosstalk/send rejected with 403 even with valid operator_token
+            st_cors, _, _ = _http_request(
+                srv.port, "POST", "/api/crosstalk/send",
+                headers={"Authorization": f"Bearer {op_tok}", "Origin": "https://evil.example"},
+                json_body={"target_cid": "cid-live-1", "message": "csrf"},
+            )
+            self.assertEqual(st_cors, 403)
+            self.assertEqual(steer_calls, [])
+
+            # 4) Valid operator_token succeeds via remote_crosstalk_threads + bounds limit
+            t_res = remote_crosstalk_threads(
+                priv["url"], op_tok, query="wave8", limit=15, surface="desktop", include_archived=True,
+            )
+            self.assertTrue(t_res["ok"])
+            self.assertEqual(t_res["count"], 1)
+            self.assertEqual(t_res["threads"][0]["conversation_id"], "cid-live-1")
+            self.assertTrue(t_res["sources"]["rpc"]["ok"])
+            self.assertEqual(
+                threads_calls[-1],
+                {"query": "wave8", "limit": 15, "surface": "desktop", "include_archived": True},
+            )
+
+            st_clamp, _, _ = _http_request(
+                srv.port, "GET", "/api/crosstalk/threads?limit=999&surface=cli",
+                headers={"Authorization": f"Bearer {op_tok}"},
+            )
+            self.assertEqual(st_clamp, 200)
+            self.assertEqual(threads_calls[-1]["limit"], 100)
+            self.assertEqual(threads_calls[-1]["surface"], "cli")
+
+            st_bad_surf, _, _ = _http_request(
+                srv.port, "GET", "/api/crosstalk/threads?surface=invalid",
+                headers={"Authorization": f"Bearer {op_tok}"},
+            )
+            self.assertEqual(st_bad_surf, 400)
+
+            # 5) Valid operator_token succeeds via remote_crosstalk_send + scrubs secrets before steer handler
+            secret_val = "ghp_AbCdEfGhIjKlMnOpQrStUvWxYz123456"
+            s_res = remote_crosstalk_send(
+                priv["url"],
+                op_tok,
+                target_cid="cid-live-1",
+                message=f"Review commit using {secret_val}",
+                title="Wave 8 Steering",
+                caller_cid="cid-caller-0",
+                intent="fleet_send",
+                from_project="agyis-harness",
+            )
+            self.assertTrue(s_res["ok"])
+            self.assertEqual(s_res["target_cid"], "cid-live-1")
+            self.assertEqual(s_res["transport_used"], "agentapi")
+            self.assertGreaterEqual(s_res["redaction"]["secrets_redacted"], 1)
+            self.assertEqual(len(steer_calls), 1)
+            self.assertNotIn(secret_val, steer_calls[0]["message"])
+            self.assertIn("[REDACTED_GITHUB_TOKEN]", steer_calls[0]["message"])
+            self.assertEqual(steer_calls[0]["transport"], "auto")
+
+            # 6) Defense-in-depth D6 blocks: .dirtyroom/ in message or artifacts, and hop ceiling -> 422
+            dirty_msg = remote_crosstalk_send(
+                priv["url"], op_tok, target_cid="cid-live-1", message="Inspect .dirtyroom/secrets.txt now",
+            )
+            self.assertFalse(dirty_msg["ok"])
+            self.assertEqual(dirty_msg.get("http_status"), 422)
+            self.assertTrue(dirty_msg.get("blocked"))
+            self.assertEqual(dirty_msg.get("reason"), "dirtyroom_leakage")
+
+            dirty_art = remote_crosstalk_send(
+                priv["url"], op_tok, target_cid="cid-live-1", message="Check attachment",
+                artifacts=[".dirtyroom/binary.dmp"],
+            )
+            self.assertFalse(dirty_art["ok"])
+            self.assertEqual(dirty_art.get("http_status"), 422)
+            self.assertTrue(dirty_art.get("blocked"))
+
+            hop_exceeded = remote_crosstalk_send(
+                priv["url"], op_tok, target_cid="cid-live-1", message="Too many hops", hop=1, max_hops=5,
+            )
+            self.assertFalse(hop_exceeded["ok"])
+            self.assertEqual(hop_exceeded.get("http_status"), 422)
+            self.assertTrue(hop_exceeded.get("blocked"))
+            self.assertEqual(hop_exceeded.get("reason"), "hop_limit_exceeded")
+            self.assertEqual(len(steer_calls), 1)
+
+            # 7) Missing required fields -> 400; non-loopback client URLs -> ValueError
+            bad_req = remote_crosstalk_send(priv["url"], op_tok, target_cid="", message="missing cid")
+            self.assertFalse(bad_req["ok"])
+            self.assertEqual(bad_req.get("http_status"), 400)
+            self.assertFalse(srv.verify_operator_token(""))
+            self.assertFalse(srv.verify_operator_token(None))
+
+            # 8) Real steer_conversation(..., dry_run=True) wiring when steer_handler is None
+            srv._steer_handler = None
+            dry_res = remote_crosstalk_send(
+                priv["url"],
+                op_tok,
+                target_cid="cid-live-1",
+                message=f"Dry-run check with {secret_val}",
+                caller_cid="cid-caller-0",
+                dry_run=True,
+            )
+            self.assertTrue(dry_res["ok"])
+            self.assertEqual(dry_res["transport_used"], "dry_run")
+            self.assertEqual(dry_res["result"]["status"], "dry_run")
+            self.assertGreaterEqual(dry_res["redaction"]["secrets_redacted"], 1)
+            self.assertNotIn(secret_val, dry_res["result"]["message_preview"])
+
+            # 9) Failing steer_handler surfaces structured 422
+            srv._steer_handler = lambda _cid, _msg, **_kw: {"success": False, "error": "LS unreachable"}
+            fail_res = remote_crosstalk_send(priv["url"], op_tok, target_cid="cid-live-1", message="hello")
+            self.assertFalse(fail_res["ok"])
+            self.assertEqual(fail_res.get("http_status"), 422)
+            self.assertEqual(fail_res.get("error"), "LS unreachable")
+
+            with self.assertRaises(ValueError):
+                remote_crosstalk_threads("http://evil.example:40625", op_tok)
+            with self.assertRaises(ValueError):
+                remote_crosstalk_send("https://127.0.0.1:40625", op_tok, target_cid="cid-1", message="hi")
 
 
 if __name__ == "__main__":

@@ -23,6 +23,8 @@ import threading
 from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple, Union
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
+from harness.crosstalk.crosstalk import discover_conversations, steer_conversation
+from harness.crosstalk.crosstalk_baton import MAX_CROSSTALK_HOPS, validate_crosstalk_guards
 from harness.fleet.board_client import (
     LOOPBACK_HOST,
     MAX_CACHE,
@@ -44,6 +46,7 @@ from harness.fleet.board_wakeups import (
 )
 from harness.fleet.harvest import land_fleet_worker
 from harness.fleet.ops import recover_node
+from harness.telemetry.redaction import sanitize_crosstalk_payload
 from harness.utils.context import get_active_brain_dir
 from harness.utils.state import utc_now_iso
 
@@ -63,6 +66,8 @@ PostCallback = Callable[[str, Dict[str, Any]], None]
 KillHandler = Callable[..., Optional[Dict[str, Any]]]
 LandHandler = Callable[..., Dict[str, Any]]
 RecoverHandler = Callable[..., Dict[str, Any]]
+ThreadsHandler = Callable[..., Dict[str, Any]]
+SteerHandler = Callable[..., Dict[str, Any]]
 
 _read_token_map = read_token_map
 _write_secure_json = write_secure_json
@@ -105,20 +110,102 @@ def _load_static_asset(filename: str) -> Optional[bytes]:
     return raw
 
 
+def _load_mtime_cached(
+    lock: threading.Lock,
+    cache: OrderedDict[Tuple[str, int, int, int], Any],
+    path: Path,
+    loader: Callable[[Path], Any],
+) -> Tuple[Any, str]:
+    try:
+        st = path.stat()
+    except OSError:
+        return None, ""
+    sig, ck = f"{st.st_ino}:{st.st_mtime_ns}:{st.st_size}", (str(path), st.st_ino, st.st_mtime_ns, st.st_size)
+    with lock:
+        if ck in cache:
+            cache.move_to_end(ck)
+            return cache[ck], sig
+    try:
+        val = loader(path)
+    except (OSError, json.JSONDecodeError, ValueError):
+        return None, ""
+    with lock:
+        cache[ck] = val
+        while len(cache) > MAX_CACHE:
+            cache.popitem(last=False)
+    return val, sig
+
+
+def _effective_fleet_tokens(
+    lock: threading.Lock,
+    file_cache: OrderedDict[Tuple[str, int, int, int], Any],
+    token_file: Path,
+    fleet_tokens: OrderedDict[str, str],
+) -> Dict[str, str]:
+    loaded, _ = _load_mtime_cached(lock, file_cache, token_file, _read_token_map)
+    merged: Dict[str, str] = dict(loaded) if isinstance(loaded, dict) else {}
+    with lock:
+        merged.update(fleet_tokens)
+    return merged
+
+
+def _resolve_existing_fleet(board_db: FleetBoardDB, requested: Optional[str]) -> Optional[str]:
+    eff_id = board_db.resolve_active_fleet_id(requested)
+    return eff_id if (eff_id and board_db.get_fleet(eff_id) is not None) else None
+
+
+def _trigger_coordinator_wakeup(srv: FleetBoardServer, fleet_id: str, msg: Mapping[str, Any]) -> Dict[str, Any]:
+    if not should_wake_coordinator(msg):
+        return {"ok": True, "woken": False, "reason": "not_wakeable", "fleet_id": fleet_id}
+    if srv._wakeup is None:
+        if has_desktop_ls_env():
+            srv._wakeup = WakeupCoalescer(board_db=srv.board_db)
+        else:
+            return {"ok": True, "woken": False, "reason": "wakeup_unavailable", "fleet_id": fleet_id}
+    fleet = srv.board_db.get_fleet(fleet_id)
+    eff_cid = str(fleet.get("coordinator_cid") or "").strip() if fleet else ""
+    wake_res = srv._wakeup.enqueue(
+        fleet_id, msg, coordinator_cid=eff_cid, force_flush=True, board_db=srv.board_db
+    )
+    return {"ok": True, "woken": bool(wake_res.get("flushed")), "fleet_id": fleet_id, "wakeup": wake_res}
+
+
+def _broker_payload(srv: FleetBoardServer) -> Dict[str, Any]:
+    return {
+        "pid": os.getpid(),
+        "host": srv.host,
+        "port": srv.port,
+        "started_at": srv._started_at,
+        "mode": srv.mode,
+        "operator_token": srv.operator_token,
+    }
+
+
 def _enrich_fleet_snapshot(
-    snap: Dict[str, Any], nodes_list: List[Dict[str, Any]], quota_obj: Dict[str, Any], *, ui_token: str, include_frame_token: bool,
+    snap: Dict[str, Any], nodes_list: List[Dict[str, Any]], quota_obj: Dict[str, Any], *, ui_token: str, include_frame_token: bool, anchor_alias: str = "",
 ) -> Dict[str, Any]:
     """Attach cached hardware telemetry, owner badges, merge commands, and frame URLs."""
-    node_by_alias = {str(n["alias"]): n for n in nodes_list if isinstance(n, dict) and n.get("alias")}
+    dict_nodes = [n for n in nodes_list if isinstance(n, dict)]
+    node_by_alias = {str(n["alias"]): n for n in dict_nodes if n.get("alias")}
+    eff_anchor = str(anchor_alias or "").strip()
+    local_anchor_node = (
+        node_by_alias.get(eff_anchor)
+        or next((n for n in dict_nodes if n.get("is_local") is True), None)
+        or next((n for n in dict_nodes if str(n.get("role") or "").lower() == "anchor"), None)
+    )
     member_nodes: Dict[str, str] = {}
     for mem in snap.get("members") or ():
-        name, alias = str(mem.get("name") or ""), str(mem.get("node_alias") or mem.get("host_label") or "")
+        name, alias = str(mem.get("name") or ""), str(mem.get("node_alias") or mem.get("host_label") or "").strip()
         member_nodes[name] = alias
         host_lbl = str(mem.get("host_label") or alias or ("anchor" if mem.get("local") else "remote"))
         mem.setdefault("owner", {"label": f"{name}@{host_lbl}", "kind": "AGENT"})
         tr = str(mem.get("transport") or "").lower()
         mem.setdefault("ring", "ring4b" if tr.startswith("cloud") else ("ring1" if mem.get("local") else "ring3"))
         ni = node_by_alias.get(alias)
+        if ni is None and (alias.lower() in {"anchor", "local", "localhost", ""} or bool(mem.get("local"))):
+            ni = local_anchor_node
+            if ni is not None:
+                mem["resolved_node"] = str(ni.get("alias") or "")
         mem["hw"] = ({k: ni.get(k) for k in ("gpu", "ram_used_mb", "ram_total_mb", "cpu_load", "cpu_cores", "latency_ms")} | {"reachable": bool(ni.get("reachable", True))}) if ni is not None else None
     for msg in snap.get("messages") or ():
         msg["node_alias"] = msg.get("node_alias") or member_nodes.get(str(msg.get("agent") or ""), "")
@@ -210,6 +297,10 @@ class _BoardRequestHandler(BaseHTTPRequestHandler):
             if not ok and ctrl.verify_ui_token(self._ui_token(query)):
                 ok, matched = True, req_fleet
             return self._send_json(*ctrl.handle_board_read(query, fallback_fleet_id=matched)) if ok else self._send_json(401, {"ok": False, "error": "Unauthorized board read"})
+        if route == "/api/crosstalk/threads":
+            if not ctrl.verify_operator_token(_extract_bearer_token(self.headers.get("Authorization"))):
+                return self._send_json(401, {"ok": False, "error": "Unauthorized crosstalk threads access"})
+            return self._send_json(*ctrl.handle_crosstalk_threads(query))
         self._send_json(404, {"ok": False, "error": f"Not found: {route}"})
 
     def do_POST(self) -> None:
@@ -230,6 +321,10 @@ class _BoardRequestHandler(BaseHTTPRequestHandler):
         if route == "/api/board/activity":
             ok, matched = ctrl.verify_bearer_token(bearer, fleet_id=req_fleet)
             return self._send_json(*ctrl.handle_board_activity(body, fallback_fleet_id=matched)) if ok else self._send_json(401, {"ok": False, "error": "Unauthorized board activity update"})
+        if route == "/api/crosstalk/send":
+            if not ctrl.verify_operator_token(bearer):
+                return self._send_json(401, {"ok": False, "error": "Unauthorized crosstalk send"})
+            return self._send_json(*ctrl.handle_crosstalk_send(body))
         if route == "/api/action":
             return self._send_json(*ctrl.handle_action(body)) if ctrl.authorize_ui_only(ui_tok, has_any_auth=self._has_any_auth(query)) else self._send_json(401, {"ok": False, "error": "Unauthorized action"})
         self._send_json(404, {"ok": False, "error": f"Not found: {route}"})
@@ -244,9 +339,11 @@ class FleetBoardServer:
         brain_root: Optional[Union[str, Path]] = None, broker_file: Optional[Union[str, Path]] = None,
         token_file: Optional[Union[str, Path]] = None, nodes_file: Optional[Union[str, Path]] = None,
         ui_token: Optional[str] = None, fleet_token: Optional[str] = None,
+        operator_token: Optional[str] = None,
         on_post: Optional[PostCallback] = None, wakeup_coalescer: Optional[WakeupCoalescer] = None,
         kill_handler: Optional[KillHandler] = None, land_handler: Optional[LandHandler] = None,
         recover_handler: Optional[RecoverHandler] = None,
+        threads_handler: Optional[ThreadsHandler] = None, steer_handler: Optional[SteerHandler] = None,
     ) -> None:
         if host != LOOPBACK_HOST or not (0 <= port <= 65535) or mode not in {"sidecar", "ephemeral"}:
             raise ValueError(f"Invalid FleetBoardServer bind config: host={host!r}, port={port!r}, mode={mode!r}")
@@ -260,12 +357,14 @@ class FleetBoardServer:
         self._initial_nodes_file = self.nodes_file
         self.ui_token = str(ui_token).strip() if ui_token is not None else (os.environ.get("ANTIGRAVITY_SIDECAR_UI_TOKEN") or "").strip()
         self._explicit_fleet_token = str(fleet_token).strip() if fleet_token is not None else None
+        self.operator_token = (operator_token or "").strip() or secrets.token_urlsafe(32)
         self._wakeup: Optional[WakeupCoalescer] = wakeup_coalescer
         self._on_post = on_post
         if self.mode == "sidecar" and self._on_post is None and (self._wakeup is not None or has_desktop_ls_env()):
             self._wakeup = self._wakeup or WakeupCoalescer(board_db=self.board_db)
-            self._on_post = self._default_sidecar_on_post
+            self._on_post = lambda fid, msg: _trigger_coordinator_wakeup(self, fid, msg)
         self._kill_handler, self._land_handler, self._recover_handler = kill_handler, land_handler, recover_handler
+        self._threads_handler, self._steer_handler = threads_handler, steer_handler
         self._lock, self._stop_lock = threading.Lock(), threading.Lock()
         self._fleet_tokens: OrderedDict[str, str] = OrderedDict()
         self._file_cache: OrderedDict[Tuple[str, int, int, int], Any] = OrderedDict()
@@ -298,38 +397,21 @@ class FleetBoardServer:
     def verify_ui_token(self, provided: str) -> bool:
         return bool(self.ui_token and provided and hmac.compare_digest(provided.encode("utf-8"), self.ui_token.encode("utf-8")))
 
-    def _load_mtime_cached(self, path: Path, loader: Callable[[Path], Any]) -> Tuple[Any, str]:
-        try:
-            st = path.stat()
-        except OSError:
-            return None, ""
-        sig, ck = f"{st.st_ino}:{st.st_mtime_ns}:{st.st_size}", (str(path), st.st_ino, st.st_mtime_ns, st.st_size)
-        with self._lock:
-            if ck in self._file_cache:
-                self._file_cache.move_to_end(ck)
-                return self._file_cache[ck], sig
-        try:
-            val = loader(path)
-        except (OSError, json.JSONDecodeError, ValueError):
-            return None, ""
-        with self._lock:
-            self._file_cache[ck] = val
-            while len(self._file_cache) > MAX_CACHE:
-                self._file_cache.popitem(last=False)
-        return val, sig
-
-    def _effective_fleet_tokens(self) -> Dict[str, str]:
-        loaded, _ = self._load_mtime_cached(self.token_file, _read_token_map)
-        merged: Dict[str, str] = dict(loaded) if isinstance(loaded, dict) else {}
-        with self._lock:
-            merged.update(self._fleet_tokens)
-        return merged
+    def verify_operator_token(self, provided: Optional[str]) -> bool:
+        """Strict constant-time check against the dedicated host-local operator_token."""
+        if not isinstance(provided, str) or not provided or not self.operator_token:
+            return False
+        return hmac.compare_digest(provided.encode("utf-8"), self.operator_token.encode("utf-8"))
 
     def verify_bearer_token(self, provided: Optional[str], *, fleet_id: str = "") -> Tuple[bool, str]:
         """Constant-time Bearer token check against per-fleet registry and AGYIS_FLEET_TOKEN."""
         if not provided:
             return False, ""
-        prov_b, tokens, target = provided.encode("utf-8"), self._effective_fleet_tokens(), fleet_id.strip()
+        prov_b, tokens, target = (
+            provided.encode("utf-8"),
+            _effective_fleet_tokens(self._lock, self._file_cache, self.token_file, self._fleet_tokens),
+            fleet_id.strip(),
+        )
         if target:
             exp = tokens.get(target)
             if exp and hmac.compare_digest(prov_b, exp.encode("utf-8")):
@@ -349,17 +431,14 @@ class FleetBoardServer:
         if self.ui_token:
             return self.verify_ui_token(ui_tok)
         global_tok = self._explicit_fleet_token if self._explicit_fleet_token is not None else (os.environ.get("AGYIS_FLEET_TOKEN") or "").strip()
-        return not (self.mode == "ephemeral" or has_any_auth or bool(global_tok) or bool(self._effective_fleet_tokens()))
+        eff_tokens = _effective_fleet_tokens(self._lock, self._file_cache, self.token_file, self._fleet_tokens)
+        return not (self.mode == "ephemeral" or has_any_auth or bool(global_tok) or bool(eff_tokens))
 
     def authorize_post(self, req_fleet: str, *, bearer: Optional[str], ui_tok: str, has_auth_header: bool, has_ui_header: bool) -> Tuple[bool, str, str]:
         if bearer is not None or has_auth_header:
             ok_b, matched = self.verify_bearer_token(bearer, fleet_id=req_fleet)
             return (True, "bearer", matched) if ok_b else (False, "", "")
         return (True, "ui", req_fleet) if self.authorize_ui_only(ui_tok, has_any_auth=has_ui_header) else (False, "", "")
-
-    def _resolve_existing_fleet(self, requested: Optional[str]) -> Optional[str]:
-        eff_id = self.board_db.resolve_active_fleet_id(requested)
-        return eff_id if (eff_id and self.board_db.get_fleet(eff_id) is not None) else None
 
     def build_fleet_response(self, query: Dict[str, List[str]], *, include_frame_token: bool) -> Dict[str, Any]:
         req_fleet, req_etag = (query.get("fleet_id") or [""])[0].strip() or None, (query.get("etag") or [""])[0].strip() or None
@@ -369,7 +448,9 @@ class FleetBoardServer:
             if (self._nodes_file_explicit or self.nodes_file != self._initial_nodes_file)
             else resolve_nodes_snapshot_path(None)
         )
-        nodes_snap, nodes_sig = self._load_mtime_cached(nodes_path, lambda p: json.loads(p.read_text(encoding="utf-8")))
+        nodes_snap, nodes_sig = _load_mtime_cached(
+            self._lock, self._file_cache, nodes_path, lambda p: json.loads(p.read_text(encoding="utf-8"))
+        )
         nodes_snap = nodes_snap if isinstance(nodes_snap, dict) else {}
         nodes_list = list(nodes_snap.get("nodes") or []) if isinstance(nodes_snap.get("nodes"), list) else []
         quota_obj = nodes_snap.get("quota") if isinstance(nodes_snap.get("quota"), dict) else {"available": False, "decision": "unknown"}
@@ -386,7 +467,8 @@ class FleetBoardServer:
         snap = self.board_db.build_board_snapshot(eff_id, etag=None, since=int(raw_since) if raw_since.isdigit() else None, tail=int(raw_tail) if raw_tail.isdigit() else MAX_LIMIT)
         if combined_etag:
             snap["etag"] = combined_etag
-        return _enrich_fleet_snapshot(snap, nodes_list, quota_obj, ui_token=self.ui_token, include_frame_token=include_frame_token)
+        anchor_alias = str(nodes_snap.get("anchor") or "").strip()
+        return _enrich_fleet_snapshot(snap, nodes_list, quota_obj, ui_token=self.ui_token, include_frame_token=include_frame_token, anchor_alias=anchor_alias)
 
     def read_frame_bytes(self, raw_path: str) -> Tuple[int, Union[bytes, str], str]:
         """Serve <=8 MiB allowlisted images inside brain_root (rejecting traversal & escaping symlinks)."""
@@ -412,7 +494,7 @@ class FleetBoardServer:
 
     def handle_board_read(self, query: Dict[str, List[str]], *, fallback_fleet_id: str) -> Tuple[int, Dict[str, Any]]:
         req_fleet = (query.get("fleet_id") or [""])[0].strip() or fallback_fleet_id or None
-        eff_id = self._resolve_existing_fleet(req_fleet)
+        eff_id = _resolve_existing_fleet(self.board_db, req_fleet)
         if not eff_id:
             return 404, {"ok": False, "error": f"Unknown fleet_id: {req_fleet!r}"}
         if (query.get("status") or [""])[0].strip().lower() in {"1", "true", "yes"}:
@@ -425,7 +507,7 @@ class FleetBoardServer:
 
     def handle_board_post(self, body: Dict[str, Any], *, auth_kind: str, fallback_fleet_id: str) -> Tuple[int, Dict[str, Any]]:
         req_fleet = str(body.get("fleet_id") or "").strip() or fallback_fleet_id or None
-        eff_id = self._resolve_existing_fleet(req_fleet)
+        eff_id = _resolve_existing_fleet(self.board_db, req_fleet)
         if not eff_id:
             return 404, {"ok": False, "error": f"Unknown fleet_id: {req_fleet!r}"}
         text = str(body.get("text") or "").strip()
@@ -443,37 +525,19 @@ class FleetBoardServer:
                 sys.stderr.write(f"[fleet-board] on_post callback error: {exc}\n")
         return 201, {"ok": True, "fleet_id": eff_id, **{k: msg[k] for k in ("seq", "channel", "agent", "kind", "mentions", "channel_mentions", "broadcast", "wake_targets")}, "message": msg}
 
-    def _trigger_coordinator_wakeup(self, fleet_id: str, msg: Mapping[str, Any]) -> Dict[str, Any]:
-        if not should_wake_coordinator(msg):
-            return {"ok": True, "woken": False, "reason": "not_wakeable", "fleet_id": fleet_id}
-        if self._wakeup is None:
-            if has_desktop_ls_env():
-                self._wakeup = WakeupCoalescer(board_db=self.board_db)
-            else:
-                return {"ok": True, "woken": False, "reason": "wakeup_unavailable", "fleet_id": fleet_id}
-        fleet = self.board_db.get_fleet(fleet_id)
-        eff_cid = str(fleet.get("coordinator_cid") or "").strip() if fleet else ""
-        wake_res = self._wakeup.enqueue(
-            fleet_id, msg, coordinator_cid=eff_cid, force_flush=True, board_db=self.board_db
-        )
-        return {"ok": True, "woken": bool(wake_res.get("flushed")), "fleet_id": fleet_id, "wakeup": wake_res}
-
-    def _default_sidecar_on_post(self, fleet_id: str, msg: Dict[str, Any]) -> None:
-        self._trigger_coordinator_wakeup(fleet_id, msg)
-
     def handle_board_wake(self, body: Dict[str, Any], *, fallback_fleet_id: str = "") -> Tuple[int, Dict[str, Any]]:
         req_fleet = str(body.get("fleet_id") or "").strip() or fallback_fleet_id or None
-        eff_id = self._resolve_existing_fleet(req_fleet)
+        eff_id = _resolve_existing_fleet(self.board_db, req_fleet)
         if not eff_id:
             return 404, {"ok": False, "error": f"Unknown fleet_id: {req_fleet!r}"}
         raw_msg = body.get("message")
         if not isinstance(raw_msg, dict):
             return 400, {"ok": False, "error": "Field 'message' must be an object"}
-        return 200, self._trigger_coordinator_wakeup(eff_id, raw_msg)
+        return 200, _trigger_coordinator_wakeup(self, eff_id, raw_msg)
 
     def handle_board_activity(self, body: Dict[str, Any], *, fallback_fleet_id: str) -> Tuple[int, Dict[str, Any]]:
         req_fleet = str(body.get("fleet_id") or "").strip() or fallback_fleet_id or None
-        eff_id = self._resolve_existing_fleet(req_fleet)
+        eff_id = _resolve_existing_fleet(self.board_db, req_fleet)
         if not eff_id:
             return 404, {"ok": False, "error": f"Unknown fleet_id: {req_fleet!r}"}
         member_name = str(body.get("member") or body.get("name") or body.get("agent") or "").strip()
@@ -506,7 +570,7 @@ class FleetBoardServer:
             ok = bool(isinstance(res, dict) and res.get("ok"))
             return (200 if ok else 422), {"ok": ok, "action": "recover", "node_alias": node_alias, "result": res, **({} if ok else {"error": str((res.get("error") if isinstance(res, dict) else "") or "recover failed")})}
         req_fleet = str(body.get("fleet_id") or "").strip() or None
-        eff_id = self._resolve_existing_fleet(req_fleet)
+        eff_id = _resolve_existing_fleet(self.board_db, req_fleet)
         if not eff_id:
             return 404, {"ok": False, "error": f"Unknown fleet_id: {req_fleet!r}"}
         if action == "kill":
@@ -524,6 +588,91 @@ class FleetBoardServer:
         ok = bool(isinstance(res, dict) and res.get("ok"))
         return (200 if ok else 422), {"ok": ok, "action": "land", "fleet_id": eff_id, "worker_name": worker_name, "result": res, **({} if ok else {"error": str((res.get("error") if isinstance(res, dict) else "") or "land failed")})}
 
+    def handle_crosstalk_threads(self, query: Dict[str, List[str]]) -> Tuple[int, Dict[str, Any]]:
+        """Discover live Desktop/CLI Antigravity conversation threads using sidecar LS credentials."""
+        q_text = (query.get("query") or [""])[0].strip() or None
+        raw_limit = (query.get("limit") or ["25"])[0].strip()
+        try:
+            limit = max(1, min(100, int(raw_limit)))
+        except ValueError:
+            limit = 25
+        raw_surface = (query.get("surface") or ["all"])[0].strip().lower() or "all"
+        if raw_surface not in {"all", "desktop", "cli"}:
+            return 400, {"ok": False, "error": f"Invalid surface {raw_surface!r}; expected all, desktop, or cli"}
+        include_archived = (query.get("include_archived") or [""])[0].strip().lower() in {"1", "true", "yes"}
+        try:
+            res = (
+                self._threads_handler(query=q_text, limit=limit, surface=raw_surface, include_archived=include_archived)
+                if self._threads_handler is not None
+                else discover_conversations(query=q_text, limit=limit, surface=None if raw_surface == "all" else raw_surface, include_archived=include_archived)
+            )
+        except Exception as exc:  # noqa: BLE001 — return structured JSON error
+            return 500, {"ok": False, "error": f"Crosstalk thread discovery failed: {exc}"}
+        if not isinstance(res, dict):
+            return 500, {"ok": False, "error": "Unexpected crosstalk thread discovery result"}
+        if res.get("success") is False or res.get("ok") is False:
+            return 422, {"ok": False, "error": str(res.get("error") or "Crosstalk thread discovery failed"), "result": res}
+        raw_threads = res.get("threads") if isinstance(res.get("threads"), list) else res.get("conversations")
+        threads = list(raw_threads) if isinstance(raw_threads, list) else []
+        sources = res.get("sources") if isinstance(res.get("sources"), dict) else {
+            "sqlite_counts": res.get("sqlite_counts") or {},
+            "rpc": res.get("rpc") or {},
+            "surfaces_queried": res.get("surfaces_queried") or [],
+        }
+        return 200, {"ok": True, "count": len(threads), "threads": threads, "sources": sources}
+
+    def handle_crosstalk_send(self, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        """Run D6 guards + secret redaction and steer a target Antigravity thread via sidecar LS/agentapi."""
+        target_cid = str(body.get("target_cid") or "").strip()
+        raw_msg = body.get("message")
+        message = str(raw_msg) if raw_msg is not None else ""
+        if not target_cid or not message.strip():
+            return 400, {"ok": False, "error": "Fields 'target_cid' and 'message' must not be empty"}
+        raw_hop, raw_max = body.get("hop", 1), body.get("max_hops", MAX_CROSSTALK_HOPS)
+        if isinstance(raw_hop, bool) or isinstance(raw_max, bool):
+            return 400, {"ok": False, "error": "Fields 'hop' and 'max_hops' must be integers"}
+        try:
+            hop, max_hops = int(raw_hop), int(raw_max)
+        except (TypeError, ValueError):
+            return 400, {"ok": False, "error": "Fields 'hop' and 'max_hops' must be integers"}
+        raw_artifacts = body.get("artifacts")
+        if raw_artifacts is not None and not isinstance(raw_artifacts, list):
+            return 400, {"ok": False, "error": "Field 'artifacts' must be a list of strings"}
+        artifacts = [str(a).strip() for a in (raw_artifacts or []) if str(a).strip()]
+        title = str(body.get("title") or "").strip() or None
+        caller_cid = str(body.get("caller_cid") or "").strip() or None
+        intent = str(body.get("intent") or "fleet_send").strip() or "fleet_send"
+        from_project = str(body.get("from_project") or "").strip() or None
+        dry_run = bool(body.get("dry_run", False))
+
+        allowed, reason, guard_err = validate_crosstalk_guards(
+            hop=hop, max_hops=max_hops, caller_cid=caller_cid, target_cid=target_cid,
+            from_project=from_project, artifacts=artifacts, raw_text=message,
+        )
+        if not allowed:
+            return 422, {"ok": False, "blocked": True, "reason": reason or "guard_blocked", "target_cid": target_cid, "error": guard_err or "Crosstalk send blocked"}
+        sanitized_msg, redaction = sanitize_crosstalk_payload(message)
+        if redaction.get("dirtyroom_detected"):
+            return 422, {"ok": False, "blocked": True, "reason": "dirtyroom_leakage", "target_cid": target_cid, "redaction": redaction, "error": "Outbound message referenced `.dirtyroom/` and was blocked cleanly."}
+        steer_fn = self._steer_handler if self._steer_handler is not None else steer_conversation
+        try:
+            res = steer_fn(
+                target_cid, sanitized_msg, title=title, caller_cid=caller_cid,
+                intent=intent, hop=hop, max_hops=max_hops, transport="auto", dry_run=dry_run,
+            )
+        except Exception as exc:  # noqa: BLE001 — return structured JSON error
+            return 500, {"ok": False, "target_cid": target_cid, "redaction": redaction, "error": f"Crosstalk steer failed: {exc}"}
+        if not isinstance(res, dict):
+            return 422, {"ok": False, "target_cid": target_cid, "transport_used": "", "redaction": redaction, "result": res, "error": "Unexpected crosstalk steer result"}
+        ok = bool(res.get("success") or res.get("ok"))
+        transport_used = str(res.get("transport_used") or ("dry_run" if dry_run and ok else ""))
+        out: Dict[str, Any] = {"ok": ok, "target_cid": target_cid, "transport_used": transport_used, "redaction": redaction, "result": res}
+        if not ok:
+            if res.get("blocked"):
+                out["blocked"] = True
+            out["error"] = str(res.get("error") or res.get("status") or "Crosstalk send failed")
+        return (200 if ok else 422), out
+
     def start(self) -> FleetBoardServer:
         """Write 0600 broker.json and start serving on a background daemon thread (idempotent)."""
         with self._stop_lock:
@@ -531,8 +680,8 @@ class FleetBoardServer:
                 return self
             self._started_at = utc_now_iso(strip_microseconds=True)
             self._serving = True
-            _write_secure_json(self.broker_file, {"pid": os.getpid(), "host": self.host, "port": self.port, "started_at": self._started_at, "mode": self.mode})
-            self._thread = threading.Thread(target=self._httpd.serve_forever, kwargs={"poll_interval": 0.05}, name=f"agyis-fleet-board-{self.port}", daemon=True)
+            _write_secure_json(self.broker_file, _broker_payload(self))
+            self._thread = threading.Thread(target=self._httpd.serve_forever, kwargs={"poll_interval": 0.01}, name=f"agyis-fleet-board-{self.port}", daemon=True)
             self._thread.start()
         return self
 
@@ -541,7 +690,7 @@ class FleetBoardServer:
         with self._stop_lock:
             self._started_at = utc_now_iso(strip_microseconds=True)
             self._serving = True
-            _write_secure_json(self.broker_file, {"pid": os.getpid(), "host": self.host, "port": self.port, "started_at": self._started_at, "mode": self.mode})
+            _write_secure_json(self.broker_file, _broker_payload(self))
         try:
             self._httpd.serve_forever(poll_interval=0.2)
         finally:
@@ -608,7 +757,7 @@ def main(argv: Optional[List[str]] = None) -> int:
 __all__ = [
     "ALLOWED_ORIGIN_HOSTS", "FRAME_MIME_TYPES", "FleetBoardServer", "HTML_CSP", "KillHandler", "LOOPBACK_HOST",
     "LandHandler", "MAX_BODY_BYTES", "MAX_CACHE", "MAX_FRAME_BYTES", "PostCallback", "RecoverHandler", "STATIC_ROUTES",
-    "WakeupCoalescer", "discover_active_broker", "main", "read_token_map", "register_fleet_token",
+    "SteerHandler", "ThreadsHandler", "WakeupCoalescer", "discover_active_broker", "main", "read_token_map", "register_fleet_token",
     "resolve_broker_file_path", "resolve_fleet_data_dir", "resolve_nodes_snapshot_path", "resolve_token_file_path",
     "start_ephemeral_broker", "unregister_fleet_token", "write_secure_json",
 ]
