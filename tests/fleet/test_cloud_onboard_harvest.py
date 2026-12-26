@@ -258,10 +258,24 @@ class TestSurface4BAndGate2Harvest(unittest.TestCase):
         self.assertEqual(res["ring"], "ring4b")
         self.assertEqual(res["token_budget"], 150000)
         self.assertEqual(res["environment_id"], "env_warm_7d")
-        self.assertIn("--max-total-tokens", captured_cmds[0])
-        self.assertIn("150000", captured_cmds[0])
-        self.assertIn("--background", captured_cmds[0])
-        self.assertIn("--network-allowlist", captured_cmds[0])
+        cmd = captured_cmds[0]
+        self.assertIn("--agent", cmd)
+        self.assertIn("--background", cmd)
+        self.assertIn("--body", cmd)
+        self.assertNotIn("--prompt", cmd)
+        self.assertNotIn("--max-total-tokens", cmd)
+        self.assertNotIn("--network-allowlist", cmd)
+        self.assertNotIn("--environment-id", cmd)
+        body = json.loads(cmd[cmd.index("--body") + 1])
+        self.assertEqual(body["agent_config"], {"type": "antigravity", "max_total_tokens": "150000"})
+        self.assertEqual(
+            body["environment"],
+            {
+                "type": "remote",
+                "environment_id": "env_warm_7d",
+                "network": {"allowlist": [{"domain": "api.github.com"}]},
+            },
+        )
 
         # Fail-open 4A + persisted 4B status
         def _missing_agy(_cmd: Sequence[str], _cwd: Optional[Path], _t: float) -> subprocess.CompletedProcess[str]:

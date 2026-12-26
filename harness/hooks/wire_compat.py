@@ -357,7 +357,7 @@ def extract_hook_event_name(payload: Mapping[str, Any]) -> str:
     """Extracts normalized lowercase event name across hookEventName / hookEvent / hook_event / event."""
     if not isinstance(payload, Mapping):
         return ""
-    for key in ("hookEventName", "hookEvent", "hook_event", "event"):
+    for key in ("hookEventName", "hookEvent", "hook_event", "hook_event_name", "event"):
         val = payload.get(key)
         if isinstance(val, str) and val.strip():
             return val.strip().lower()
@@ -406,6 +406,7 @@ def _extract_raw_tool_and_args(
     for cand_args in (
         raw_tc.get("args"),
         raw_tc.get("arguments"),
+        raw_tc.get("input"),
         payload.get("toolInput"),
         payload.get("tool_input"),
         payload.get("tool_args"),

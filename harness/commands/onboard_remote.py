@@ -30,6 +30,7 @@ from harness.fleet.cloud import CliRunner, check_cloud_cleanroom
 from harness.policy.loader import load_policy_safe
 from harness.policy.models import AgyisPolicy
 from harness.utils import theme
+from harness.utils.frontmatter import parse_frontmatter
 from harness.utils.state import atomic_write_json
 
 CLOUD_RULES_BUDGET_BYTES = 24 * 1024  # 24 KiB Remote Agent rules/skills prompt budget
@@ -77,39 +78,109 @@ def detect_project_toolchains(workspace_root: Path) -> List[str]:
     return found
 
 
+def _extract_frontmatter_bytes(text: str) -> int:
+    """Return UTF-8 byte length of leading YAML frontmatter, or first 512 bytes if absent."""
+    clean = text.lstrip("\ufeff")
+    if clean.startswith("---"):
+        lines = clean.splitlines(keepends=True)
+        if lines and lines[0].strip() == "---":
+            buf: List[str] = [lines[0]]
+            for line in lines[1:]:
+                buf.append(line)
+                if line.strip() == "---":
+                    return len("".join(buf).encode("utf-8"))
+    return len(clean[:512].encode("utf-8"))
+
+
+def _extract_rule_trigger(text: str) -> str:
+    clean = text.lstrip("\ufeff")
+    if not clean.startswith("---"):
+        return "always_on"
+    fm, _ = parse_frontmatter(clean[:2048])
+    raw = fm.get("trigger")
+    if isinstance(raw, str) and raw.strip():
+        return raw.strip().lower()
+    return "always_on"
+
+
+def _package_json_has_dependencies(pkg_path: Path) -> bool:
+    """Return True if package.json declares any runtime/dev/workspace dependencies."""
+    try:
+        parsed = json.loads(pkg_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, ValueError):
+        return True
+    if not isinstance(parsed, dict):
+        return True
+    for key in ("dependencies", "devDependencies", "peerDependencies", "optionalDependencies", "workspaces"):
+        val = parsed.get(key)
+        if isinstance(val, (dict, list)) and len(val) > 0:
+            return True
+    return False
+
+
 def audit_cloud_rules_and_skills(
     workspace_root: Path,
     *,
     budget_bytes: int = CLOUD_RULES_BUDGET_BYTES,
 ) -> Dict[str, Any]:
-    """Audit `.agents/` rules/skills for <=24 KiB budget, hardcoded home paths, and stdio MCPs."""
+    """Audit `.agents/` Turn-0 rules + skill frontmatter for <=24 KiB budget, home paths, and stdio MCPs."""
     scanned_files: List[Dict[str, Any]] = []
-    total_bytes = 0
+    rules_bytes = 0
+    skill_frontmatter_bytes = 0
+    total_skill_body_bytes = 0
     hardcoded_paths: List[Dict[str, Any]] = []
     stdio_mcps: List[Dict[str, Any]] = []
 
-    candidates: List[Path] = []
+    candidates: List[Tuple[str, Path]] = []
     for top in ("AGENTS.md", "GEMINI.md"):
         p = workspace_root / top
         if p.is_file():
-            candidates.append(p)
+            candidates.append(("rule", p))
     rules_dir = workspace_root / ".agents" / "rules"
     if rules_dir.is_dir():
-        candidates.extend(sorted(rules_dir.glob("*.md"))[:100])
+        candidates.extend(("rule", p) for p in sorted(rules_dir.glob("*.md"))[:100])
     skills_dir = workspace_root / ".agents" / "skills"
     if skills_dir.is_dir():
-        candidates.extend(sorted(skills_dir.glob("*/SKILL.md"))[:100])
+        candidates.extend(("skill", p) for p in sorted(skills_dir.glob("*/SKILL.md"))[:100])
 
-    for path in candidates:
+    for kind, path in candidates:
         try:
             raw = path.read_bytes()
         except OSError:
             continue
         size = len(raw)
-        total_bytes += size
         rel = path.relative_to(workspace_root).as_posix()
-        scanned_files.append({"path": rel, "bytes": size})
         text = raw.decode("utf-8", errors="replace")
+
+        if kind == "skill":
+            fm_bytes = _extract_frontmatter_bytes(text)
+            skill_frontmatter_bytes += fm_bytes
+            total_skill_body_bytes += size
+            scanned_files.append(
+                {
+                    "path": rel,
+                    "kind": "skill",
+                    "bytes": fm_bytes,
+                    "frontmatter_bytes": fm_bytes,
+                    "full_bytes": size,
+                }
+            )
+        else:
+            trigger = _extract_rule_trigger(text)
+            turn0_bytes = 0 if trigger == "manual" else (
+                _extract_frontmatter_bytes(text) if trigger == "model_decision" else size
+            )
+            rules_bytes += turn0_bytes
+            scanned_files.append(
+                {
+                    "path": rel,
+                    "kind": "rule",
+                    "trigger": trigger,
+                    "bytes": turn0_bytes,
+                    "full_bytes": size,
+                }
+            )
+
         for line_no, line in enumerate(text.splitlines(), start=1):
             for match in _LOCAL_HOME_PATH_RE.finditer(line):
                 hardcoded_paths.append(
@@ -149,11 +220,12 @@ def audit_cloud_rules_and_skills(
                     }
                 )
 
+    total_bytes = rules_bytes + skill_frontmatter_bytes
     warnings: List[str] = []
     within_budget = total_bytes <= budget_bytes
     if not within_budget:
         warnings.append(
-            f"Combined rules/skills size ({total_bytes} bytes) exceeds 24 KiB ({budget_bytes} bytes) cloud budget."
+            f"Combined Turn-0 rules + skill frontmatter ({total_bytes} bytes) exceeds 24 KiB ({budget_bytes} bytes) cloud budget."
         )
     if hardcoded_paths:
         warnings.append(
@@ -166,6 +238,9 @@ def audit_cloud_rules_and_skills(
 
     return {
         "total_bytes": total_bytes,
+        "rules_bytes": rules_bytes,
+        "skill_frontmatter_bytes": skill_frontmatter_bytes,
+        "total_skill_body_bytes": total_skill_body_bytes,
         "budget_bytes": budget_bytes,
         "within_budget": within_budget,
         "scanned_files": scanned_files,
@@ -199,8 +274,10 @@ def build_environment_json(
             install_steps.append("pnpm install --frozen-lockfile")
         elif (workspace_root / "yarn.lock").is_file():
             install_steps.append("yarn install --frozen-lockfile")
-        else:
+        elif (workspace_root / "package-lock.json").is_file() or _package_json_has_dependencies(workspace_root / "package.json"):
             install_steps.append("{ npm ci || npm install; }")
+        else:
+            install_steps.append("if command -v npm >/dev/null 2>&1; then { npm ci || npm install; }; fi")
 
     if "rust" in toolchains:
         install_steps.append("cargo fetch")
@@ -364,8 +441,10 @@ def cmd_onboard_remote(
         print(f"  Surface 4B Hooks: {result['hooks_4b_path']}")
     audit = result["cloud_audit"]
     print(
-        f"  Rules/Skills Budget: {audit['total_bytes']} / {audit['budget_bytes']} bytes "
-        f"({'OK' if audit['within_budget'] else 'OVER BUDGET'})"
+        f"  Rules/Skills Turn-0 Budget: {audit['total_bytes']} / {audit['budget_bytes']} bytes "
+        f"(rules={audit.get('rules_bytes', 0)}B, skill_frontmatter={audit.get('skill_frontmatter_bytes', 0)}B, "
+        f"skill_bodies={audit.get('total_skill_body_bytes', 0)}B; "
+        f"{'OK' if audit['within_budget'] else 'OVER BUDGET'})"
     )
     for warn in audit.get("warnings", []):
         print(f"  {theme.badge('WARN')} {warn}")
