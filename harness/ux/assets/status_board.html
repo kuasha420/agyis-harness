@@ -258,7 +258,7 @@
         var hooks = Array.isArray(data.hook_blocks) ? data.hook_blocks : [];
         var arts = Array.isArray(data.artifacts) ? data.artifacts : [];
 
-        document.getElementById("sb-title").textContent = "Agyis Harness v" + (data.version || "1.2.1");
+        document.getElementById("sb-title").textContent = data.version ? ("Agyis Harness v" + data.version) : "Agyis Harness";
         document.getElementById("sb-dispatch-badge").textContent = data.roles_dispatch_mode || "builtin-role-pinned";
         document.getElementById("sb-subtitle").textContent =
           (data.platform || "linux") + " · " + (data.skills_count || 0) + " skills · " + (data.subagents_count || 0) + " playbooks";
@@ -298,7 +298,7 @@
         document.getElementById("sb-hook-count").textContent = String((data.active_hooks || []).length || hooks.length);
 
         document.getElementById("sb-runtime-main").textContent =
-          (data.hermetic_python ? "Hermetic Python Ready" : "System Python") + " · 0 custom .md";
+          (data.hermetic_python ? "Hermetic Python Ready" : "System Python") + " · built-in roles";
         document.getElementById("sb-runtime-sub").textContent =
           (data.active_hooks || []).length + " checks across " + hooks.length + " hook blocks";
 

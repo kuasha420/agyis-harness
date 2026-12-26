@@ -45,7 +45,7 @@ Generate any ready-to-paste Turn-0 prompt block on demand:
 ```bash
 agyis agents                   # List all 9 built-in role playbooks (0 custom .md agents)
 agyis agents prompt <role>     # Print [AGYIS-ROLE: <role>] Turn-0 prompt block
-agyis agents prompt reviewer   # Example: print read-only Hammer review header + invariants
+agyis agents prompt reviewer   # Example: print read-only Adversarial Reviewer header + invariants
 ```
 
 ---
@@ -81,7 +81,7 @@ Load only the specific reference file required for the active workflow stage:
 | `investigator` | `forensic_auditor` | Read-only on code; `scratch/*` & RCA only | [`references/investigator.md`](references/investigator.md) |
 | `planner` | `flight_director` | Artifacts/plans only | [`references/planner.md`](references/planner.md) |
 | `reviewer` | `forensic_auditor` | Strictly read-only (`git diff -U3`) | [`references/reviewer.md`](references/reviewer.md) |
-| `swarm_orchestrator` | `swarm_orchestrator` | Anchor conductor (multi-node SSH + PR merges) | [`references/swarm-orchestrator.md`](references/swarm-orchestrator.md) |
+| `swarm_orchestrator` | `swarm_orchestrator` | Local coordinator host (multi-node SSH + local Gate 2; delegates to `/fleet` & `fleet-ops`) | [`references/swarm-orchestrator.md`](references/swarm-orchestrator.md) |
 
 ---
 

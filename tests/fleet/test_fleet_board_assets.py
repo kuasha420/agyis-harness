@@ -1231,8 +1231,8 @@ async function runClassicBrowserVmScenario(responsePayload, label, withEventSour
   // desktop (anchor) naming, st step units, non-overlapping direct pill & Graph sub/step/curve coords, drawer scrollTop=0, collapsed \n\n trim, Copied! feedback
   if (trunc("NVIDIA GeForce RTX 3050 Mobile", 11) !== "NVIDIA GeF…") throw new Error("trunc ellipsis mismatch: " + trunc("NVIDIA GeForce RTX 3050 Mobile", 11));
   if (trunc("short", 11) !== "short") throw new Error("trunc modified short string");
-  if (fmtHostLabel("anchor", "desktop", "desktop") !== "desktop (anchor)") throw new Error("fmtHostLabel anchor failed");
-  if (fmtHostLabel("desktop", "", "desktop") !== "desktop (anchor)") throw new Error("fmtHostLabel local desktop failed");
+  if (fmtHostLabel("anchor", "desktop", "desktop") !== "desktop (local)") throw new Error("fmtHostLabel anchor failed");
+  if (fmtHostLabel("desktop", "", "desktop") !== "desktop (local)") throw new Error("fmtHostLabel local desktop failed");
   if (fmtHostLabel("laptop", "", "desktop") !== "laptop") throw new Error("fmtHostLabel remote failed");
 
   // ?theme=light query param boots in light theme even when Desktop host pre-set dark --background and styleObserver fires on colorScheme write
@@ -1299,23 +1299,29 @@ async function runClassicBrowserVmScenario(responsePayload, label, withEventSour
     throw new Error("Done fleet Plan Threads dots were not emerald dot-done: " + JSON.stringify(doneDots.map((d) => d.className)));
   }
 
-  // Unified desktop (anchor) host label in Members & Board + collapsed \n\n preview trim
+  // Unified desktop (local) host label in Members & Board + collapsed \n\n preview trim
   app.switchTab("members");
   const hostTitles = walk(byId["members-list"]).filter((n) => n.classList?.contains("host-title")).map((n) => collectText(n));
-  if (!hostTitles.some((t) => t.includes("desktop (anchor)"))) throw new Error("Members missing unified desktop (anchor) title: " + JSON.stringify(hostTitles));
+  if (!hostTitles.some((t) => t.includes("desktop (local)"))) throw new Error("Members missing unified desktop (local) title: " + JSON.stringify(hostTitles));
   app.switchTab("board");
   const card29 = byId["feed"].querySelector('[data-seq="29"]');
-  if (!collectText(card29).includes("desktop (anchor)")) throw new Error("Board message #29 missing unified desktop (anchor) pill: " + collectText(card29));
+  if (!collectText(card29).includes("desktop (local)")) throw new Error("Board message #29 missing unified desktop (local) pill: " + collectText(card29));
   const body29 = walk(card29).find((n) => n.classList?.contains("msg-body"));
   const collapsedTxt29 = collectText(body29);
   if (collapsedTxt29.startsWith("\n") || collapsedTxt29.includes("\n\n")) throw new Error("Collapsed #29 kept blank lines: " + JSON.stringify(collapsedTxt29));
   card29.dispatch("click");
   if (!collectText(body29).includes("\n\n")) throw new Error("Expanded #29 did not restore paragraph break");
 
-  // Inspector drawer scrollTop reset + Raw Copy JSON transient "Copied!" feedback
+  // Inspector drawer scrollTop reset + Local Swarm meta + Host online shimmer + Raw Copy JSON transient "Copied!" feedback
   byId["inspector-drawer"].scrollTop = 240;
   app.openInspector({ kind: "lead", host: "desktop", member: app.state.snap.members[0] });
   if (byId["inspector-drawer"].scrollTop !== 0) throw new Error("openInspector() did not reset scrollTop to 0: " + byId["inspector-drawer"].scrollTop);
+  const inspLeadMeta = collectText(byId["insp-meta"]);
+  if (!inspLeadMeta.includes("Local Swarm: 6/10")) throw new Error("Inspector lead meta missing Local Swarm: 6/10: " + inspLeadMeta);
+  if (!inspLeadMeta.includes(" tok")) throw new Error("Inspector lead meta missing non-compact tok suffix: " + inspLeadMeta);
+  app.openInspector({ kind: "node", host: "desktop" });
+  const inspNodeShim = collectText(byId["insp-shimmer"]);
+  if (!inspNodeShim.includes("Host online")) throw new Error("Inspector online node shimmer missing Host online: " + inspNodeShim);
   byId["raw-copy"].dispatch("click");
   await new Promise((r) => setTimeout(r, 10));
   if (byId["raw-copy"].textContent !== "Copied!") throw new Error("Clicking #raw-copy did not show Copied!, got: " + byId["raw-copy"].textContent);
@@ -1351,8 +1357,12 @@ async function runClassicBrowserVmScenario(responsePayload, label, withEventSour
     ],
   };
   const qaHiveSvg = mkNode("svg", "qa-hive", SVG_NS);
-  const qaHiveCtrl = createHiveController({ doc, win, svg: qaHiveSvg });
+  const qaReplayLbl = mkNode("span", "qa-replay-lbl");
+  const qaHiveCtrl = createHiveController({ doc, win, svg: qaHiveSvg, replayLabel: qaReplayLbl });
   const qaHiveModel = qaHiveCtrl.update(qaTopoSnap);
+  if (!qaReplayLbl.textContent.includes("· 89 swarm workers")) {
+    throw new Error("Hive replayLabel missing swarm worker suffix: " + qaReplayLbl.textContent);
+  }
   const qaHiveNodes = walk(qaHiveSvg);
   const qaHiveText = collectText(qaHiveSvg);
   if (!qaHiveText.includes("39 st") || !qaHiveText.includes("23 st") || qaHiveText.includes("39s")) {
@@ -1370,6 +1380,15 @@ async function runClassicBrowserVmScenario(responsePayload, label, withEventSour
   }
   if (Math.abs(Number(hivePillRects[0].getAttribute("y")) - Number(hivePillRects[1].getAttribute("y"))) < 18) {
     throw new Error("Bidirectional Hive direct peer pills overlapped vertically");
+  }
+  qaHiveCtrl.update({
+    fleet: { fleet_id: "flt-qa-empty", status: "active" },
+    nodes: [{ alias: "desktop", is_local: true, role: "anchor", ring: "ring1", reachable: true }],
+    members: [{ name: "coord", node_alias: "desktop", role: "coordinator", ring: "ring1", state: "working" }],
+    messages: [],
+  });
+  if (!qaReplayLbl.textContent.includes("hosts") || qaReplayLbl.textContent.includes("swarm workers")) {
+    throw new Error("Hive replayLabel with subT===0 unexpected text: " + qaReplayLbl.textContent);
   }
   qaHiveCtrl.destroy();
 

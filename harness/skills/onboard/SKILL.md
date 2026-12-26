@@ -118,7 +118,7 @@ Run `agyis onboard . --diagnose --json` on failure and apply targeted fixes from
 ## 7. CLI Command Palette
 
 - **Core Selection**: `agyis onboard [path]` with `-s/--stack/--lang <stack>`, `-r/--role <role>`, `--skills <a,b>`, `--subproject <rel>`, `--rea` (`"rea": true` in `.agyis/config.json`).
-- **Branch & Safety**: `--create-branch [name]`, `--base-branch <ref>`, `--upstream-remote <rem>`, `--allow-dirty`, `--no-prune`, `--no-cache-purge`, `--config-dir <dir>`.
+- **Branch & Safety**: `--create-branch [name]`, `--base-branch <ref>`, `--upstream-remote <rem>`, `--allow-dirty`, `--no-prune`, `--no-cache-purge`, `--config-dir <dir>`, `--remote-agent`, `--emit-4b-hooks`.
 - **Gates & Delivery**: `--verify`, `--no-verify`, `--commit`, `--pr`, `--refresh` (`--maintenance`), `--ensure-project`, `--update-project`.
 - **Preflight, UX & Reporting**: `--dry-run`, `--json`, `--widget`, `--surface {auto,desktop,cli}`, `--artifact-dir <dir>`, `--diagnose`, `--report`, `--mre`, `--visibility {private,oss}`, `--last-failure-trace <text>`, `--submit-issue`, `--issue-title <title>`, `--target-repo <owner/repo>`.
 

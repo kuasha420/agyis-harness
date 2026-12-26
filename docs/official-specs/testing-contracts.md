@@ -15,7 +15,7 @@
 
 ## 1. Executive Summary
 
-Empirical telemetry in [`../taxonomy/empirical-baselines.md`](../taxonomy/empirical-baselines.md) (`1,734` classified sessions / `2,875` pre-GA DB / `3,856` canonical corpus sessions) demonstrates that **explicit verification contracts decide whether autonomous sessions stay anchored or require operator rescues**:
+Empirical telemetry in [`../taxonomy/empirical-baselines.md`](../taxonomy/empirical-baselines.md) (`4,815` canonical corpus sessions across `15 eras`) demonstrates that **explicit verification contracts decide whether autonomous sessions stay anchored or require operator rescues**:
 
 - Workspaces with explicit, deterministic testing commands and gates (e.g., `<client-repo-ts>`, `<client-repo-rn>`) achieved **1.67–1.91 operator interventions/session**.
 - Workspaces with ambiguous or implicit verification rules suffered **18.2–36.0 interventions/session** (a 10x–20x degradation).
@@ -58,7 +58,7 @@ tests/
 │   ├── test_redaction.py                    # Private key scrub, API tokens, path anonymization
 │   └── test_verify.py                       # Cleanroom spec check & obligation_ledger.json schema verification
 ├── cli/
-│   └── test_cli.py                          # 32-command CLI dispatcher, 32 subparsers, lazy pipeline loading
+│   └── test_cli.py                          # 34-command CLI dispatcher, 34 subparsers, lazy pipeline loading
 ├── delivery/
 │   ├── test_delivery.py                     # Global plugin installer, 3-tier precedence, zero git pollution
 │   └── test_skills.py                       # Skill discovery, <=130 L, <24,576 B cap, >100 L ToC, specialist-roles (31 skills)
@@ -119,7 +119,7 @@ In Antigravity's lifecycle, the `Stop` event fires when the agent finishes its t
 - This deterministically prevents "Premature Convergence" where models hallucinate that their changes work without running verification.
 
 ### C. Standardized Test Runner Skills
-Agyis Harness supplies modular on-demand testing skills (`agyis-test-python`, `agyis-test-node`, `agyis-test-cargo`, `agyis-test-go`, `agyis-test-harmonize`) that:
+Agyis Harness supplies modular on-demand testing skills (`agyis-test-contracts`, `agyis-test-harmonize`) that:
 - Enforce hermetic execution contracts and diff-aware targeted runs (`test:diff`, `test:affected`, `test:full`).
 - Extract failing test cases, stack traces, and assertions cleanly.
 - Work alongside `output_compactor` hooks to keep test output compact before the agent processes it.

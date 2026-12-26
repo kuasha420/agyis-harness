@@ -507,14 +507,14 @@ def build_gate2_failure_summary(gates: Sequence[Dict[str, Any]], wt_dir: Optiona
 
 
 def render_harvest_operator_ledger(report: Dict[str, Any]) -> str:
-    """Render standardized Anchor Operator Ledger markdown artifact for Desktop/Mobile review."""
+    """Render standardized Operator Ledger markdown artifact for Desktop/Mobile review."""
     verdict = "PASS" if report.get("gate2_passed") else "FAIL"
     harvest_label = "LAN Fleet Harvest" if report.get("source_kind") == "local_ref" else "Cloud Harvest"
     gates = report.get("gates") or []
     wt_raw = str(report.get("worktree_path") or "").strip()
     wt_path = Path(wt_raw) if wt_raw else None
     lines = [
-        f"# Anchor Operator Ledger — {harvest_label} `{report['target']}`",
+        f"# Operator Ledger — {harvest_label} `{report['target']}`",
         "",
         f"- **Generated**: `{report['generated_at']}`",
         f"- **Source**: `{report['source_display']}` (`{report['source_kind']}`)",

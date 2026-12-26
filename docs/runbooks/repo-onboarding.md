@@ -1,7 +1,7 @@
 ---
 title: Repository Onboarding, Agent Boundaries & Cross-Repo PR Runbook
 description: Human operator runbook for onboarding repositories with agyis onboard, maintaining 3-tier agent/skill boundaries, handling forks and cross-repo PRs, and checking port 5432 collisions.
-version: 2.1.0
+version: 2.1.6
 last_updated: 2026-12-25
 target_audience: [developer, operator, architect]
 related_adrs: [ADR-014, ADR-015, ADR-026, ADR-027, ADR-030, ADR-031B]
@@ -101,7 +101,7 @@ Copying standard harness skills into a client repository's `.agents/skills/` was
 
 | Tier | Location | Purpose |
 | :--- | :--- | :--- |
-| **Tier 1: Global Plugin** | `~/.gemini/config/plugins/agyis-harness/skills/` | Standard 34 harness capabilities (`summarize`, `onboard`, `specialist-roles`, `computer-use-ops`, `db-ops`, `remote-ops`, `code-review`, stack/test skills). |
+| **Tier 1: Global Plugin** | `~/.gemini/config/plugins/agyis-harness/skills/` | Standard 31 harness capabilities (`summarize`, `onboard`, `specialist-roles`, `computer-use-ops`, `fleet`, `fleet-monitor`, `db-ops`, `remote-ops`, `code-review`, stack/test skills). |
 | **Tier 2: Project Specialist** | `<workspace>/.agents/skills/` | Bespoke repository-only workflows or domain codegen. |
 | **Tier 3: User Standalone** | `~/.gemini/config/skills/` | Personal cross-workspace user skills. |
 
@@ -118,7 +118,7 @@ agyis rules --dedup
 
 ## 4. Human Workspace & Zero-Custom-Agent Boundary Controls
 
-Agyis ships **`0` custom `.md` agent personas** in Layer 1 (role normalization lives in `harness/subagents/roles.py`) to eliminate `.agents/agents/*.md` sync drift, preserve `v2.34+`–`v2.38+` tool compatibility, and enable progressive-disclosure skill loading. All `9` specialist roles (`architect`, `auditor`, `builder`, `coordinator`, `custodian`, `investigator`, `planner`, `reviewer`, `swarm_orchestrator`) run through the global `specialist-roles` skill + `agyis agents prompt <role>` on built-in `self` / `research` (enforced deterministically by `role_pinning.py` and `drift_guards.py`), and must **never** be copied into client repositories as custom `.md` files.
+Agyis ships **`0` custom `.md` agent personas** in Layer 1 (role normalization lives in `harness/subagents/roles.py`) to eliminate `.agents/agents/*.md` sync drift, preserve `v2.34+`–`v2.43+` tool compatibility, and enable progressive-disclosure skill loading. All `9` specialist roles (`architect`, `auditor`, `builder`, `coordinator`, `custodian`, `investigator`, `planner`, `reviewer`, `swarm_orchestrator`) run through the global `specialist-roles` skill + `agyis agents prompt <role>` on built-in `self` / `research` (enforced deterministically by `role_pinning.py` and `drift_guards.py`), and must **never** be copied into client repositories as custom `.md` files.
 
 | Precedence Layer | Location | Governance Rule |
 | :--- | :--- | :--- |

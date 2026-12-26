@@ -206,7 +206,7 @@ ROLE_PLAYBOOKS: Dict[str, RolePlaybook] = {
     ),
     "reviewer": RolePlaybook(
         role="reviewer",
-        title="Delta Code Reviewer (The Hammer)",
+        title="Delta Code Reviewer",
         stage="Stage 2: CODE_REVIEW",
         summary="Delta-focused diff review for regressions, error swallowing, DRY violations, and PSL stack invariants.",
         default_typename="self",

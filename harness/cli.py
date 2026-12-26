@@ -6,7 +6,7 @@
 
 """
 Agyis Harness for Google Antigravity™ (Unified Developer CLI).
-Antigravity Immune System (Autonomous Agent Runtime).
+Agyis Harness runtime for Google Antigravity™.
 
 Primary console entrypoint for the Agyis Harness runtime:
 - agyis doctor: Workstation runtime diagnostic & auto-healing

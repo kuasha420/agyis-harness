@@ -64,7 +64,7 @@ CONCENTRIC_RINGS: Tuple[ConcentricRing, ...] = (
         primitives=(
             "/swarm (swarm{action:\"add\"})",
             "invoke_subagent",
-            "teamwork",
+            "workflow",
             "run_workflow",
             "subagent_router_hook (Reasoning-Sandwich)",
         ),
@@ -107,7 +107,7 @@ CONCENTRIC_RINGS: Tuple[ConcentricRing, ...] = (
         scope="3 paired physical devices over ControlMaster SSH",
         primitives=(
             "fleet MCP (fleet_init_session, fleet_add, fleet_post, fleet_read, fleet_status, fleet_plan, fleet_land, fleet_kill)",
-            "Fleet-of-Swarms nested /swarm",
+            "nested /swarm",
             "PeerWakeupRelay direct peer relay",
             "ControlMaster SSH + [CROSSTALK-V1] batons + WAL jobs.db",
         ),
@@ -128,7 +128,7 @@ CONCENTRIC_RINGS: Tuple[ConcentricRing, ...] = (
         boundary=(
             "Flagship /fleet MCP (fleet_add with node=\"auto\", task_type, nested_swarm, "
             "workspace=\"share\"; fleet_land diff-aware Gate 2 AFF) + CLI (offload, send). "
-            "Supports Fleet-of-Swarms nested /swarm, direct PeerWakeupRelay, live mid-turn "
+            "Supports nested /swarm, direct PeerWakeupRelay, live mid-turn "
             "CLI token streaming, bounded zero-post waiting auto-resume, [blocker]/[need-human] "
             "escalation, auto visible/headless split (--mode auto), shared quota gate "
             "(<20% downgrade, <5% block), and D6-sanitized [CROSSTALK-V1] batons."
@@ -154,7 +154,7 @@ CONCENTRIC_RINGS: Tuple[ConcentricRing, ...] = (
         boundary=(
             "Hard cleanroom quarantine & smuggling gate blocks tracked .dirtyroom/, "
             "data/telemetry.db, .env*, private keys, and PSL-RE-001; cloud sandboxes never "
-            "hold GPG keys or auto-merge — hardened Anchor Gate 2 harvest enforces tarball/patch "
+            "hold GPG keys or auto-merge — hardened local Gate 2 harvest enforces tarball/patch "
             "security, diff-aware AFF, anti-synthetic checks, and local GPG merge."
         ),
     ),
@@ -168,7 +168,7 @@ OPERATIONAL_RING_ROUTES: Tuple[RingRoute, ...] = (
         ring=1,
         ring_name="Inward",
         title="Ring 1 — Inward Single-Session Multi-Agent Orchestration",
-        scope="Single session / workspace (/swarm, invoke_subagent, teamwork, run_workflow)",
+        scope="Single session / workspace (/swarm, invoke_subagent, workflow, run_workflow)",
         skill_playbook="cockpit-director + subagent-router + specialist-roles",
         primary_commands=(
             "agyis cockpit route <A-L>",
@@ -216,7 +216,7 @@ OPERATIONAL_RING_ROUTES: Tuple[RingRoute, ...] = (
         ring_name="Local Fleet",
         title="Ring 3 — Local 3-Device Paired Fleet Orchestration",
         scope="3 paired physical devices over ControlMaster SSH (~/.config/agyis/fleet.json) + flagship /fleet MCP",
-        skill_playbook="fleet-ops",
+        skill_playbook="fleet + fleet-ops",
         primary_commands=(
             "agyis fleet status [--json] && agyis fleet quota [--json]",
             "agyis fleet dispatch <node> --prompt \"<task>\" [--mode auto|visible|headless]",
@@ -228,7 +228,7 @@ OPERATIONAL_RING_ROUTES: Tuple[RingRoute, ...] = (
             "MCP: fleet_init_session | fleet_add (node=\"auto\", task_type, nested_swarm, workspace=\"share\") | fleet_post | fleet_read | fleet_status | fleet_plan | fleet_land | fleet_kill",
         ),
         invariants=(
-            "Flagship /fleet MCP + CLI surface with Fleet-of-Swarms nested /swarm, direct peer "
+            "Flagship /fleet MCP + CLI surface with nested /swarm, direct peer "
             "relay (PeerWakeupRelay), live mid-turn CLI token streaming, bounded zero-post waiting "
             "auto-resume, and [blocker]/[need-human] escalation. Smart --mode auto split (visible "
             "via remote agentapi/ConversationService; headless stream-json + WAL jobs.db for fanout); "
@@ -236,7 +236,7 @@ OPERATIONAL_RING_ROUTES: Tuple[RingRoute, ...] = (
             "block unless --force); reuses D6-sanitized [CROSSTALK-V1]."
         ),
         handoff_protocol="Git sync-git/worktrees + ControlMaster SSH stdin [CROSSTALK-V1] baton + WAL jobs.db",
-        primary_deliverable="Multi-device task execution + consolidated Anchor Operator Ledger",
+        primary_deliverable="Multi-device task execution + consolidated Operator Ledger",
     ),
     RingRoute(
         alias="cloud",
@@ -245,7 +245,7 @@ OPERATIONAL_RING_ROUTES: Tuple[RingRoute, ...] = (
         ring_name="Cloud Burst",
         title="Ring 4 — Dual-Surface Cloud Remote Agents & /ultra Offload",
         scope="Surface 4A Native App/Mobile/Web + Surface 4B gemini-api agent run --body + /ultra targets",
-        skill_playbook="fleet-ops",
+        skill_playbook="fleet + fleet-ops",
         primary_commands=(
             "agyis onboard --remote-agent [--emit-4b-hooks] [--dry-run]",
             "agyis fleet dispatch --cloud --prompt \"<task>\" [--max-tokens 150000]",
@@ -258,10 +258,10 @@ OPERATIONAL_RING_ROUTES: Tuple[RingRoute, ...] = (
             ".env*, private keys, and PSL-RE-001; Surface 4B uses validated gemini-api agent run "
             "--body contract with max_total_tokens hard cost fence; headless read-only SQLite + CLI "
             "discovery via agyis fleet cloud-status (no interactive TUI); cloud never holds GPG keys "
-            "or auto-merges (hardened local Anchor Gate 2 harvest mandatory)."
+            "or auto-merges (hardened local Gate 2 harvest mandatory)."
         ),
-        handoff_protocol="Draft PR / remote branch / tarball -> agyis fleet harvest -> Anchor Gate 2 & GPG merge",
-        primary_deliverable="Local Gate 2 certified worktree + Anchor Operator Ledger + local GPG merge command",
+        handoff_protocol="Draft PR / remote branch / tarball -> agyis fleet harvest -> local Gate 2 & GPG merge",
+        primary_deliverable="Local Gate 2 certified worktree + Operator Ledger + local GPG merge command",
     ),
     RingRoute(
         alias="remote-agent",
@@ -290,8 +290,8 @@ OPERATIONAL_RING_ROUTES: Tuple[RingRoute, ...] = (
         mnemonic_aliases=("harvest", "gate2", "cloud-harvest", "gpg-merge"),
         ring=4,
         ring_name="Cloud Burst",
-        title="Ring 4 — Cloud PR / Job Harvest & Local Anchor Gate 2 Certification",
-        scope="Fetch Surface 4A/4B Draft PRs or sandbox tarballs into an isolated Anchor worktree",
+        title="Ring 4 — Cloud PR / Job Harvest & Local Gate 2 Certification",
+        scope="Fetch Surface 4A/4B Draft PRs or sandbox tarballs into an isolated local worktree",
         skill_playbook="fleet-ops + code-review",
         primary_commands=(
             "agyis fleet harvest <pr|job-id> [--json]",
@@ -301,10 +301,10 @@ OPERATIONAL_RING_ROUTES: Tuple[RingRoute, ...] = (
         invariants=(
             "Never mutates main working tree or auto-merges; enforces cleanroom smuggling gate "
             "and tarball/patch security (rejects path-traversal/symlink escapes); runs hardened "
-            "local Anchor Gate 2 certification (diff-aware AFF, anti-synthetic, audit certify) "
+            "local Gate 2 certification (diff-aware AFF, anti-synthetic, audit certify) "
             "with concise failure summaries and local GPG-signed merge (git merge --no-ff -S)."
         ),
-        handoff_protocol="Isolated Anchor git worktree + Anchor Operator Ledger for one-tap Desktop/Mobile approval",
+        handoff_protocol="Isolated local git worktree + Operator Ledger for one-tap Desktop/Mobile approval",
         primary_deliverable="Gate 2 verified worktree + Operator Ledger + signed local merge instructions",
     ),
     RingRoute(

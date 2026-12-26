@@ -12,7 +12,7 @@ Ring 3 Fleet Execution, Smart Dispatch, Fanout Barriers & Stdin Crosstalk Handof
   over SSH stdin so Mobile "All devices" + push alerts fire natively, with automatic
   fallback to `headless` `agy -p --output-format stream-json` if no LS is running).
 - `fanout_tasks`: multi-node parallel `headless` fanout with WAL `jobs.db` barrier group
-  and consolidated Anchor Operator Ledger markdown summary.
+  and consolidated Operator Ledger markdown summary.
 - `wait_for_jobs`: deterministic barrier wait over `jobs.db` for job_id or group_id.
 - `handoff_to_node`: packages D6-sanitized `[CROSSTALK-V1]` baton reusing
   `harness.crosstalk.crosstalk_baton` (read-only!), streams over SSH stdin (zero remote
@@ -417,9 +417,9 @@ def format_fanout_operator_ledger(
     results: Sequence[Dict[str, Any]],
     quota_dict: Dict[str, Any],
 ) -> str:
-    """Format a compact Anchor Operator Ledger markdown summary for Desktop/Mobile review."""
+    """Format a compact Operator Ledger markdown summary for Desktop/Mobile review."""
     lines = [
-        f"# Anchor Operator Ledger — Fleet Fanout `{group_id}`",
+        f"# Operator Ledger — Fleet Fanout `{group_id}`",
         "",
         f"- **Generated**: `{utc_now_iso(strip_microseconds=True)}`",
         f"- **Quota Verdict**: `{quota_dict.get('decision', 'unknown')}`"

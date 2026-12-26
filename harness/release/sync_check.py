@@ -6,7 +6,7 @@
 """
 Workspace SSOT Documentation, Manifest, Tool-Registry & Telemetry Sync Validator (Task 1.2D).
 
-Pure `harness.release` validator with zero coupling to `pipeline/` or `harness.commands`.
+Pure `harness.release` validator with zero coupling to `pipeline/` (lazily imports `register_code_parser` and `register_fleet_parser` from `harness.commands`).
 """
 
 from __future__ import annotations
@@ -163,6 +163,11 @@ def count_surface_inventory(workspace_root: Path) -> Dict[str, int]:
     subparsers = parser.add_subparsers(dest="command")
     register_core_parsers(subparsers)
     register_ops_parsers(subparsers)
+    from harness.commands.code import register_code_parser
+    from harness.commands.fleet import register_fleet_parser
+
+    register_code_parser(subparsers)
+    register_fleet_parser(subparsers)
     name_parser_map = getattr(subparsers, "_name_parser_map", {})
     cli_subparsers = len(name_parser_map)
     cli_logical_subcommands = len({id(p) for p in name_parser_map.values()})

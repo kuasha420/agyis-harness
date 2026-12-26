@@ -107,8 +107,8 @@ class TestWatchtowerV2QaFixes(unittest.TestCase):
 
         # P1 #3: Footer theme label hook + Light-theme WCAG AA (>=4.5:1) amber contrast
         self.assertIn('id="wt-theme-label"', shell)
-        self.assertIn("Crimson Alabaster", js)
-        self.assertIn("Crimson Regent Obsidian", js)
+        self.assertIn("Porcelain Carmine", js)
+        self.assertIn("Obsidian Crimson", js)
 
         light_wt = _extract_css_block(css, ':root[data-theme="light"]')
         m_wt_warn = re.search(r"--wt-warn:\s*(#[0-9a-fA-F]{6})", light_wt)
@@ -198,7 +198,7 @@ function runScenario(protocol, boardHttpUrl) {
   fcTab.setAttribute("data-tab", "fleet_cloud");
   const themeBtn = mkNode("button", "wt-theme-toggle");
   const themeLbl = mkNode("span", "wt-theme-label");
-  themeLbl.textContent = "Crimson Regent Obsidian";
+  themeLbl.textContent = "Obsidian Crimson";
   const headerLink = mkNode("a", "wt-fleet-board-link");
   headerLink.href = "sidecar://agyis-harness/fleet_board/";
 
@@ -270,19 +270,19 @@ function walk(n, out = []) { out.push(n); for (const c of n.children || []) walk
   await new Promise((r) => setTimeout(r, 25));
 
   if (s1.cssVars["--wt-header-h"] !== "45px") throw new Error("Expected --wt-header-h=45px, got: " + s1.cssVars["--wt-header-h"]);
-  if (s1.themeLbl.textContent !== "Crimson Regent Obsidian") throw new Error("Initial dark footer label mismatch");
+  if (s1.themeLbl.textContent !== "Obsidian Crimson") throw new Error("Initial dark footer label mismatch");
   s1.themeBtn.dispatch("click");
-  if (s1.rootEl.dataset.theme !== "light" || s1.themeLbl.textContent !== "Crimson Alabaster" || s1.themeBtn.textContent !== "Dark") {
+  if (s1.rootEl.dataset.theme !== "light" || s1.themeLbl.textContent !== "Porcelain Carmine" || s1.themeBtn.textContent !== "Dark") {
     throw new Error("Light theme toggle failed: " + JSON.stringify({ theme: s1.rootEl.dataset.theme, lbl: s1.themeLbl.textContent, btn: s1.themeBtn.textContent }));
   }
   s1.themeBtn.dispatch("click");
-  if (s1.rootEl.dataset.theme !== "dark" || s1.themeLbl.textContent !== "Crimson Regent Obsidian" || s1.themeBtn.textContent !== "Light") {
+  if (s1.rootEl.dataset.theme !== "dark" || s1.themeLbl.textContent !== "Obsidian Crimson" || s1.themeBtn.textContent !== "Light") {
     throw new Error("Dark theme restore failed");
   }
   // External attribute mutation observer also syncs footer label
   s1.rootEl.dataset.theme = "light";
   s1.getObserver().cb();
-  if (s1.themeLbl.textContent !== "Crimson Alabaster") throw new Error("MutationObserver did not sync Crimson Alabaster");
+  if (s1.themeLbl.textContent !== "Porcelain Carmine") throw new Error("MutationObserver did not sync Porcelain Carmine");
 
   // Header & Hive card links point to live loopback HTTP URL with _blank + noopener; Copy URI still copies sidecar://
   const cardLink = walk(s1.elements["panel-fleet-cloud"]).find((n) => n.id === "wt-fc-board-link");

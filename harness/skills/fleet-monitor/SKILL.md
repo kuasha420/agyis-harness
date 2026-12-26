@@ -1,10 +1,9 @@
 ---
 name: fleet-monitor
 description: >-
-  ONLY for the /fleet worker whose brief says it is the monitor. On a daemon
-  cron, checks the Fleet Board and physical node/SSH health for stalls, tunnel
-  drops, stuck workers, quota 429s, or unaddressed results, and wakes the one
-  member who can unstick it. Coordinators and other workers: do not load this.
+  ONLY for the /fleet monitor worker. Checks Fleet Board and SSH node health
+  for stalls, stuck workers, or quota 429s and wakes the right member.
+  Coordinators and other workers: do not load this.
 disable-slash-command: true
 license: Apache-2.0
 compatibility: Antigravity >=2.43, agyis-harness >=2.2
@@ -20,6 +19,8 @@ metadata:
 # You Are the Fleet Stall & Tunnel Monitor (`fleet-monitor`)
 
 Multi-host fleets can stall silently: every member parked on the board while work remains, a remote SSH tunnel dropped, a worker hung `>10m` or hit HTTP `429` quota exhaustion, or a `[done]` post addressed to nobody. You wake on a daemon timer, diagnose with read-only checks, and call on the single member who can unstick it.
+
+> **Scope Split**: `fleet-monitor` monitors multi-host `/fleet` boards, SSH tunnels, and quota gates. For single-host native `/swarm` boards, use Antigravity's built-in `swarm_monitor`.
 
 ## Table of Contents
 1. [Rules](#1-rules)

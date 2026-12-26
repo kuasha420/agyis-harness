@@ -38,12 +38,12 @@ Invoke Watchtower on demand for fleet triage, failed `systemd --user` checks, `t
 ## 2. Holistic Watchtower Refresh & Live Rollups
 
 - **Separated Observatory Tabs (`Alt+1–6` on `:40624` / `Alt+1–7` in Regent Cockpit)**:
-  - **`Pulse & DAG`** (`data-tab="fleet"`): Zero-token live triage feed (`P0`/`P1`/`P2`/`Retired`), Teamwork Barrier DAG, and Local Subagents & Sessions (`/api/watchtower/fleet`).
-  - **`Fleet & Cloud`** (`data-tab="fleet_cloud"`): Unified Fleet-of-Swarms Hive Summary, Shared Quota & 3P `300s`-TTL / `fork` cold-prefill governance, Ring 3 physical nodes (`fleet_nodes.json` with CPU/RAM/DSK micro-bars), and Ring 4A/4B jobs + Gate 2 Anchor ledger (`/api/v2/watchtower/state`).
+  - **`Pulse & DAG`** (`data-tab="fleet"`): Zero-token live triage feed (`P0`/`P1`/`P2`/`Retired`), Workflow Barrier DAG, and Local Subagents & Sessions (`/api/watchtower/fleet`).
+  - **`Fleet & Cloud`** (`data-tab="fleet_cloud"`): Unified Fleet & Swarm Summary, Shared Quota & 3P `300s`-TTL / `fork` cold-prefill governance, Ring 3 physical nodes (`fleet_nodes.json` with CPU/RAM/DSK micro-bars), and Ring 4A/4B jobs + local Gate 2 ledger (`/api/v2/watchtower/state`).
 - **KPI #6 (`Active Sessions`)**: Top summary bar (`Conversations`, `RE Named`, `Open Unknowns`, `MCP Saved`, `Obligations`, **`Active Sessions`**) surfaces `fleet_active_count` (conversations/subagents active within `900s`).
 - **Read-Only `board_summary` + `sub_swarms` Rollup**: Strictly read-only, fail-open ingestion of persistent WAL `board.db` (`active_fleets`, `working_members`, `latest_fleet_title`) and local Desktop/CLI `.system_generated/swarm/` rollups (`active_subswarms`, `active_subworkers`, per-swarm chips) — zero synthetic devices or jobs.
 - **Persistent `Open Fleet Board` Header Pill**: Pinned in both `:40624/watchtower` and Regent Cockpit headers with a live status dot and `<F>F · <S>S` (plus `<online>/<total>` nodes) badge linking to `sidecar://agyis-harness/fleet_board/`.
-- **Crimson Alabaster Light Theme, Motion & Regent Spirit**: Header toggle switches between default **Crimson Regent Obsidian** (dark) and **Crimson Alabaster Light** (`data-theme="light"`), honoring `prefers-reduced-motion: reduce`, zero-`innerHTML` DOM rendering, and keeping the playful **Vibe** & **AI Psychosis** (`calm`/`elevated`/`singularity` pinnable card) Regent identity intact.
+- **Porcelain Carmine Light Theme, Motion & Regent Spirit**: Header toggle switches between default **Obsidian Crimson** (`#0B0709`, dark) and **Porcelain Carmine** (`#FAF5F6`, `data-theme="light"`), honoring `prefers-reduced-motion: reduce`, zero-`innerHTML` DOM rendering, and keeping the playful **Vibe** & **AI Psychosis** (`calm`/`elevated`/`singularity` pinnable card) Regent identity intact.
 
 ## 3. Reliable Lazy-MCP Invocation Protocol
 

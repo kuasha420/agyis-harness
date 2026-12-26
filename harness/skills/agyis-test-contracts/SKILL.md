@@ -1,6 +1,6 @@
 ---
 name: agyis-test-contracts
-description: Opt-in language test runner contracts pack covering Cargo/Rust, Go, Node.js/TypeScript (Vitest/Jest), and Python (unittest/pytest) hermetic benchmarks.
+description: Opt-in language test runner contracts for Rust/Cargo, Go, Node/TS (Vitest/Jest), and Python (unittest/pytest) hermetic benchmarks.
 license: Apache-2.0
 compatibility: Antigravity >=2.34, agyis-harness >=2.2
 metadata:

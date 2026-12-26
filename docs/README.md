@@ -5,7 +5,9 @@
 
 # Agyis Harness Documentation Hub
 
-Welcome to the **Agyis Harness** documentation for **Google Antigravity™** (`v2.1`, targeting Antigravity Desktop `v2.43.1` / `v2.34+` compat, `agy v1.6.4`, `IDE v2.10.0`, `REA v6.9.0`, Gemini 4 & Helium `512k`/`1M`).
+### **Build at the speed of thought. Stay in the pilot's seat.**
+
+Welcome to the **Agyis Harness** documentation for **Google Antigravity™** (`v2.1`, targeting Antigravity Desktop `v2.43.1` / `v2.34+` compat, `agy v1.6.4`, `IDE v2.10.0`, `REA v6.9.0`, Gemini 4 & Helium `512k`/`1M`). **Agyis Harness** is the flagship deterministic runtime in the broader **Agyis** ecosystem.
 
 Choose your starting point by role or task:
 
@@ -49,8 +51,8 @@ Step-by-step operational procedures for running agent fleets, onboarding codebas
 
 Authoritative machine and runtime contracts enforced by the CLI, hooks, and CI gates:
 
-- **[Consolidated 30-Command CLI Palette](official-specs/cli-palette.md)** — Exact syntax, subcommands, flags, and exit codes across all `30` logical `agyis` commands.
-- **[Lifecycle Hooks Contract (`hooks.json`)](official-specs/lifecycle-hooks.md)** — Strict camelCase protojson I/O, `7` hook blocks (`8` runner checks), `overwriteResult` compaction, anti-clobber, completion fences, and `.wakeup_<cid>.json`.
+- **[Consolidated 34-Command CLI Palette](official-specs/cli-palette.md)** — Exact syntax, subcommands, flags, and exit codes across all `34` logical `agyis` commands.
+- **[Lifecycle Hooks Contract (`hooks.json`)](official-specs/lifecycle-hooks.md)** — Strict camelCase protojson I/O, `5` hook blocks (`9` member checks), `overwriteResult` compaction, anti-clobber, completion fences, and `.wakeup_<cid>.json`.
 - **[Cockpit Flight Director & Routing Spec](official-specs/cockpit-director.md)** — Track C operational contract, `12` workflow routes, Dual-Plane communication, and compaction succession.
 - **[Built-In Role-Pinned Playbooks & Legacy Validator](official-specs/custom-agents.md)** — Zero shipped custom `.md` agents, `9` progressive-disclosure `specialist-roles` playbooks, and legacy frontmatter auditing.
 - **[Antigravity Platform Surface Mapping](official-specs/platform-surface-mapping.md)** — CLI (`agy v1.6.4`), Desktop (`v2.43.1`), Python SDK, stdio MCP App (`ui://agyis/hud.html`), hooks, and empirical gap analysis.
@@ -75,3 +77,7 @@ Declarative, zero-code specifications under `docs/specs/`:
 - **[Empirical Telemetry Baselines](taxonomy/empirical-baselines.md)** — Reconciled metrics across `4,815` sessions (`15 eras`, `865,799` steps, `92.11%` cache hit across `11.89B` tokens).
 - **[Active Project Ledger](taxonomy/project-ledger.md)** — Compacted `<50`-line release baseline and milestone chronology.
 - **[Frozen Historical Archive Index (`0069329`)](archive/README.md)** — Historical RC10 ledger, early taxonomy drafts, and frozen standalone ADRs.
+
+---
+
+*Google Antigravity™ is a trademark of Google LLC. Agyis Harness is an independent open-source project and is not affiliated with, endorsed by, or sponsored by Google LLC.*

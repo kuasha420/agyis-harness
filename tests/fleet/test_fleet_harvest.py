@@ -686,7 +686,7 @@ class TestHarvestCleanroomPatchAndJobsPersistence(unittest.TestCase):
             "gates": [{"gate": "audit_aff", "passed": True, "returncode": 0, "summary": {"status": "PASS", "score": 100.0}}],
             "gpg_merge_instructions": ["git merge --no-ff -S refs/remotes/fleet/f1/w1"],
         })
-        self.assertTrue(lan_md.startswith("# Anchor Operator Ledger — LAN Fleet Harvest "))
+        self.assertTrue(lan_md.startswith("# Operator Ledger — LAN Fleet Harvest "))
         self.assertIn("status=PASS score=100.0", lan_md)
         self.assertNotIn("**HOLD**", lan_md)
 
@@ -700,7 +700,7 @@ class TestHarvestCleanroomPatchAndJobsPersistence(unittest.TestCase):
             "gates": [{"gate": "audit_aff", "passed": False, "returncode": 1, "stderr": ""}],
             "gpg_merge_instructions": ["git merge --no-ff -S refs/heads/harvest/pr-55"],
         })
-        self.assertTrue(cloud_fail_md.startswith("# Anchor Operator Ledger — Cloud Harvest `#55`"))
+        self.assertTrue(cloud_fail_md.startswith("# Operator Ledger — Cloud Harvest `#55`"))
         self.assertIn("| `audit_aff` | `FAIL` | `1` | failed |", cloud_fail_md)
         self.assertIn("**HOLD**", cloud_fail_md)
 

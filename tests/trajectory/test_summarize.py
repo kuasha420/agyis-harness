@@ -524,7 +524,7 @@ class TestSummarize(unittest.TestCase):
             self.assertTrue(html_files)
             html_text = html_files[0].read_text(encoding="utf-8")
             self.assertIn("fleet_tokens", html_text)
-            self.assertIn("Fleet Token-ROI", html_text)
+            self.assertIn("Thread Token-ROI", html_text)
 
 
 if __name__ == "__main__":

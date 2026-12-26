@@ -5,7 +5,10 @@
 
 # Agyis Harness — Canonical User & Operator Guide
 
+### **Build at the speed of thought. Stay in the pilot's seat.**
+
 **Target Audience**: Programmers, Vibecoders, Operators, and Teams Running Google Antigravity™  
+**Ecosystem**: **Agyis Harness** is the flagship deterministic runtime in the broader **Agyis** ecosystem.  
 **Version**: `2.1.6` (`2026-12-25`)  
 **Supported Stack**: Antigravity Desktop `v2.43.1` (`v2.34+` compat; Workspace Trust, Custom Themes `/theme`, Read-Only MCP Auto-Approval & `antigravity-file://` file entrypoints) · `agy v1.6.4` · `IDE v2.10.0` · `REA v6.9.0` · CPython `>=3.12` (`3.14` via `uv`) · Gemini 4 & Helium (`512k`/`1M`)  
 **Empirical Model Routing (`cc5e97c2`)**: **`Gemini Helium Medium`** is the top quota-efficiency workhorse; skip **`Gemini 4 Carbon`** (undisclosed `3x` Antigravity surcharge — `4x` Neon / `8x` Helium) and rely on **`Gemini 4 Neon (High / XHigh)`** for hard problems; Paid Pro **`3P`** shares a `$2.50/$5.00` pool.  
@@ -36,7 +39,7 @@ agyis status --widget        # Live readiness, runway gauge, skills & active del
 ### How Agyis Layers Stay Clean (3-Tier Precedence)
 1. **Workspace Local (`.agents/`)** — Highest precedence: project-specific stack rules (`AGENTS.md`), project-only skills, and local workspace CLI extensions (`agyis ext`).
 2. **Workstation User (`~/.gemini/config/`, `~/.gemini/antigravity/`)** — Personal preferences, credentials, and standalone user skills.
-3. **Global Agyis Plugin (`~/.gemini/config/plugins/agyis-harness/`)** — Ships **5** `hooks.json` blocks (**8** Python modules / **9** member checks), **Agyis Codex v2** (`PSL-INV-001`–`008` + on-demand `PSL-RE-001`), **34** modular skills (`12` `agyis-*` core/stack/test + `22` operational, all `<=130` lines), **0** custom `.md` agents, **9** built-in role-pinned playbooks, and **2** opt-in Desktop themes, backed by **32** logical CLI commands (**32** CLI subparsers).
+3. **Global Agyis Plugin (`~/.gemini/config/plugins/agyis-harness/`)** — Ships **5** `hooks.json` blocks (**8** Python modules / **9** member checks), **Agyis Codex v2** (`PSL-INV-001`–`008` + on-demand `PSL-RE-001`), **31** modular skills (`5` `agyis-*` core/stack/test + `26` operational, all `<=130` lines), **1** sidecar (`fleet_board`), **0** custom `.md` agents, **9** built-in role-pinned playbooks, and **2** opt-in Desktop themes, backed by **34** logical CLI commands (**34** CLI subparsers).
 
 ---
 
@@ -84,7 +87,7 @@ agyis subagents --liveness        # Confirm real delegate heartbeats & context z
 
 - **12 Canonical Workflow Routes (`A–L`)**: Route bug investigations (`rca`), new features (`feature`), single-phase builds (`builder`), multi-module overhauls (`overhaul`), golden merges, fuzzing, and dual-auditor victory sign-off (`victory`).
 - **6-Stage Verification Ladder (`Author != Verifier`)**: `Planner -> Builder -> Reviewer -> Custodian -> Auditor -> Archival`. Builders never certify their own diffs; read-only reviewers and victory auditors verify independently before work promotes.
-- **9 Built-In Role-Pinned Playbooks (`0` Custom `.md` Agents)**: Roles (`architect`, `auditor`, `builder`, `coordinator`, `custodian`, `investigator`, `planner`, `reviewer`, `swarm_orchestrator`) load progressively from `specialist-roles` on built-in `self` / `research` subagents — zero `.agents/agents/*.md` sync drift across `v2.34+`–`v2.41+`.
+- **9 Built-In Role-Pinned Playbooks (`0` Custom `.md` Agents)**: Roles (`architect`, `auditor`, `builder`, `coordinator`, `custodian`, `investigator`, `planner`, `reviewer`, `swarm_orchestrator`) load progressively from `specialist-roles` on built-in `self` / `research` subagents — zero `.agents/agents/*.md` sync drift across `v2.34+`–`v2.43+`.
 
 > Full operational contract: **[Cockpit Flight Director Living Contract](official-specs/cockpit-director.md)** · **[Built-In Role Playbooks](official-specs/custom-agents.md)**
 
@@ -120,34 +123,34 @@ agyis gui --mcp                   # Optional: --brain-dir <path>, --mcp-dev-html
 ```
 
 ### Holistic Watchtower Refresh (`/watchtower` & Regent Cockpit)
-Both the read-only `:40624/watchtower` web observatory (`Alt+1–6`) and the Regent Cockpit MCP App sidebar (`ui://agyis/hud.html`, `Alt+1–7`) share the refreshed layout, live Hive rollups, and Regent design tokens:
-- **`Pulse & DAG` (`data-tab="fleet"`) vs `Fleet & Cloud` (`data-tab="fleet_cloud"`)**: `Pulse & DAG` focuses on `$0`-token live triage (`P0`/`P1`/`P2`/`Retired`), Teamwork Barrier DAG, and Local Subagents & Sessions; `Fleet & Cloud` surfaces the unified Fleet-of-Swarms Hive Summary, Shared Quota & 3P `300s`-TTL / `fork` cold-prefill governance, Ring 3 physical nodes (`fleet_nodes.json` with `scaleX()` CPU/RAM/DSK micro-bars), and Ring 4A/4B Cloud Jobs + Anchor Operator Ledger Gate 2 outcomes (`jobs.db`).
+Both the read-only `:40624/watchtower` web observatory (`Alt+1–6`) and the Regent Cockpit MCP App sidebar (`ui://agyis/hud.html`, `Alt+1–7`) share the refreshed layout, live Topology rollups, and Regent design tokens:
+- **`Pulse & DAG` (`data-tab="fleet"`) vs `Fleet & Cloud` (`data-tab="fleet_cloud"`)**: In the wire DOM attributes, `data-tab="fleet"` maps to **`Pulse & DAG`** (focused on `$0`-token live triage `P0`/`P1`/`P2`/`Retired`, Barrier DAG, and Local Subagents & Sessions), while `data-tab="fleet_cloud"` maps to **`Fleet & Cloud`** (surfacing the unified Fleet-of-Swarms Topology / Live Map Summary, Shared Quota & 3P `300s`-TTL / `fork` cold-prefill governance, Ring 3 physical nodes in `fleet_nodes.json` with `scaleX()` CPU/RAM/DSK micro-bars, and Ring 4A/4B Cloud Jobs + Operator Ledger Gate 2 outcomes in `jobs.db`).
 - **6 Top KPI Tiles (KPI #6 `Active Sessions`)**: `Conversations`, `RE Named`, `Open Unknowns`, `MCP Saved`, `Obligations`, and **`Active Sessions`** (`fleet_active_count` — conversations/subagents active within `900s`).
 - **Live Read-Only `board_summary` + `sub_swarms` Rollup**: Strictly read-only, fail-open rollups of persistent WAL `board.db` (`active_fleets`, `working_members`, `latest_fleet_title`) and local Desktop/CLI `.system_generated/swarm/` state (`active_subswarms`, `active_subworkers`, per-swarm chips) — zero synthetic devices or jobs.
 - **Persistent `Open Fleet Board` Header Pill**: Pinned in both `:40624/watchtower` and Regent Cockpit headers with a live status dot and `<F>F · <S>S` (plus `<online>/<total>` nodes) badge linking directly to `sidecar://agyis-harness/fleet_board/`.
-- **Crimson Alabaster Light Theme, Motion & Regent Spirit**: Switch between default **Crimson Regent Obsidian** (dark) and **Crimson Alabaster Light** (`data-theme="light"`) via the header toggle, with full `prefers-reduced-motion: reduce` support, zero-`innerHTML` DOM construction, and the playful **Vibe** & **AI Psychosis** (`calm`/`elevated`/`singularity` pinnable tooltip card) Regent spirit intact.
+- **Porcelain Carmine Light Theme, Motion & Regent Spirit**: Switch between default **Obsidian Crimson** (dark) and **Porcelain Carmine** (`data-theme="light"`) via the header toggle, with full `prefers-reduced-motion: reduce` support, zero-`innerHTML` DOM construction, and the playful **Vibe / Focus Load** gauge (`calm`/`elevated`/`singularity` pinnable tooltip card) Regent spirit intact.
 
-> **Feature-Flag Boundary**: Localhost **Trajectory Debug View** (`agyis gui`) is **always ON** across every channel. The `v2.40.0+` sidebar MCP App (`agyis gui --mcp`) is governed by the `interactive_cockpit_mcp` feature flag — **ON** by default on `rc`/`dev` channels and **OFF** by default on `stable` GA (`agyis flags enable interactive_cockpit_mcp` to opt in on `stable`).
+> **Feature-Flag Boundary**: Both localhost **Trajectory Debug View** (`agyis gui`) and the `v2.40.0+` sidebar MCP App (`agyis gui --mcp`) are **GA default-ON** across channels (`interactive_cockpit_mcp` and `watchtower_v2`, overridable via `agyis flags disable <flag>`).
 
 ---
 
 ## 6. Fleet-of-Swarms & Cross-Host Steering (`/fleet`)
 
-Orchestrate multi-device Ring 3 SSH nodes and Ring 4 cloud agents from a shared Anchor-hosted Fleet Board (`board.db`), delegate nested `/swarm` leads on remote hosts, and steer live conversations across hosts with D6-sanitized batons:
+Orchestrate multi-device Ring 3 SSH nodes and Ring 4 cloud agents from a shared coordinator-hosted Fleet Board (`board.db`), delegate nested `/swarm` leads on remote hosts, and steer live conversations across hosts with D6-sanitized batons:
 
 ```bash
 # 1. Start a Fleet Board session (emits the persistent Open Fleet Board UI pill)
 agyis fleet start --title "Wave 10 Multi-Host Sprint" --repo /path/to/repo
 
-# 2. Spawn a remote nested /swarm lead (role="lead" implies nested_swarm; pushes sub-swarm rollups over -R tunnel)
+# 2. Spawn a remote nested /swarm lead (role="lead" implies nested_swarm; pushes local swarm rollups over -R tunnel)
 agyis fleet add backend-lead --node node-a --role lead --nested-swarm --workspace share \
   --brief "Coordinate parser and test slices on node-a and report @coordinator [done]."
 
-# 3. Discover live native sub-swarms & Desktop/CLI conversation threads on any node ($0 tokens)
+# 3. Discover live native local swarms & Desktop/CLI conversation threads on any node ($0 tokens)
 agyis fleet swarms node-a --active-only --json
 agyis fleet threads node-a --surface all --limit 25 --json
 
-# 4. Steer an existing remote lead or sub-worker via D6-sanitized [CROSSTALK-V1] sidecar baton
+# 4. Steer an existing remote lead or swarm worker via D6-sanitized [CROSSTALK-V1] sidecar baton
 agyis fleet send node-a <cid> "Focus on the failing parser fixture first." --dry-run
 agyis fleet send node-a <cid> "Focus on the failing parser fixture first." --include-checkpoint
 
@@ -156,7 +159,7 @@ agyis fleet handoff node-a --brief "Resume cleanroom verification on <host>." --
 agyis fleet handoff node-a --to-cid <cid> --brief "Attach updated spec artifact and re-run Gate 2."
 ```
 
-- **Nested Leads (`role="lead"` / `nested_swarm`)**: Assigning `role="lead"` (or `--nested-swarm`) auto-prefixes Turn 1 with `/swarm ` while keeping the public board brief clean, and starts the zero-token `subswarm_watcher` so remote `.system_generated/swarm/` rollups stream straight into the Hive UI and Watchtower `Fleet & Cloud` tab.
+- **Nested Leads (`role="lead"` / `nested_swarm`)**: Assigning `role="lead"` (or `--nested-swarm`) auto-prefixes Turn 1 with `/swarm ` while keeping the public board brief clean, and starts the zero-token `subswarm_watcher` so remote `.system_generated/swarm/` rollups stream straight into the Fleet & Swarm Summary UI and Watchtower `Fleet & Cloud` tab.
 - **Persistent `Open Fleet Board` Workflow**: Launch or inspect the native Fleet Board Aux Pane (`sidecar://agyis-harness/fleet_board/`) at any time from the persistent `Open Fleet Board` header pill in Watchtower v2 (`:40624`) or Regent Cockpit, or from the `Open the Fleet UI` pill printed by `agyis fleet start` and `agyis fleet board-status`.
 
 ---
@@ -239,4 +242,8 @@ Local transcript extraction (`agyis audit extract`) and fleet token-ROI audits (
 | **Stale worktrees or checkpoints** | Run `agyis clean --checkpoints --worktrees` ([git hygiene runbook](runbooks/git-and-worktree-hygiene.md)). |
 | **MCP sidebar HUD says disabled** | Use always-on `agyis gui` for localhost Trajectory Debug View, or run `agyis flags enable interactive_cockpit_mcp`. |
 
-**Explore More**: **[Documentation Hub](README.md)** · **[Consolidated 32-Command CLI Palette](official-specs/cli-palette.md)** · **[Developer Guide](developer_guide.md)** · **[Lifecycle Hooks](official-specs/lifecycle-hooks.md)** · **[Platform Surfaces](official-specs/platform-surface-mapping.md)** · **[Testing Contracts](official-specs/testing-contracts.md)** · **[Empirical Baselines](taxonomy/empirical-baselines.md)** · **[ADR Registry](adr/README.md)**
+**Explore More**: **[Documentation Hub](README.md)** · **[Consolidated 34-Command CLI Palette](official-specs/cli-palette.md)** · **[Developer Guide](developer_guide.md)** · **[Lifecycle Hooks](official-specs/lifecycle-hooks.md)** · **[Platform Surfaces](official-specs/platform-surface-mapping.md)** · **[Testing Contracts](official-specs/testing-contracts.md)** · **[Empirical Baselines](taxonomy/empirical-baselines.md)** · **[ADR Registry](adr/README.md)**
+
+---
+
+*Google Antigravity™ is a trademark of Google LLC. Agyis Harness is an independent open-source project and is not affiliated with, endorsed by, or sponsored by Google LLC.*

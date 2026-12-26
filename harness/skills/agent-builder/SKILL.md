@@ -62,7 +62,7 @@ When auditing **existing or third-party** legacy `.agents/agents/*.md` definitio
 | `read_only` | `read_file`, `search_web`, `send_message` | Code review, security inspection |
 | `verifier` | `read_only` + `run_command`, `manage_task` | QA verifier, benchmark auditor, linter |
 | `adversarial_verifier` | `verifier` + `write_file`, `edit_file` | Test generator, fuzzer, `/boost` stress oracle |
-| `builder` | `verifier` + `write_file`, `edit_file` | Executioner, implementer, refactorer |
+| `builder` | `verifier` + `write_file`, `edit_file` | Implementation Builder, refactorer |
 | `investigator` | `verifier` + `write_file`, `edit_file` | RCA & `scratch/` reproduction author |
 | `orchestrator` | `read_only` + `run_command`, `invoke_subagent`, `define_subagent`, `manage_task`, `ask_question`, `run_workflow`, `schedule` | Coordinator, milestone lead |
 | `full` | Core canonical `v2.34+` platform tools (`<=20` tools) | Lead architect (`main` archetype) |

@@ -6,6 +6,7 @@
 # Agyis Harness — Developer & Architecture Guide
 
 **Target Audience**: Harness Contributors, Maintainers, and Autonomous Agent Architects  
+**Ecosystem**: **Agyis Harness** is the flagship deterministic runtime in the broader **Agyis** ecosystem.  
 **Version**: `2.1.6` (`2026-12-25`)  
 **Repository**: `agyis-harness` (Package module: `harness`)  
 
@@ -23,13 +24,13 @@ agyis-harness/
 ├── hooks.json                # Declarative lifecycle hook registrations (5 blocks -> 8 Python modules / 9 member checks)
 │
 ├── harness/                  # [THE PRODUCT] Distributable core package
-│   ├── cli.py                # Unified 32-command `agyis` CLI dispatcher (`32` CLI subparsers incl. `automation`, `workflow`, `flags`, `upgrade`, `summarize`, `crosstalk`, and unified `release`)
+│   ├── cli.py                # Unified 34-command `agyis` CLI dispatcher (`34` CLI subparsers incl. `automation`, `workflow`, `code`, `fleet`, `flags`, `upgrade`, `summarize`, `crosstalk`, and unified `release`)
 │   ├── discovery.py          # Global/workspace resource discovery, `.agyis/test_manifest.json` (`discovery_manifest.py`) & root path resolution
 │   ├── cleanroom/            # Specification, obligation ledger (rea@6.9.0), and reconstruction verifiers
-│   ├── commands/             # Handler/helper modules + __init__.py backing 32 logical top-level subcommands
+│   ├── commands/             # Handler/helper modules + __init__.py backing 34 logical top-level subcommands
 │   ├── delivery/             # Installer, harmonizer, `rules_inject.py`, `projects.py`, onboarder, release bumper, git topology, checkpoints
 │   ├── doctor/               # Modular diagnostics & health check runners (incl. `SM002` comment/string masking & Qt/PySide6 exclusions)
-│   ├── gui/                  # Electron CDP Trajectory Debug View & v2.40.0+ stdio MCP App HUD (`mcp_app.py`, `assets/` via importlib.resources)
+│   ├── gui/                  # Watchtower :40624 Trajectory Playback server & v2.40.0+ stdio MCP App HUD (`mcp_app.py`, `assets/` via importlib.resources)
 │   ├── harmonize/            # Legacy `.agent/` -> `.agents/` harmonization & `.agyis/test_manifest.json` probes (`test_runner.py`, `test_probes.py`)
 │   ├── hooks/                # 5 hooks.json blocks (9 member hook modules; in-process composite PreToolUse/PostToolUse, PostInvocation, fail-safe runner, `#101` `inline_script_guard.py`, `#93` anti-clobber & `#67` semaphore)
 │   ├── mutation/             # Atomic file mutation & backup/patch helpers
@@ -46,7 +47,7 @@ agyis-harness/
 ├── pipeline/                 # [THE PROJECT] Telemetry extraction & empirical classification lab
 ├── data/                     # [THE PROJECT] Local empirical SQLite telemetry store (`telemetry.db`)
 ├── docs/                     # [THE PROJECT] ADRs (`001–035`), 7 Official Specs, 4 RE Specs, 4 Runbooks, 2 Taxonomy, Archive Index (`0069329`)
-└── tests/                    # [THE PROJECT] 239 <domain>/test_*.py + 9 e2e/test_*.py hermetic suites (248 total)
+└── tests/                    # [THE PROJECT] 259 <domain>/test_*.py + 9 e2e/test_*.py hermetic suites (268 total)
 ```
 
 ### Key Non-Negotiable Architecture Rules
@@ -57,11 +58,11 @@ agyis-harness/
 
 ---
 
-## 2. Unified 32-Command CLI Architecture (`harness/cli.py`)
+## 2. Unified 34-Command CLI Architecture (`harness/cli.py`)
 
-`harness/cli.py` registers **32** logical top-level subcommands (`32` CLI subparsers incl. `automation`, `workflow`, `flags`, `upgrade`, `summarize`, `crosstalk`, and unified `release`) backed by handler/helper modules in `harness/commands/`:
+`harness/cli.py` registers **34** logical top-level subcommands (`34` CLI subparsers incl. `automation`, `workflow`, `code`, `fleet`, `flags`, `upgrade`, `summarize`, `crosstalk`, and unified `release`) backed by handler/helper modules in `harness/commands/`:
 
-| Domain | Top-Level Subcommands (`30`) | Primary Backing Modules |
+| Domain | Top-Level Subcommands (`34`) | Primary Backing Modules |
 | :--- | :--- | :--- |
 | **Diagnostics, Flags & Testing** | `doctor`, `test`, `status`, `flags` | `harness/commands/{doctor,test,status,flags}.py`, `harness/runtime/` |
 | **Lifecycle Hooks** | `hook` | `harness/commands/hook.py`, `harness/hooks/runner.py` |
@@ -70,25 +71,23 @@ agyis-harness/
 | **Governance & Discovery** | `rules`, `skills`, `agents` | `harness/commands/{rules,skills,agents}.py`, `harness/subagents/` |
 | **Telemetry & AFF Audits** | `audit`, `sync`, `auth` | `harness/commands/{audit,sync,auth}.py`, `harness/telemetry/` |
 | **Cleanroom & Reverse Eng.** | `verify`, `re` | `harness/commands/{verify,re}.py`, `harness/cleanroom/`, `harness/re/` |
-| **Delivery, GUI & Releases** | `install`, `uninstall`, `upgrade`, `gui`, `remote`, `release` | `harness/commands/{install,upgrade,gui,remote,release,release_notes,changelog}.py`, `harness/gui/` |
+| **Delivery, GUI & Releases** | `install`, `uninstall`, `upgrade`, `gui`, `remote`, `release`, `automation`, `workflow`, `code`, `fleet` | `harness/commands/{install,upgrade,gui,remote,release,release_notes,changelog,automation,workflow,code,fleet}.py`, `harness/gui/` |
 
 Authoritative flags, sub-actions, and platform boundaries live in [`cli-palette.md`](official-specs/cli-palette.md) and [`platform-surface-mapping.md`](official-specs/platform-surface-mapping.md).
 
 ---
 
-## 3. Lifecycle Hooks Architecture (`harness/hooks/`)
+## 3. Lifecycle Hooks Architecture (`hooks.json` & `harness/hooks/`)
 
-[`harness/hooks/hooks.json`](../harness/hooks/hooks.json) declares **7** registration blocks executed via `python3 -m harness.hooks.runner <name>` or `agyis hook <name>`, yielding **8** distinct runner checks verified by `agyis doctor` (`check_hooks_health`):
+Root [`hooks.json`](../hooks.json) declares **5** composite/lifecycle registration blocks executed via `python3 -m harness.hooks.runner <name>` or `agyis hook <name>`, dispatching **8** Python hook modules (**9** member checks) verified by `agyis doctor` (`check_hooks_health`):
 
-| Registration ID | Event(s) | Module | Runner Target(s) |
+| Registration ID | Event(s) | Dispatcher / Modules | Runner Target(s) |
 | :--- | :--- | :--- | :--- |
-| `agyis-anti-drift-guard` | `PreToolUse` | [`anti_drift_hook.py`](../harness/hooks/anti_drift_hook.py) | `anti-drift` |
-| `agyis-anti-loop-guard` | `PreToolUse` | [`anti_loop_hook.py`](../harness/hooks/anti_loop_hook.py) | `anti-loop` |
-| `agyis-command-safety-guard` | `PreToolUse` | [`command_safety_hook.py`](../harness/hooks/command_safety_hook.py) | `command-safety` |
-| `agyis-output-compactor` | `PostToolUse` | [`output_compactor_hook.py`](../harness/hooks/output_compactor_hook.py) | `compactor` |
-| `agyis-stop-verification-fence` | `PreToolUse`, `PostToolUse`, `Stop` | [`completion_fence_hook.py`](../harness/hooks/completion_fence_hook.py) | `verification-fence`, `post-verification-fence` |
-| `agyis-token-proximity-guard` | `PreToolUse` | [`token_proximity_guard.py`](../harness/hooks/token_proximity_guard.py) | `token-proximity` |
+| `agyis-pre-tool-use` | `PreToolUse` | `composite_dispatch.py` (`anti_drift`, `anti_loop`, `command_safety`, `completion_fence`, `token_proximity`) | `pre-tool-use` (in-process) |
+| `agyis-post-tool-use` | `PostToolUse` | `composite_dispatch.py` (`output_compactor`, `completion_fence`) | `post-tool-use` (in-process) |
+| `agyis-stop-verification-fence` | `Stop` | [`completion_fence_hook.py`](../harness/hooks/completion_fence_hook.py) | `verification-fence` |
 | `agyis-compaction-advisory` | `PreInvocation`, `SessionStart` | [`pre_invocation_hook.py`](../harness/hooks/pre_invocation_hook.py) | `pre-invocation` |
+| `agyis-post-invocation` | `PostInvocation` | [`post_invocation_hook.py`](../harness/hooks/post_invocation_hook.py) | `post-invocation` |
 
 All hooks fail open on malformed stdin. Full protojson payload contracts, scaled thresholds (`256k` / **Gemini 4 (`gemini-4-neon`, `gemini-4-hydrogen`) `512k`** / `1M` windows at `70%` amber / `90%` red, window-scaled `80`/`160`/`320` soft checkpoint step horizon, nested `systemMessage` payloads, and `PostToolUse` `overwriteResult`), and state machine rules live in [`lifecycle-hooks.md`](official-specs/lifecycle-hooks.md) and [`platform-surface-mapping.md`](official-specs/platform-surface-mapping.md).
 
@@ -96,7 +95,7 @@ All hooks fail open on malformed stdin. Full protojson payload contracts, scaled
 
 ## 4. Built-In Role-Pinned Playbooks, Cockpit Director & Subagent Router
 
-- **0 Custom `.md` Agents / 9 Role Playbooks (Built-In Dispatch)**: To eliminate `.agents/agents/*.md` sync drift, preserve `v2.34+`–`v2.41+` tool compatibility, and enable progressive-disclosure skill loading, Agyis ships `0` custom `.md` personas (role normalization lives in [`harness/subagents/roles.py`](../harness/subagents/roles.py)). All `9` roles (`architect`, `auditor`, `builder`, `coordinator`, `custodian`, `investigator`, `planner`, `reviewer`, `swarm_orchestrator`) live in [`harness/skills/specialist-roles/`](../harness/skills/specialist-roles/SKILL.md), rendered via `agyis agents prompt <role>` and pinned onto built-in `self` / `research` by `role_pinning.py` + `drift_guards.py`.
+- **0 Custom `.md` Agents / 9 Role Playbooks (Built-In Dispatch)**: To eliminate `.agents/agents/*.md` sync drift, preserve `v2.34+`–`v2.43+` tool compatibility, and enable progressive-disclosure skill loading, Agyis ships `0` custom `.md` personas (role normalization lives in [`harness/subagents/roles.py`](../harness/subagents/roles.py)). All `9` roles (`architect`, `auditor`, `builder`, `coordinator`, `custodian`, `investigator`, `planner`, `reviewer`, `swarm_orchestrator`) live in [`harness/skills/specialist-roles/`](../harness/skills/specialist-roles/SKILL.md), rendered via `agyis agents prompt <role>` and pinned onto built-in `self` / `research` by `role_pinning.py` + `drift_guards.py`.
 - **Cockpit & Routing**: Root sessions follow [`cockpit-director.md`](official-specs/cockpit-director.md) via `agyis cockpit` (including `agyis cockpit route`), with checkpoints serialized via `agyis checkpoint`.
 - **Legacy Validator & Boundary Enforcement**: Frontmatter tool allowlists (`CANONICAL_PLATFORM_TOOLS` / `ANTIGRAVITY_PLATFORM_TOOLS`) for legacy workspace custom `.md` auditing and deprecation notices are governed by [`custom-agents.md`](official-specs/custom-agents.md) and [`repo-onboarding.md`](runbooks/repo-onboarding.md).
 
@@ -131,4 +130,8 @@ agyis audit certify                  # Out-of-band Gate 2 certification (audit_v
 1. **Surgical Contiguous Edits (`PSL-INV-003`)**: Prefer `edit_file` over whole-file rewrites on source files.
 2. **Product vs. Project Separation (`ADR-014`)**: Keep empirical data in `data/`, the frozen archive index in [`docs/archive/README.md`](archive/README.md), and scratch artifacts outside `harness/`.
 3. **Hermetic Verification (`PSL-INV-001`)**: Add or update hermetic tests under `tests/` (`tempfile.TemporaryDirectory()`, zero network calls) and see [`testing-contracts.md`](official-specs/testing-contracts.md), [`empirical-baselines.md`](taxonomy/empirical-baselines.md), [`project-ledger.md`](taxonomy/project-ledger.md), [`docs/adr/README.md`](adr/README.md), and [`docs/runbooks/git-and-worktree-hygiene.md`](runbooks/git-and-worktree-hygiene.md).
-4. **Plugin Icon Variant Sync (Desktop + Mobile)**: `assets/logo.svg` is the canonical vector SSOT, while `plugin.json` references the public `lh3.googleusercontent.com` mirror (`1PuW8R47EtC1nNVbm7L6_AlXkVChawRv9`) so Antigravity Mobile over Remote Control renders the icon for local installs. Whenever `assets/logo.svg` or brand icon variants change, rasterize `512x512` PNG and update the Drive file in place per the **Plugin Icon & Antigravity Mobile Sync Contract** in [`platform-surface-mapping.md`](official-specs/platform-surface-mapping.md).
+4. **Plugin Icon Variant Sync (Desktop + Mobile)**: `assets/logo.svg` is the canonical vector SSOT and is referenced directly by `plugin.json` (`"logo": "assets/logo.svg"`). Whenever `assets/logo.svg` or brand icon variants change, verify rasterized PNG exports stay aligned per the **Plugin Icon & Antigravity Mobile Sync Contract** in [`platform-surface-mapping.md`](official-specs/platform-surface-mapping.md).
+
+---
+
+*Google Antigravity™ is a trademark of Google LLC. Agyis Harness is an independent open-source project and is not affiliated with, endorsed by, or sponsored by Google LLC.*

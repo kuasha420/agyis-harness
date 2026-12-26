@@ -130,7 +130,7 @@ def _make_populated_fixture(
     ledger_dir.mkdir(parents=True, exist_ok=True)
     pass_ledger = ledger_dir / "harvest_flt_r4b_done.md"
     pass_ledger.write_text(
-        "# Anchor Operator Ledger — Cloud Harvest `flt_r4b_done`\n\n"
+        "# Operator Ledger — Cloud Harvest `flt_r4b_done`\n\n"
         f"- **Generated**: `{_iso_utc(now - 120.0)}`\n"
         "- **Source**: `PR #41` (`pr`)\n"
         "- **Gate 2 Verdict**: **`PASS`**\n",
@@ -340,7 +340,7 @@ class TestWatchtowerFleetCloudTab(unittest.TestCase):
 
             # Add an extra FAIL harvest ledger on disk to prove workspace ledger scan merges cleanly
             (ws_a / ".agents" / "artifacts" / "fleet" / "harvest_pr99.md").write_text(
-                "# Anchor Operator Ledger — Cloud Harvest `pr99`\n\n"
+                "# Operator Ledger — Cloud Harvest `pr99`\n\n"
                 f"- **Generated**: `{_iso_utc(now - 300.0)}`\n"
                 "- **Source**: `PR #99` (`pr`)\n"
                 "- **Gate 2 Verdict**: **`FAIL`**\n",
@@ -930,8 +930,8 @@ function walk(n, out) { out.push(n); for (const c of n.children || []) walk(c, o
   const popNodes = walk(elements["fleet-cloud-content"], []);
   const popText = popNodes.map((n) => n.textContent || "").join(" ");
   for (const tok of [
-    "Fleet-of-Swarms Hive Summary", "1/2 Active Fleets", "2/3 working", "1/1 Sub-Swarms", "Nested UI Swarm", "Latest Fleet: Hive Alpha",
-    "CONFIGURED", "Anchor: node-anchor-1", "Shared Quota: 18.0% · SOFT_WARN", "Effort -> medium",
+    "Fleet & Swarm Summary", "1/2 Active Fleets", "2/3 working", "1/1 Local Swarms", "Nested UI Swarm", "Latest Fleet: Hive Alpha",
+    "CONFIGURED", "Coordinator: node-anchor-1", "Shared Quota: 18.0% · SOFT_WARN", "Effort -> medium",
     "3P CACHE 03:45", "FORK COLD: 120,000 tok", "ONLINE · 9ms", "OFFLINE", "16c · 1.20 / 16.0/64.0G",
     "RTX-GPU · 100G/1T (10%)", "rc:active", "LS:3", "develop@1b0694b", "2 dirty",
     "flt_cloud_77", "ring4b", "cloud:gemini-api", "45.0k / 150.0k (30%)", "PR #42", "Gate 2 PASS",
@@ -961,10 +961,41 @@ function walk(n, out) { out.push(n); for (const c of n.children || []) walk(c, o
         self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
         self.assertIn("MCP_FLEET_CLOUD_DOM_OK", proc.stdout)
 
-        # Also verify watchtower_v2.js localhost Fleet & Cloud tab renders populated state cleanly
+        # Also verify watchtower_v2.js localhost Fleet & Cloud + Pulse & DAG tabs render edge cases cleanly
+        wt_empty_no_guidance = {
+            "dag": {"barriers": [{"phase": "Gate 1", "state": "done", "barrier": "all_pass", "task_count": 2}], "nodes": []},
+            "fleet_cloud": {
+                "configured": False,
+                "empty_guidance": "",
+                "sub_swarms": {
+                    "active_subswarms": 0,
+                    "total_subswarms": 1,
+                    "active_subworkers": 0,
+                    "swarms": [{"title": "", "swarm_id": "", "active_count": 0, "total_count": 1}],
+                },
+            },
+        }
+        wt_swarm_pos = {
+            "dag": {"barriers": [], "nodes": []},
+            "fleet_cloud": {
+                "configured": True,
+                "anchor": "node-a",
+                "nodes": [],
+                "jobs": [],
+                "sub_swarms": {
+                    "active_subswarms": 1,
+                    "total_subswarms": 1,
+                    "active_subworkers": 2,
+                    "swarms": [{"title": "Nested UI Swarm", "swarm_id": "", "active_count": 2, "total_count": 2}],
+                },
+            },
+        }
         wt_driver = (
             "const POP = " + json.dumps(populated_state) + ";\n"
+            "const EMPTY_NG = " + json.dumps(wt_empty_no_guidance) + ";\n"
+            "const SWARM_POS = " + json.dumps(wt_swarm_pos) + ";\n"
             r"""
+let CURRENT = POP;
 const elements = {}, listeners = {};
 function mkNode(tag, id) {
   let _html = "";
@@ -991,7 +1022,10 @@ global.document = {
 };
 global.fetch = async (url) => ({
   ok: true, status: 200,
-  async json(){ return String(url).includes("/api/v2/watchtower/state") ? POP : { version: "2.2.0" }; }
+  async json(){
+    const u = String(url);
+    return (u.includes("/api/v2/watchtower/state") || u.includes("/api/watchtower/fleet")) ? CURRENT : { version: "2.2.0" };
+  }
 });
 """ + wt_js + r"""
 function collect(n) { return (n.textContent || "") + " " + (n.children || []).map(collect).join(" "); }
@@ -1002,6 +1036,7 @@ setTimeout(() => {
   for (const tok of ["CONFIGURED", "Quota 18.0%", "3P CACHE 03:45", "FORK COLD:", "RTX-GPU", "flt_cloud_77", "PR #42", "PASS"]) {
     if (!txt.includes(tok)) { console.error("Missing wt_v2 token:", tok, txt); process.exit(1); }
   }
+  CURRENT = EMPTY_NG;
   (listeners["wt-refresh:click"] || []).forEach((fn) => fn({}));
   setTimeout(() => {
     if (elements["panel-fleet-cloud"].classList.contains("hidden") || !elements["panel-fleet"].classList.contains("hidden")) {
@@ -1012,8 +1047,40 @@ setTimeout(() => {
       console.error("Active tab highlight reset after #wt-refresh click!");
       process.exit(1);
     }
-    console.log("WT_V2_FLEET_CLOUD_DOM_OK");
-    process.exit(0);
+    const emptyTxt = collect(elements["panel-fleet-cloud"]);
+    if (!emptyTxt.includes("agyis fleet init && agyis fleet status")) {
+      console.error("Missing fallback empty_guidance command:", emptyTxt);
+      process.exit(1);
+    }
+    if (!emptyTxt.includes("0/1 local swarms") || emptyTxt.includes("· 0 active")) {
+      console.error("Unexpected zero active_workers pill text:", emptyTxt);
+      process.exit(1);
+    }
+    if (!emptyTxt.includes("local swarm")) {
+      console.error("Missing fallback 'local swarm' title:", emptyTxt);
+      process.exit(1);
+    }
+    CURRENT = SWARM_POS;
+    (listeners["wt-refresh:click"] || []).forEach((fn) => fn({}));
+    setTimeout(() => {
+      const posTxt = collect(elements["panel-fleet-cloud"]);
+      if (!posTxt.includes("· 2 active") || !posTxt.includes("Nested UI Swarm")) {
+        console.error("Missing active swarm workers or title fallback:", posTxt);
+        process.exit(1);
+      }
+      CURRENT = EMPTY_NG;
+      (listeners["tab-fleet:click"] || []).forEach((fn) => fn({}));
+      (listeners["wt-refresh:click"] || []).forEach((fn) => fn({}));
+      setTimeout(() => {
+        const dagTxt = collect(elements["panel-fleet"]);
+        if (!dagTxt.includes("Barrier DAG") || !dagTxt.includes("Gate 1")) {
+          console.error("Missing Barrier DAG entry on panel-fleet:", dagTxt);
+          process.exit(1);
+        }
+        console.log("WT_V2_FLEET_CLOUD_DOM_OK");
+        process.exit(0);
+      }, 20);
+    }, 20);
   }, 20);
 }, 25);
 """

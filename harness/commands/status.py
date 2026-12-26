@@ -701,8 +701,8 @@ def _print_active_stage_heartbeat(heartbeat: Optional[Dict[str, Any]]) -> None:
     subagent_role = heartbeat.get("subagent_role", "")
     stage_map = {
         "coordinator": "Stage 0: Coordinator",
-        "executioner": "Stage 1: Executioner",
-        "hammer": "Stage 2: The Hammer",
+        "executioner": "Stage 1: Implementation Builder",
+        "hammer": "Stage 2: Independent Reviewer",
         "custodian": "Stage 3: Workspace Custodian",
         "auditor": "Stage 4: Victory Auditor",
     }

@@ -549,9 +549,9 @@ def _cockpit_status(workspace: Path, is_json: bool) -> int:
         print(f"  └─ [{cid_short}] {getattr(s, 'role', 'worker')}: {steps} steps, ~{tokens_val:,} tokens [{getattr(s, 'health_zone', 'HEALTHY')}]")
     print(f"• Checkpoint Freshness: {'Fresh (' + str(cp_info.get('age_seconds')) + 's old)' if cp_info['is_fresh'] else ('Present' if cp_info['exists'] else 'Missing')}")
     print("• 4-Ring Routing     :")
-    print("  ├─ Ring 1 (Inward)      : /swarm + invoke_subagent (Reasoning-Sandwich) · teamwork · run_workflow | routes: A-L, code, prefix")
+    print("  ├─ Ring 1 (Inward)      : /swarm + invoke_subagent (Reasoning-Sandwich) · workflow · run_workflow | routes: A-L, code, prefix")
     print("  ├─ Ring 2 (Workstation) : crosstalk (100% single-host, strictly zero-SSH, D6 guards) | route: crosstalk")
-    print("  ├─ Ring 3 (Local Fleet) : fleet MCP (fleet_init_session/add/post/read/plan/land/kill) + CLI (offload/send, nested /swarm, PeerWakeupRelay) | route: fleet")
+    print("  ├─ Ring 3 (Local Fleet) : /fleet + fleet-ops · fleet MCP (fleet_init_session/add/post/read/plan/land/kill) + CLI (offload/send, nested /swarm, PeerWakeupRelay) | route: fleet")
     print("  └─ Ring 4 (Cloud Burst) : 4A cloud-status + 24 KiB onboard --remote-agent · 4B gemini-api agent run --body · hardened harvest | routes: cloud, remote-agent, harvest")
     print(theme.rule("━"))
     return 0

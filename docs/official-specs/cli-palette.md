@@ -3,7 +3,7 @@
 <!-- Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL) -->
 <!-- Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework) -->
 
-# Official Specification: Consolidated 32-Command CLI Palette
+# Official Specification: Consolidated 34-Command CLI Palette
 
 **Document**: Canonical CLI Subcommand Palette & Reference Guide  
 **Project**: Agyis Harness for Google Antigravity™ (`agyis-harness`)  
@@ -16,7 +16,7 @@
 
 ## 1. Executive Overview
 
-The unified developer CLI (`agyis` or `python3 -m harness.cli`) registers **32 logical top-level subcommands** (`32` CLI subparsers) across `harness/commands/`, `harness/delivery/`, `harness/release/`, `harness/crosstalk/`, `harness/harmonize/`, `harness/subagents/`, `harness/remote/`, `harness/trajectory/`, `harness/test_smells/`, and `harness/telemetry/`. Per ADR-014 (Product vs. Project Bifurcation), core product CLI commands execute hermetically with zero mandatory third-party Python dependencies.
+The unified developer CLI (`agyis` or `python3 -m harness.cli`) registers **34 logical top-level subcommands** (`34` CLI subparsers) across `harness/commands/`, `harness/delivery/`, `harness/release/`, `harness/crosstalk/`, `harness/harmonize/`, `harness/subagents/`, `harness/remote/`, `harness/trajectory/`, `harness/test_smells/`, and `harness/telemetry/`. Per ADR-014 (Product vs. Project Bifurcation), core product CLI commands execute hermetically with zero mandatory third-party Python dependencies.
 
 > [!NOTE]
 > **CLI Nomenclature**: `agyis` is the canonical executable (`psl` was retired in `v2.0.0-rc0`). Run `agyis doctor --heal` to detect and clean up legacy `~/.local/bin/psl` shims or migrate `~/.config/psl` configuration.
@@ -54,6 +54,8 @@ agyis [-h] [-v]
   ├── re            Cleanroom reverse engineering toolsuite & Ghidra acceleration (ADR-028, ADR-034)
   ├── automation    Manage disabled-by-default Antigravity sidecar.json cron automations
   ├── workflow      Render and validate run_workflow .py.tmpl orchestration templates (#91)
+  ├── code          Fast indexed codebase symbol search & structural query engine
+  ├── fleet         Multi-host Ring 3/4 Fleet Board orchestration & cross-host steering (/fleet)
   └── ext           Extensible workspace CLI command runner & scaffolding suite (ADR-034)
 ```
 
@@ -63,7 +65,7 @@ agyis [-h] [-v]
 
 ### 1. `doctor`
 * **Syntax**: `agyis doctor [--matrix <path>] [-w|--workspace <path>] [--heal] [--json] [--rea] [--re] [--cua] [--computer-use] [--anti-synthetic] [--test-path <path>]`
-* **Purpose**: Audits the host environment against the 3-tier runtime compatibility matrix ([matrix.json](../../harness/runtime/matrix.json)), `package.json` `engines`/`packageManager` constraints, and active `hooks.json` registration (`7` hook blocks / `8` verified hook runner checks):
+* **Purpose**: Audits the host environment against the 3-tier runtime compatibility matrix ([matrix.json](../../harness/runtime/matrix.json)), `package.json` `engines`/`packageManager` constraints, and active `hooks.json` registration (`5` hook blocks / `9` verified hook member checks):
   - **Tier 1 (Languages/Packaging)**: Python >= 3.12 (`3.14` recommended via `uv`, PEP 701 f-strings; shim warnings downgrade to `[INFO]` when hermetic `uv` Python satisfies `min_version`), Node >= 20, `uv`, `pnpm`.
   - **Tier 2 (Core SWE CLI)**: `git >= 2.38`, `gh >= 2.30`, `ripgrep >= 13.0`, `fd >= 8.7`.
   - **Tier 3 (Remote Host)**: `ssh >= 8.9`.
@@ -137,7 +139,7 @@ agyis [-h] [-v]
 * **Syntax**: `agyis skills [name] [--sync] [-g|--group <grp>] [-s|--stack <stk>] [--skills <list>] [--override] [-w|--workspace [path]] [--no-dedup] [--prune-duplicates] [--dry-run] [--config-dir <path>] [--json]`
 * **Purpose**: Discovers, inspects, synchronizes, and deduplicates modular product skills globally or tailored to a project workspace.
 * **Flags & Options**:
-  - `name`: Specific skill identifier to inspect or synchronize (e.g. `agyis-stack-python`, `media-ops`, `subagent-router`).
+  - `name`: Specific skill identifier to inspect or synchronize (e.g. `agyis-stack-standards`, `media-ops`, `subagent-router`).
   - `--sync`: Synchronizes skills from `harness/skills/` to target `.agents/skills/`.
   - `-w`, `--workspace [path]`: Syncs to workspace (`.agents/skills`) instead of global/repo.
   - `--prune-duplicates`: Prunes redundant workspace skills that shadow global plugin skills (saving ~4,500 tokens/turn).
@@ -421,7 +423,7 @@ agyis [-h] [-v]
 
 ### 30. `flags`
 * **Syntax**: `agyis flags [--json] [-w|--workspace <path>] [--channel {auto,stable,rc,dev}] {list,status,enable,disable,reset} [args]`
-* **Purpose**: Runtime feature flag registry and scope-isolated override controller (`harness/commands/flags.py`, `harness/runtime/feature_flags.py`) enforcing deterministic precedence (`AGYIS_FEATURE_<UPPER_NAME>` > `AGYIS_FEATURES` > workspace `.agyis/config.json` > global `~/.config/agyis/config.json` > channel default `stable`/`rc`/`dev`) across post-2.0 RC/experimental tracks (`watchtower_v2`, `interactive_cockpit_mcp`, `swarm_task_graphs`, `cron_policy_automation`).
+* **Purpose**: Runtime feature flag registry and scope-isolated override controller (`harness/commands/flags.py`, `harness/runtime/feature_flags.py`) enforcing deterministic precedence (`AGYIS_FEATURE_<UPPER_NAME>` > `AGYIS_FEATURES` > workspace `.agyis/config.json` > global `~/.config/agyis/config.json` > channel default `stable`/`rc`/`dev`) across the **5** GA feature flags (`watchtower_v2`, `interactive_cockpit_mcp`, `swarm_task_graphs`, `cron_policy_automation`, `fleet_board_v1`).
 * **Subcommands**:
   - `list`: Lists all registered feature flags, effective state, precedence source, stage, channel default, and owner issue (also default action when omitted).
   - `status [flag]`: Displays effective evaluation for a single flag or all flags plus doctor audit warnings (`unknown_flags` / `invalid_values`).
@@ -433,12 +435,12 @@ agyis [-h] [-v]
 To verify the CLI palette programmatically:
 
 ```bash
-# Verify all 32 logical subcommands (32 CLI subparsers) are registered:
+# Verify all 34 logical subcommands (34 CLI subparsers) are registered:
 agyis --help
 # or: python3 -m harness.cli --help
 
 # Verify individual subcommand help dispatch:
-for cmd in doctor hook test audit rules skills agents subagents status remote auth sync flags init harmonize onboard install uninstall upgrade verify gui release checkpoint cockpit clean project crosstalk summarize re ext; do
+for cmd in doctor hook test audit rules skills agents subagents status remote auth sync flags init harmonize onboard install uninstall upgrade verify gui release checkpoint cockpit clean project crosstalk summarize automation workflow re ext code fleet; do
     agyis "$cmd" --help > /dev/null
 done
 ```

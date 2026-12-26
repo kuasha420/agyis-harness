@@ -22,7 +22,7 @@
      - **Planning**: `invoke_subagent(TypeName="research"|"self", Prompt="[AGYIS-ROLE: planner] ...")` for focused dependency mapping, architecture analysis, and requirement discovery (`/plan` / `/grill-me`).
      - **Investigation / RCA**: `invoke_subagent(TypeName="self", Prompt="[AGYIS-ROLE: investigator] ...")` for root-cause diagnosis of elusive bugs, Heisenbugs, or regressions; require a deterministic `scratch/` reproduction script before applying fixes.
      - **Surgical Builds**: `invoke_subagent(TypeName="self", Workspace="share", Prompt="[AGYIS-ROLE: builder] ...")` for tightly defined, single-phase coding units.
-     - **Hammer Review**: `invoke_subagent(TypeName="self", Prompt="[AGYIS-ROLE: reviewer] ...")` for line-by-line diff inspections (`git diff -U3`) against `PSL-INV-001`–`008`.
+     - **Adversarial Review**: `invoke_subagent(TypeName="self", Prompt="[AGYIS-ROLE: reviewer] ...")` for line-by-line diff inspections (`git diff -U3`) against `PSL-INV-001`–`008`.
      - **Independent Verification**: `invoke_subagent(TypeName="self", Prompt="[AGYIS-ROLE: auditor] ...")` for hermetic test suite verification and benchmark runs.
 
 3. **Native Platform Primitives Synergy**:

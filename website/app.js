@@ -2330,7 +2330,7 @@ function initRehabWipe() {
   }
 }
 
-/* Home Optics: hover/focus/click callouts slide the cyan caliper blade */
+/* Home Optics: hover/focus/click callouts slide the optical caliper blade */
 function initOpticsCallouts() {
   const stage = document.getElementById("optics-stage");
   const list = document.getElementById("optics-callouts");

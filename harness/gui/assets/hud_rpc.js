@@ -68,7 +68,7 @@
     }
 
     /**
-     * Decodes granular token attribution slices from protobuf tokenBreakdown.groups (Strand 2 SSOT).
+     * Decodes granular token attribution slices from protobuf tokenBreakdown.groups (SSOT).
      */
     function extractProtobufBreakdownSlices(tokenBreakdown, chatModelData, genMetas) {
         const systemPromptSlices = [];

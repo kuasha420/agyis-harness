@@ -259,9 +259,9 @@ class TestRemoteWorktreeAndLanding(unittest.TestCase):
         self.assertTrue(landed["ok"], f"land failed: {landed}")
         self.assertTrue(landed["gate2_passed"])
         self.assertEqual(landed["source_kind"], "local_ref")
-        self.assertTrue(landed["ledger_markdown"].startswith("# Anchor Operator Ledger — LAN Fleet Harvest "))
+        self.assertTrue(landed["ledger_markdown"].startswith("# Operator Ledger — LAN Fleet Harvest "))
         self.assertNotIn("Cloud Harvest", landed["ledger_markdown"])
-        self.assertTrue(Path(landed["ledger_path"]).read_text(encoding="utf-8").startswith("# Anchor Operator Ledger — LAN Fleet Harvest "))
+        self.assertTrue(Path(landed["ledger_path"]).read_text(encoding="utf-8").startswith("# Operator Ledger — LAN Fleet Harvest "))
         self.assertEqual(landed["fetched_ref"], "refs/remotes/fleet/flt_e2e/w-auth")
         self.assertEqual(len(gate_cwds), 3)
         self.assertNotEqual(gate_cwds[0].resolve(), anchor.resolve())
@@ -370,9 +370,9 @@ class TestRemoteWorktreeAndLanding(unittest.TestCase):
             "gates": [],
             "gpg_merge_instructions": [],
         }
-        self.assertIn("# Anchor Operator Ledger — LAN Fleet Harvest `refs/remotes/fleet/flt_multi/w1`", render_harvest_operator_ledger(base_rep))
+        self.assertIn("# Operator Ledger — LAN Fleet Harvest `refs/remotes/fleet/flt_multi/w1`", render_harvest_operator_ledger(base_rep))
         cloud_rep = {**base_rep, "target": "#99", "source_kind": "pr", "source_display": "PR #99"}
-        self.assertIn("# Anchor Operator Ledger — Cloud Harvest `#99`", render_harvest_operator_ledger(cloud_rep))
+        self.assertIn("# Operator Ledger — Cloud Harvest `#99`", render_harvest_operator_ledger(cloud_rep))
 
     def test_land_fleet_worker_ring4_tarball_and_gate2_failure(self) -> None:
         anchor = self.root / "anchor_cloud"

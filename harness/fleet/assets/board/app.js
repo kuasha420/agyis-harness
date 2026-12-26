@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Native Fleet-of-Swarms Board Frontend (zero-dep vanilla JS, keyed DOM diff, SSE + fallback).
+// Native Fleet Board Frontend (zero-dep vanilla JS, keyed DOM diff, SSE + fallback).
 (function (root, factory) {
  const b = root.FleetBoardBridge || (typeof require === "function" ? require("./bridge.js") : null);
  const d = root.FleetBoardDom || (typeof require === "function" ? require("./dom.js") : null);
@@ -550,18 +550,18 @@ function createFleetBoardApp(options = {}) {
   if (!state.inspectTarget || !el.inspDrawer || el.inspDrawer.classList.contains("hidden")) return;
   const ctx = resolveInspectorCtx(); if (!ctx) return;
   const { host, node, member, sub, worker } = ctx, stCls = (s) => (s === "working" ? "pill-ok" : s === "stalled" ? "pill-warn" : "pill-muted");
-  pt(el.inspTitle, worker ? `${worker.name} (${member?.name || "sub-swarm"})` : member ? `${member.name}@${host || "fleet"}` : `Device · ${host}`);
-  const badges = worker ? [{ k: "k", c: "pill pill-info", t: `sub-worker · ${worker.role}` }, { k: "s", c: `pill ${stCls(worker.state)}`, t: worker.state }, ...(worker.model ? [{ k: "m", c: "pill pill-muted", t: worker.model }] : [])]
+  pt(el.inspTitle, worker ? `${worker.name} (${member?.name || "local swarm"})` : member ? `${member.name}@${host || "fleet"}` : `Device · ${host}`);
+  const badges = worker ? [{ k: "k", c: "pill pill-info", t: `swarm worker · ${worker.role}` }, { k: "s", c: `pill ${stCls(worker.state)}`, t: worker.state }, ...(worker.model ? [{ k: "m", c: "pill pill-muted", t: worker.model }] : [])]
    : member ? [{ k: "r", c: "pill pill-primary", t: String(member.ring || "ring3") }, { k: "s", c: `pill ${stCls(normState(member))}`, t: normState(member) }, { k: "tr", c: "pill pill-muted", t: String(member.transport || member.mode || "local") }]
     : [{ k: "r", c: "pill pill-primary", t: String(node?.ring || "ring3") }, { k: "ok", c: `pill ${node?.reachable === false ? "pill-danger" : "pill-ok"}`, t: node?.reachable === false ? "unreachable" : "online" }];
   rec(el.inspBadges, badges, (b) => b.k, (b) => sp(b.c, b.t), (n, b) => { pc(n, b.c); pt(n, b.t); });
   const meta = worker ? [`Host: ${host || "local"}`, `${worker.steps} steps`, worker.waiting_on ? `Waiting on: @${worker.waiting_on}` : "", worker.conversation_id ? `CID: ${worker.conversation_id.slice(0, 12)}` : ""]
-   : member ? [`Role: ${member.role || "worker"}`, `${Number(member.steps || 0)} steps`, fmtMemberTok(member, false).text, sub ? `Sub-swarm: ${sub.active_count}/${sub.total_count}` : ""]
+   : member ? [`Role: ${member.role || "worker"}`, `${Number(member.steps || 0)} steps`, fmtMemberTok(member, false).text, sub ? `Local Swarm: ${sub.active_count}/${sub.total_count}` : ""]
     : [node?.gpu ? fmtGpuShort(node.gpu) : "", node?.cpu_load ? `load ${node.cpu_load}` : "", node?.ram_total_mb ? `${(Number(node.ram_used_mb || 0) / 1024).toFixed(1)}/${(Number(node.ram_total_mb) / 1024).toFixed(0)}G RAM` : ""];
   pt(el.inspMeta, meta.filter(Boolean).join(" · ") || "No telemetry yet");
   if (el.inspShimmer) {
    if (!el.inspShimmer._shim) el.inspShimmer.appendChild(el.inspShimmer._shim = mkShim(doc, ""));
-   upShim(el.inspShimmer._shim, worker ? (worker.activity || worker.state) : member ? (member.activity || normState(member)) : (node?.error || (node?.reachable === false ? "Node unreachable" : "Device pod active")), worker ? worker.state === "working" : member ? normState(member) === "working" : false);
+   upShim(el.inspShimmer._shim, worker ? (worker.activity || worker.state) : member ? (member.activity || normState(member)) : (node?.error || (node?.reachable === false ? "Node unreachable" : "Host online")), worker ? worker.state === "working" : member ? normState(member) === "working" : false);
   }
   const acts = [], effCid = String(worker?.conversation_id || member?.conversation_id || ""), isLoc = Boolean(member ? (member.local === 1 || member.local === true) : (node?.is_local === true || node?.role === "anchor"));
   if (isLoc && effCid) acts.push({ k: "focus", l: "Focus Thread", c: "btn btn-sm btn-primary", fn: () => bridge.toggleConversation(effCid) });

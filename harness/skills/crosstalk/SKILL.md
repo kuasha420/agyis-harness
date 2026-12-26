@@ -44,11 +44,12 @@ metadata:
 
 - **Dry-Run Default & Transports**: `handoff` previews dry-run by default (`--ensure-project` registers new repos; `strict=True` forced on `Private -> OSS`); `--send` calls `CreateConversation` (`[CROSSTALK-V1]`) and writes `.agents/artifacts/crosstalk/{inbound,outbound}_<cid>.json`. `send` prioritizes `agentapi` over `SendUserCascadeMessage`.
 - **Mandatory D6 Safety Guards**: Enforce 1-based `--hops >= 1` and `MAX_CROSSTALK_HOPS = 2` (`HARD_MAX_CROSSTALK_HOPS = 3`) to bound autonomous multi-hop ping-pong/runaway loops; pass `--reset-custody` (`--reset-hop`) when an operator explicitly authorizes a fresh custody wave (`hop=1`, active cross-project cycle reset, audit lineage preserved, `"custody_reset": true`). Block self-targets, lineage cycles, secrets/CSRF/paths, and any `.dirtyroom/` reference (`dirtyroom_leakage`, `PSL-RE-001`). Never expose `DeleteConversation` (soft-archive only).
-- **Zero-Polling & 4-Way Native Routing**: Never poll `list`/`inspect`/`status` in loops.
+- **Zero-Polling & Native Routing Boundary (Rings 1–3)**: Never poll `list`/`inspect`/`status` in loops.
   - **`invoke_subagent`**: Vertical child specialist (`research`/`self` + `[AGYIS-ROLE: <role>]`, `Workspace: "share"`/`"inherit"`).
-  - **`/swarm` (`swarm`/`run_workflow`)**: Coordinated multi-worker DAG + blackboard inside an active campaign.
+  - **`/swarm` (`swarm`/`run_workflow`)**: Single-host coordinated multi-worker DAG + blackboard inside an active campaign.
   - **`conversations`**: Native Desktop read-only thread lookup.
-  - **`/crosstalk` (`agyis crosstalk`)**: Top-level peer discovery across Desktop/CLI/repos, succession (`--new`), cross-project batons (`--to`), and steering (`send`).
+  - **`/crosstalk` (`agyis crosstalk`)**: Ring 2 single-host peer discovery across Desktop/CLI/repos, succession (`--new`), cross-project batons (`--to`), and steering (`send`).
+  - **`/fleet` (`fleet_*` MCP / `agyis fleet`)**: Ring 3 multi-device SSH Fleet Board with LAN `workspace: "share"` worktrees, zero-token wakeups, and local Gate 2 `fleet_land` (pair with `fleet-ops` for single-shot infra CLI ops and Ring 4 `harvest`).
 
 ## 4. CLI Palette and Protocol References
 

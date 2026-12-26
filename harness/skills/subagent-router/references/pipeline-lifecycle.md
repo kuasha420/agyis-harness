@@ -26,7 +26,7 @@ Detailed flow diagram and stage gate contracts for [SKILL.md](../SKILL.md).
                                      │ (Execution Complete OR Remedy Complete)                      │
                                      ▼                                                              │
 ┌─────────────────────────────────────────────────────────────────────────┐                         │
-│ STAGE 3: CODE REVIEW & QUALITY AUDIT (`[AGYIS-ROLE: reviewer]`-Hammer)  │                         │
+│ STAGE 3: CODE REVIEW & QUALITY AUDIT (`[AGYIS-ROLE: reviewer]`)          │                         │
 │ - Independent built-in `self` audits diff vs 8 Universal Invariants.    │                         │
 │ - Zero Error Swallowing Invariant & Zero Self-Certification.            │                         │
 │ - Emits PASS verdict OR Defect Ledger with file/line/rule citations.   │                         │
@@ -55,7 +55,7 @@ Detailed flow diagram and stage gate contracts for [SKILL.md](../SKILL.md).
          ┌─────────┴─────────┐                                                                      │
          │ (Passed QA Audit) │ (QA/Audit Failed)       ─────────────────────────────────────────────┘
          │                   │                                 (MANDATORY: Return to Builder/Investigator,
-         ▼                   │                                 THEN through Hammer!)
+         ▼                   │                                 THEN through Reviewer!)
 ┌────────────────────────────┴────────────────────────────────────────────┐
 │ STAGE 6: PHASE ARCHIVAL & PROMOTION (`cockpit-director` / `coordinator`) │
 │ - Archives milestone plan into `.agents/artifacts/phase_X_delivery.md`. │
@@ -67,9 +67,9 @@ Detailed flow diagram and stage gate contracts for [SKILL.md](../SKILL.md).
 
 ## 2. Custodian Rejection & Anti-Bypass Guarantees
 
-- **Anti-Bypass Formula**: $\text{Auditor FAIL} \longrightarrow \text{Builder (Remedy)} \longrightarrow \mathbf{Reviewer\ (The\ Hammer\ Re\text{-}Review)} \longrightarrow \mathbf{Custodian\ (Commit\ Gate)} \longrightarrow \text{Auditor (QA)}$
-- **Custodian Rejection Formula**: $\text{Custodian REJECT} \longrightarrow \mathbf{Builder\ (Remediation)} \longrightarrow \mathbf{Reviewer\ (The\ Hammer\ Re\text{-}Review)} \longrightarrow \mathbf{Custodian\ (Re\text{-}Audit)}$
-- Under no circumstances may an Executioner remedy or architectural remediation bypass Hammer review or Stage 4 Custodian commit sealing before Stage 5 Auditor verification.
+- **Anti-Bypass Formula**: $\text{Auditor FAIL} \longrightarrow \text{Builder (Remedy)} \longrightarrow \mathbf{Reviewer\ (Adversarial\ Re\text{-}Review)} \longrightarrow \mathbf{Custodian\ (Commit\ Gate)} \longrightarrow \text{Auditor (QA)}$
+- **Custodian Rejection Formula**: $\text{Custodian REJECT} \longrightarrow \mathbf{Builder\ (Remediation)} \longrightarrow \mathbf{Reviewer\ (Adversarial\ Re\text{-}Review)} \longrightarrow \mathbf{Custodian\ (Re\text{-}Audit)}$
+- Under no circumstances may an Implementation Builder remedy or architectural remediation bypass Reviewer re-review or Stage 4 Custodian commit sealing before Stage 5 Auditor verification.
 
 ## 3. Cache-TTL Delta Re-Review & Pre-Orchestration Slimming (`#171`)
 

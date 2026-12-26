@@ -918,7 +918,7 @@ function walk(node, out) {
 
   // Existing observatory DAG below Watchtower remains preserved
   const dagText = walk(elements["fleet-content"], []).map((n) => n.textContent || "").join(" ");
-  if (!dagText.includes("Teamwork Barrier DAG") || !dagText.includes("node-1")) {
+  if (!dagText.includes("Barrier DAG") || !dagText.includes("node-1")) {
     throw new Error("Existing fleet DAG rendering was broken: " + dagText);
   }
 

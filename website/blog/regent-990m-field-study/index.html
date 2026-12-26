@@ -85,7 +85,7 @@
               <div class="blog-meta">
                 <span class="blog-tag">Field Study</span>
                 <span>2026-12-23</span>
-                <span>Agyis v2.1.0 to v2.1.3</span>
+                <span>Agyis Harness v2.1.0 to v2.1.3</span>
                 <span>By Arafat Zahan (@kuasha420)</span>
                 <button type="button" class="immortal-relic-pill" data-immortal-relic-toggle aria-pressed="true" aria-expanded="false" aria-controls="immortal-relic-note" title="Toggle Realm Reticle cursor &amp; standby note">
                   <svg class="immortal-relic-ico" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 4 6v6c0 5 3.4 8.5 8 10 4.6-1.5 8-5 8-10V6z"/><path d="M12 7.5 14.5 12 12 16.5 9.5 12z"/></svg>
@@ -730,7 +730,7 @@
 
           <section id="forward-progress" aria-labelledby="forward-progress-heading">
             <h2 id="forward-progress-heading">8. Forward Progress: Why 990.4M Is a Floor, Not a Ceiling</h2>
-            <p>Two empirical bottlenecks from this run define the exact roadmap for <strong>Agyis <code>v2.2</code></strong>:</p>
+            <p>Two empirical bottlenecks from this run define the exact roadmap for <strong>Agyis Harness <code>v2.2</code></strong>:</p>
             <ol>
               <li><strong>Eliminate the new #1 KV cache leak (<code>short_gap_swarm_message</code>: <code>15.31M</code> tokens):</strong> With hook-induced cache busts cut by <code>97.5%</code>, sub-4-minute inter-agent message bursts (<code>15.31M</code>) and short-gap pure-tool cache misses (<code>8.83M</code>) now drive <strong><code>24.14M</code> (<code>56.3%</code> of all <code>42.87M</code> mid-session cold re-prefills)</strong>, with the remaining <code>0.22M</code> hook busts bringing total <code>short_gap</code> to <code>24.36M</code> (<code>56.8%</code>).</li>
               <li><strong>Tame <code>read_file</code> context dominance (<code>78.46%</code> of tool output):</strong> Now that shell output (<code>18.94%</code>) and RE MCP envelopes (<code>0.90%</code>) are tightly bounded, raw file reads (<code>49.92 MB</code> of <code>63.62 MB</code>) dominate context volume. Targeted symbol-slice reads, automated compaction choreography (ending manual <code>/compact</code> micromanagement before prefill spikes), and automatic worker model down-shifting are the next high-ROI levers.</li>

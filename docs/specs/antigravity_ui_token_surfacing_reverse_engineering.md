@@ -8,7 +8,7 @@
 
 **Document Identifier:** `REA-SPEC-ANTIGRAVITY-UI-TOKEN-SURFACING-2026-11-12`  
 **Governing Standards:** ADR-014, ADR-028, ADR-031, ADR-033, ADR-035, Codex v2 (`PSL-INV-002`, `PSL-INV-007`, `PSL-INV-008`, `PSL-RE-001`)  
-**Analysis Providers:** Captured via REA v6.5.0 (`inspect-go-binary`, `sqlite`, `asar-dissect`, `v8-bundle-tracer`; compatible with REA v6.9.0), Swarm Strands 1–4  
+**Analysis Providers:** Captured via REA v6.5.0 (`inspect-go-binary`, `sqlite`, `asar-dissect`, `v8-bundle-tracer`; compatible with REA v6.9.0), Audit Tracks 1–4  
 **Target Stock Canonical Build:** Google Antigravity Desktop GUI v2.26.0 (Build `6546645232517120`, CL `951519500`) quarantined in `.dirtyroom/2.26.0/`, Antigravity v2.29.0 (`.dirtyroom/main-2.29.0.js`), & Engine Cortex Go language server (`/opt/Antigravity/resources/bin/language_server`)  
 **Historical Baselines:** Antigravity Desktop v2.19.1 (CL `951519500`), `/usr/bin/agy` CLI v1.3.1 (CL `985595000`)  
 
@@ -16,7 +16,7 @@
 
 ## 1. Architectural Overview & Cleanroom Scope
 
-This specification codifies the cleanroom reverse engineering findings across all research strands auditing the canonical stock Google Antigravity GUI/HUD, Trajectory Single Source of Truth (SSOT) engine, subagent navigation architecture, and ConnectRPC live streaming protocol.
+This specification codifies the cleanroom reverse engineering findings across all research tracks auditing the canonical stock Google Antigravity GUI/HUD, Trajectory Single Source of Truth (SSOT) engine, subagent navigation architecture, and ConnectRPC live streaming protocol.
 
 ```mermaid
 flowchart TD

@@ -102,7 +102,7 @@ def _register_core_fleet_subparsers(fleet_sub: argparse._SubParsersAction) -> No
     """Register init, status, exec, dispatch, fanout, wait, handoff, send, threads subcommands."""
     p_init = fleet_sub.add_parser("init", help="Scaffold generic 0600 ~/.config/agyis/fleet.json manifest")
     p_init.add_argument("--manifest", type=Path, default=None, help="Manifest output path override")
-    p_init.add_argument("--anchor", type=str, default=None, help="Local anchor node alias")
+    p_init.add_argument("--anchor", type=str, default=None, help="Local coordinator host alias (wire key: anchor)")
     p_init.add_argument("--node", action="append", default=[], help="Add node: alias=ssh_host[:role[:tag1,tag2]]")
     p_init.add_argument("--repo", action="append", default=[], help="Local repository root to track")
     p_init.add_argument("--no-virtual", action="store_true", help="Omit declarative virtual cloud/compute/storage targets")
@@ -147,7 +147,7 @@ def _register_core_fleet_subparsers(fleet_sub: argparse._SubParsersAction) -> No
     p_fan.add_argument("--model", type=str, default=None, help="Model override")
     p_fan.add_argument("--effort", type=str, default=None, help="Reasoning effort")
     p_fan.add_argument("--force", action="store_true", help="Bypass <5%% quota hard floor")
-    p_fan.add_argument("--ledger-out", type=Path, default=None, help="Write Anchor Operator Ledger markdown path")
+    p_fan.add_argument("--ledger-out", type=Path, default=None, help="Operator Ledger markdown path")
     p_fan.add_argument("--manifest", type=Path, default=None, help="Manifest path override")
 
     p_wait = fleet_sub.add_parser("wait", help="Deterministic barrier wait over jobs.db for a job_id or group_id")
@@ -199,11 +199,11 @@ def _register_core_fleet_subparsers(fleet_sub: argparse._SubParsersAction) -> No
     p_thr.add_argument("--broker-file", type=Path, default=None, help="Override target sidecar broker.json path")
     p_thr.add_argument("--timeout", type=float, default=15.0, help="Request timeout in seconds (default: 15)")
 
-    p_sw = fleet_sub.add_parser("swarms", help="List live Desktop/CLI native sub-swarms on a fleet node")
+    p_sw = fleet_sub.add_parser("swarms", help="List live Desktop/CLI local swarms on a fleet node")
     p_sw.add_argument("node", type=str, help="Target Ring 3 node alias")
     p_sw.add_argument("--cid", type=str, default="", help="Optional parent conversation ID filter")
-    p_sw.add_argument("--active-only", action="store_true", help="Only return sub-swarms with active workers")
-    p_sw.add_argument("--limit", type=int, default=16, help="Maximum sub-swarms to return (1..64, default: 16)")
+    p_sw.add_argument("--active-only", action="store_true", help="Only return local swarms with active workers")
+    p_sw.add_argument("--limit", type=int, default=16, help="Maximum local swarms to return (1..64, default: 16)")
     p_sw.add_argument("--manifest", type=Path, default=None, help="Manifest path override")
     p_sw.add_argument("--broker-file", type=Path, default=None, help="Override target sidecar broker.json path")
     p_sw.add_argument("--timeout", type=float, default=15.0, help="Request timeout in seconds (default: 15)")
@@ -241,12 +241,12 @@ def _register_ops_fleet_subparsers(fleet_sub: argparse._SubParsersAction) -> Non
     p_rt = fleet_sub.add_parser("route", help="Match task type or plan /subagent-router (A-L) workflow across fleet nodes")
     p_rt.add_argument("task_type", metavar="task_or_workflow", type=str, help="Task profile (gpu, build, test, ...) or workflow (A-L, bugfix, feature, ...)")
     p_rt.add_argument("--workflow", action="store_true", help="Plan full /subagent-router (A-L) workflow across online nodes")
-    p_rt.add_argument("--offload", action="store_true", help="Prefer non-anchor online compute nodes to keep Anchor snappy")
+    p_rt.add_argument("--offload", action="store_true", help="Prefer remote online compute nodes to keep the local coordinator host snappy")
     p_rt.add_argument("--exclude", action="append", default=[], help="Exclude node alias(es) (repeatable or comma-separated)")
     p_rt.add_argument("--include-offline", action="store_true", help="Include unreachable nodes from fleet_nodes.json snapshot")
     p_rt.add_argument("--no-nested-swarm", action="store_true", help="Disable nested_swarm lead recommendations in workflow plan")
     p_rt.add_argument("--tags", type=str, default=None, help="Comma-separated required capability tags")
-    p_rt.add_argument("--prefer-local", action="store_true", help="Prefer local anchor node when matched")
+    p_rt.add_argument("--prefer-local", action="store_true", help="Prefer local coordinator host when matched")
     p_rt.add_argument("--snapshot", type=Path, default=None, help="Override fleet_nodes.json telemetry snapshot path")
     p_rt.add_argument("--manifest", type=Path, default=None, help="Manifest path override")
 
@@ -267,13 +267,13 @@ def _register_ops_fleet_subparsers(fleet_sub: argparse._SubParsersAction) -> Non
 
     p_hv = fleet_sub.add_parser("harvest", help="Fetch cloud PR/branch/tarball into isolated worktree & run local Gate 2")
     p_hv.add_argument("target", type=str, help="PR number, branch name, job_id, or local diff/tarball path")
-    p_hv.add_argument("--workspace", "-w", type=Path, default=None, help="Local Anchor git repository root")
+    p_hv.add_argument("--workspace", "-w", type=Path, default=None, help="Local coordinator git repository root")
     p_hv.add_argument("--remote", type=str, default="origin", help="Git remote name (default: origin)")
     p_hv.add_argument("--tarball", type=Path, default=None, help="Explicit Surface 4B tarball or patch file")
     p_hv.add_argument("--base-branch", type=str, default=None, help="Base branch for diff & merge instructions")
     p_hv.add_argument("--keep-worktree", action="store_true", help="Keep isolated harvest worktree after verification")
     p_hv.add_argument("--run-certify", action="store_true", help="Execute out-of-band agyis audit certify inside harvest worktree")
-    p_hv.add_argument("--ledger-out", type=Path, default=None, help="Custom Anchor Operator Ledger output path")
+    p_hv.add_argument("--ledger-out", type=Path, default=None, help="Operator Ledger markdown path")
 
     p_sc = fleet_sub.add_parser("sidecar", help="Inspect or install disabled-by-default Desktop fleet schedule sidecar")
     p_sc.add_argument("sidecar_action", choices=["status", "install"], help="Sidecar action")
@@ -316,9 +316,9 @@ def _handle_steer_commands(sub: str, args: argparse.Namespace) -> int:
         if as_json or not res.get("ok"):
             return _emit_result(res, as_json=as_json, ok=bool(res.get("ok")))
         swarms = res.get("swarms") or []
-        print(theme.badge("BRAND", f"Fleet Sub-Swarms on {res['node']}: {len(swarms)} found (via {res.get('transport', '-')})"))
+        print(theme.badge("BRAND", f"Fleet Local Swarms on {res['node']}: {len(swarms)} found (via {res.get('transport', '-')})"))
         if not swarms:
-            print("  " + theme.badge("INFO", "No matching sub-swarms discovered."))
+            print("  " + theme.badge("INFO", "No matching local swarms discovered."))
             return 0
         rows: List[List[str]] = []
         for item in swarms:

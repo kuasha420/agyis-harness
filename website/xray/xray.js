@@ -385,10 +385,10 @@ const RINGS_DATA = {
     title: "Smart Auto Visible/Headless Dispatch & Tiered Quota Gate",
     color: "#f59e0b",
     radius: 158,
-    summary: "Bridges 3 paired physical workstations in a 3-node LAN mesh beyond Antigravity's <=2 active WebRTC cap using multiplexed OpenSSH ControlMaster (<500 ms $0-token status), Fleet-of-Swarms nested /swarm, and direct PeerWakeupRelay (~42ms).",
+    summary: "Bridges 3 paired physical workstations in a 3-device LAN fleet beyond Antigravity's <=2 active WebRTC cap using multiplexed OpenSSH ControlMaster (<500 ms $0-token status), Fleet-of-Swarms nested /swarm, and direct PeerWakeupRelay (~42ms).",
     cli: "agyis fleet status [--cloud] [--json]\nagyis fleet dispatch <node> --mode auto --prompt \"<task>\"\nagyis fleet fanout --nodes <n1,n2> --tasks \"<task>\" && agyis fleet wait <group-id>\nagyis fleet offload <task-type> --prompt \"<task>\" [--execute|--dry-run]\nagyis fleet send <node> <cid> \"<msg>\" [--dry-run]",
     specs: [
-      { label: "Fleet-of-Swarms & PeerWakeupRelay", text: "Nested /swarm Hive workers communicate directly via PeerWakeupRelay (~42ms zero-coordinator peer wakeups), live mid-turn CLI token streaming, bounded zero-post waiting auto-resume, and [blocker]/[need-human] escalation." },
+      { label: "Fleet-of-Swarms & PeerWakeupRelay", text: "Nested /swarm workers communicate directly via PeerWakeupRelay (~42ms zero-coordinator peer wakeups), live mid-turn CLI token streaming, bounded zero-post waiting auto-resume, and [blocker]/[need-human] escalation." },
       { label: "Smart Transport Split (--mode auto)", text: "Interactive dispatch & handoff default to visible (remote agentapi/ConversationService) so runs appear in Antigravity Mobile 'All devices' + push alerts; multi-node fanout/wait uses headless agy -p stream-json tracked in local WAL jobs.db." },
       { label: "Tiered Shared Quota & $0 Local LLM", text: "Polls $0-token agy usage --json before dispatch (<20% soft-warns and downgrades effort; <5% hard-blocks). On-device Gemma 4 LiteRT (gemma4-e4b) runs $0.00 macro Watchtower verdicts." },
       { label: "ControlMaster SSH & Diff-Aware Landing", text: "Streams D6-sanitized [CROSSTALK-V1] batons over SSH stdin (zero remote temp files), keeps hosts awake via systemd-inhibit, and lands branches through fleet_land diff-aware Gate 2 AFF." },
@@ -399,7 +399,7 @@ const RINGS_DATA = {
     title: "4A Native Sandboxes + 4B Programmatic API -> Local Gate 2",
     color: "#0e754a",
     radius: 204,
-    summary: "Combines consumer App/Mobile/Web Remote Agents (4A) and programmatic Gemini API managed sandboxes (4B) behind a hard .dirtyroom/ cleanroom gate and local GPG-signed Anchor harvest.",
+    summary: "Combines consumer App/Mobile/Web Remote Agents (4A) and programmatic Gemini API managed sandboxes (4B) behind a hard .dirtyroom/ cleanroom gate and local GPG-signed coordinator harvest.",
     cli: "agyis onboard --remote-agent [--emit-4b-hooks]\nagyis fleet cloud-status [--repo .] [--json]\nagyis fleet dispatch --cloud --prompt \"<task>\" --max-tokens 150000\nagyis fleet harvest <pr|job-id> && git merge --no-ff -S <branch>",
     subtabs: {
       surface4a: {
@@ -419,11 +419,11 @@ const RINGS_DATA = {
         ],
       },
       harvest: {
-        label: "Cleanroom Gate & Anchor Harvest",
+        label: "Cleanroom Gate & Local Harvest",
         bullets: [
           { label: "Hard Cleanroom Smuggling Gate", text: "Refuses Ring 4 on any repo with tracked .dirtyroom/, data/telemetry.db, .env* secrets, private keys (*.pem, *.key), or active PSL-RE-001 tags, and blocks tarball/patch smuggling on return." },
           { label: "Zero Cloud Keys / Never Auto-Merge", text: "Cloud sandboxes never hold GPG or production keys and always land output as Draft PRs, remote branches, or verified sandbox tarballs." },
-          { label: "Hardened Local Anchor Gate 2", text: "agyis fleet harvest <pr|job-id> pulls into an isolated Anchor worktree, runs diff-aware Gate 2 AFF + verify --anti-synthetic + audit certify, emits an Anchor Operator Ledger for Mobile/Desktop approval, and GPG-signs merges locally." },
+          { label: "Hardened Local Gate 2", text: "agyis fleet harvest <pr|job-id> pulls into an isolated local worktree, runs diff-aware Gate 2 AFF + verify --anti-synthetic + audit certify, emits an Operator Ledger for Mobile/Desktop approval, and GPG-signs merges locally." },
         ],
       },
     },
@@ -461,14 +461,14 @@ const RING_SCENARIOS = {
     tone: "is-pass",
     command: "agyis fleet fanout --nodes node-a,node-b,node-c --tasks \"./agyis test\" && agyis fleet wait grp-04",
     transport: "Headless agy -p --output-format stream-json tracked in WAL ~/.local/share/agyis/fleet/jobs.db",
-    gate: "Tiered quota gate PASS · single consolidated Anchor Operator Ledger alert on barrier join",
+    gate: "Tiered quota gate PASS · single consolidated Operator Ledger alert on barrier join",
   },
   fleet_of_swarms: {
     ring: "ring3",
     status: "PASS · Ring 3 Fleet-of-Swarms & Peer Relay",
     tone: "is-pass",
     command: "fleet_add(name=\"w1\", brief=\"<task>\", node=\"auto\", nested_swarm=True, workspace=\"share\") && fleet_land(worker=\"w1\")",
-    transport: "Nested /swarm Hive + PeerWakeupRelay (~42ms zero-coordinator direct peer comms) + live mid-turn CLI token streaming",
+    transport: "Nested /swarm + PeerWakeupRelay (~42ms zero-coordinator direct peer comms) + live mid-turn CLI token streaming",
     gate: "Bounded zero-post waiting auto-resume · [blocker] escalation · diff-aware Gate 2 AFF (100.0/100)",
   },
   cloud_4b: {
@@ -478,7 +478,7 @@ const RING_SCENARIOS = {
     tone: "is-pass",
     command: "agyis fleet cloud-status --json && agyis fleet dispatch --cloud --prompt \"Doc-gardening PR\" --max-tokens 150000",
     transport: "Validated gemini-api agent run --body (7-day warm environment_id) + 24 KiB onboard --remote-agent -> Draft PR",
-    gate: "Cleanroom smuggling gate PASS -> hardened Anchor Gate 2 agyis fleet harvest + GPG-signed merge",
+    gate: "Cleanroom smuggling gate PASS -> hardened local Gate 2 agyis fleet harvest + GPG-signed merge",
   },
   dirtyroom_block: {
     ring: "ring4",

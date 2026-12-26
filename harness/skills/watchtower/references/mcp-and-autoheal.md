@@ -48,7 +48,7 @@ Supported `backend` values: `"auto"` (warm local OpenAI -> LiteRT CLI -> determi
   }
 }
 ```
-Valid `tab` values: `"fleet"`, `"trajectory"`, `"re"`, `"mcp"`, `"obligations"`, `"policy"`. Pass optional `"cid": "<conversation-uuid>"` to focus a specific thread.
+Valid `tab` values: `"fleet"` (`Pulse & DAG`), `"fleet_cloud"` (`Fleet & Cloud`), `"trajectory"`, `"re"`, `"mcp"`, `"obligations"`, `"policy"`. Pass optional `"cid": "<conversation-uuid>"` to focus a specific thread.
 
 ### 1.4 Inline Conversation Telemetry Cards
 ```json

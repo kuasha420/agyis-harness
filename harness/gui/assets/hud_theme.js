@@ -4,7 +4,7 @@
 // Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
 
 /**
- * hud_theme.js — Crimson Regent Obsidian Design Tokens, Prompt Palette, Shield Mark & Hairline SVG Icons.
+ * hud_theme.js — Obsidian Crimson (Crimson Regent) Design Tokens, Prompt Palette, Shield Mark & Hairline SVG Icons.
  * Single Source of Truth (SSOT) for HUD theming across Electron overlay & playback shell.
  */
 

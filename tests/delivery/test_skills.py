@@ -233,7 +233,7 @@ class TestModularSkills(unittest.TestCase):
         body = router.body
         self.assertIn("6-Stage Pipeline", body)
         self.assertIn("Anti-Bypass Invariant", body)
-        self.assertIn("Multi-Node Swarm PR Ingestion Protocol", body)
+        self.assertIn("Swarm PR vs Multi-Host Fleet Landing", body)
         self.assertIn("gh pr list", body)
 
     def test_cockpit_director_skill_contract(self) -> None:
@@ -263,7 +263,7 @@ class TestModularSkills(unittest.TestCase):
         self.assertIn("The 4 Multi-Agent Execution Modes", body)
         self.assertIn("6-Stage Pipeline", body)
         self.assertIn("Anti-Bypass Invariant", body)
-        self.assertIn("Multi-Node Swarm PR Ingestion Protocol", body)
+        self.assertIn("Swarm PR vs Multi-Host Fleet Landing", body)
         self.assertIn("gh pr list", body)
 
     def test_reverse_engineer_anything_dynamic_provisioning(self) -> None:

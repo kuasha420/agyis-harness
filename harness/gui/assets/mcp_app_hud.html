@@ -4031,7 +4031,7 @@
     var on = Number(sum.reachable_nodes || 0), tn = Array.isArray(fc.nodes) ? fc.nodes.length : Number(sum.total_nodes || 0);
     updateHeaderHivePill(af, asw, on, tn);
 
-    // 1. Unified Fleet-of-Swarms Hive Summary card (real board_summary + sub_swarms + Open Fleet Board CTA)
+    // 1. Unified Fleet & Swarm Summary card (real board_summary + sub_swarms + Open Fleet Board CTA)
     var openBtn = makeEl("button", "hud-btn btn-sm", "Open Fleet Board");
     openBtn.type = "button";
     openBtn.id = "btn-open-fleet-board";
@@ -4042,7 +4042,7 @@
         fcB("fc-pills", [
           fcP(af > 0 ? "pill safe" : "pill", af > 0 ? (af + "/" + tf + " Active Fleet" + (tf === 1 ? "" : "s")) : "No Active Fleet", "", "fc-fleet-board-badge"),
           tm > 0 && fcP(wm > 0 ? "pill safe" : "pill info", wm + "/" + tm + " working"),
-          fcP(asw > 0 ? "pill safe" : "pill", asw + "/" + tsw + " Sub-Swarms" + (aswk > 0 ? (" · " + aswk + " active") : "")),
+          fcP(asw > 0 ? "pill safe" : "pill", asw + "/" + tsw + " Local Swarms" + (aswk > 0 ? (" · " + aswk + " active") : "")),
           fcP(tn > 0 && on === tn ? "pill safe" : (tn > 0 ? "pill warn" : "pill"), on + "/" + tn + " Nodes", "", "fc-fleet-nodes-badge"),
           fcP("mono", BOARD_URI)
         ]),
@@ -4055,7 +4055,7 @@
       hiveKids.push(fcB("wt-subswarm-grid", swList.slice(0, 6).map(function (item) {
         return fcB("wt-subswarm-chip", [
           fcB("wt-subswarm-head", [
-            makeEl("span", "mono", item.title || String(item.swarm_id || "").slice(0, 12) || "sub-swarm"),
+            makeEl("span", "mono", item.title || String(item.swarm_id || "").slice(0, 12) || "local swarm"),
             fcP(item.active_count > 0 ? "pill safe" : "pill info", item.surface || "desktop")
           ]),
           fcB("fc-pills", [
@@ -4065,7 +4065,7 @@
         ]);
       })));
     }
-    var hiveCard = fcC("Fleet-of-Swarms Hive Summary", hiveKids, "fc-hive-summary");
+    var hiveCard = fcC("Fleet & Swarm Summary", hiveKids, "fc-hive-summary");
     hiveCard.setAttribute("data-fleet-board-card", "1");
     host.appendChild(hiveCard);
 
@@ -4081,7 +4081,7 @@
       fcB("fc-topbar", [
         fcB("fc-pills", [
           fcP(fc.configured ? "pill safe" : "pill warn", fc.configured ? "CONFIGURED" : "UNCONFIGURED"),
-          fc.anchor && fcP("pill rose", "Anchor: " + fc.anchor),
+          fc.anchor && fcP("pill rose", "Coordinator: " + fc.anchor),
           fc.snapshot_stale && fcP("pill warn", "STALE SNAPSHOT"),
           fc.generated_at && fcP("mono", "Snapshot: " + fc.generated_at)
         ]),
@@ -4112,8 +4112,8 @@
         "Fleet & Cloud Not Configured",
         "No Ring 3 physical nodes (fleet_nodes.json) or Ring 4 cloud jobs (jobs.db) detected yet. Copy a command below to get started.",
         [
-          { label: "Start Multi-Device Fleet-of-Swarms", cmd: "/fleet" },
-          { label: "Initialize & Probe Ring 3 Physical Mesh", cmd: fc.empty_guidance || "agyis fleet init && agyis fleet status" },
+          { label: "Start Multi-Device Fleet", cmd: "/fleet" },
+          { label: "Initialize & Probe Ring 3 LAN Fleet", cmd: fc.empty_guidance || "agyis fleet init && agyis fleet status" },
           { label: "Onboard Ring 4 Remote Cloud Agent", cmd: "agyis onboard --remote-agent" }
         ],
         "fc-empty-state"
@@ -4132,7 +4132,7 @@
         ]);
         var gpuDisk = (n.gpu || "none") + " · " + (n.disk_root || "unknown");
         return [
-          fcB("fc-pills", [fcP("mono", n.alias || "-"), n.role && fcP("pill", n.role)].concat((n.hardware_tags || []).slice(0, 3).map(function (t) { return fcP("pill rose", t); }))),
+          fcB("fc-pills", [fcP("mono", n.alias || "-"), n.role && fcP("pill", n.role === "anchor" ? "coordinator" : n.role)].concat((n.hardware_tags || []).slice(0, 3).map(function (t) { return fcP("pill rose", t); }))),
           n.reachable ? fcP("pill safe", "ONLINE · " + Number(n.latency_ms || 0).toFixed(0) + "ms") : fcP("pill crit", "OFFLINE", n.error || ""),
           cpuRamCell,
           fcP("mono wt-gpu-cell", gpuDisk, gpuDisk),
@@ -4174,7 +4174,7 @@
         hs === "pass" ? fcP("pill safe", "Gate 2 PASS") : hs === "fail" ? fcP("pill crit", "Gate 2 FAIL") : hs === "pending" ? fcP("pill warn", "Pending Harvest") : "-"
       ];
     })) : makeEl("div", "empty-note", "No jobs recorded in persistent WAL jobs.db."));
-    host.appendChild(fcC("Ring 4A/4B Cloud Jobs & Anchor Operator Ledger (" + jobs.length + " Jobs · " + r4s.length + " R4A)", jk));
+    host.appendChild(fcC("Ring 4A/4B Cloud Jobs & Operator Ledger (" + jobs.length + " Jobs · " + r4s.length + " R4A)", jk));
   }
 
   function loadWatchtowerState(refresh) {
@@ -4204,7 +4204,7 @@
   function renderFleet(sc) {
     clearNode(el.fleetContent);
     var dagCard = makeEl("div", "obs-card");
-    dagCard.appendChild(makeEl("h3", "", "Teamwork Barrier DAG"));
+    dagCard.appendChild(makeEl("h3", "", "Barrier DAG"));
     var dag = (sc && sc.dag) || {};
     var barriers = Array.isArray(dag.barriers) ? dag.barriers : [];
     if (barriers.length) {

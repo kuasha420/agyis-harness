@@ -8,7 +8,7 @@
 "use strict";
 const SVG_NS = "http://www.w3.org/2000/svg", MAX_RECONCILE_KEYS = 512, MAX_FEED_NODES = 256;
 const RING_META = [
- { id: "ring1", label: "Ring 1 · Anchor Hub", accent: "var(--fb-pri)" },
+ { id: "ring1", label: "Ring 1 · Coordinator Hub", accent: "var(--fb-pri)" },
  { id: "ring3", label: "Ring 3 · LAN Fleet", accent: "var(--fb-info)" },
  { id: "ring4", label: "Ring 4 · Cloud Burst", accent: "var(--fb-warn)" },
 ];
@@ -36,9 +36,9 @@ function resolveHost(m, nodeMap, localAnchor) {
 }
 function fmtHostLabel(raw, resolved, localAnchor) {
  const r = String(raw || "").trim(), res = String(resolved || "").trim() || ((r === "anchor" || r === "local" || !r) ? String(localAnchor || "").trim() : "");
- const eff = (r === "anchor" || r === "local" || !r) ? (res || r || "anchor") : r;
+ const eff = (r === "anchor" || r === "local" || !r) ? (res || r || "local") : r;
  const isA = Boolean(localAnchor && eff === localAnchor) || r === "anchor" || r === "local";
- return (isA && eff && !/anchor/i.test(eff)) ? `${eff} (anchor)` : (eff || "remote");
+ return (isA && eff && !/anchor|local/i.test(eff)) ? `${eff} (local)` : (eff === "anchor" ? "local" : (eff || "remote"));
 }
 function nodeRingId(n) {
  const isA = n.role === "anchor" || n.is_local === true;

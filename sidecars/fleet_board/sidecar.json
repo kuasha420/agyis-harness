@@ -3,7 +3,7 @@
   "args": ["launcher.py"],
   "restart_policy": "always",
   "display_name": "Fleet",
-  "description": "Live multi-device Fleet Board, hardware roster, @mention topology, and Gate 2 harvest view.",
+  "description": "Live multi-device Fleet Board, host roster, @mention topology, and local Gate 2 harvest view.",
   "has_web_ui": true,
   "ui_config": {
     "display_name": "Fleet",

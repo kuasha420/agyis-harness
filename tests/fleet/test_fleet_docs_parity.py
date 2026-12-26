@@ -177,6 +177,12 @@ class TestFleetDocsParity(unittest.TestCase):
 
     def test_live_code_contracts_match_documented_symbols(self) -> None:
         """Documented CLI subcommands, MCP params, routes, and Watchtower UI tokens exist in live code."""
+        from harness.cli import build_parser
+
+        parser = build_parser()
+        self.assertEqual(parser.parse_args(["fleet", "init", "--anchor", "mybox"]).anchor, "mybox")
+        self.assertTrue(parser.parse_args(["fleet", "route", "gpu", "--offload"]).offload)
+
         root_parser = argparse.ArgumentParser(prog="agyis")
         subparsers = root_parser.add_subparsers(dest="cmd")
         register_fleet_parser(subparsers)

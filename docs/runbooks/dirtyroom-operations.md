@@ -13,7 +13,7 @@ related_adrs: [ADR-014, ADR-028, ADR-034]
 
 # Dirty-Room Operations Runbook: Preparation, Seeding, Priming & Maintenance
 
-This operational runbook codifies standard operating procedures for provisioning, seeding, accelerating, and maintaining isolated reverse engineering workspaces ("dirty-rooms") under the Antigravity Immune System (Agyis) harness.
+This operational runbook codifies standard operating procedures for provisioning, seeding, accelerating, and maintaining isolated reverse engineering workspaces ("dirty-rooms") under the Agyis Harness.
 
 Governed by **Codex v2 `PSL-RE-001`** (On-Demand Cleanroom Reverse Engineering & Pre-Analyzed Ghidra Cache, housed in [`re-ops`](../../harness/skills/re-ops/SKILL.md)) and **`PSL-INV-002`** (Epistemic Honesty & Observed Evidence).
 
@@ -61,7 +61,7 @@ agyis doctor --rea --heal
 
 ---
 
-## 2. Zero-to-Hero Dirtyroom Preparation
+## 2. End-to-End Dirtyroom Preparation
 
 A cleanroom reverse engineering project strictly bifurcates dirty artifacts (proprietary binaries, memory dumps, raw decompilation, network pcaps) from cleanroom source code.
 

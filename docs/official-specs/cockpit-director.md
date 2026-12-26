@@ -38,8 +38,8 @@ flowchart TD
         COORD["[AGYIS-ROLE: coordinator]<br/>(Assembly Line Lead, self)"]
         INV["[AGYIS-ROLE: investigator]<br/>(Forensic RCA & Scratch Tests, research)"]
         PLANNER["[AGYIS-ROLE: planner]<br/>(Dependency & Architecture Plan, research)"]
-        BUILD["[AGYIS-ROLE: builder]<br/>(Laser Executioner, self)"]
-        REV["[AGYIS-ROLE: reviewer]<br/>(The Hammer: Rule Audit, self)"]
+        BUILD["[AGYIS-ROLE: builder]<br/>(Focused Implementer, self)"]
+        REV["[AGYIS-ROLE: reviewer]<br/>(Independent Rule Audit, self)"]
         CUST["[AGYIS-ROLE: custodian]<br/>(DRY Staging & HEAD Git Commit, self)"]
         AUD["[AGYIS-ROLE: auditor]<br/>(Victory Auditor: Sub-Second Benchmarks, self)"]
         ARCH["[AGYIS-ROLE: architect]<br/>(Deep Hybrid Systems Lead, self)"]
@@ -80,30 +80,30 @@ The Cockpit Flight Director explicitly routes work across **four concentric exec
 flowchart TD
     OP["Human Operator (Desktop / Antigravity Mobile / CLI)"] --> CD["cockpit-director (4-Ring Flight Director)"]
 
-    CD --> R1["Ring 1 — Inward (Single Session / Workspace)<br/>/swarm · invoke_subagent · teamwork · run_workflow<br/>Zero-Token Plane: agyis code · agyis audit prefix"]
+    CD --> R1["Ring 1 — Inward (Single Session / Workspace)<br/>/swarm · invoke_subagent · workflow · run_workflow<br/>Zero-Token Plane: agyis code · agyis audit prefix"]
     CD --> R2["Ring 2 — Workstation (Single Host, Strictly Zero-SSH)<br/>crosstalk: agyis crosstalk {list,handoff,send}<br/>Horizontal succession & cross-project batons"]
     CD --> R3["Ring 3 — Local Fleet (3 Paired Physical Devices)<br/>fleet: agyis fleet {status,dispatch,fanout,handoff,quota,sync-git,keepawake,recover,route}<br/>ControlMaster SSH · auto visible/headless · WAL jobs.db"]
-    CD --> R4["Ring 4 — Cloud Burst (Dual-Surface Remote Agents + /ultra)<br/>4A Native App/Mobile/Web (.agents/environment.json)<br/>4B Programmatic gemini-api (max_total_tokens) -> Anchor Gate 2 Harvest"]
+    CD --> R4["Ring 4 — Cloud Burst (Dual-Surface Remote Agents + /ultra)<br/>4A Native App/Mobile/Web (.agents/environment.json)<br/>4B Programmatic gemini-api (max_total_tokens) -> Local Gate 2 Harvest"]
 
     R2 -. "Shares D6-sanitized [CROSSTALK-V1] baton schema (zero-SSH core)" .-> R3
-    R4 -. "Draft PR / tarball -> agyis fleet harvest -> Local Anchor Gate 2 & GPG Merge" .-> CD
+    R4 -. "Draft PR / tarball -> agyis fleet harvest -> Local Gate 2 & GPG Merge" .-> CD
 ```
 
 ### 0.1 The 4-Ring Routing Decision Matrix
 
 | Ring | Scope & Boundary | Primary Primitives | Canonical CLI & Route Aliases | Safety & Handoff Contract |
 | :---: | :--- | :--- | :--- | :--- |
-| **Ring 1 — Inward** | Single session / workspace | `subagent_router_hook` Reasoning-Sandwich (`invoke_subagent` + `swarm{action:"add"}`), `teamwork`, `run_workflow`, read-only MCP anti-loop allowances (+ `$0`-token `agyis code` & dual-load `agyis audit prefix` covering active plugin rules + self-repo) | `agyis cockpit route <A-L\|inward\|code\|prefix>`, `agyis agents prompt <role>`, `agyis subagents barrier` | Zero-Code-Thrash root pairing; explicit Turn-0 `[AGYIS-ROLE: <role>]`; mutating tokens inside readonly-prefixed MCP subtools rejected; `agyis_stage_transition_payload.json`; zero polling loops. |
+| **Ring 1 — Inward** | Single session / workspace | `subagent_router_hook` Reasoning-Sandwich (`invoke_subagent` + `swarm{action:"add"}`), `workflow`, `run_workflow`, read-only MCP anti-loop allowances (+ `$0`-token `agyis code` & dual-load `agyis audit prefix` covering active plugin rules + self-repo) | `agyis cockpit route <A-L\|inward\|code\|prefix>`, `agyis agents prompt <role>`, `agyis subagents barrier` | Zero-Code-Thrash root pairing; explicit Turn-0 `[AGYIS-ROLE: <role>]`; mutating tokens inside readonly-prefixed MCP subtools rejected; `agyis_stage_transition_payload.json`; zero polling loops. |
 | **Ring 2 — Workstation** | Single host, **100% strictly zero-SSH** | `crosstalk` (`ConversationService`, local SQLite FTS5) | `agyis cockpit route crosstalk`, `agyis crosstalk {list,search,inspect,handoff,send,archive}` | Strictly local host (`harness/crosstalk/` never imports SSH); dry-run default; D6 hop/cycle/secret/`.dirtyroom/` guards. |
 | **Ring 3 — Local Fleet** | 3 paired physical devices over ControlMaster SSH | Flagship `/fleet` MCP (`fleet_init_session`, `fleet_add` with `node="auto"`/`task_type`/`nested_swarm`/`workspace="share"`, `fleet_post`, `fleet_read`, `fleet_status`, `fleet_plan`, `fleet_land` diff-aware Gate 2 AFF, `fleet_kill`), Fleet-of-Swarms nested `/swarm`, direct `PeerWakeupRelay`, live mid-turn CLI token streaming, bounded zero-post `waiting` auto-resume, `[blocker]`/`[need-human]` escalation (`~/.config/agyis/fleet.json`, WAL `~/.local/share/agyis/fleet/jobs.db`) | `agyis cockpit route fleet`, `agyis fleet {init,status,exec,dispatch,offload,send,fanout,wait,handoff,quota,sync-git,keepawake,recover,route,sidecar}` | `--mode auto` (`visible` for interactive/single-target & `[CROSSTALK-V1]` handoff so Mobile "All devices" alerts fire; `headless` for parallel `fanout` barriers); `fleet_land` diff-aware Gate 2 AFF; tiered quota gate (`<20%` downgrade, `<5%` block unless `--force`). |
-| **Ring 4 — Cloud Burst** | Dual-Surface Antigravity Remote Agents + declarative `/ultra` offload | **4A** Native App/Mobile/Web (frontmatter-based 24 KiB `onboard --remote-agent` -> `.agents/environment.json`; headless read-only SQLite + CLI discovery via `agyis fleet cloud-status [--repo .] [--json]`) · **4B** Programmatic `gemini-api agent run --body` (`max_total_tokens`) · `/ultra` virtual targets in `fleet.json` | `agyis cockpit route cloud\|remote-agent\|harvest`, `agyis onboard --remote-agent`, `agyis fleet cloud-status [--repo .] [--json]`, `agyis fleet dispatch --cloud`, `agyis fleet harvest <pr\|job-id>` | **Hard Cleanroom Quarantine & Smuggling Gate** blocks tracked `.dirtyroom/`, `data/telemetry.db`, `.env*`, private keys, and `PSL-RE-001`; cloud never holds GPG keys or auto-merges; hardened local Anchor `fleet harvest` enforces tarball/patch security, diff-aware AFF, anti-synthetic checks, `audit certify`, and local GPG-signed merge (`git merge --no-ff -S`). |
+| **Ring 4 — Cloud Burst** | Dual-Surface Antigravity Remote Agents + declarative `/ultra` offload | **4A** Native App/Mobile/Web (frontmatter-based 24 KiB `onboard --remote-agent` -> `.agents/environment.json`; headless read-only SQLite + CLI discovery via `agyis fleet cloud-status [--repo .] [--json]`) · **4B** Programmatic `gemini-api agent run --body` (`max_total_tokens`) · `/ultra` virtual targets in `fleet.json` | `agyis cockpit route cloud\|remote-agent\|harvest`, `agyis onboard --remote-agent`, `agyis fleet cloud-status [--repo .] [--json]`, `agyis fleet dispatch --cloud`, `agyis fleet harvest <pr\|job-id>` | **Hard Cleanroom Quarantine & Smuggling Gate** blocks tracked `.dirtyroom/`, `data/telemetry.db`, `.env*`, private keys, and `PSL-RE-001`; cloud never holds GPG keys or auto-merges; hardened local Gate 2 fleet harvest enforces tarball/patch security, diff-aware AFF, anti-synthetic checks, `audit certify`, and local GPG-signed merge (`git merge --no-ff -S`). |
 
 ### 0.2 Operational 4-Ring CLI Route Aliases (`agyis cockpit route <alias>`)
 Beyond canonical Ring 1 workflow letters `A`–`L`, `agyis cockpit route` resolves operational 4-Ring and Zero-Token Efficiency Plane aliases (`--json` supported):
 - `inward` (`ring1`): Ring 1 multi-agent dispatch, liveness, and barrier coalescing.
 - `crosstalk` (`ring2`, `workstation`): Ring 2 strictly zero-SSH horizontal succession & cross-project batons.
 - `fleet` (`ring3`, `local-fleet`): Ring 3 local 3-device SSH fleet orchestration (`fleet-ops` runbook).
-- `cloud` (`ring4`, `ultra`), `remote-agent` (`4a`), `harvest` (`gate2`): Ring 4 Dual-Surface Cloud Remote Agent onboarding, programmatic burst dispatch, and local Anchor Gate 2 harvest.
+- `cloud` (`ring4`, `ultra`), `remote-agent` (`4a`), `harvest` (`gate2`): Ring 4 Dual-Surface Cloud Remote Agent onboarding, programmatic burst dispatch, and local Gate 2 harvest.
 - `code` (`index`, `symbol`), `prefix` (`kv`, `cache`): Ring 1 Zero-Token Efficiency Plane (`agyis code` SQLite+FTS5 index & `agyis audit prefix` / `agyis doctor --cache`).
 
 ---
@@ -122,7 +122,7 @@ The Cockpit Flight Director is bound by an absolute prohibition against continuo
 Root pairing context is preserved strictly for:
 1. **High-Level Strategic Direction**: Milestone decomposition, requirements clarification, domain modeling, and user journey synthesis.
 2. **Human-in-the-Loop Steering**: Reviewing architectural options with the human operator, evaluating trade-offs, and seeking explicit confirmation on irreversible operations.
-3. **Subagent Ladder Dispatch & Governance (Built-In Role-Pinned Standard)**: Invoking specialized role pipelines via built-in `research` / `self` carrying Turn-0 `[AGYIS-ROLE: <role>]` headers (`planner`, `investigator`, `builder`, `reviewer`, `custodian`, `auditor`, `architect`, `coordinator` from `specialist-roles` / `agyis agents prompt`), monitoring milestone progress via reactive wakeups, auditing fleet efficiency with `agyis audit fleet-tokens`, and enforcing the Dual-Auditor Gate while eliminating `.agents/agents/*.md` sync drift and preserving `v2.34+`–`v2.41+` tool compatibility.
+3. **Subagent Ladder Dispatch & Governance (Built-In Role-Pinned Standard)**: Invoking specialized role pipelines via built-in `research` / `self` carrying Turn-0 `[AGYIS-ROLE: <role>]` headers (`planner`, `investigator`, `builder`, `reviewer`, `custodian`, `auditor`, `architect`, `coordinator` from `specialist-roles` / `agyis agents prompt`), monitoring milestone progress via reactive wakeups, auditing fleet efficiency with `agyis audit fleet-tokens`, and enforcing the Dual-Auditor Gate while eliminating `.agents/agents/*.md` sync drift and preserving `v2.34+`–`v2.43+` tool compatibility.
 4. **Living Artifact Maintenance**: Updating `implementation_plan.md`, `project_ledger.md`, and `roadmap.md` (<50 lines retroactive compaction).
 
 ---
@@ -168,9 +168,9 @@ flowchart TD
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **A. Bug Report / Test Regression / Silent Failure** | `[AGYIS-ROLE: investigator]` (`research`) | `Investigator` $\rightarrow$ `Planner` $\rightarrow$ `Builder` $\rightarrow$ `Reviewer` $\rightarrow$ `Custodian` $\rightarrow$ `Auditor` | **Strict Read-Only on Code**: Must author a deterministic reproduction script in scratch (`scratch/reproduce_*.py`) before writing any fix. | `rca_report.md` + `reproduce_bug.py` | Reproduction script must fail pre-fix and pass post-fix. |
 | **B. New Feature / Multi-File Milestone** | `[AGYIS-ROLE: planner]` (`research`) | `Planner` $\rightarrow$ `Coordinator Lock-In` $\rightarrow$ `Builder` $\rightarrow$ `Reviewer` $\rightarrow$ `Custodian` $\rightarrow$ `Auditor` | **Zero Speculative Code**: Evaluates imports, architecture, and contracts without touching source code. Drafts interactive implementation plan. | `implementation_plan.md` | Explicit operator approval via `RequestFeedback: true`. |
-| **C. Well-Defined Single-Phase Task** | `[AGYIS-ROLE: builder]` (`self`) | `Builder` $\rightarrow$ `Reviewer` $\rightarrow$ `Custodian` $\rightarrow$ `Auditor` | **Laser Executioner**: Single contiguous replacements (`edit_file`). Zero scope creep. Self-verifies locally. | In-flight diff + local test pass | Targeted unit tests pass exit 0 prior to Gate 1. |
+| **C. Well-Defined Single-Phase Task** | `[AGYIS-ROLE: builder]` (`self`) | `Builder` $\rightarrow$ `Reviewer` $\rightarrow$ `Custodian` $\rightarrow$ `Auditor` | **Focused Implementer**: Single contiguous replacements (`edit_file`). Zero scope creep. Self-verifies locally. | In-flight diff + local test pass | Targeted unit tests pass exit 0 prior to Gate 1. |
 | **D. Cross-Module Architectural Overhaul** | `[AGYIS-ROLE: architect]` (`self`) | `Architect` (delegates sub-parts) $\rightarrow$ `Reviewer` $\rightarrow$ `Custodian` $\rightarrow$ `Auditor` | **Deep Hybrid Orchestration**: Combines implementation with delegation to `[AGYIS-ROLE: planner]` (`research`) and `[AGYIS-ROLE: builder]` (`self`) to stay clear of the `70%/90%` scaled compaction runway (`512k`/`1M`). | Clean multi-module pull request / diff | Architectural fitness (`agyis audit aff`) and boundary invariants hold. |
-| **E. Heisenbug during Auditor QA Gate** | `[AGYIS-ROLE: investigator]` (`research`) | `Auditor (FAIL)` $\rightarrow$ `Investigator (RCA)` $\rightarrow$ `Builder (Fix)` $\rightarrow$ `Reviewer` $\rightarrow$ `Custodian` $\rightarrow$ `Auditor` | **Anti-Bypass Invariant**: Under no circumstances may an Auditor failure bypass Hammer re-review or Custodian commit gate after remediation. | `heisenbug_rca.md` | Full Cycle re-certification on committed HEAD. |
+| **E. Heisenbug during Auditor QA Gate** | `[AGYIS-ROLE: investigator]` (`research`) | `Auditor (FAIL)` $\rightarrow$ `Investigator (RCA)` $\rightarrow$ `Builder (Fix)` $\rightarrow$ `Reviewer` $\rightarrow$ `Custodian` $\rightarrow$ `Auditor` | **Anti-Bypass Invariant**: Under no circumstances may an Auditor failure bypass Reviewer re-review or Custodian commit gate after remediation. | `heisenbug_rca.md` | Full Cycle re-certification on committed HEAD. |
 | **F. Obscure Regression during Macro Build** | `[AGYIS-ROLE: architect]` (`self`) | `Architect` $\rightarrow$ `Investigator (RCA)` $\rightarrow$ `Architect` $\rightarrow$ `Reviewer` $\rightarrow$ `Custodian` $\rightarrow$ `Auditor` | **Architect-to-Investigator Delegation**: Pause macro edits on unexpected test breaks and delegate RCA to `[AGYIS-ROLE: investigator]` (`research`) instead of guess-editing. | `scratch/reproduce_*.py` + `rca_report.md` | Isolated deterministic reproducer before resuming build. |
 | **G. Multi-Track Parallel Research / Landscape Mapping** | `[AGYIS-ROLE: coordinator]` (`self`) | `Coordinator` $\rightarrow$ Fan-out parallel `[AGYIS-ROLE: planner]` / `[AGYIS-ROLE: investigator]` (`research`) $\rightarrow$ `Coordinator Synthesis` | **Context Preservation (ADR-025)**: Independent research tracks run in parallel contexts without cross-contamination. Results chiseled into markdown. | `research_synthesis.md` / `track_*.md` | Reactive wakeup barrier join across all research tracks. |
 | **H. Cleanroom Specification Audit & Gap Ledger** | `[AGYIS-ROLE: investigator]` (`research`) | `Investigator` (Cleanroom Auditor) $\rightarrow$ `Coordinator` $\rightarrow$ `Builder` / `Swarm` | **Zero Production Mutation**: Evaluates baseline revision line-by-line against formal ACs. Documents gaps in `COMPLETION_LEDGER.md`. | `COMPLETION_LEDGER.md` | `agyis verify --spec` and cleanroom obligation checks pass. |
@@ -254,6 +254,7 @@ All stage handoffs along the subagent ladder must conform to the following forma
     },
     "sender_role": {
       "type": "string",
+      "description": "Canonical role name; `agyis_*` values are retained solely as backward-compat legacy identifiers.",
       "enum": [
         "coordinator", "planner", "investigator",
         "builder", "reviewer", "custodian",
@@ -346,14 +347,14 @@ Scaled proportionally across `256k`, **Gemini 4 (`gemini-4-neon`, `gemini-4-hydr
 2. **🟡 Amber Zone (~70% – 89.9% scaled window or `>=80`/`160`/`320` scaled active-checkpoint steps; `358k–460k` on `512k`, `180k–230k` on `256k`)**:
    - Pre-compaction awareness mode.
    - The Flight Director must avoid launching sprawling, multi-file refactoring milestones.
-   - Complete active stages; instruct the Hammer and Custodian to commit in-flight diffs to git on HEAD.
+   - Complete active stages; instruct the Reviewer and Custodian to commit in-flight diffs to git on HEAD.
 3. **🔴 Compaction Imminent (>=90% scaled window or Spawns >= 16; `>=460k` on `512k`, `>=230k` on `256k`)**:
    - `pre_invocation_hook.py` detects token proximity via read-only SQLite protobuf accounting (`input + cacheRead`) and injects a nested **`systemMessage`** (`{"systemMessage": {"systemMessage": "...", "metadata": {}}}`) **Compaction Imminent Advisory**.
    - Mandatory materialization of working memory: the Flight Director or Coordinator executes `agyis checkpoint prep --note "..."` (`harness/trajectory/compaction_checkpoint.py`) to assemble `.agents/artifacts/compaction_checkpoint_latest.md`, CID-scoped `.agents/artifacts/checkpoints/<conv_id>.md`, and atomic `.wakeup_<cid>.json` (`preserve_active_subagents: true`, capturing live delegates with zero `/pause`).
    - The Flight Director prompts the operator for `/compact` or initiates clean horizontal succession via `/crosstalk` (`agyis crosstalk handoff --new` — or operator-authorized `agyis crosstalk handoff --reset-custody` for a fresh wave preserving audit lineage), or dispatches a built-in child (`invoke_subagent` with `TypeName="self"`, `Workspace="inherit"`, and Turn-0 `[AGYIS-ROLE: coordinator]`, or `run_workflow(type_name="self")`, or `swarm` `fork`; never dispatch custom `.md` agents).
 
 ### 4.2 Compaction Mechanics in the Antigravity Engine
-Reverse engineering of the compiled binary (`/usr/bin/agy` `1.5.32` / `1.5.15+` and `/opt/Antigravity/resources/bin/language_server`, `v2.41.2` / `v2.34+` compat) confirmed that compaction operates as a two-phase pipeline:
+Reverse engineering of the compiled binary (`/usr/bin/agy` `v1.6.4` and `/opt/Antigravity/resources/bin/language_server`, `v2.43+` / `v2.34+` compat) confirmed that compaction operates as a two-phase pipeline:
 
 1. **Phase 1: Model Cognitive Compression (Zero Tool Calls)**:
    - The language server executes `CheckpointHandler` using `CHECKPOINT_STRATEGY_SAME_MODEL`.
@@ -405,11 +406,11 @@ Agyis Flight Direction harmonizes deterministic Agyis Subagent Ladders with Anti
    - **Pattern D (`Document Review` / RSA)**: Recursive Self-Aggregation partitioning manuscripts into `3–8` areas (`ANALYSIS_PARTITION.md`) with `[4, 2, 1]` per-segment review trees.
    - **Succession Protocol**: Upon reaching `>= 16` spawns or context proximity, the native orchestrator writes `handoff.md`, `BRIEFING.md`, and `progress.md` before cleanly transferring parent pointers to a successor instance (`Workspace="inherit"`).
 
-### 4.6 Antigravity `v2.41.2` Cockpit & Live Telemetry Surfaces
-- **Native Swarm Pane & Multi-Hour Swarm Baseline (`v2.40.0`–`v2.41.2`)**: Antigravity `v2.40.0+` introduces the dedicated `swarm_pane` UI and `swarm{action: "model"}` so waiting workers (or the coordinator) can switch models on capacity/quota pressure while keeping their full conversation state intact — never `kill` and respawn a worker solely to change models. Certified on `v2.41.2` (`agy 1.5.32`), incorporating the `2.41.2` mid-session `"Authentication expired"` recovery fix, `2.41.0–2.41.1` DB/restart fixes (including `.system_generated/swarm/members.json` state tracking), and `step_type=15` model-invocation step counting.
+### 4.6 Antigravity `v2.43+` Cockpit & Live Telemetry Surfaces
+- **Native Swarm Pane & Multi-Hour Swarm Baseline (`v2.40.0`–`v2.43+`)**: Antigravity `v2.40.0+` introduces the dedicated `swarm_pane` UI and `swarm{action: "model"}` so waiting workers (or the coordinator) can switch models on capacity/quota pressure while keeping their full conversation state intact — never `kill` and respawn a worker solely to change models. Certified on `v2.43+` (`agy v1.6.4`), incorporating the `2.41.2` mid-session `"Authentication expired"` recovery fix, `2.41.0–2.41.1` DB/restart fixes (including `.system_generated/swarm/members.json` state tracking), and `step_type=15` model-invocation step counting.
 - **Dual-Mode Trajectory HUD (`agyis gui` & `agyis gui --mcp`)**:
   - **Localhost Trajectory Playback Server (`agyis gui`, Always ON)**: Serves the standalone localhost `:40624` playback server (`harness/gui/server.py`) to stream live token gauges, checkpoints, and subagent trees across all release channels. Electron CDP WebSocket DOM injection was removed in `v2.1.0`.
-  - **Stdio MCP App Sidebar Preview (`agyis gui --mcp`)**: Hosts `ui://agyis/hud.html` (`harness/gui/mcp_app.py`) directly inside Antigravity `v2.40.0+`; gated by runtime feature flag `interactive_cockpit_mcp` (`OFF` by default on `stable` GA, `ON` on `rc`/`dev`).
+  - **Stdio MCP App Sidebar Preview (`agyis gui --mcp`)**: Hosts `ui://agyis/hud.html` (`harness/gui/mcp_app.py`) directly inside Antigravity `v2.40.0+`; graduated **GA default-ON** (`default_ga=True`, `stage="ga"`) via runtime feature flag `interactive_cockpit_mcp` (`agyis flags disable interactive_cockpit_mcp` to opt out).
 - **Fleet Token-ROI & Custody Wave Control**: Run `agyis audit fleet-tokens` (or `agyis summarize --tokens`) to inspect root+subagent cache-hit rates and cold reprefills across a campaign, and use operator-authorized `agyis crosstalk handoff --reset-custody` when starting a fresh multi-hop custody wave while preserving full audit lineage.
 
 ---
@@ -455,7 +456,7 @@ flowchart TD
 > **AC5 Mandate**: The git repository working tree and commit log must remain 100% free of temporary progress notes, ephemeral reproduction scripts, scratch markers, WIP scratchpads, or conversational compaction summaries.
 
 #### Mechanical Enforcement Rules:
-1. **The Custodian Staging Filter**: `[AGYIS-ROLE: custodian]` must run `git status --porcelain` prior to staging. Any path matching `scratch/*`, `tmp/*`, `*.tmp`, `*.log`, `*.db`, or non-whitelisted markdown progress markers is rejected. Blind `git add .` or `git add -A` is an immediate fireable failure of the Custodian invariant.
+1. **The Custodian Staging Filter**: `[AGYIS-ROLE: custodian]` must run `git status --porcelain` prior to staging. Any path matching `scratch/*`, `tmp/*`, `*.tmp`, `*.log`, `*.db`, or non-whitelisted markdown progress markers is rejected. Blind `git add .` or `git add -A` is a blocking violation of the Custodian invariant.
 2. **Anti-Drift File Boundary**: The `anti_drift_hook` deterministically blocks writes to undeclared code files while permitting edits to Tier 1 and Tier 2 paths. This guides models to place experimental code strictly into `scratch/`.
 3. **Spec-Dirty vs. Code-Dirty Segregation**: Modifying an artifact or specification in Tier 1 marks `spec_dirty = True` in verification state, which requires specification or schema verification, but does NOT trigger synthetic unit test obligations on non-existent code.
 
@@ -466,7 +467,7 @@ flowchart TD
 ### 6.1 Flight Director Golden Path Pairing Checklist
 
 ```markdown
-### 🛫 Flight Director Pairing Sequence
+### Flight Director Pairing Sequence
 
 1. [ ] **Session Initialization & Baseline Audit**:
    - Check current git status (`git status --short`).

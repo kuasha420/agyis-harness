@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// 4-Tier Hierarchical Animated Fleet-of-Swarms Constellation / Hive.
+// 4-Tier Hierarchical Animated Fleet & Swarm Topology.
 (function (root, factory) {
  const domMod = root.FleetBoardDom || (typeof require === "function" ? require("./dom.js") : null);
  const api = factory(domMod);
@@ -210,7 +210,7 @@ function createHiveController(elements, callbacks = {}) {
   const recRect = se("rect", { rx: "4", height: "18", width: "54" }), recTxt = se("text", { "font-size": "10", "font-weight": "600", "text-anchor": "middle" }, "Recover");
   const recG = add(se("g", { class: "hive-recover-btn hidden", "data-action": "recover", cursor: "pointer" }), recRect, recTxt);
   recG.addEventListener?.("click", (ev) => { ev?.stopPropagation?.(); callbacks.onRecoverNode?.(g._p.host); });
-  const idle = se("text", { class: "hive-idle-txt", "font-size": "11" }, "Idle device pod"), leadsG = se("g", { "data-layer": "leads" });
+  const idle = se("text", { class: "hive-idle-txt", "font-size": "11" }, "Idle host"), leadsG = se("g", { "data-layer": "leads" });
   add(g, bg, glow, hdr, barsG, recG, idle, leadsG); g._r = { bg, glow, ping, dot, title, tr, bars, recG, recRect, recTxt, idle, leadsG }; g._p = pod; return g;
  }
  function updatePod(g, pod, bCounts) {
@@ -367,8 +367,8 @@ function createHiveController(elements, callbacks = {}) {
   for (const pod of model.pods) for (const l of pod.leads) if (l.sub_swarm) { prevSubHeads.set(l.sub_swarm.swarm_id, l.sub_swarm.head); while (prevSubHeads.size > MAX_NODES) prevSubHeads.delete(prevSubHeads.keys().next().value); }
   if (elements.replayLabel) {
    const subT = model.pods.reduce((a, p) => a + p.leads.reduce((s, l) => s + (l.sub_swarm?.total_count || 0), 0), 0);
-   const sfx = subT > 0 ? ` · ${subT} sub-workers` : "";
-   pt(elements.replayLabel, !total ? `Live · ${model.pods.length} pods${sfx}` : live ? `Live · ${total} posts · ${model.edges.length} links${sfx}` : `Replay ${replayIdx}/${total} (${paceMode} ${speed}x)`);
+   const sfx = subT > 0 ? ` · ${subT} swarm workers` : "";
+   pt(elements.replayLabel, !total ? `Live · ${model.pods.length} hosts${sfx}` : live ? `Live · ${total} posts · ${model.edges.length} links${sfx}` : `Replay ${replayIdx}/${total} (${paceMode} ${speed}x)`);
   }
   renderReplayCaption(elements.caption, doc, model.activeMsg, live, total, replayIdx, callbacks.onJumpSeq);
   return model;

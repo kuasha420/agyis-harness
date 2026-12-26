@@ -5,7 +5,7 @@
 
 # Resume 3-Branch Triage Diagrams & Message Templates
 
-Visual triage flowchart, directive message templates, and `v2.40.0`–`v2.41.2` swarm notes supporting `/resume`.
+Visual triage flowchart, directive message templates, and `v2.43+` swarm notes supporting `/resume`.
 
 ## 1. 3-Branch Live Triage Flow
 
@@ -44,8 +44,8 @@ Instructions:
 3. Reply via send_message once resumed.
 ```
 
-## 4. Swarm `members.json`, `channels/` & Post-Restart Revival (`v2.40.0`–`v2.41.2`)
+## 4. Swarm `members.json`, `channels/` & Post-Restart Revival (`v2.43+`)
 - `agyis subagents --liveness` discovers swarm workers from `.system_generated/swarm/members.json` (`v2.41.0+`, honoring `"killed": false` and classifying `stopped`/`waiting` members as `PARKED` past `4h`) alongside legacy `plan.json` (`tasks`, `threads`, `channels`) and `channels/`.
-- **Post-Restart Revival Order (`2.41.0`–`2.41.2`)**: Run `swarm(action='status')` -> wake `stopped` workers via board `@mention` (`post_message`) BEFORE calling `swarm(action='model')` (which only accepts `waiting` workers) -> re-arm `@monitor` daemon cron (`schedule(CronExpression="*/4 * * * *", IsDaemon=true)` or `"*/3 * * * *"`) if missing from `manage_task(Action='list')`.
-- **Quota & Auth Notes**: On `2.41.0+` HTTP `429`, trigger manual quota refresh and switch `waiting` models via `swarm{action:"model"}` instead of `kill` + `add`; `2.41.2` includes the mid-session `"Authentication expired"` recovery fix.
+- **Post-Restart Revival Order (`v2.43+`)**: Run `swarm(action='status')` (and `fleet_status` if a multi-host `/fleet` session is active) -> wake `stopped` workers via board `@mention` (`post_message` / `fleet_post`) BEFORE calling `swarm(action='model')` (which only accepts `waiting` workers) -> re-arm `@monitor` daemon cron (`schedule(CronExpression="*/3 * * * *", IsDaemon=true)`) if missing from `manage_task(Action='list')`.
+- **Quota & Auth Notes**: On HTTP `429`, trigger manual quota refresh and switch `waiting` models via `swarm{action:"model"}` instead of `kill` + `add`; always run `fleet_land` before any `fleet_kill`.
 - When resuming from a cross-thread or cross-project baton, run `agyis crosstalk status --json` and `agyis crosstalk inspect <cid> --steps 20` before spawning workers.

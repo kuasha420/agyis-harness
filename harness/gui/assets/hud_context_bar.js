@@ -227,7 +227,7 @@
     }
 
     /**
-     * Canonical palette lookup delegated to Orbital Aegis SSOT (hud_theme.js).
+     * Canonical palette lookup delegated to Crimson Regent SSOT (hud_theme.js).
      */
     const getPromptPalette = () => (global.__agyis_theme && global.__agyis_theme.PROMPT_PALETTE) || {};
 

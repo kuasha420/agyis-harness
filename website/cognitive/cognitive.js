@@ -354,7 +354,7 @@ const CREW_SCENARIOS = {
   ship: {
     roles: ["coordinator", "architect", "builder", "reviewer", "custodian", "auditor", "swarm_orchestrator"],
     formations: ["native-swarm-fleet"],
-    summary: "Native /swarm Fleet runs specialists across isolated worktrees and verifies every diff through Gate 2.",
+    summary: "Native /swarm runs specialists across isolated worktrees and verifies every diff through Gate 2.",
   },
 };
 

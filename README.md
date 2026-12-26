@@ -117,7 +117,7 @@ Whether you are hardening a zero-dependency library or rescuing a fast-moving vi
 | 9 | `agyis upgrade [--check\|--rollback\|--auto\|--service install]` | Verified `SHA256SUMS.txt` self-upgrade, instant prior-version `--rollback`, or opt-in daily timer. |
 | 10 | `agyis re <subcmd>` | Cleanroom reverse-engineering suite (`16` subcommands incl. `scan`, `pre-analyze`, `daemon`, `decompile`, `prime`). |
 
-Explore the **[Documentation Hub](docs/README.md)** or the complete **[32-Command CLI Palette](docs/official-specs/cli-palette.md)**.
+Explore the **[Documentation Hub](docs/README.md)** or the complete **[34-Command CLI Palette](docs/official-specs/cli-palette.md)**.
 
 ---
 
@@ -144,18 +144,20 @@ Global skills and rules stay in one place so your repositories never pay duplica
 
 - **Start Here**: **[Documentation Hub](docs/README.md)** · **[User & Operator Guide](docs/user_guide.md)** · **[Developer & Architecture Guide](docs/developer_guide.md)**
 - **Daily Runbooks**: **[Repo Onboarding](docs/runbooks/repo-onboarding.md)** · **[Git & Worktree Hygiene](docs/runbooks/git-and-worktree-hygiene.md)** · **[Telemetry & Fleet Sync](docs/runbooks/telemetry-and-fleet.md)** · **[Dirty-Room RE Ops](docs/runbooks/dirtyroom-operations.md)**
-- **Contracts & Specs**: **[32-Command CLI Palette](docs/official-specs/cli-palette.md)** · **[Lifecycle Hooks](docs/official-specs/lifecycle-hooks.md)** · **[Platform Surfaces](docs/official-specs/platform-surface-mapping.md)** · **[Testing Contracts](docs/official-specs/testing-contracts.md)** · **[ADRs (`001–035`)](docs/adr/README.md)**
+- **Contracts & Specs**: **[34-Command CLI Palette](docs/official-specs/cli-palette.md)** · **[Lifecycle Hooks](docs/official-specs/lifecycle-hooks.md)** · **[Platform Surfaces](docs/official-specs/platform-surface-mapping.md)** · **[Testing Contracts](docs/official-specs/testing-contracts.md)** · **[ADRs (`001–035`)](docs/adr/README.md)**
 
 ---
 
 ## The Agyis Ecosystem
+
+**Agyis Harness** is the flagship deterministic runtime in the broader **Agyis** ecosystem:
 
 | Repository | Role |
 | :--- | :--- |
 | **[`agyis-labs/opencode-connector`](https://github.com/agyis-labs/opencode-connector)** | Bridges Agyis deterministic lifecycle guardrails, verification fences, and telemetry into OpenCode sessions. |
 | **[`agyis-labs/opencode-zero`](https://github.com/agyis-labs/opencode-zero)** | Lean local execution substrate engineered for fast, low-overhead agent loops and reproducible verification. |
 | **[`agyis-labs/skills`](https://github.com/agyis-labs/skills)** | Shared catalog of `agentskills.io` v1.0 playbooks and domain skills built for single-source workspace onboarding. |
-| **[`kuasha420/knot-mesh`](https://github.com/kuasha420/knot-mesh)** | Distributed multi-node workstation mesh uniting desktops, laptops, and handheld controllers for parallel swarm runs. |
+| **[`kuasha420/knot-mesh`](https://github.com/kuasha420/knot-mesh)** | Arch/Wayland spatial KVM and multi-host hardware fabric uniting desktops, laptops, and handheld controllers for multi-host Fleet runs. |
 
 ---
 
@@ -163,7 +165,7 @@ Global skills and rules stay in one place so your repositories never pay duplica
 <summary><strong>Upgrading from v1 (v1.x → v2.0)</strong></summary>
 
 - **Canonical CLI & Env Vars**: `agyis` is the sole CLI executable (`psl` was retired in `v2.0.0-rc0`). Run `agyis doctor --heal` to clean legacy `~/.local/bin/psl` shims and migrate `~/.config/psl` -> `~/.config/agyis`. Replace legacy `PSL_*` environment variables with `AGYIS_*` (e.g. `AGYIS_HARNESS_STATE_DIR`, `AGYIS_CONFIG_DIR`, `AGYIS_PLAN_PATH`, `AGYIS_STRICT_ANTI_DRIFT`; optional `PLUGIN_DATA` fallback).
-- **Skills & Roles Cut**: The `12` legacy `psl-*` skills are renamed to `agyis-*`, all `34` skills are trimmed to `<=130` lines, and shipped custom `.md` agents are `0` (replaced by `9` progressive-disclosure role playbooks in `specialist-roles` via `agyis agents prompt <role>`; run `agyis agents --wipe` to prune stale workspace `.md` personas).
+- **Skills & Roles Cut**: The `12` legacy `psl-*` skills are renamed to `agyis-*`, all `31` modular skills are trimmed to `<=130` lines, and shipped custom `.md` agents are `0` (replaced by `9` progressive-disclosure role playbooks in `specialist-roles` via `agyis agents prompt <role>`; run `agyis agents --wipe` to prune stale workspace `.md` personas).
 - **Safe Rollbacks & Feature Flags**: `agyis upgrade --rollback` restores the prior known-good version from `upgrade_history.json`. In `v2.1.0` "Regent", `interactive_cockpit_mcp`, `watchtower_v2`, `swarm_task_graphs`, and `cron_policy_automation` are graduated to GA default-ON (`agyis flags list`).
 
 </details>
@@ -172,7 +174,7 @@ Global skills and rules stay in one place so your repositories never pay duplica
 <summary><strong>Empirical Proof & Live Surface Inventory (4,815 Sessions · 15 Eras · 3,669 Hermetic Tests)</strong></summary>
 
 - **Audited Corpus (`2026-05-24`–`2026-12-15`)**: **`4,815` sessions** (`4,509` IDE / `306` CLI) spanning **`15 eras`**, `865,799` steps, `462,965` deduplicated tool calls (`3.20%` raw / `2.88%` adjusted error rate), `62.31%` `>2KB` output compaction savings (`0` error-truncation violations), and **`92.11%`** prompt-cache hit rate across **`11.89B`** protobuf-instrumented input+cache tokens. Zero background telemetry leaves your machine unless you explicitly opt in and authenticate to a self-hosted hub.
-- **Live Surface Inventory**: **`3,669` hermetic tests** across **`268` test modules** (`259` `<domain>/test_*.py` + `9` `e2e/test_*.py`), **`31` modular skills** (`5` `agyis-*` core/stack/test + `26` operational incl. `fleet` & `fleet-monitor`), **`1` sidecar** (`sidecar://agyis-harness/fleet_board/`), **`0` custom `.md` agents** (`9` built-in role-pinned playbooks), **`5` `hooks.json` blocks** (`8` Python hook modules / `9` member checks), **`32` logical CLI commands** (`32` CLI subparsers), **`1` MCP server** (`agyis gui --mcp`), **`2` opt-in Desktop themes** (`Crimson Regent`), **`100.0/100` AFF** (`--strict-no-baseline`, `365` Py / `23` JS), and **Agyis Codex v2** (`PSL-INV-001`–`008` + on-demand `PSL-RE-001`).
+- **Live Surface Inventory**: **`3,669` hermetic tests** across **`268` test modules** (`259` `<domain>/test_*.py` + `9` `e2e/test_*.py`), **`31` modular skills** (`5` `agyis-*` core/stack/test + `26` operational incl. `fleet` & `fleet-monitor`), **`1` sidecar** (`sidecar://agyis-harness/fleet_board/`), **`0` custom `.md` agents** (`9` built-in role-pinned playbooks), **`5` `hooks.json` blocks** (`8` Python hook modules / `9` member checks), **`34` logical CLI commands** (`34` CLI subparsers), **`1` MCP server** (`agyis gui --mcp`), **`2` opt-in Desktop themes** (`Crimson Regent`), **`100.0/100` AFF** (`--strict-no-baseline`, `365` Py / `23` JS), and **Agyis Codex v2** (`PSL-INV-001`–`008` + on-demand `PSL-RE-001`).
 - **Deep References**: [Empirical Baselines](docs/taxonomy/empirical-baselines.md) · [Project Ledger](docs/taxonomy/project-ledger.md) · [Roadmap](roadmap.md) · [Changelog](CHANGELOG.md) · [ADR Registry](docs/adr/README.md)
 
 </details>

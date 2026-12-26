@@ -28,7 +28,7 @@
     }
 
     /**
-     * 60 FPS Jitter-Free StreamRenderCoordinator (Strand 2 Architecture).
+     * 60 FPS Jitter-Free StreamRenderCoordinator.
      * Decouples network delta ingress (20-60Hz) from DOM mutations via a bounded queue,
      * reconciling updates into a unified state and triggering a single render pass per 16.6ms frame.
      */

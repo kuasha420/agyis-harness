@@ -361,7 +361,7 @@ class TestBoardViewsAlertsAndHarvests(unittest.TestCase):
         # Real Gate 2 failure ledger for pod-desktop-imani
         fail_ledger = self.root / "harvest_imani.md"
         fail_ledger.write_text(
-            "# Anchor Operator Ledger — LAN Fleet Harvest `pod-desktop-imani`\n\n"
+            "# Operator Ledger — LAN Fleet Harvest `pod-desktop-imani`\n\n"
             "## Local Gate 2 Verification Results\n\n"
             "| Gate | Status | Exit Code | Detail |\n"
             "| :--- | :--- | :---: | :--- |\n"
@@ -389,7 +389,7 @@ class TestBoardViewsAlertsAndHarvests(unittest.TestCase):
         # Gate 2 Summary header fallback works when table rows are absent (s2-harvest-aff parity)
         summary_ledger = self.root / "summary_ledger.md"
         summary_ledger.write_text(
-            "# Anchor Operator Ledger\n\n- **Gate 2 Summary**: `audit_aff: foo.py:42 FUNCTION_COMPLEXITY`\n",
+            "# Operator Ledger\n\n- **Gate 2 Summary**: `audit_aff: foo.py:42 FUNCTION_COMPLEXITY`\n",
             encoding="utf-8",
         )
         self.assertEqual(extract_harvest_fail_reason(summary_ledger), "audit_aff: foo.py:42 FUNCTION_COMPLEXITY")

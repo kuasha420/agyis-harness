@@ -594,7 +594,7 @@ class TestFleetStatusAndDispatch(unittest.TestCase):
         self.assertEqual(fan["barrier"]["total"], 2)
         self.assertTrue(fan["barrier"]["all_terminal"])
         self.assertTrue(ledger_path.is_file())
-        self.assertIn("Anchor Operator Ledger", ledger_path.read_text(encoding="utf-8"))
+        self.assertIn("Operator Ledger", ledger_path.read_text(encoding="utf-8"))
 
         # wait_for_jobs over completed group returns immediately
         w_grp = wait_for_jobs(fan["group_id"], db=self.db, timeout=5.0, sleep_fn=lambda _s: None)

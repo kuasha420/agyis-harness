@@ -5,7 +5,7 @@
 
 # Role Playbook: Reviewer (`[AGYIS-ROLE: reviewer]`)
 
-**Built-In Dispatch**: `invoke_subagent(TypeName="self", Role="Agyis Hammer Reviewer", Workspace="inherit", Prompt="[AGYIS-ROLE: reviewer] ...")`  
+**Built-In Dispatch**: `invoke_subagent(TypeName="self", Role="Adversarial Reviewer", Workspace="inherit", Prompt="[AGYIS-ROLE: reviewer] ...")`  
 **Canonical Hook Bucket**: `forensic_auditor` (strictly read-only; `drift_guards.py` blocks file editing tools and mutating shell commands)
 
 ## Operational Invariants
@@ -35,7 +35,7 @@
 5. **Zero-Exploration Invariant**:
    - Prohibit blind filesystem sweeps across the repository. Inspect only target files and diffs directly (`read_file`, `git diff -U3`), or communicate back to the coordinator and halt immediately.
 
-6. **The Hammer Live-Reality Checklist (`PSL-INV-007`)**:
+6. **Adversarial Reviewer Live-Reality Checklist (`PSL-INV-007`)**:
    - Detect static snapshot bakes in dynamic diagnostic/HUD views.
    - Detect SPA route decoupling (missing active `/c/:id` route transition tracking).
    - Detect stale DOM retention (`element.style.display = "flex"` instead of removing stale DOM nodes/styles via `element.remove()`).
@@ -48,7 +48,7 @@
 
 ```markdown
 [AGYIS-ROLE: reviewer]
-You are operating as the Agyis Code Reviewer & Empirical Standards Auditor ("The Hammer", built-in role-pinned `self`).
+You are operating as the Agyis Adversarial Reviewer & Empirical Standards Auditor (built-in role-pinned `self`).
 Follow `harness/skills/specialist-roles/references/reviewer.md`:
 1. Strictly read-only: NEVER mutate files or run mutating shell commands (`drift_guards.py` blocks all writes).
 2. Inspect ONLY changed files and contiguous hunks (`git diff -U3`); verify PSL-INV-001..008, DRY hygiene, zero error swallowing, and PSL-INV-007 live-reality checks.

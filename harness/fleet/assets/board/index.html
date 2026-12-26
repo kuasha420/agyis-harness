@@ -17,7 +17,7 @@
  <div class="empty-card">
   <div class="empty-badge">Fleet Board</div>
   <h1 class="empty-title">No Active Multi-Host Fleet</h1>
-  <p class="empty-copy">Start a multi-device fleet across Ring 1 Anchor, Ring 3 LAN workers, and Ring 4 Cloud.</p>
+  <p class="empty-copy">Start a multi-device fleet across Ring 1 Coordinator, Ring 3 LAN workers, and Ring 4 Cloud.</p>
   <div class="qs-blk"><div class="qs-lbl">Chat Slash Command</div><div class="qs-row"><code id="qs-slash">/fleet</code><button id="qs-copy-slash" type="button" class="btn btn-sm">Copy</button></div></div>
   <div class="qs-blk"><div class="qs-lbl">CLI Quickstart</div><div class="qs-row"><code id="qs-cli">agyis fleet start --title "Wave Fleet"</code><button id="qs-copy-cli" type="button" class="btn btn-sm">Copy</button></div></div>
   <div class="empty-actions"><button id="empty-retry" type="button" class="btn btn-primary">Check Again</button></div>
@@ -42,7 +42,7 @@
    <button type="button" role="tab" id="tabbtn-overview" class="tab active" data-tab="overview" aria-controls="tab-overview" aria-selected="true">Overview<span id="tab-badge-overview" class="tab-count hidden"></span></button>
    <button type="button" role="tab" id="tabbtn-board" class="tab" data-tab="board" aria-controls="tab-board" aria-selected="false" tabindex="-1">Board<span id="tab-count-board" class="tab-count">0</span></button>
    <button type="button" role="tab" id="tabbtn-members" class="tab" data-tab="members" aria-controls="tab-members" aria-selected="false" tabindex="-1">Members<span id="tab-count-members" class="tab-count">0</span></button>
-   <button type="button" role="tab" id="tabbtn-graph" class="tab" data-tab="graph" aria-controls="tab-graph" aria-selected="false" tabindex="-1">Hive</button>
+   <button type="button" role="tab" id="tabbtn-graph" class="tab" data-tab="graph" aria-controls="tab-graph" aria-selected="false" tabindex="-1">Topology</button>
    <button type="button" role="tab" id="tabbtn-raw" class="tab" data-tab="raw" aria-controls="tab-raw" aria-selected="false" tabindex="-1">Raw</button>
   </nav>
  </header>
@@ -59,7 +59,7 @@
   <section id="tab-board" class="tab-body" role="tabpanel" aria-labelledby="tabbtn-board" data-testid="panel-board">
    <div class="board-toolbar">
     <div class="board-search-row">
-     <input id="f-search" class="input search-input" type="search" placeholder="Search messages, @agent, #seq..." aria-label="Search messages" autocomplete="off" data-testid="board-search">
+     <input id="f-search" class="input search-input" type="search" placeholder="Search messages, @member, #seq..." aria-label="Search messages" autocomplete="off" data-testid="board-search">
      <button id="f-expand-msgs" type="button" class="btn btn-sm" aria-pressed="false" data-testid="board-expand-all">Expand all</button>
      <label class="toggle-lbl"><input id="f-follow" type="checkbox" checked><span>Follow</span></label>
     </div>
@@ -69,7 +69,7 @@
    <button id="btn-jump-latest" type="button" class="jump-btn hidden" data-testid="jump-latest">Latest</button>
    <form id="composer" class="composer" data-testid="board-composer">
     <select id="composer-channel" class="select comp-ch" aria-label="Post channel"></select>
-    <input id="composer-input" class="input comp-in" type="text" placeholder="Message fleet (@worker, @#channel, @all)..." autocomplete="off" data-testid="composer-input">
+    <input id="composer-input" class="input comp-in" type="text" placeholder="Message fleet (@member, @#channel, @all)..." autocomplete="off" data-testid="composer-input">
     <button id="composer-send" type="submit" class="btn btn-primary" data-testid="composer-send">Post</button>
    </form>
    <div id="composer-status" class="comp-status hidden" role="status"></div>
@@ -85,15 +85,15 @@
    <div class="g-ctrls">
     <div class="g-row g-top">
      <div class="btn-grp" role="group" aria-label="Topology view switcher">
-      <button id="view-hive" type="button" class="btn btn-sm is-on" aria-pressed="true" data-topo-view="hive" data-testid="view-hive">Hive</button>
+      <button id="view-hive" type="button" class="btn btn-sm is-on" aria-pressed="true" data-topo-view="hive" data-testid="view-hive">Live Map</button>
       <button id="view-graph" type="button" class="btn btn-sm" aria-pressed="false" data-topo-view="graph" data-testid="view-graph">Graph</button>
      </div>
-     <div id="hive-zoom-controls" class="btn-grp" role="group" aria-label="Hive zoom controls">
+     <div id="hive-zoom-controls" class="btn-grp" role="group" aria-label="Topology zoom controls">
       <button id="h-zoom-out" type="button" class="btn btn-sm" aria-label="Zoom out">-</button>
       <span id="h-zoom-pct" class="pill pill-muted">100%</span>
       <button id="h-zoom-in" type="button" class="btn btn-sm" aria-label="Zoom in">+</button>
       <button id="h-zoom-fit" type="button" class="btn btn-sm">Fit</button>
-      <button id="h-unfocus" type="button" class="btn btn-sm hidden">All Pods</button>
+      <button id="h-unfocus" type="button" class="btn btn-sm hidden">All Hosts</button>
      </div>
     </div>
     <div class="g-row">
@@ -117,7 +117,7 @@
     </div>
    </div>
    <div id="hive-shimmer-strip" class="hive-shimmer-strip hidden" aria-live="polite" data-testid="hive-shimmer-strip"></div>
-   <div id="hive-stage" class="g-stage hive-stage" data-testid="hive-stage"><div id="hive-viewport" class="hive-viewport"><svg id="hive-svg" class="fleet-hive" role="img" aria-label="Fleet-of-Swarms hierarchical constellation" data-testid="fleet-hive"></svg></div></div>
+   <div id="hive-stage" class="g-stage hive-stage" data-testid="hive-stage"><div id="hive-viewport" class="hive-viewport"><svg id="hive-svg" class="fleet-hive" role="img" aria-label="Fleet and Swarm host topology" data-testid="fleet-hive"></svg></div></div>
    <div id="graph-stage" class="g-stage hidden"><svg id="fleet-graph" class="fleet-graph" role="img" aria-label="Fleet ring topology and mentions" data-testid="fleet-graph"></svg></div>
    <div id="g-caption" class="g-cap hidden" aria-live="polite"></div>
   </section>

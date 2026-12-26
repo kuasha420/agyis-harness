@@ -87,7 +87,7 @@
     var root = typeof document !== "undefined" ? document.documentElement : null;
     var isLight = Boolean(root && root.dataset && root.dataset.theme === "light");
     if (el.themeToggle) el.themeToggle.textContent = isLight ? "Dark" : "Light";
-    if (el.themeLabel) el.themeLabel.textContent = isLight ? "Crimson Alabaster" : "Crimson Regent Obsidian";
+    if (el.themeLabel) el.themeLabel.textContent = isLight ? "Porcelain Carmine" : "Obsidian Crimson";
   }
 
   function syncStickyHeaderOffset() {
@@ -418,7 +418,7 @@
       fleetLiveContainer = liveHost;
       if (activeTab === "fleet") window.AgyisHudFleet.mount(liveHost, { baseUrl: "", onState: handleLiveWatchtowerState });
     }
-    var dagCard = makeCard("Teamwork Barrier DAG"), dag = (data && data.dag) || {}, barriers = Array.isArray(dag.barriers) ? dag.barriers : [];
+    var dagCard = makeCard("Barrier DAG"), dag = (data && data.dag) || {}, barriers = Array.isArray(dag.barriers) ? dag.barriers : [];
     if (barriers.length) {
       var bGrid = makeEl("div", "wt-barrier-grid");
       barriers.forEach(function (b) {
@@ -508,7 +508,7 @@
     updateHiveBadges(af, asw, onlineCount, totalNodes);
     if (Object.prototype.hasOwnProperty.call(fc, "board_http_url")) updateLiveBoardHttpUrl(fc.board_http_url);
 
-    var hiveCard = makeCard("Fleet-of-Swarms Hive Summary");
+    var hiveCard = makeCard("Fleet & Swarm Summary");
     hiveCard.setAttribute("data-fleet-board-card", "1");
     var fbLink = makeEl("a", "wt-link", "Open Fleet Board");
     fbLink.id = "wt-fc-board-link";
@@ -517,7 +517,7 @@
       appendKids(makeEl("div", "wt-fc-badges"), [
         makePill(af > 0 ? (af + "/" + tf + " active fleet" + (tf === 1 ? "" : "s")) : "0 active fleets", af > 0 ? "pass" : ""),
         tm > 0 ? makePill(wm + "/" + tm + " working", wm > 0 ? "pass" : "info") : null,
-        makePill(asw + "/" + tsw + " sub-swarms" + (aswk > 0 ? (" · " + aswk + " active") : ""), asw > 0 ? "pass" : ""),
+        makePill(asw + "/" + tsw + " local swarms" + (aswk > 0 ? (" · " + aswk + " active") : ""), asw > 0 ? "pass" : ""),
         makePill(onlineCount + "/" + totalNodes + " nodes", totalNodes > 0 && onlineCount === totalNodes ? "pass" : (totalNodes > 0 ? "warn" : ""))
       ]),
       appendKids(makeEl("div", "wt-fc-badges"), [makeCopyButton(BOARD_URI, "Copy URI"), fbLink])
@@ -527,7 +527,7 @@
     if (swarmList.length) {
       hiveCard.appendChild(appendKids(makeEl("div", "wt-subswarm-grid"), swarmList.slice(0, 6).map(function (item) {
         return appendKids(makeEl("div", "wt-subswarm-chip"), [
-          appendKids(makeEl("div", "wt-subswarm-head"), [makeEl("span", "wt-mono", item.title || String(item.swarm_id || "").slice(0, 12) || "sub-swarm"), makePill(item.surface || "desktop", item.active_count > 0 ? "pass" : "info")]),
+          appendKids(makeEl("div", "wt-subswarm-head"), [makeEl("span", "wt-mono", item.title || String(item.swarm_id || "").slice(0, 12) || "local swarm"), makePill(item.surface || "desktop", item.active_count > 0 ? "pass" : "info")]),
           appendKids(makeEl("div", "wt-fc-badges"), [makePill(Number(item.active_count || 0) + "/" + Number(item.total_count || 0) + " active", Number(item.active_count || 0) > 0 ? "pass" : ""), makeEl("span", "wt-mono wt-sub-note", "#" + Number(item.head || 0))])
         ]);
       })));
@@ -538,7 +538,7 @@
     qCard.appendChild(appendKids(makeEl("div", "wt-fc-strip"), [
       appendKids(makeEl("div", "wt-fc-badges"), [
         makePill(fc.configured ? "CONFIGURED" : "UNCONFIGURED", fc.configured ? "pass" : "warn"),
-        fc.anchor ? makePill("Anchor: " + fc.anchor, "") : null,
+        fc.anchor ? makePill("Coordinator: " + fc.anchor, "") : null,
         fc.snapshot_stale ? makePill("STALE SNAPSHOT", "warn") : null
       ]),
       fc.generated_at ? makeEl("span", "wt-mono wt-sub-note", "Snapshot: " + fc.generated_at) : null
@@ -557,8 +557,8 @@
         "UNCONFIGURED", "Fleet & Cloud Not Configured",
         "No Ring 3 physical nodes (fleet_nodes.json) or Ring 4 cloud jobs (jobs.db) found yet. Run any command below to bootstrap your multi-host control plane.",
         [
-          { label: "Start Multi-Device Fleet-of-Swarms", cmd: "/fleet" },
-          { label: "Initialize & Probe Ring 3 Physical Mesh", cmd: fc.empty_guidance || "agyis fleet init && agyis fleet status" },
+          { label: "Start Multi-Device Fleet", cmd: "/fleet" },
+          { label: "Initialize & Probe Ring 3 LAN Fleet", cmd: fc.empty_guidance || "agyis fleet init && agyis fleet status" },
           { label: "Onboard Ring 4 Remote Cloud Agent", cmd: "agyis onboard --remote-agent" }
         ], "fc-empty-state"
       ));
@@ -575,7 +575,7 @@
       var gpuCell = makeEl("span", "wt-mono wt-gpu-cell", gpuDisk);
       gpuCell.title = gpuDisk;
       return [
-        makeEl("span", "wt-mono wt-node-name", (n.alias || "-") + (n.role ? " (" + n.role + ")" : "")),
+        makeEl("span", "wt-mono wt-node-name", (n.alias || "-") + (n.role ? " (" + (n.role === "anchor" ? "coordinator" : n.role) + ")" : "")),
         n.reachable ? makePill("ONLINE · " + Number(n.latency_ms || 0).toFixed(0) + "ms", "pass") : makePill("OFFLINE", "fail"),
         appendKids(makeEl("div"), [makeEl("div", "wt-mono", (n.cpu_cores ? n.cpu_cores + "c" : "-") + (n.cpu_load ? " · " + n.cpu_load : "") + " / " + ram), n.reachable ? buildNodeHwBars(n) : null]),
         gpuCell,
@@ -592,7 +592,7 @@
       var g2 = hSt === "pass" ? makePill("PASS", "pass") : (hSt === "fail" ? makePill("FAIL", "fail") : (hSt === "pending" ? makePill("PENDING", "warn") : makeEl("span", "wt-mono", "-")));
       return [makeEl("span", "wt-mono", j.job_id || "-"), makePill(j.ring || "-", ""), makeEl("span", "wt-mono", j.target || "-"), makePill(j.status || "unknown", statusTone(j.status)), makeEl("span", "wt-mono", tokTxt), makeEl("span", "wt-mono", j.branch_or_pr || "-"), g2];
     });
-    panel.appendChild(appendKids(makeCard("Ring 4A/4B Cloud Jobs & Anchor Operator Ledger (" + jobs.length + " Jobs · " + r4s.length + " R4A)"), [
+    panel.appendChild(appendKids(makeCard("Ring 4A/4B Cloud Jobs & Operator Ledger (" + jobs.length + " Jobs · " + r4s.length + " R4A)"), [
       appendKids(makeEl("div", "wt-fc-badges"), [
         makePill("Gate 2 PASS: " + Number(ledger.gate2_passed || 0), "pass"),
         makePill("Gate 2 FAIL: " + Number(ledger.gate2_failed || 0), Number(ledger.gate2_failed || 0) > 0 ? "fail" : ""),

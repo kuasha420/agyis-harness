@@ -93,8 +93,8 @@ An official Antigravity plugin bundles manifests, MCP definitions, lifecycle hoo
   "name": "agyis-harness",
   "displayName": "Agyis Harness for Google Antigravity™",
   "version": "2.1.6",
-  "description": "Autonomous agent runtime harness and immune system for Google Antigravity™",
-  "logo": "https://lh3.googleusercontent.com/d/1PuW8R47EtC1nNVbm7L6_AlXkVChawRv9=w512",
+  "description": "Autonomous agent runtime harness, lossless MCP pruner, cleanroom RE toolkit, and Regent Cockpit for Google Antigravity™",
+  "logo": "assets/logo.svg",
   "author": {
     "name": "Arafat Zahan (@kuasha420) & Purrfect Software Limited (PSL)"
   }
@@ -519,7 +519,7 @@ stdio_server = types.McpStdioServer(
 ### 6.4 Antigravity `v2.40.0+` Stdio MCP App Surface (`ui://agyis/hud.html`)
 Antigravity `v2.40.0+` supports interactive MCP Apps rendered over newline-delimited JSON-RPC 2.0 stdio (`text/html;profile=mcp-app`):
 - **Agyis Implementation**: `agyis gui --mcp` (`harness/gui/mcp_app.py`) serves the `ui://agyis/hud.html` resource and paginated trajectory inspection tools (`open_trajectory_hud`, `app_list_conversations`, `app_load_trajectory`) bounded strictly under the `1 MiB` MCP Apps payload ceiling (`MAX_TOOL_RESULT_BYTES = 950 KiB`).
-- **Channel Gating (`interactive_cockpit_mcp`)**: Gated OFF by default on `stable` GA and ON on `rc`/`dev` via `harness/runtime/feature_flags.py` (`agyis flags enable interactive_cockpit_mcp`). Localhost **Trajectory Debug View** (`agyis gui`) remains **always ON** across all channels.
+- **Channel Gating (`interactive_cockpit_mcp`)**: Graduated **GA default-ON** (`default_ga=True`, `stage="ga"`) via `harness/runtime/feature_flags.py` (`agyis flags disable interactive_cockpit_mcp` to opt out). Localhost **Trajectory Debug View** (`agyis gui`) remains **always ON** across all channels.
 
 ---
 
@@ -553,7 +553,7 @@ Audited telemetry baselines in [`../taxonomy/empirical-baselines.md`](../taxonom
 
 1. **Tier 1 — Native Platform Primitives**:
    - Rely on native reactive task wakeups, native OS sandboxing, `CompactionConfig` / `/compact`, native `/plan` / `/boost` / `/teamwork-preview` workflows, and `enabled_tools` MCP allowlists.
-2. **Tier 2 — Deterministic Lifecycle Hooks (`hooks.json`, `7` blocks / `8` checks)**:
+2. **Tier 2 — Deterministic Lifecycle Hooks (`hooks.json`, `5` blocks / `9` checks)**:
    - `command_safety_hook.py`: Shallow `overwrite` normalization (`PAGER=cat`, `SYSTEMD_PAGER=cat`, `|| [ $? -eq 1 ]`, `uv` CPython injection, user `PATH` shims, SSH timeouts, eager `mcp_*` normalization, `/swarm` kill guard) and destructive blocks.
    - `anti_loop_hook.py`: Repeat call circuit breaker across canonical `v2.34+` tools, Issue #41 non-blocking `manage_task(Action='status')` advisory allow, and Exit 2 log-polling deny.
    - `output_compactor_hook.py`: Deterministic **`2 KB` / `32 KB` `overwriteResult`** output compactor (`<0.25 ms`; errors 100% verbatim `{}`).

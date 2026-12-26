@@ -353,7 +353,7 @@ class TestSurface4BAndGate2Harvest(unittest.TestCase):
 
         # Operator ledger & GPG-signed merge instructions written (cloud branch retains Cloud Harvest title)
         ledger_text = ledger_out.read_text(encoding="utf-8")
-        self.assertTrue(ledger_text.startswith(f"# Anchor Operator Ledger — Cloud Harvest `{job['job_id']}`"))
+        self.assertTrue(ledger_text.startswith(f"# Operator Ledger — Cloud Harvest `{job['job_id']}`"))
         self.assertIn("git merge --no-ff -S", ledger_text)
 
         # Cloud PR harvest also retains Cloud Harvest ledger title
@@ -369,7 +369,7 @@ class TestSurface4BAndGate2Harvest(unittest.TestCase):
         )
         self.assertTrue(pr_rep["ok"])
         self.assertEqual(pr_rep["source_kind"], "pr")
-        self.assertTrue(pr_ledger.read_text(encoding="utf-8").startswith("# Anchor Operator Ledger — Cloud Harvest `#42`"))
+        self.assertTrue(pr_ledger.read_text(encoding="utf-8").startswith("# Operator Ledger — Cloud Harvest `#42`"))
 
         # Tracked job updated to completed with harvest metadata
         refreshed = self.db.get_job(job["job_id"])
@@ -440,8 +440,8 @@ class TestSurface4BAndGate2Harvest(unittest.TestCase):
         )
         self.assertTrue(rep["ok"])
         self.assertEqual(rep["source_kind"], "tarball")
-        self.assertTrue(rep["ledger_markdown"].startswith("# Anchor Operator Ledger — Cloud Harvest `job_tb_1`"))
-        self.assertTrue((self.root / "tb_ledger.md").read_text(encoding="utf-8").startswith("# Anchor Operator Ledger — Cloud Harvest `job_tb_1`"))
+        self.assertTrue(rep["ledger_markdown"].startswith("# Operator Ledger — Cloud Harvest `job_tb_1`"))
+        self.assertTrue((self.root / "tb_ledger.md").read_text(encoding="utf-8").startswith("# Operator Ledger — Cloud Harvest `job_tb_1`"))
         self.assertEqual(rep["extracted_files"], ["new_mod.py"])
         self.assertFalse((anchor / "new_mod.py").exists())
 
