@@ -27,7 +27,14 @@ from harness.cli import build_parser, main
 from harness.commands.doctor import cmd_doctor
 from harness.commands.init import cmd_init
 from harness.commands.install import cmd_install
-from harness.runtime.doctor import DEFAULT_MATRIX, print_cli_report, run_doctor
+from harness.runtime.doctor import (
+    DEFAULT_MATRIX,
+    check_duplicate_skills,
+    check_feature_flags,
+    check_hooks_health,
+    print_cli_report,
+    run_doctor,
+)
 from harness.runtime.healing import (
     heal_environment,
     heal_rea_tooling,
@@ -44,6 +51,17 @@ from harness.runtime.tool_checks import (
 
 class TestReaDoctorFastPath(unittest.TestCase):
     """Verifies that standard `agyis doctor` runs zero-delay fast path with 0 warnings."""
+
+    _HOOKS_PATH = DEFAULT_MATRIX.parent.parent / "hooks" / "hooks.json"
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        super().setUpClass()
+        with tempfile.TemporaryDirectory() as warmup_ws:
+            ws = Path(warmup_ws)
+            check_hooks_health(hooks_path=cls._HOOKS_PATH)
+            check_duplicate_skills(workspace_root=ws, config_dir=ws)
+            check_feature_flags(workspace_root=ws)
 
     def test_doctor_fast_path_when_rea_missing(self):
         """Verifies fast path executes in <0.05s, skips subprocesses, and adds 0 warnings."""
@@ -80,7 +98,14 @@ class TestReaDoctorFastPath(unittest.TestCase):
              patch("subprocess.run") as mock_run:
             wall_t0 = time.perf_counter()
             cpu_t0 = time.process_time()
-            audit = run_doctor(DEFAULT_MATRIX, workspace_root=Path(clean_ws), rea=False)
+            audit = run_doctor(
+                DEFAULT_MATRIX,
+                workspace_root=Path(clean_ws),
+                config_dir=Path(clean_ws),
+                hooks_path=self._HOOKS_PATH,
+                mcp_config_path=Path(clean_ws) / "mcp_config.json",
+                rea=False,
+            )
             cpu_elapsed = time.process_time() - cpu_t0
             wall_elapsed = time.perf_counter() - wall_t0
 
@@ -137,7 +162,14 @@ class TestReaDoctorFastPath(unittest.TestCase):
              patch("subprocess.run") as mock_run:
             wall_t0 = time.perf_counter()
             cpu_t0 = time.process_time()
-            audit = run_doctor(DEFAULT_MATRIX, workspace_root=Path(clean_ws), rea=False)
+            audit = run_doctor(
+                DEFAULT_MATRIX,
+                workspace_root=Path(clean_ws),
+                config_dir=Path(clean_ws),
+                hooks_path=self._HOOKS_PATH,
+                mcp_config_path=Path(clean_ws) / "mcp_config.json",
+                rea=False,
+            )
             cpu_elapsed = time.process_time() - cpu_t0
             wall_elapsed = time.perf_counter() - wall_t0
 
