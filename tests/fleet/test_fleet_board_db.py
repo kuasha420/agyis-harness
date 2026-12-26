@@ -357,6 +357,17 @@ class TestFleetBoardDBAndCLI(unittest.TestCase):
         self.assertEqual(add_data["member"]["branch_name"], "fleet/flt_cli/w1")
         self.assertIn("@w1", add_data["brief_post"]["text"])
 
+        # CLI `agyis fleet add --role lead --nested-swarm --no-launch` records lead role & nested_swarm metadata
+        rc, out = _run_cli([
+            "fleet", "add", "lead-1", "--fleet", "flt_cli", "--node", "laptop", "--role", "lead",
+            "--nested-swarm", "--no-launch", "--brief", "coordinate nested swarm", "--db", str(db_file), "--json",
+        ])
+        self.assertEqual(rc, 0)
+        lead_data = json.loads(out)
+        self.assertEqual(lead_data["member"]["role"], "lead")
+        self.assertTrue(lead_data["member"]["metadata"]["nested_swarm"])
+        self.assertEqual(lead_data["brief_post"]["text"], "@lead-1 coordinate nested swarm")
+
         rc, out = _run_cli(["fleet", "plan", "--fleet", "flt_cli", "--title", "Goal A", "--line", "Fast ship", "--db", str(db_file), "--json"])
         self.assertEqual(rc, 0)
         self.assertEqual(json.loads(out)["plan"]["goal"]["title"], "Goal A")
@@ -387,7 +398,7 @@ class TestFleetBoardDBAndCLI(unittest.TestCase):
 
         rc, out = _run_cli(["fleet", "read", "--fleet", "flt_cli", "--status", "--db", str(db_file), "--json"])
         self.assertEqual(rc, 0)
-        self.assertEqual(len(json.loads(out)["members"]), 2)
+        self.assertEqual(len(json.loads(out)["members"]), 3)
 
         rc, out = _run_cli(["fleet", "board-status", "--fleet", "flt_cli", "--db", str(db_file), "--json"])
         self.assertEqual(rc, 0)
@@ -417,6 +428,37 @@ class TestFleetBoardDBAndCLI(unittest.TestCase):
         rc_e, out_e = _run_cli(["fleet", "exec", "local-a", "--json", "--manifest", str(mf), "--", "echo", "--json"])
         self.assertEqual(rc_e, 0)
         self.assertEqual(json.loads(out_e)["stdout"].strip(), "--json")
+
+        # CLI `agyis fleet swarms <node> --json` (and table output) against live loopback FleetBoardServer
+        cli_app_root = self.root / "antigravity-cli"
+        swarm_dir = cli_app_root / "brain" / "cid-cli-sw-1" / ".system_generated" / "swarm"
+        swarm_dir.mkdir(parents=True, exist_ok=True)
+        (swarm_dir / "swarm.json").write_text(json.dumps({"swarm_id": "cid-cli-sw-1", "created_at": "2026-12-26T00:00:00Z"}), encoding="utf-8")
+        (swarm_dir / "members.json").write_text(json.dumps({"title": "CLI Hive", "members": {"w-a": {"role": "worker", "phase": "RUNNING", "wake_mode": "working"}}}), encoding="utf-8")
+        (swarm_dir / "board.jsonl").write_text(json.dumps({"seq": 3, "agent": "w-a", "text": "active", "time": "2026-12-26T00:03:00Z"}) + "\n", encoding="utf-8")
+        sw_broker = self.root / "sw_broker.json"
+        with FleetBoardServer(
+            board_db=FleetBoardDB(db_file), broker_file=sw_broker, token_file=self.root / "sw_tokens.json",
+            app_data_roots=[cli_app_root],
+        ):
+            rc_sw, out_sw = _run_cli([
+                "fleet", "swarms", "local-a", "--active-only", "--limit", "8",
+                "--manifest", str(mf), "--broker-file", str(sw_broker), "--timeout", "5", "--json",
+            ])
+            self.assertEqual(rc_sw, 0)
+            sw_data = json.loads(out_sw)
+            self.assertTrue(sw_data["ok"])
+            self.assertEqual(sw_data["count"], 1)
+            self.assertEqual(sw_data["swarms"][0]["swarm_id"], "cid-cli-sw-1")
+            self.assertEqual(sw_data["swarms"][0]["title"], "CLI Hive")
+
+            rc_sw_cid, out_sw_cid = _run_cli([
+                "fleet", "swarms", "local-a", "--cid", "cid-cli-sw-1",
+                "--manifest", str(mf), "--broker-file", str(sw_broker),
+            ])
+            self.assertEqual(rc_sw_cid, 0)
+            self.assertIn("cid-cli-sw-1", out_sw_cid)
+            self.assertIn("CLI Hive", out_sw_cid)
 
     def test_cli_add_auto_provision_and_launch_plus_remote_http_post_read(self) -> None:
         db_file = self.root / "cli_live.db"
@@ -502,6 +544,7 @@ class TestFleetBoardDBAndCLI(unittest.TestCase):
         with patch("harness.commands.fleet._spawn_detached_stream_supervisor", side_effect=_fake_detached_sup):
             rc_det, out_det = _run_cli([
                 "fleet", "add", "w-detached", "--fleet", "flt_auto", "--node", "local",
+                "--role", "lead", "--nested-swarm",
                 "--brief", "run detached", "--db", str(db_file), "--json",
             ])
         self.assertEqual(rc_det, 0)
@@ -511,6 +554,8 @@ class TestFleetBoardDBAndCLI(unittest.TestCase):
         self.assertEqual(len(sup_specs), 1)
         self.assertEqual(sup_specs[0]["worker_name"], "w-detached")
         self.assertEqual(sup_specs[0]["db_path"], str(db_file))
+        self.assertEqual(sup_specs[0]["role"], "lead")
+        self.assertTrue(sup_specs[0]["nested_swarm"])
 
         # 2) CLI `agyis fleet post` & `read` forward over loopback HTTP when AGYIS_FLEET_BOARD_URL+TOKEN are set
         anchor_db = FleetBoardDB(self.root / "anchor_http.db")

@@ -52,6 +52,7 @@ def register_board_fleet_subparsers(fleet_sub: argparse._SubParsersAction) -> No
     p_add.add_argument("--brief", "-b", type=str, default="", help="Public assignment brief posted on the board")
     _add_opts(p_add, (
         ("--node", {"type": str, "default": "local"}), ("--host-label", {"type": str, "default": ""}), ("--role", {"type": str, "default": "worker"}),
+        ("--nested-swarm", {"action": "store_true", "help": "Prefix Turn-1 prompt with /swarm and watch nested sub-swarm"}),
         ("--transport", {"choices": ["headless_stream", "visible", "cloud_4b", "local"], "default": "headless_stream"}),
         ("--workspace", {"choices": ["inherit", "share", "branch"], "default": "inherit"}),
         ("--workspace-path", {"type": str, "default": ""}), ("--branch", {"type": str, "default": ""}), ("--model", {"type": str, "default": ""}),
@@ -150,11 +151,14 @@ def _launch_cli_worker(
     branch: str, brief_text: str, spawn_supervisor: Optional[SupervisorSpawner] = None,
 ) -> Dict[str, Any]:
     effort = (getattr(args, "effort", "") or "").strip()
+    role = str(getattr(args, "role", "worker") or "worker").strip().lower() or "worker"
+    is_nested = bool(getattr(args, "nested_swarm", False)) or role == "lead"
     if args.transport == "headless_stream" and not bool(getattr(args, "wait", False)):
         return (spawn_supervisor or _spawn_detached_stream_supervisor)({
             "db_path": str(db.db_path), "fleet_id": fid, "worker_name": args.name, "node": args.node,
             "brief": brief_text, "workspace_path": wt_path, "branch_name": branch,
-            "model": args.model, "effort": effort, "manifest_path": str(args.manifest) if args.manifest else "",
+            "model": args.model, "effort": effort, "role": role, "nested_swarm": is_nested,
+            "manifest_path": str(args.manifest) if args.manifest else "",
         })
     from harness.fleet.board_driver import FleetBoardDriver, dispatch_visible_worker
 
@@ -164,6 +168,7 @@ def _launch_cli_worker(
             handle = driver.spawn_headless_stream_worker(
                 fid, args.name, args.node, brief=brief_text, workspace_path=wt_path,
                 branch_name=branch, model=args.model, effort=effort, manifest_path=args.manifest,
+                nested_swarm=is_nested, role=role,
             )
             if handle.proc is not None and hasattr(handle.proc, "wait"):
                 handle.proc.wait()
@@ -175,7 +180,8 @@ def _launch_cli_worker(
             v_res = dispatch_visible_worker(
                 db, fid, args.name, args.node, brief_text or f"Work on {args.name}",
                 model=args.model or None, effort=effort or None, workspace_path=wt_path,
-                branch_name=branch, manifest_path=args.manifest, registry=driver.registry,
+                branch_name=branch, nested_swarm=is_nested, role=role,
+                manifest_path=args.manifest, registry=driver.registry,
             )
             return {
                 "ok": bool(v_res.get("ok")), "transport": "visible", "job_id": v_res.get("job_id", ""),
@@ -211,11 +217,13 @@ def _cmd_board_add_or_kill(
                 return emit_fleet_result(prov_res, as_json=as_json, ok=False)
             wt_path = str(prov_res.get("worktree_path") or wt_path)
             branch = str(prov_res.get("branch_name") or branch)
+        role = str(args.role or "worker").strip().lower() or "worker"
+        is_nested = bool(getattr(args, "nested_swarm", False)) or role == "lead"
         member = db.upsert_member(
-            fid, args.name, node_alias=args.node, host_label=args.host_label or args.node, role=args.role,
+            fid, args.name, node_alias=args.node, host_label=args.host_label or args.node, role=role,
             transport=args.transport, workspace_mode=args.workspace, workspace_path=wt_path, branch_name=branch,
             model=args.model, state="waiting", local=args.transport == "local" or args.node in {"local", "localhost"},
-            channels=args.channel or None,
+            channels=args.channel or None, metadata=({"nested_swarm": True} if is_nested else None),
         )
         brief_post = None
         if args.brief and args.brief.strip():

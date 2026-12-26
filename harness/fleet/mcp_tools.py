@@ -139,7 +139,8 @@ def build_fleet_tool_definitions(mk_tool: MkToolFn) -> List[Dict[str, Any]]:
             {
                 "fleet_id": {"type": "string"}, "name": {"type": "string"}, "brief": {"type": "string"},
                 "node": {"type": "string", "default": "local"},
-                "role": {"type": "string", "default": "worker", "enum": ["worker", "verifier", "monitor", "coordinator"]},
+                "role": {"type": "string", "default": "worker", "enum": ["worker", "verifier", "monitor", "lead", "coordinator"]},
+                "nested_swarm": {"type": "boolean", "default": False},
                 "transport": {"type": "string", "default": "headless_stream", "enum": ["headless_stream", "visible", "cloud", "cloud_4b", "local"]},
                 "workspace": {"type": "string", "default": "inherit", "enum": ["inherit", "share"]},
                 "from_origin": {"type": "boolean", "default": False},
@@ -322,14 +323,15 @@ def _launch_worker_transport(
     ctx: FleetToolsContext, board_db: FleetBoardDB, driver: FleetBoardDriver, fid: str, w_name: str,
     node_alias: str, transport: str, post_body: str, *, repo_root: Path, wt_path: str, branch_name: str,
     model: str, eff_effort: str, eff_policy: AgyisPolicy, max_tokens: Optional[int],
+    nested_swarm: bool = False, role: str = "worker",
 ) -> Optional[str]:
     """Launch worker transport when ctx.auto_launch=True; returns error string on failure or None."""
     try:
         if transport == "visible":
             v_res = dispatch_visible_worker(
                 board_db, fid, w_name, node_alias, post_body, model=model or None, effort=eff_effort or None,
-                workspace_path=wt_path, branch_name=branch_name, force=True, manifest=ctx.manifest,
-                manifest_path=ctx.manifest_path, policy=eff_policy, jobs_db=ctx.jobs_db,
+                workspace_path=wt_path, branch_name=branch_name, force=True, nested_swarm=nested_swarm, role=role,
+                manifest=ctx.manifest, manifest_path=ctx.manifest_path, policy=eff_policy, jobs_db=ctx.jobs_db,
                 runner=ctx.ssh_runner, local_runner=ctx.local_runner, usage_runner=ctx.usage_runner, registry=driver.registry,
             )
             return None if v_res.get("ok") else str(v_res.get("error") or "Visible dispatch failed")
@@ -343,6 +345,7 @@ def _launch_worker_transport(
             driver.spawn_headless_stream_worker(
                 fid, w_name, node_alias, brief=post_body, workspace_path=wt_path, branch_name=branch_name,
                 model=model, effort=eff_effort, manifest=ctx.manifest, manifest_path=ctx.manifest_path,
+                nested_swarm=nested_swarm, role=role,
             )
         return None
     except (OSError, RuntimeError, ValueError) as exc:
@@ -379,7 +382,8 @@ def _check_add_gates(
 def _register_shard_worker(
     ctx: FleetToolsContext, board_db: FleetBoardDB, driver: FleetBoardDriver, fid: str, w_name: str, w_brief: str, *,
     node_alias: str, role: str, transport: str, ws_mode: str, from_origin: bool, provision: bool, model: str,
-    eff_effort: str, ch_list: List[str], post_channel: str, repo_root: Path, eff_policy: AgyisPolicy, max_tokens: Optional[int],
+    eff_effort: str, ch_list: List[str], post_channel: str, repo_root: Path, eff_policy: AgyisPolicy,
+    max_tokens: Optional[int], nested_swarm: bool = False,
 ) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]], Optional[str]]:
     """Provision optional share worktree, register worker on board, post brief, and launch if enabled."""
     branch_name = f"fleet/{fid}/{w_name}" if ws_mode == "share" else ""
@@ -394,12 +398,16 @@ def _register_shard_worker(
         wt_path = str(prov.get("worktree_path") or "")
         branch_name = str(prov.get("branch_name") or branch_name)
 
+    is_nested = bool(nested_swarm) or role == "lead"
+    meta: Dict[str, Any] = {"effective_effort": eff_effort, "from_origin": from_origin}
+    if is_nested:
+        meta["nested_swarm"] = True
     is_local = transport == "local" or node_alias in {"local", "localhost", "anchor"}
     member = board_db.upsert_member(
         fid, w_name, node_alias=node_alias, host_label=node_alias, role=role, transport=transport,
         workspace_mode=ws_mode, workspace_path=wt_path, branch_name=branch_name, model=model,
         state="working" if ctx.auto_launch else "waiting", local=is_local,
-        channels=ch_list or None, metadata={"effective_effort": eff_effort, "from_origin": from_origin},
+        channels=ch_list or None, metadata=meta,
     )
     post_body = w_brief if w_brief.lower().startswith(f"@{w_name}") else f"@{w_name} {w_brief}"
     brief_post = board_db.post_message(fid, "coordinator", post_body, channel=post_channel, kind="brief")
@@ -408,6 +416,7 @@ def _register_shard_worker(
             ctx, board_db, driver, fid, w_name, node_alias, transport, post_body,
             repo_root=repo_root, wt_path=wt_path, branch_name=branch_name, model=model,
             eff_effort=eff_effort, eff_policy=eff_policy, max_tokens=max_tokens,
+            nested_swarm=is_nested, role=role,
         )
         if launch_err:
             board_db.update_member_activity(
@@ -461,6 +470,7 @@ def _handle_add(server: Any, args: Dict[str, Any], tool_error: ToolErrorFn) -> D
 
     post_channel = ch_list[0] if ch_list else "main"
     eff_effort = quota_gate.recommended_effort or effort or ""
+    is_nested = bool(args.get("nested_swarm", False)) or role == "lead"
     provision = bool(args["provision"]) if ("provision" in args and args["provision"] is not None) else (ws_mode == "share")
     added_members: List[Dict[str, Any]] = []
     brief_posts: List[Dict[str, Any]] = []
@@ -471,6 +481,7 @@ def _handle_add(server: Any, args: Dict[str, Any], tool_error: ToolErrorFn) -> D
             from_origin=bool(args.get("from_origin", False)), provision=provision,
             model=model, eff_effort=eff_effort, ch_list=ch_list, post_channel=post_channel,
             repo_root=repo_root, eff_policy=eff_policy, max_tokens=args.get("max_tokens"),
+            nested_swarm=is_nested,
         )
         if reg_err or member is None or brief_post is None:
             return tool_error(reg_err or f"Failed to register worker {w_name}")

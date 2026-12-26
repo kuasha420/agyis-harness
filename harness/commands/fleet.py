@@ -199,7 +199,16 @@ def _register_core_fleet_subparsers(fleet_sub: argparse._SubParsersAction) -> No
     p_thr.add_argument("--broker-file", type=Path, default=None, help="Override target sidecar broker.json path")
     p_thr.add_argument("--timeout", type=float, default=15.0, help="Request timeout in seconds (default: 15)")
 
-    for p in (p_init, p_stat, p_exec, p_disp, p_fan, p_wait, p_ho, p_send, p_thr):
+    p_sw = fleet_sub.add_parser("swarms", help="List live Desktop/CLI native sub-swarms on a fleet node")
+    p_sw.add_argument("node", type=str, help="Target Ring 3 node alias")
+    p_sw.add_argument("--cid", type=str, default="", help="Optional parent conversation ID filter")
+    p_sw.add_argument("--active-only", action="store_true", help="Only return sub-swarms with active workers")
+    p_sw.add_argument("--limit", type=int, default=16, help="Maximum sub-swarms to return (1..64, default: 16)")
+    p_sw.add_argument("--manifest", type=Path, default=None, help="Manifest path override")
+    p_sw.add_argument("--broker-file", type=Path, default=None, help="Override target sidecar broker.json path")
+    p_sw.add_argument("--timeout", type=float, default=15.0, help="Request timeout in seconds (default: 15)")
+
+    for p in (p_init, p_stat, p_exec, p_disp, p_fan, p_wait, p_ho, p_send, p_thr, p_sw):
         p.add_argument("--json", action="store_true", help="Output JSON")
 
 
@@ -272,6 +281,32 @@ def register_fleet_parser(subparsers: argparse._SubParsersAction) -> None:
 
 def _handle_steer_commands(sub: str, args: argparse.Namespace) -> int:
     as_json = bool(getattr(args, "json", False))
+    if sub == "swarms":
+        from harness.fleet.remote_steer import list_remote_subswarms
+
+        res = list_remote_subswarms(
+            args.node, cid=args.cid, active_only=bool(args.active_only), limit=int(args.limit),
+            manifest_path=args.manifest, broker_file=args.broker_file, timeout=float(args.timeout),
+        )
+        if as_json or not res.get("ok"):
+            return _emit_result(res, as_json=as_json, ok=bool(res.get("ok")))
+        swarms = res.get("swarms") or []
+        print(theme.badge("BRAND", f"Fleet Sub-Swarms on {res['node']}: {len(swarms)} found (via {res.get('transport', '-')})"))
+        if not swarms:
+            print("  " + theme.badge("INFO", "No matching sub-swarms discovered."))
+            return 0
+        rows: List[List[str]] = []
+        for item in swarms:
+            sid = str(item.get("swarm_id") or "-")
+            title = str(item.get("title") or "-").strip()[:44]
+            surf = str(item.get("surface") or "-")
+            counts = f"{int(item.get('active_count') or 0)}/{int(item.get('total_count') or 0)}"
+            head = f"#{int(item.get('head') or 0)}"
+            updated = str(item.get("updated_at") or "-")[:19]
+            rows.append([sid, title, surf, counts, head, updated])
+        print(theme.format_table(["Swarm ID", "Title", "Surface", "Active", "Head", "Updated"], rows))
+        return 0
+
     if sub == "threads":
         from harness.fleet.remote_steer import list_remote_threads
 
@@ -474,14 +509,14 @@ def cmd_fleet(args: argparse.Namespace) -> int:
         sys.stderr.write(
             theme.badge(
                 "FAIL",
-                "Usage: agyis fleet <init|status|exec|dispatch|fanout|wait|handoff|send|threads|quota|sync-git|keepawake|recover|route|harvest|sidecar|start|add|post|read|board-status|plan|land|kill|wait-event>",
+                "Usage: agyis fleet <init|status|exec|dispatch|fanout|wait|handoff|send|threads|swarms|quota|sync-git|keepawake|recover|route|harvest|sidecar|start|add|post|read|board-status|plan|land|kill|wait-event>",
                 stream=sys.stderr,
             )
             + "\n"
         )
         return 1
     try:
-        if sub in {"send", "threads"}:
+        if sub in {"send", "threads", "swarms"}:
             return _handle_steer_commands(sub, args)
         if sub in {"init", "status", "exec", "dispatch", "fanout", "wait", "handoff"}:
             return _handle_core_commands(sub, args)

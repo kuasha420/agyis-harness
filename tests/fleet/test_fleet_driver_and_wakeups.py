@@ -15,12 +15,14 @@ Hermetic tests for `harness.fleet.board_driver` (Wave 6 Phase 2 F2 + F4):
 from __future__ import annotations
 
 import contextlib
+import http.client
 import io
 import json
 import os
 from pathlib import Path
 import stat
 import subprocess
+import sys
 import tempfile
 import time
 from typing import Any, Dict, List, Optional
@@ -45,8 +47,10 @@ from harness.fleet.board_driver import (
     build_reverse_tunnel_args,
     build_stream_ssh_command,
     dispatch_visible_worker,
+    format_nested_swarm_prompt,
     generate_fleet_token,
     ingest_cloud_4b_status,
+    load_subswarm_watcher_script,
     parse_stream_json_event,
     send_turn_to_worker,
 )
@@ -175,8 +179,13 @@ class TestStreamSSHCommandAndTokenSecurity(unittest.TestCase):
             self.assertIn("--input-format", joined)
             self.assertIn("--output-format", joined)
             self.assertIn("stream-json", joined)
+            self.assertIn("--mode auto --dangerously-skip-permissions", joined)
             self.assertIn("--model", joined)
             self.assertIn("gemini-4-neon", joined)
+            # Opt-out skip_permissions=False omits --mode auto --dangerously-skip-permissions
+            no_skip_joined = " ".join(build_stream_ssh_command(node, anchor_port=40912, runner=runner, skip_permissions=False))
+            self.assertNotIn("--dangerously-skip-permissions", no_skip_joined)
+            self.assertNotIn("--mode", no_skip_joined)
             # CRITICAL SECURITY INVARIANT: AGYIS_FLEET_TOKEN NEVER on argv!
             self.assertNotIn(token, joined)
             self.assertNotIn("AGYIS_FLEET_TOKEN", joined)
@@ -231,13 +240,19 @@ class TestStreamSSHCommandAndTokenSecurity(unittest.TestCase):
             self.assertTrue(boot_line.endswith("\n"))
             self.assertEqual(json.loads(boot_line)["env"]["AGYIS_FLEET_TOKEN"], t1)
 
-            # Verify local node command skips SSH -R flags while preserving stream-json
+            # Verify local node command skips SSH -R flags while preserving stream-json + default skip_permissions
             local_node = FleetNode(alias="anchor", ssh_host="localhost", role="anchor", is_local=True)
             local_argv = build_stream_ssh_command(local_node, anchor_port=40625)
             self.assertNotIn("-R", local_argv)
             self.assertIn("stream-json", local_argv)
+            self.assertIn("--mode", local_argv)
+            self.assertIn("auto", local_argv)
+            self.assertIn("--dangerously-skip-permissions", local_argv)
+            local_opt_out = build_stream_ssh_command(local_node, anchor_port=40625, skip_permissions=False)
+            self.assertNotIn("--dangerously-skip-permissions", local_opt_out)
 
-            # Verify remote PATH export precedes cd/exec, tilde ~/ expands via "$HOME"/..., and stdin bootstrapper
+            # Verify remote PATH export appends user bins AFTER $PATH, tilde ~/ expands via "$HOME"/...
+            self.assertTrue(REMOTE_PATH_EXPORT.startswith('export PATH="$PATH:'))
             self.assertIn(f"{REMOTE_PATH_EXPORT}; cd ", joined)
             no_ws_argv = build_stream_ssh_command(node, anchor_port=40912, runner=runner)
             self.assertIn(f"{REMOTE_PATH_EXPORT}; exec ", " ".join(no_ws_argv))
@@ -531,11 +546,18 @@ class TestStreamSSHCommandAndTokenSecurity(unittest.TestCase):
             fake_agy.chmod(fake_agy.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
             sup_broker = root / "sup_broker.json"
             sup_tokens = root / "sup_tokens.json"
+            iso_home = root / "iso_home"
+            poison_bin = iso_home / ".local" / "bin"
+            poison_bin.mkdir(parents=True, exist_ok=True)
+            poison_agy = poison_bin / "agy"
+            poison_agy.write_text("#!/bin/sh\necho SHADOWED_BY_HOME_LOCAL_BIN >&2\nexit 99\n", encoding="utf-8")
+            poison_agy.chmod(poison_agy.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 
             buf = io.StringIO()
             with patch.dict(
                 os.environ,
                 {
+                    "HOME": str(iso_home),
                     "PATH": f"{fake_bin}{os.pathsep}{os.environ.get('PATH', '')}",
                     "AGYIS_FLEET_BROKER_FILE": str(sup_broker),
                     "AGYIS_FLEET_TOKEN_FILE": str(sup_tokens),
@@ -584,6 +606,197 @@ class TestStreamSSHCommandAndTokenSecurity(unittest.TestCase):
             self.assertEqual(mem_det.get("activity"), "turn 2 ok")
             self.assertEqual(mem_det.get("conversation_id"), "cid-cli-sup")
             self.assertFalse(sup_broker.exists())
+
+    def test_path_append_non_shadowing_nested_lead_prompt_and_live_subswarm_watcher_push(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # 1) Direct _REMOTE_STDIN_ENV_EXEC PATH append: explicit fake_bin beats $HOME/.local/bin,
+            #    while $HOME/.local/bin is still appended and found when the command isn't in initial PATH!
+            fake_home = root / "home"
+            home_bin = fake_home / ".local" / "bin"
+            fake_bin = root / "fake_bin"
+            empty_bin = root / "empty_bin"
+            for d in (home_bin, fake_bin, empty_bin):
+                d.mkdir(parents=True, exist_ok=True)
+            (home_bin / "agy").write_text("#!/bin/sh\necho FROM_HOME_LOCAL_BIN\n", encoding="utf-8")
+            (home_bin / "agy_home_only").write_text("#!/bin/sh\necho FROM_HOME_LOCAL_BIN\n", encoding="utf-8")
+            (fake_bin / "agy").write_text("#!/bin/sh\necho FROM_EXPLICIT_FAKE_BIN\n", encoding="utf-8")
+            for p in (home_bin / "agy", home_bin / "agy_home_only", fake_bin / "agy"):
+                p.chmod(p.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+
+            boot_line = json.dumps({"event": "fleet_bootstrap", "env": {"AGYIS_FLEET_ID": "flt_p"}}) + "\n"
+            r_explicit = subprocess.run(
+                [sys.executable, "-s", "-c", _REMOTE_STDIN_ENV_EXEC, "agy"],
+                input=boot_line, capture_output=True, text=True, timeout=5.0, check=False,
+                env={"HOME": str(fake_home), "PATH": f"{fake_bin}{os.pathsep}/usr/bin{os.pathsep}/bin"},
+            )
+            self.assertEqual(r_explicit.returncode, 0)
+            self.assertEqual(r_explicit.stdout.strip(), "FROM_EXPLICIT_FAKE_BIN")
+
+            r_fallback = subprocess.run(
+                [sys.executable, "-s", "-c", _REMOTE_STDIN_ENV_EXEC, "agy_home_only"],
+                input=boot_line, capture_output=True, text=True, timeout=5.0, check=False,
+                env={"HOME": str(fake_home), "PATH": str(empty_bin)},
+            )
+            self.assertEqual(r_fallback.returncode, 0)
+            self.assertEqual(r_fallback.stdout.strip(), "FROM_HOME_LOCAL_BIN")
+
+            # 2) format_nested_swarm_prompt & spawn_headless_stream_worker nested_swarm=True / role="lead"
+            self.assertEqual(format_nested_swarm_prompt("build api", nested_swarm=True), "/swarm build api")
+            self.assertEqual(format_nested_swarm_prompt("@lead-1 build api", role="lead"), "/swarm @lead-1 build api")
+            self.assertEqual(format_nested_swarm_prompt("/swarm build api", nested_swarm=True), "/swarm build api")
+            self.assertEqual(format_nested_swarm_prompt("@lead-1 /swarm build api", role="lead"), "/swarm @lead-1 build api")
+            self.assertEqual(format_nested_swarm_prompt("build api", nested_swarm=False, role="worker"), "build api")
+
+            db = FleetBoardDB(root / "nested.db")
+            db.create_fleet("Nested Swarm", fleet_id="flt_nest", repo_root=str(root))
+            db.upsert_member("flt_nest", "lead-1", node_alias="gpu-node", role="lead", transport="headless_stream")
+            node = FleetNode(alias="gpu-node", ssh_host="dev@gpu.example.test", role="worker")
+            launched: List[_FakePipeProc] = []
+            driver = FleetBoardDriver(
+                db, anchor_port=40912, token_file=root / "nest_tokens.json",
+                popen_factory=lambda a, **_kw: (launched.append(p := _FakePipeProc(a)) or p),
+                ssh_runner=RemoteRunner(socket_dir=root / "ssh"),
+            )
+            driver.spawn_headless_stream_worker("flt_nest", "lead-1", node, brief="@lead-1 Coordinate backend", nested_swarm=True, role="lead")
+            lines = [json.loads(ln) for ln in launched[0].stdin.getvalue().splitlines() if ln.strip()]
+            self.assertEqual(lines[0]["env"]["AGYIS_FLEET_WATCH_SUBSWARM"], "1")
+            self.assertTrue(lines[0].get("watcher_src"))
+            self.assertNotIn(lines[0]["env"]["AGYIS_FLEET_TOKEN"], lines[0]["watcher_src"])
+            self.assertEqual(lines[1]["message"]["content"], "/swarm @lead-1 Coordinate backend")
+            m_lead = db.get_member("flt_nest", "lead-1")
+            assert m_lead is not None
+            self.assertTrue(m_lead["metadata"].get("nested_swarm"))
+
+            # 3) Real hermetic subswarm_watcher.py test pushing synthetic .system_generated/swarm/ to live FleetBoardServer
+            watcher_src = load_subswarm_watcher_script()
+            from harness.fleet.assets import subswarm_watcher as sw_mod
+            self.assertIsNone(sw_mod._parse_activity_url("http://192.168.1.9:40912/api/board"))
+            self.assertIsNone(sw_mod._parse_activity_url("https://127.0.0.1:40912/api/board"))
+            self.assertEqual(sw_mod._parse_activity_url("http://127.0.0.1:40912/api/board"), ("127.0.0.1", 40912, "/api/board/activity"))
+            self.assertEqual(sw_mod._parse_activity_url("http://[::1]:40912/api/board"), ("::1", 40912, "/api/board/activity"))
+
+            swarm_dir = fake_home / ".gemini" / "antigravity-cli" / "brain" / "cid-sub-99" / ".system_generated" / "swarm"
+            swarm_dir.mkdir(parents=True, exist_ok=True)
+            (swarm_dir / "swarm.json").write_text(json.dumps({"swarm_id": "cid-sub-99", "created_at": "2026-12-26T00:00:00Z"}), encoding="utf-8")
+            (swarm_dir / "members.json").write_text(json.dumps({
+                "title": "Backend Sub-Swarm",
+                "members": {
+                    "sub-a": {"role": "worker", "phase": "RUNNING", "wake_mode": "working", "steps": 3, "model": "gemini-4-neon"},
+                    "sub-b": {"role": "verifier", "phase": "RUNNING", "wake_mode": "mentions", "steps": 1},
+                },
+            }), encoding="utf-8")
+            (swarm_dir / "plan.json").write_text(json.dumps({"goal": {"title": "Backend Sub-Swarm"}, "tasks": {"sub-a": "Build API"}}), encoding="utf-8")
+            (swarm_dir / "board.jsonl").write_text(
+                json.dumps({"seq": 1, "agent": "sub-a", "text": "@sub-b ready\nScreenshot: /tmp/frame1.png | api green", "time": "2026-12-26T00:01:00Z"}) + "\n",
+                encoding="utf-8",
+            )
+
+            with FleetBoardServer(
+                board_db=db, broker_file=root / "w_broker.json", token_file=root / "w_tokens.json",
+                app_data_roots=[fake_home / ".gemini" / "antigravity-cli"],
+            ) as srv:
+                tok = srv.register_token("flt_nest")
+                watcher_env = {
+                    "HOME": str(fake_home),
+                    "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+                    "AGYIS_FLEET_ID": "flt_nest",
+                    "AGYIS_FLEET_WORKER": "lead-1",
+                    "AGYIS_FLEET_TOKEN": tok,
+                    "AGYIS_FLEET_BOARD_URL": f"{srv.url}/api/board",
+                    "AGYIS_FLEET_WATCH_INTERVAL": "0.02",
+                }
+                w_proc = subprocess.Popen(
+                    [sys.executable, "-s", "-c", watcher_src],
+                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=watcher_env,
+                )
+                try:
+                    def _fetch_fleet() -> Dict[str, Any]:
+                        conn = http.client.HTTPConnection("127.0.0.1", srv.port, timeout=2.0)
+                        try:
+                            conn.request("GET", "/api/fleet?fleet_id=flt_nest")
+                            return json.loads(conn.getresponse().read().decode("utf-8"))
+                        finally:
+                            conn.close()
+
+                    deadline = time.monotonic() + 2.5
+                    sub_snap: Optional[Dict[str, Any]] = None
+                    full_snap: Dict[str, Any] = {}
+                    while time.monotonic() < deadline:
+                        full_snap = _fetch_fleet()
+                        mem = next((m for m in full_snap.get("members", []) if m.get("name") == "lead-1"), {})
+                        if isinstance(mem.get("sub_swarm"), dict):
+                            sub_snap = mem["sub_swarm"]
+                            break
+                        time.sleep(0.01)
+                    assert sub_snap is not None, "subswarm_watcher did not push sub_swarm to /api/fleet"
+                    self.assertEqual(sub_snap["swarm_id"], "cid-sub-99")
+                    self.assertEqual(sub_snap["surface"], "cli")
+                    self.assertEqual(sub_snap["title"], "Backend Sub-Swarm")
+                    self.assertEqual(sub_snap["head"], 1)
+                    self.assertEqual(sub_snap["active_count"], 2)
+                    self.assertEqual(sub_snap["total_count"], 2)
+                    self.assertEqual(len(sub_snap["workers"]), 2)
+                    self.assertEqual(sub_snap["recent_edges"][0]["to"], "sub-b")
+                    self.assertEqual(sub_snap["screenshots"][0]["path"], "/tmp/frame1.png")
+                    self.assertTrue(any(s.get("swarm_id") == "cid-sub-99" for s in full_snap.get("sub_swarms", [])))
+
+                    # Appending to board.jsonl triggers a live update on (mtime_ns, size) change
+                    with open(swarm_dir / "board.jsonl", "a", encoding="utf-8") as fh:
+                        fh.write(json.dumps({"seq": 2, "agent": "sub-b", "text": "@sub-a [done] verified", "time": "2026-12-26T00:02:00Z"}) + "\n")
+                    deadline2 = time.monotonic() + 2.5
+                    updated_head = 1
+                    while time.monotonic() < deadline2:
+                        snap2 = _fetch_fleet()
+                        mem2 = next((m for m in snap2.get("members", []) if m.get("name") == "lead-1"), {})
+                        updated_head = int((mem2.get("sub_swarm") or {}).get("head") or 0)
+                        if updated_head >= 2:
+                            break
+                        time.sleep(0.01)
+                    self.assertEqual(updated_head, 2)
+                finally:
+                    w_proc.terminate()
+                    w_proc.wait(timeout=2.0)
+
+                # 4) Verify _REMOTE_STDIN_ENV_EXEC spawns subswarm_watcher as child of fake agy, and watcher exits when agy exits!
+                pid_file = root / "watcher_child.pid"
+                marker = "from __future__ import annotations\n"
+                self.assertIn(marker, watcher_src)
+                spy_watcher = watcher_src.replace(
+                    marker,
+                    marker + f"import os as _os, pathlib as _pl; _pl.Path({str(pid_file)!r}).write_text(str(_os.getpid()), encoding='utf-8')\n",
+                    1,
+                )
+                short_agy = fake_bin / "short_agy"
+                short_agy.write_text(
+                    f"#!/bin/sh\ni=0\nwhile [ ! -f {str(pid_file)!r} ] && [ $i -lt 100 ]; do sleep 0.01; i=$((i+1)); done\nexit 0\n",
+                    encoding="utf-8",
+                )
+                short_agy.chmod(short_agy.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+                boot_watch = build_bootstrap_stdin_payload(
+                    fleet_id="flt_nest", worker_name="lead-1", fleet_token=tok,
+                    board_url=f"{srv.url}/api/board",
+                    extra_env={"AGYIS_FLEET_WATCH_SUBSWARM": "1", "AGYIS_FLEET_WATCH_INTERVAL": "0.02"},
+                    watcher_src=spy_watcher,
+                )
+                parent_run = subprocess.run(
+                    [sys.executable, "-s", "-c", _REMOTE_STDIN_ENV_EXEC, str(short_agy)],
+                    input=boot_watch, capture_output=True, text=True, timeout=5.0, check=False,
+                    env={"HOME": str(fake_home), "PATH": f"{fake_bin}{os.pathsep}/usr/bin{os.pathsep}/bin"},
+                )
+                self.assertEqual(parent_run.returncode, 0)
+                self.assertTrue(pid_file.is_file())
+                w_pid = int(pid_file.read_text(encoding="utf-8").strip())
+                gone_deadline = time.monotonic() + 2.0
+                child_gone = False
+                while time.monotonic() < gone_deadline:
+                    try:
+                        os.kill(w_pid, 0)
+                    except OSError:
+                        child_gone = True
+                        break
+                    time.sleep(0.01)
+                self.assertTrue(child_gone, f"subswarm_watcher pid={w_pid} outlived its parent agy process")
 
 
 class TestStreamEventIngestionAndBridges(unittest.TestCase):
