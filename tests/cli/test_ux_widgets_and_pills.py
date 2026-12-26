@@ -411,6 +411,13 @@ class TestUXPillsAndSurfaceDetection(unittest.TestCase):
         self.assertIn('id="ct-graph-wrap"', html)
         self.assertIn("#8a5a00", html)
         self.assertNotIn("#bca136", html)
+        self.assertIn("Object.create(null)", html)
+        self.assertIn("Object.keys(hopBuckets)", html)
+        self.assertIn("MAX_SVG_NODES = 40", html)
+        self.assertIn("MAX_SVG_EDGES = 80", html)
+        self.assertIn("Math.floor(rawHop)", html)
+        self.assertIn("omitted", html)
+        self.assertIn("dataset.agyisTheme", html)
 
 
 if __name__ == "__main__":

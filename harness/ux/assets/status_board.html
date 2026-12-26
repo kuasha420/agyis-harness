@@ -416,8 +416,16 @@
       function renderAll() {
         var isLight = detectLightTheme();
         var nextTheme = isLight ? "light" : "dark";
-        state.lastWrittenTheme = nextTheme;
-        document.body.dataset.theme = nextTheme;
+        var rootEl = document.getElementById("sb-root");
+        if (rootEl) rootEl.dataset.theme = nextTheme;
+        if (document.body) {
+          document.body.dataset.agyisTheme = nextTheme;
+          var curBody = (document.body.getAttribute("data-theme") || "").toLowerCase();
+          if (!curBody || curBody === state.lastWrittenTheme) {
+            state.lastWrittenTheme = nextTheme;
+            document.body.dataset.theme = nextTheme;
+          }
+        }
         renderOverviewAndLists();
       }
 

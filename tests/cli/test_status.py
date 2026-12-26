@@ -133,6 +133,7 @@ class TestStatusWidgetAndHtml(unittest.TestCase):
         self.assertIn("grid-cols-3", html)
         self.assertIn("#8a5a00", html)
         self.assertNotIn("#bca136", html)
+        self.assertIn("dataset.agyisTheme", html)
 
     def test_status_widget_xss_escaping_and_unsafe_id_filtering(self) -> None:
         evil = '</script><script>alert("xss")</script><!-- &'

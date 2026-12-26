@@ -399,39 +399,54 @@
           wrap.classList.add("hidden");
           return;
         }
-        var nodeMap = {};
+        var MAX_SVG_NODES = 40;
+        var MAX_SVG_EDGES = 80;
+        var nodeMap = Object.create(null);
         entities.forEach(function (ent) {
           if (ent && ent.id) nodeMap[ent.id] = ent;
         });
-        var activeEdges = edges.filter(function (ed) {
-          return ed && nodeMap[ed.from] && nodeMap[ed.to];
+        var allActiveEdges = edges.filter(function (ed) {
+          return ed && typeof ed.from === "string" && typeof ed.to === "string" && Boolean(nodeMap[ed.from]) && Boolean(nodeMap[ed.to]);
         });
-        if (activeEdges.length === 0) {
+        if (allActiveEdges.length === 0) {
           wrap.classList.add("hidden");
           return;
         }
+        var activeEdges = allActiveEdges.slice(0, MAX_SVG_EDGES);
+        var omittedEdges = allActiveEdges.length - activeEdges.length;
         wrap.classList.remove("hidden");
         var pal = dotPalette();
 
-        var hopBuckets = {};
-        var maxHop = 0;
-        var usedIds = {};
+        var hopBuckets = Object.create(null);
+        var usedIds = Object.create(null);
+        var includedNodes = 0;
         activeEdges.forEach(function (ed) {
-          usedIds[ed.from] = true;
-          usedIds[ed.to] = true;
+          if (!usedIds[ed.from] && includedNodes < MAX_SVG_NODES) { usedIds[ed.from] = true; includedNodes += 1; }
+          if (!usedIds[ed.to] && includedNodes < MAX_SVG_NODES) { usedIds[ed.to] = true; includedNodes += 1; }
         });
-        var nodes = entities.filter(function (ent) { return ent && ent.id && usedIds[ent.id]; });
+        activeEdges = activeEdges.filter(function (ed) { return Boolean(usedIds[ed.from] && usedIds[ed.to]); });
+        var allMatchedNodeCount = 0;
+        var totalUsed = Object.create(null);
+        allActiveEdges.forEach(function (ed) {
+          if (!totalUsed[ed.from]) { totalUsed[ed.from] = true; allMatchedNodeCount += 1; }
+          if (!totalUsed[ed.to]) { totalUsed[ed.to] = true; allMatchedNodeCount += 1; }
+        });
+        var omittedNodes = Math.max(0, allMatchedNodeCount - includedNodes);
+        var nodes = entities.filter(function (ent) { return ent && ent.id && Boolean(usedIds[ent.id]); });
         nodes.forEach(function (ent) {
-          var h = Math.max(0, Number(ent.hop || 0));
-          if (h > maxHop) maxHop = h;
+          var rawHop = Number(ent.hop);
+          var h = Number.isFinite(rawHop) ? Math.max(0, Math.floor(rawHop)) : 0;
           if (!hopBuckets[h]) hopBuckets[h] = [];
           hopBuckets[h].push(ent);
         });
 
         var cols = [];
-        for (var hIdx = 0; hIdx <= maxHop; hIdx++) {
-          if (hopBuckets[hIdx] && hopBuckets[hIdx].length > 0) cols.push(hopBuckets[hIdx]);
-        }
+        Object.keys(hopBuckets)
+          .map(function (k) { return Number(k); })
+          .sort(function (a, b) { return a - b; })
+          .forEach(function (hKey) {
+            if (hopBuckets[hKey] && hopBuckets[hKey].length > 0) cols.push(hopBuckets[hKey]);
+          });
         var maxRows = 1;
         cols.forEach(function (c) { if (c.length > maxRows) maxRows = c.length; });
 
@@ -448,7 +463,7 @@
         var nodeH = 26;
         var maxChars = Math.max(10, Math.floor((nodeW - 24) / 7));
 
-        var pos = {};
+        var pos = Object.create(null);
         cols.forEach(function (col, ci) {
           var cx = colCount === 1 ? (svgW / 2) : (padX + colSlotW * ci + colSlotW / 2);
           var totalColH = col.length * rowH;
@@ -523,14 +538,29 @@
         });
         svg.appendChild(nodeLayer);
         container.appendChild(svg);
-        meta.textContent = nodes.length + " nodes · " + activeEdges.length + " edges";
+        var metaParts = [nodes.length + " nodes · " + activeEdges.length + " edges"];
+        if (omittedNodes > 0 || omittedEdges > 0) {
+          var omitBits = [];
+          if (omittedNodes > 0) omitBits.push(omittedNodes + " nodes");
+          if (omittedEdges > 0) omitBits.push(omittedEdges + " edges");
+          metaParts.push("+" + omitBits.join(", ") + " omitted");
+        }
+        meta.textContent = metaParts.join(" · ");
       }
 
       function renderAll() {
         var isLight = detectLightTheme();
         var nextTheme = isLight ? "light" : "dark";
-        state.lastWrittenTheme = nextTheme;
-        document.body.dataset.theme = nextTheme;
+        var rootEl = document.getElementById("ct-root");
+        if (rootEl) rootEl.dataset.theme = nextTheme;
+        if (document.body) {
+          document.body.dataset.agyisTheme = nextTheme;
+          var curBody = (document.body.getAttribute("data-theme") || "").toLowerCase();
+          if (!curBody || curBody === state.lastWrittenTheme) {
+            state.lastWrittenTheme = nextTheme;
+            document.body.dataset.theme = nextTheme;
+          }
+        }
         renderAttention();
         renderLineageGraph();
         renderEntities();
