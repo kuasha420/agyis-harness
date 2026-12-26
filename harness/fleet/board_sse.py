@@ -1,0 +1,153 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Arafat Zahan (@kuasha420)
+# Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL)
+# Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
+
+"""
+Pure-stdlib `<50ms` Server-Sent Events pub/sub hub (`harness/fleet/board_sse.py`).
+
+Zero harness imports (strictly stdlib leaf). Provides `BoardEventHub` backed by
+`threading.Condition`, monotonic version counters, bounded recent event history,
+concurrent client cap (`max_clients=32`), and instant non-hanging shutdown via `close()`.
+"""
+
+from __future__ import annotations
+
+from collections import deque
+import json
+import threading
+import time
+from typing import Any, Dict, Mapping, Optional, Tuple
+
+DEFAULT_MAX_CLIENTS = 32
+DEFAULT_HISTORY_SIZE = 64
+DEFAULT_KEEPALIVE_SECONDS = 25.0
+SSE_KEEPALIVE_BYTES = b": keepalive\n\n"
+
+
+def format_sse_event(
+    event_name: str,
+    data: Mapping[str, Any],
+    *,
+    event_id: Optional[int] = None,
+) -> bytes:
+    """Format a single Server-Sent Event frame as UTF-8 bytes."""
+    clean_name = "".join(ch for ch in str(event_name or "message") if ch not in "\r\n")
+    payload = json.dumps(dict(data), separators=(",", ":"))
+    lines = []
+    if event_id is not None:
+        lines.append(f"id: {int(event_id)}")
+    lines.append(f"event: {clean_name}")
+    lines.append(f"data: {payload}")
+    return ("\n".join(lines) + "\n\n").encode("utf-8")
+
+
+class BoardEventHub:
+    """Thread-safe Condition-backed SSE pub/sub hub with bounded history and instant close."""
+
+    def __init__(
+        self,
+        *,
+        max_clients: int = DEFAULT_MAX_CLIENTS,
+        max_history: int = DEFAULT_HISTORY_SIZE,
+    ) -> None:
+        self._max_clients = max(1, int(max_clients))
+        self._cond = threading.Condition(threading.Lock())
+        self._version = 0
+        self._closed = False
+        self._active_clients = 0
+        self._events: deque[Dict[str, Any]] = deque(maxlen=max(1, int(max_history)))
+
+    @property
+    def version(self) -> int:
+        with self._cond:
+            return self._version
+
+    @property
+    def closed(self) -> bool:
+        with self._cond:
+            return self._closed
+
+    @property
+    def active_clients(self) -> int:
+        with self._cond:
+            return self._active_clients
+
+    @property
+    def max_clients(self) -> int:
+        return self._max_clients
+
+    def client_enter(self) -> bool:
+        """Reserve an SSE client slot; returns False when closed or at max_clients."""
+        with self._cond:
+            if self._closed or self._active_clients >= self._max_clients:
+                return False
+            self._active_clients += 1
+            return True
+
+    def client_exit(self) -> None:
+        """Release a previously acquired SSE client slot."""
+        with self._cond:
+            if self._active_clients > 0:
+                self._active_clients -= 1
+
+    def publish(
+        self,
+        fleet_id: str,
+        etag: str = "",
+        head_seq: int = 0,
+        kind: str = "tick",
+    ) -> int:
+        """Record a board tick, bump monotonic version, and wake all waiting SSE clients."""
+        with self._cond:
+            if self._closed:
+                return self._version
+            self._version += 1
+            event: Dict[str, Any] = {
+                "version": self._version,
+                "fleet_id": str(fleet_id or "").strip(),
+                "etag": str(etag or "").strip(),
+                "head_seq": int(head_seq or 0),
+                "kind": str(kind or "tick").strip() or "tick",
+                "ts": round(time.time(), 3),
+            }
+            self._events.append(event)
+            self._cond.notify_all()
+            return self._version
+
+    def wait_next(
+        self,
+        last_version: int,
+        timeout: float = DEFAULT_KEEPALIVE_SECONDS,
+    ) -> Tuple[int, Optional[Dict[str, Any]], bool]:
+        """Block until version > last_version, hub closes, or timeout elapses.
+
+        Returns `(current_version, event_or_none, closed)`.
+        """
+        deadline = time.monotonic() + max(0.0, float(timeout))
+        with self._cond:
+            while not self._closed and self._version <= last_version:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0.0:
+                    return self._version, None, False
+                self._cond.wait(timeout=remaining)
+            if self._closed:
+                return self._version, None, True
+            latest = dict(self._events[-1]) if self._events else None
+            return self._version, latest, False
+
+    def close(self) -> None:
+        """Mark hub closed and wake all waiting SSE threads immediately."""
+        with self._cond:
+            self._closed = True
+            self._cond.notify_all()
+
+
+__all__ = [
+    "BoardEventHub",
+    "DEFAULT_HISTORY_SIZE",
+    "DEFAULT_KEEPALIVE_SECONDS",
+    "DEFAULT_MAX_CLIENTS",
+    "SSE_KEEPALIVE_BYTES",
+    "format_sse_event",
+]

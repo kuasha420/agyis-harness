@@ -517,6 +517,57 @@ def remote_crosstalk_send(
     )
 
 
+def remote_crosstalk_swarms(
+    broker_url: str,
+    operator_token: str,
+    *,
+    cid: str = "",
+    active_only: bool = False,
+    limit: int = 16,
+    timeout: float = 10.0,
+) -> Dict[str, Any]:
+    """GET live Desktop/CLI native sub-swarms via sidecar `GET /api/crosstalk/swarms`."""
+    q: Dict[str, str] = {"limit": str(max(1, min(64, int(limit))))}
+    if cid and str(cid).strip():
+        q["cid"] = str(cid).strip()
+    if active_only:
+        q["active_only"] = "1"
+    return _request_loopback_json(
+        broker_url, operator_token, "GET", "swarms",
+        base_default="/api/crosstalk", query=q, timeout=timeout,
+        error_prefix="Crosstalk HTTP request failed",
+    )
+
+
+def remote_crosstalk_create(
+    broker_url: str,
+    operator_token: str,
+    *,
+    prompt: str,
+    title: str = "Fleet Dispatch",
+    project_id: str = "",
+    model: str = "",
+    tags: Optional[Sequence[str]] = None,
+    timeout: float = 15.0,
+) -> Dict[str, Any]:
+    """POST a visible conversation creation request via sidecar `POST /api/crosstalk/create`."""
+    body: Dict[str, Any] = {
+        "prompt": str(prompt),
+        "title": str(title or "Fleet Dispatch").strip() or "Fleet Dispatch",
+    }
+    if project_id and str(project_id).strip():
+        body["project_id"] = str(project_id).strip()
+    if model and str(model).strip():
+        body["model"] = str(model).strip()
+    if tags is not None:
+        body["tags"] = [str(t).strip() for t in tags if str(t).strip()]
+    return _request_loopback_json(
+        broker_url, operator_token, "POST", "create",
+        base_default="/api/crosstalk", payload=body, timeout=timeout,
+        error_prefix="Crosstalk HTTP request failed",
+    )
+
+
 __all__ = [
     "ALLOWED_LOOPBACK_HOSTS",
     "LOOPBACK_HOST",
@@ -529,7 +580,9 @@ __all__ = [
     "remote_board_activity",
     "remote_board_post",
     "remote_board_read",
+    "remote_crosstalk_create",
     "remote_crosstalk_send",
+    "remote_crosstalk_swarms",
     "remote_crosstalk_threads",
     "resolve_broker_file_path",
     "resolve_fleet_data_dir",

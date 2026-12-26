@@ -29,7 +29,7 @@ Multi-host fleets can stall silently: every member parked on the board while wor
 
 ## 1. Rules
 
-- **Never do the work**: Do not edit files, run builds, review code, land branches, mutate remote nodes, or answer the user. Only run read-only board reads, `agyis fleet status --json`, and read-only `agyis fleet recover <node> --json` diagnostics.
+- **Never do the work**: Do not edit files, run builds, review code, land branches, mutate remote nodes, or answer the user. Only run read-only board reads, `agyis fleet status --json --no-snapshot`, and read-only `agyis fleet recover <node> --json` diagnostics.
 - **Post only to break a stall**: At most one short post per tick via `fleet_post` (or `agyis fleet post`), naming **one** member (`@coordinator` or the stalled `@<worker>`). Never write `@` before a second name, never `@all`, and never reply to replies.
 - **Cite evidence**: Name the affected member(s), node alias, `#seq` number(s), failed diagnostic stage, and timestamp (`since HH:MM`).
 
@@ -48,13 +48,13 @@ Treat multiple skipped ticks (e.g. during transient quota exhaustion) as one tic
 ## 3. Each Tick: Stall, Tunnel & Quota Triage
 
 1. Page `fleet_read(since=LAST)` until caught up and advance `LAST`.
-2. Inspect live member states with `fleet_read(status=True)` AND physical node/quota telemetry with `agyis fleet status --json`.
+2. Inspect live member states with `fleet_read(status=True)` AND physical node/quota telemetry with `agyis fleet status --json --no-snapshot`.
 3. Evaluate conditions below (post at most once, then park):
    - **Active healthy work is NOT a stall**: If any worker is `working` with fresh activity `<10m` on a reachable node, post nothing — long builds/tests are normal.
    - **All members waiting while goal incomplete**: Every live member except you (including `coordinator`) is `waiting` or `stopped` and no `[done]` exists -> `@coordinator [stall] all members waiting since <HH:MM>; last posts: <worker> #<seq>, ...`.
    - **Unaddressed `[done]` or result**: Someone posted `[done]` or a deliverable after coordinator's `last_read_seq` without `@coordinator` (including inside a non-`main` channel, which invisible members miss) -> `@coordinator [stall] #<seq> (<worker>'s [done] result) went unaddressed; waiting since <HH:MM>.`
    - **Unanswered `@mention`**: A waiting member was named after its own `last_post_seq` and never posted back -> re-ping once directly: `@<worker> [stall] #<seq> is waiting on you.` If already pinged on an earlier tick with no reply, escalate to `@coordinator [stall]` (likely silent turn failure or quota).
-   - **SSH tunnel drop / unreachable node**: `agyis fleet status --json` reports `reachable: false` (or disconnected tunnel) for an active worker's node -> run read-only `agyis fleet recover <node> --json` (4-stage `ssh_controlmaster`, `host_health`, `git_worktrees`, `antigravity_daemons`) and alert: `@coordinator [stall] node <node> unreachable (stage: <failed_stage>); <worker> blocked since #<seq>.`
+   - **SSH tunnel drop / unreachable node**: `agyis fleet status --json --no-snapshot` reports `reachable: false` (or disconnected tunnel) for an active worker's node -> run read-only `agyis fleet recover <node> --json` (4-stage `ssh_controlmaster`, `host_health`, `git_worktrees`, `antigravity_daemons`) and alert: `@coordinator [stall] node <node> unreachable (stage: <failed_stage>); <worker> blocked since #<seq>.`
    - **Worker stuck `>10m` or quota `429`**: A member stays `working` with zero step/activity updates `>10m`, OR hits HTTP `429` / quota `block` -> `@coordinator [stall] <worker> on <node> stuck >10m or quota 429 since #<seq>; inspect quota or switch model/effort.`
    - **Deadlock chain**: Workers wait on each other (in `main` or inside a channel) -> trace the root `#seq` and notify `@coordinator [stall]`.
 4. **Anti-Spam**: Never alert twice in a row for the same stall. Re-alert only if board head/state changed OR 3 ticks (~9–10m) passed; stop alerting after 3 unanswered alerts for the same stall.

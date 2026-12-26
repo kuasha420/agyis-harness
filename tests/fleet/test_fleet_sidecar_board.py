@@ -202,7 +202,7 @@ class TestFleetSidecarBoard(unittest.TestCase):
             self.assertFalse(empty_snap["unchanged"])
             self.assertIsNone(empty_snap["fleet"])
             self.assertEqual(empty_snap["fleets"], [])
-            for key in ("unchanged", "delta", "etag", "fleets", "fleet", "plan", "channels", "members", "messages", "screenshots", "harvests", "alerts", "nodes", "quota"):
+            for key in ("unchanged", "delta", "etag", "fleets", "fleet", "plan", "channels", "members", "messages", "screenshots", "harvests", "alerts", "sub_swarms", "nodes", "quota"):
                 self.assertIn(key, empty_snap)
 
             # Invalid UI token on /api/fleet rejected with 401
