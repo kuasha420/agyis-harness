@@ -28,6 +28,7 @@ from harness.utils.state import utc_now_iso
 TERMINAL_JOB_STATUSES = frozenset({"completed", "failed", "cancelled", "blocked"})
 VALID_JOB_STATUSES = frozenset({"queued", "running", "completed", "failed", "cancelled", "blocked"})
 VALID_RINGS = frozenset({"ring3", "ring4a", "ring4b"})
+VALID_HARVEST_VERDICTS = frozenset({"PASS", "FAIL"})
 
 
 def load_jobs_schema_sql() -> str:
@@ -194,6 +195,41 @@ class FleetJobsDB:
             row = conn.execute("SELECT * FROM fleet_jobs WHERE job_id = ?", (job_id,)).fetchone()
         return _row_to_job_dict(row) if row is not None else None
 
+    def record_harvest_verdict(
+        self,
+        job_id: str,
+        *,
+        gate2_verdict: str,
+        ledger_path: Optional[Union[str, Path]] = None,
+        harvested_at: Optional[str] = None,
+        error: Optional[str] = None,
+    ) -> Optional[Dict[str, Any]]:
+        """Persist Anchor Gate 2 harvest verdict (`PASS`/`FAIL`), ledger_path, and harvested_at."""
+        norm_verdict = (gate2_verdict or "").strip().upper()
+        if norm_verdict not in VALID_HARVEST_VERDICTS:
+            raise ValueError(
+                f"Invalid gate2_verdict {gate2_verdict!r}; expected one of {sorted(VALID_HARVEST_VERDICTS)}"
+            )
+        existing = self.get_job(job_id)
+        if existing is None:
+            return None
+        existing_res = existing.get("result") if isinstance(existing.get("result"), dict) else {}
+        updated_res = dict(existing_res)
+        harvest_entry: Dict[str, Any] = {
+            "gate2_passed": norm_verdict == "PASS",
+            "gate2_verdict": norm_verdict,
+            "ledger_path": str(ledger_path) if ledger_path else "",
+            "harvested_at": (harvested_at or "").strip() or utc_now_iso(strip_microseconds=True),
+        }
+        if error:
+            harvest_entry["error"] = str(error).strip()[:400]
+        updated_res["harvest"] = harvest_entry
+        return self.update_job(
+            job_id,
+            status="completed" if norm_verdict == "PASS" else "failed",
+            result=updated_res,
+        )
+
     def get_job(self, job_id: str) -> Optional[Dict[str, Any]]:
         """Fetch a single job by primary job_id."""
         with contextlib.closing(self._connect(read_only=True)) as conn:
@@ -258,6 +294,7 @@ class FleetJobsDB:
 __all__ = [
     "FleetJobsDB",
     "TERMINAL_JOB_STATUSES",
+    "VALID_HARVEST_VERDICTS",
     "VALID_JOB_STATUSES",
     "VALID_RINGS",
     "generate_job_id",
