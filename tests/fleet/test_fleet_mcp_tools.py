@@ -411,9 +411,12 @@ class TestFleetMcpToolsAndKillSwitch(unittest.TestCase):
         self.assertIn("LS unreachable", vis_err["content"][0]["text"])
 
     def test_auto_launch_default_share_provision_remote_http_sidecar_wake_unified_nodes_and_preview(self) -> None:
-        # 1) Provision schema omits default=False; workspace='share' defaults provision=True and allows explicit False
+        # 1) Provision schema omits default=False; role includes "lead" and nested_swarm defaults False
         defs = {t["name"]: t for t in build_fleet_tool_definitions(_mk_tool)}
-        self.assertNotIn("default", defs["fleet_add"]["inputSchema"]["properties"]["provision"])
+        add_props = defs["fleet_add"]["inputSchema"]["properties"]
+        self.assertNotIn("default", add_props["provision"])
+        self.assertIn("lead", add_props["role"]["enum"])
+        self.assertEqual(add_props["nested_swarm"], {"type": "boolean", "default": False})
 
         srv_prov = self._make_server()
         init_p = self._call(srv_prov, "fleet_init_session", {"title": "Prov Default", "workspace_root": str(self.ws)})
@@ -596,6 +599,62 @@ class TestFleetMcpToolsAndKillSwitch(unittest.TestCase):
         self.assertNotIn("isError", split_stat)
         self.assertIn("NVIDIA RTX 5090", split_stat["content"][0]["text"])
         self.assertIn("91.5%", split_stat["content"][0]["text"])
+
+    def test_fleet_add_lead_and_nested_swarm_schema_dispatch_and_metadata(self) -> None:
+        launched_procs: List[_FakeAliveProc] = []
+        launched_argvs: List[List[str]] = []
+
+        def _fake_popen(argv: List[str], **_kw: Any) -> _FakeAliveProc:
+            proc = _FakeAliveProc()
+            launched_procs.append(proc)
+            launched_argvs.append(list(argv))
+            return proc
+
+        driver = FleetBoardDriver(self.board_db, anchor_port=40999, popen_factory=_fake_popen, token_file=self.root / "lead_toks.json")
+        vis_prompts: List[str] = []
+
+        def _fake_local_vis(_cmd: str, stdin_txt: Optional[str], _timeout: float) -> subprocess.CompletedProcess[str]:
+            payload = json.loads(stdin_txt or "{}")
+            vis_prompts.append(str(payload.get("prompt") or (payload.get("payload") or {}).get("prompt") or ""))
+            return subprocess.CompletedProcess([], 0, stdout=json.dumps({"ok": True, "conversation_id": "vis-lead-cid"}), stderr="")
+
+        ctx = FleetToolsContext(
+            board_db=self.board_db, jobs_db=self.jobs_db, driver=driver, state_dir=self.state_dir,
+            usage_runner=_fake_usage_ok(90.0), local_runner=_fake_local_vis, auto_launch=True,
+            manifest=FleetManifest(
+                anchor="anchor",
+                nodes=[FleetNode(alias="anchor", ssh_host="localhost", role="anchor", repo_roots=(str(self.ws),), is_local=True)],
+            ),
+        )
+        srv = self._make_server(ctx=ctx)
+        fid = self._call(srv, "fleet_init_session", {"title": "Nested MCP", "workspace_root": str(self.ws)})["structuredContent"]["fleet_id"]
+
+        res = self._call(
+            srv, "fleet_add",
+            {"fleet_id": fid, "name": "lead-api", "brief": "Coordinate backend sub-swarm", "node": "anchor", "role": "lead", "nested_swarm": True},
+        )
+        self.assertNotIn("isError", res)
+        mem = res["structuredContent"]["members"][0]
+        self.assertEqual(mem["role"], "lead")
+        self.assertTrue(mem["metadata"]["nested_swarm"])
+        # Public board brief stays clean without /swarm clutter
+        self.assertEqual(res["structuredContent"]["brief_posts"][0]["text"], "@lead-api Coordinate backend sub-swarm")
+        # Headless stream launch gets --mode auto --dangerously-skip-permissions, WATCH_SUBSWARM=1, and /swarm Turn-1 prompt
+        self.assertIn("--mode", launched_argvs[0])
+        self.assertIn("--dangerously-skip-permissions", launched_argvs[0])
+        stdin_lines = [json.loads(ln) for ln in launched_procs[0].stdin.getvalue().splitlines() if ln.strip()]
+        self.assertEqual(stdin_lines[0]["env"]["AGYIS_FLEET_WATCH_SUBSWARM"], "1")
+        self.assertTrue(stdin_lines[0].get("watcher_src"))
+        self.assertEqual(stdin_lines[1]["message"]["content"], "/swarm @lead-api Coordinate backend sub-swarm")
+
+        # Visible lead worker also prefixes /swarm and preserves nested_swarm metadata
+        vis_res = self._call(
+            srv, "fleet_add",
+            {"fleet_id": fid, "name": "lead-vis", "brief": "Run visible swarm", "node": "anchor", "role": "lead", "transport": "visible"},
+        )
+        self.assertNotIn("isError", vis_res)
+        self.assertTrue(vis_res["structuredContent"]["members"][0]["metadata"]["nested_swarm"])
+        self.assertTrue(any(p.startswith("/swarm ") for p in vis_prompts))
 
 
 class TestPreInvocationZeroTokenFleetStrip(unittest.TestCase):
