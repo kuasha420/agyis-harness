@@ -9,11 +9,23 @@
 })(typeof globalThis !== "undefined" ? globalThis : this, function (domMod) {
 "use strict";
 
-const MAX_NODES = 64, MAX_SUB = 16, MAX_EDGES = 256, MAX_SEEN = 512, MAX_MEMO = 24;
+const MAX_NODES = 64, MAX_SUB = 32, MAX_EDGES = 256, MAX_SEEN = 512, MAX_MEMO = 24;
 const REPLAY_EVEN_MS = 750, ZOOM_MIN = 0.6, ZOOM_MAX = 2.2, ZOOM_LOD = 1.35;
-const { RING_META, stateFill, classifyRing, indexNodes, resolveHost, nodeRingId, edgeCurve, peerEdgeLabel, svgEl, add, patchAttr, patchAttrs: pa, patchText: pt, patchClass: pc, normState, fmtTok, isDirectPeerEdge, parseMentions, reconcileList } = domMod;
-const arr = (x) => (Array.isArray(x) ? x : []);
+const { RING_META, stateFill, indexNodes, resolveHost, nodeRingId, edgeCurve, peerEdgeLabel, svgEl, add, patchAttr, patchAttrs: pa, patchText: pt, patchClass: pc, normState, fmtTok, isDirectPeerEdge, parseMentions, reconcileList } = domMod;
+const arr = (x) => (Array.isArray(x) ? x : []), lo = (v) => String(v || "").toLowerCase();
 const levelForPct = (p) => (p == null || !Number.isFinite(p) ? "muted" : p > 88 ? "err" : p >= 70 ? "warn" : "ok");
+function classifyRing(m, n) {
+  const r = lo(m?.ring || n?.ring), t = lo(m?.transport || m?.mode), rl = lo(m?.role || n?.role), a = lo(m?.node_alias || m?.host_label);
+  if (r.startsWith("ring4") || t.startsWith("cloud")) return "ring4";
+  return (m?.local === 1 || m?.local === true || n?.is_local === true || rl === "anchor" || rl === "coordinator" || a === "local" || a === "anchor" || r === "ring1" || t === "local") ? "ring1" : "ring3";
+}
+function filterSubWorkers(allW, showRetired) {
+  if (showRetired) return { shown: allW, retired: 0 };
+  const live = [], stopped = []; let retired = 0;
+  for (const w of allW) { if (w.state === "killed") retired += 1; else if (w.state === "stopped") stopped.push(w); else live.push(w); }
+  const sc = Math.min(4, Math.max(0, 8 - live.length));
+  return { shown: sc > 0 ? [...live, ...stopped.slice(-sc)] : live.slice(0, 8), retired };
+}
 
 function computeTelemetryBars(node) {
   const clamp = (v) => (v != null && Number.isFinite(v) ? Math.max(0, Math.min(100, v)) : null);
@@ -49,7 +61,7 @@ function resolveSubSwarm(member, snapSubs) {
 }
 
 function classifyPulse(msg, from, to, fromH, toH) {
-  const txt = String(msg?.text || ""), k = String(msg?.kind || "").toLowerCase();
+  const txt = String(msg?.text || ""), k = lo(msg?.kind);
   if (isDirectPeerEdge(msg, from, to)) return "direct_peer";
   if (/\[CROSSTALK-V1\]/i.test(txt) || k === "steer" || k === "crosstalk") return "crosstalk";
   if (k === "stall" || /waiting\s+on\s+@/i.test(txt)) return "waiting_on";
@@ -82,12 +94,14 @@ function computeHiveModel(snapshot, opts = {}) {
   }
 
   const activeRings = RING_META.filter((r) => (rings.get(r.id)?.size || 0) > 0), hasFocus = Boolean(focusedPod || focusedLead), zoomedIn = zoom >= ZOOM_LOD;
+  const fSt = lo(snapshot?.fleet?.status || "active"), fleetActive = !["done", "completed", "closed", "archived"].includes(fSt);
+  const shouldAutoSub = (m, s) => Boolean(s && s.workers.length > 0 && s.active_count > 0 && (normState(m) === "working" || fleetActive));
   const colGap = 54, padX = 18, padY = 18, nodePos = new Map(), pods = [], ringCols = [];
   let curX = padX, maxH = 260;
 
   for (const ring of activeRings) {
     const podList = [...rings.get(ring.id).values()];
-    const hasAutoSub = podList.some((p) => p.members.some((m) => { const s = resolveSubSwarm(m, snapSubs); return Boolean(s && s.workers.length > 0 && (s.active_count > 0 || normState(m) === "working")); }));
+    const hasAutoSub = podList.some((p) => p.members.some((m) => shouldAutoSub(m, resolveSubSwarm(m, snapSubs))));
     const colW = (hasAutoSub || podList.some((p) => zoomedIn || p.host === focusedPod || p.members.some((m) => String(m.name) === focusedLead))) ? 356 : 296;
     let y = padY + 26;
     for (const cl of podList) {
@@ -97,16 +111,21 @@ function computeHiveModel(snapshot, opts = {}) {
       const transportPill = ring.id === "ring1" ? `local${lat}` : ring.id === "ring4" ? "cloud" : `SSH -R${lat}`;
       const leads = []; let leadY = y + 66;
       for (const m of cl.members) {
-        const st = normState(m), sub = resolveSubSwarm(m, snapSubs), subExp = Boolean(sub && sub.workers.length > 0 && (showSub || sub.active_count > 0 || st === "working"));
+        const st = normState(m), sub = resolveSubSwarm(m, snapSubs), subExp = Boolean(sub && sub.workers.length > 0 && (showSub || shouldAutoSub(m, sub)));
         const sparked = Boolean(sub && prevSubHeads && prevSubHeads.get(sub.swarm_id) != null && sub.head > prevSubHeads.get(sub.swarm_id));
-        const leadH = subExp ? 74 + Math.ceil(sub.workers.length / 2) * 34 : 60, mx = curX + 10, mw = colW - 20;
+        const mx = curX + 10, mw = colW - 20;
         const progress = st === "stopped" ? 1 : (sub?.total_count ? sub.progress : (st === "working" ? 0.58 : st === "stalled" ? 0.42 : 0.16));
         const workers = [];
+        let leadH = 60;
         if (sub && subExp) {
+          const { shown, retired } = filterSubWorkers(sub.workers, podFocused && !hideKilled);
+          const pills = retired > 0 ? [...shown, { name: "__retired__", retiredCount: retired, state: "killed", role: "worker", steps: 0, isRetiredBadge: true }] : shown;
+          leadH = 74 + Math.max(1, Math.ceil(pills.length / 2)) * 34;
           const pw = Math.floor((mw - 22) / 2);
-          sub.workers.forEach((w, i) => { const wx = mx + 8 + (i % 2) * (pw + 6), wy = leadY + 56 + Math.floor(i / 2) * 34; workers.push({ ...w, x: wx, y: wy, w: pw, h: 28, cx: wx + pw / 2, cy: wy + 14 }); });
+          pills.forEach((w, i) => { const wx = mx + 8 + (i % 2) * (pw + 6), wy = leadY + 56 + Math.floor(i / 2) * 34; workers.push({ ...w, x: wx, y: wy, w: pw, h: 28, cx: wx + pw / 2, cy: wy + 14 }); });
         } else if (sub && sub.workers.length) {
-          sub.workers.slice(0, 8).forEach((w, i) => { const p = hexDotPos(mx + mw - 38, leadY + 30, 15, i, Math.min(8, sub.workers.length)); workers.push({ ...w, x: p.x - 4, y: p.y - 4, w: 8, h: 8, cx: p.x, cy: p.y }); });
+          const dots = [...sub.workers.filter((w) => w.state !== "killed"), ...sub.workers.filter((w) => w.state === "killed")].slice(0, 8);
+          dots.forEach((w, i) => { const p = hexDotPos(mx + mw - 38, leadY + 30, 15, i, dots.length); workers.push({ ...w, x: p.x - 4, y: p.y - 4, w: 8, h: 8, cx: p.x, cy: p.y }); });
         }
         const item = {
           name: String(m.name), host: cl.host, role: String(m.role || "worker"), state: st, activity: String(m.activity || ""),
@@ -116,7 +135,8 @@ function computeHiveModel(snapshot, opts = {}) {
         };
         leads.push(item); nodePos.set(item.name, item); leadY += leadH + 10;
       }
-      const podH = Math.max(106, leads.length ? leadY - y + 4 : 106), working = leads.some((l) => l.state === "working" || (l.sub_swarm?.active_count || 0) > 0);
+      const podH = Math.max(106, leads.length ? leadY - y + 4 : 106);
+      const working = leads.some((l) => l.state === "working" || (l.sub_swarm?.workers?.length ? l.sub_swarm.workers.some((w) => w.state === "working") : (l.sub_swarm?.active_count || 0) > 0));
       pods.push({ ringId: ring.id, host: cl.host, node: cl.node, reachable, working, transportPill, bars, focused: podFocused, dimmed, showDetailedSub: showSub, x: curX, y, w: colW, h: podH, leads });
       y += podH + 16;
     }
@@ -235,9 +255,9 @@ function createHiveController(elements, callbacks = {}) {
 
   function updatePod(g, pod, bCounts) {
     g._p = pod; const r = g._r;
-    pc(g, `hive-pod${pod.working ? " is-working" : ""}${pod.focused ? " is-focused" : ""}${pod.dimmed ? " is-dimmed" : ""}${!pod.reachable ? " is-offline" : ""}`);
+    pc(g, `hive-pod${pod.working ? " is-working is-live-work" : ""}${pod.focused ? " is-focused" : ""}${pod.dimmed ? " is-dimmed" : ""}${!pod.reachable ? " is-offline" : ""}`);
     patchAttr(g, "data-pod", pod.host); pa(r.bg, { x: pod.x, y: pod.y, width: pod.w, height: pod.h }); pa(r.glow, { x: pod.x, y: pod.y, width: pod.w, height: pod.h });
-    pa(r.ping, { cx: pod.x + 15, cy: pod.y + 18 }); pc(r.ping, `hive-pod-ping${pod.reachable ? " is-live" : ""}${pod.working ? " is-working" : ""}`);
+    pa(r.ping, { cx: pod.x + 15, cy: pod.y + 18 }); pc(r.ping, `hive-pod-ping${pod.working ? " is-working" : ""}`);
     pa(r.dot, { cx: pod.x + 15, cy: pod.y + 18, fill: pod.reachable ? "var(--fb-ok)" : "var(--fb-err)" });
     pa(r.title, { x: pod.x + 26, y: pod.y + 22 }); pt(r.title, pod.host);
     pa(r.tr, { x: pod.x + pod.w - (pod.reachable ? 12 : 70), y: pod.y + 21 }); pt(r.tr, pod.transportPill);
@@ -306,19 +326,29 @@ function createHiveController(elements, callbacks = {}) {
       const eG = se("g", { "data-layer": "subedges" }), pG = se("g", { "data-layer": "subpills" });
       const eg = add(se("g", { class: "hive-sub-expanded", "data-subswarm": sub.swarm_id }), eG, pG); eg._r = { eG, pG }; return eg;
     }, (eg) => {
-      const er = eg._r, pos = new Map(lead.workers.map((w) => [w.name, w])); patchAttr(eg, "data-subswarm", sub.swarm_id);
+      const er = eg._r, pos = new Map(lead.workers.filter((w) => !w.isRetiredBadge).map((w) => [w.name, w])); patchAttr(eg, "data-subswarm", sub.swarm_id);
       reconcileList(er.pG, lead.workers, (w) => w.name, (w) => {
         const bg = se("rect", { class: "hive-wp-bg", rx: "5" }), wp = se("circle", { class: "hive-wp-ping", r: "3.5", fill: "none" }), sd = se("circle", { class: "hive-wp-dot", r: "3.5" }), nm = se("text", { class: "hive-wp-name", "font-size": "10", "font-weight": "600" }), stp = se("text", { class: "hive-wp-steps", "font-size": "9", "text-anchor": "end" });
-        const pg = add(se("g", { class: "hive-worker-pill", "data-subworker": w.name, "data-lead": lead.name, "data-pod": pod.host, cursor: "pointer" }), bg, wp, sd, nm, stp);
-        pg.addEventListener?.("click", (ev) => { ev?.stopPropagation?.(); selectedKey = `sub:${lead.name}:${pg._w.name}`; render(); callbacks.onInspect?.({ kind: "subworker", host: pod.host, node: pod.node, member: lead.raw, worker: pg._w, subSwarm: sub }); });
-        pg._r = { bg, wp, sd, nm, stp }; pg._w = w; return pg;
+        const pg = add(se("g", w.isRetiredBadge ? { class: "hive-worker-pill hive-retired-pill", "data-retired-badge": "1", "data-lead": lead.name, "data-pod": pod.host, cursor: "pointer" } : { class: "hive-worker-pill", "data-subworker": w.name, "data-lead": lead.name, "data-pod": pod.host, cursor: "pointer" }), bg, wp, sd, nm, stp);
+        pg.addEventListener?.("click", (ev) => {
+          ev?.stopPropagation?.();
+          if (pg._w.isRetiredBadge) { focusedPod = pg._p.host; focusedLead = ""; render(); return; }
+          selectedKey = `sub:${pg._l.name}:${pg._w.name}`; render(); callbacks.onInspect?.({ kind: "subworker", host: pg._p.host, node: pg._p.node, member: pg._l.raw, worker: pg._w, subSwarm: pg._s });
+        });
+        pg._r = { bg, wp, sd, nm, stp }; pg._w = w; pg._p = pod; pg._l = lead; pg._s = sub; return pg;
       }, (pg, w) => {
-        pg._w = w; const pr = pg._r;
+        pg._w = w; pg._p = pod; pg._l = lead; pg._s = sub; const pr = pg._r;
+        pa(pr.bg, { x: w.x, y: w.y, width: w.w, height: w.h }); pa(pr.wp, { cx: w.x + 10, cy: w.cy });
+        pa(pr.sd, { cx: w.x + 10, cy: w.cy, fill: w.isRetiredBadge ? "var(--fb-mfg)" : stateFill(w.state) });
+        pa(pr.nm, { x: w.x + 19, y: w.cy + 3 }); pa(pr.stp, { x: w.x + w.w - 6, y: w.cy + 3 });
+        if (w.isRetiredBadge) {
+          pc(pg, "hive-worker-pill hive-retired-pill"); patchAttr(pg, "data-retired-count", String(w.retiredCount));
+          pc(pr.wp, "hive-wp-ping"); pt(pr.nm, `+${w.retiredCount} retired`); pt(pr.stp, ""); return;
+        }
         pc(pg, `hive-worker-pill hive-state-${w.state}${selectedKey === `sub:${lead.name}:${w.name}` ? " is-selected" : ""}`);
-        pa(pr.bg, { x: w.x, y: w.y, width: w.w, height: w.h }); pa(pr.wp, { cx: w.x + 10, cy: w.cy }); pc(pr.wp, `hive-wp-ping${w.state === "working" ? " is-working" : ""}`);
-        pa(pr.sd, { cx: w.x + 10, cy: w.cy, fill: stateFill(w.state) });
-        pa(pr.nm, { x: w.x + 19, y: w.cy + 3 }); pt(pr.nm, `${w.name.slice(0, 12)}${w.role && w.role !== "worker" ? `·${w.role.slice(0, 4)}` : ""}`);
-        pa(pr.stp, { x: w.x + w.w - 6, y: w.cy + 3 }); pt(pr.stp, `${w.steps}s`);
+        pc(pr.wp, `hive-wp-ping${w.state === "working" ? " is-working" : ""}`);
+        const rTag = (w.role && w.role !== "worker" && !lo(w.name).startsWith(lo(w.role).slice(0, 4))) ? `·${w.role.slice(0, 4)}` : "";
+        pt(pr.nm, `${w.name.slice(0, 12)}${rTag}`); pt(pr.stp, `${w.steps}s`);
       });
       const subE = arr(sub.recent_edges).filter((e) => e?.from && e?.to && e.from !== e.to && pos.has(e.from) && pos.has(e.to)).slice(-12);
       reconcileList(er.eG, subE, (e, i) => `${e.from}->${e.to}:${e.seq || i}`, (e) => se("path", { class: "hive-sub-edge", "data-sub-edge": `${e.from}->${e.to}`, fill: "none" }), (p, e) => {
@@ -372,11 +402,11 @@ function createHiveController(elements, callbacks = {}) {
     if (elements.slider) { elements.slider.max = String(total); elements.slider.value = String(replayIdx); }
     if (elements.liveBtn) { elements.liveBtn.classList.toggle("is-on", live); elements.liveBtn.setAttribute("aria-pressed", String(live)); }
     const model = computeHiveModel(snapshot, { replayIdx, expandAll: Boolean(elements.expandAll?.checked), hideKilled: Boolean(elements.hideKilled?.checked), zoom, focusedPod, focusedLead, prevSubHeads });
-    const lk = `${model.rings.map((r) => r.id).join(",")}|${model.pods.map((p) => `${p.host}:${p.leads.length}:${p.showDetailedSub ? 1 : 0}`).join(";")}`;
+    const lk = `${model.rings.map((r) => r.id).join(",")}|${model.pods.map((p) => `${p.ringId}:${p.host}:${p.leads.length}:${p.showDetailedSub ? 1 : 0}`).join(";")}`;
     if (!layoutMemo.has(lk)) { layoutMemo.set(lk, { w: model.width, h: model.height }); while (layoutMemo.size > MAX_MEMO) layoutMemo.delete(layoutMemo.keys().next().value); }
     const layers = ensureLayers(); patchAttr(elements.svg, "viewBox", `0 0 ${model.width} ${model.height}`);
     reconcileList(layers.ringsG, model.rings, (r) => r.id, (r) => se("text", { class: "hive-ring-lbl", "font-size": "11", "font-weight": "600" }, r.label), (n, r) => { pa(n, { x: r.x + 2, y: 22, fill: r.accent }); pt(n, r.label); });
-    reconcileList(layers.podsG, model.pods, (p) => p.host, (p) => createPod(p), (n, p) => updatePod(n, p, model.broadcastCounts));
+    reconcileList(layers.podsG, model.pods, (p) => `${p.ringId}:${p.host}`, (p) => createPod(p), (n, p) => updatePod(n, p, model.broadcastCounts));
     renderEdges(layers, model); renderShimmerStrip(model); applyTransform();
     for (const pod of model.pods) for (const l of pod.leads) if (l.sub_swarm) { prevSubHeads.set(l.sub_swarm.swarm_id, l.sub_swarm.head); while (prevSubHeads.size > MAX_NODES) prevSubHeads.delete(prevSubHeads.keys().next().value); }
     if (elements.replayLabel) {

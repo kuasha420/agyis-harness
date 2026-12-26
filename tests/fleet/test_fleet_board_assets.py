@@ -135,7 +135,7 @@ function createBoardDom(search = "?token=tok_xyz_99&conversationId=cid-coord-1")
     "workspace-strip","workspace-label","workspace-clear","tab-badge-overview","tab-count-board","tab-count-members",
     "tab-overview","tab-board","tab-members","tab-graph","tab-raw",
     "ov-alerts","ov-goal","ov-threads","ov-harvests","ov-shots",
-    "f-search","f-follow","channel-pills","feed","btn-jump-latest",
+    "f-search","f-expand-msgs","f-follow","channel-pills","feed","btn-jump-latest",
     "composer","composer-channel","composer-input","composer-send","composer-status",
     "m-summary","m-hide-killed","members-list",
     "view-hive","view-graph","hive-zoom-controls","h-zoom-out","h-zoom-pct","h-zoom-in","h-zoom-fit","h-unfocus",
@@ -411,6 +411,12 @@ class TestFleetBoardAssets(unittest.TestCase):
         self.assertIn("--fb-peer: #2dd4bf", css_txt)
         self.assertIn("--fb-peer: #0d9488", css_txt)
         self.assertIn("@keyframes fb-spin-dash", css_txt)
+        self.assertIn('id="f-expand-msgs"', index_html)
+        self.assertRegex(css_txt, re.compile(r"\.header\{[^}]*background:var\(--fb-bg\)"))
+        self.assertNotRegex(css_txt, re.compile(r"\.header\{[^}]*color-mix\("))
+        self.assertIn("html,body,.board,.main{overflow-x:hidden;overflow-x:clip;max-width:100%}", css_txt)
+        self.assertIn(".hive-pod.is-live-work", css_txt)
+        self.assertIn("-webkit-line-clamp:2", css_txt)
         for cls_name in (".header-top", ".ws-strip", ".mem-toolbar", ".g-sub", ".g-row", ".host-header"):
             self.assertIn(cls_name, css_txt)
 
@@ -1018,6 +1024,167 @@ async function runClassicBrowserVmScenario(responsePayload, label, withEventSour
   });
   await new Promise((r) => setTimeout(r, 15));
   if (!fetchCalls.some((c) => c.url.includes("fleet_id=flt-act-v2"))) throw new Error("unchanged:true snapshot with new active fleet did not auto-switch");
+
+  // Wave 12.1 Fix #1: Local headless_stream monitor lands in ring1 (Hive + Graph) with zero dangling edges & ring:host pod keys
+  const monSnap = {
+    fleet: { fleet_id: "flt-mon", title: "Monitor Ring1", status: "active" },
+    nodes: [
+      { alias: "desktop", is_local: true, role: "anchor", ring: "ring1", reachable: true, gpu: "RX 6600 XT" },
+      { alias: "laptop", is_local: false, role: "worker", ring: "ring3", reachable: true, gpu: "RTX 3050" },
+    ],
+    members: [
+      { name: "coordinator", node_alias: "anchor", host_label: "anchor", local: 1, role: "coordinator", ring: "ring1", transport: "local", state: "working" },
+      { name: "monitor", node_alias: "desktop", host_label: "desktop", local: 1, role: "monitor", ring: "ring3", transport: "headless_stream", state: "working" },
+      { name: "laptop-w", node_alias: "laptop", host_label: "laptop", local: 0, role: "worker", ring: "ring3", transport: "headless_stream", state: "working" },
+    ],
+    messages: [
+      { seq: 1, agent: "monitor", text: "@coordinator @laptop-w heartbeat ok", mentions: ["coordinator", "laptop-w"] },
+    ],
+  };
+  const monHive = computeHiveModel(monSnap);
+  const deskPods = monHive.pods.filter((p) => p.host === "desktop");
+  if (deskPods.length !== 1 || deskPods[0].ringId !== "ring1") throw new Error("Hive duplicated or misrouted desktop pod: " + JSON.stringify(deskPods.map((p) => ({ r: p.ringId, h: p.host }))));
+  if (!deskPods[0].leads.some((l) => l.name === "monitor")) throw new Error("Hive did not place local headless_stream monitor in ring1 desktop pod");
+  const monSvg = mkNode("svg", "mon-hive", SVG_NS);
+  const monCtrl = createHiveController({ doc, win, svg: monSvg });
+  monCtrl.update(monSnap);
+  const monNodes = walk(monSvg);
+  const renderedMembers = new Set(monNodes.map((n) => n.getAttribute?.("data-member")).filter(Boolean));
+  if (!renderedMembers.has("monitor") || !renderedMembers.has("coordinator") || !renderedMembers.has("laptop-w")) throw new Error("Missing rendered members in monitor Hive");
+  const renderedPodKeys = monNodes.filter((n) => n.getAttribute?.("data-pod")).map((n) => n.getAttribute("data-key"));
+  if (!renderedPodKeys.includes("ring1:desktop") || !renderedPodKeys.includes("ring3:laptop")) throw new Error("Hive podsG not keyed by ringId:host: " + JSON.stringify(renderedPodKeys));
+  for (const edgeNode of monNodes.filter((n) => n.getAttribute?.("data-edge"))) {
+    const [ef, et] = edgeNode.getAttribute("data-edge").split("->");
+    if (!renderedMembers.has(ef) || !renderedMembers.has(et)) throw new Error("Dangling Hive edge: " + edgeNode.getAttribute("data-edge"));
+  }
+  monCtrl.destroy();
+  const monGraph = computeTopologyModel(monSnap);
+  const gDeskClusters = monGraph.clusters.filter((c) => c.host === "desktop");
+  if (gDeskClusters.length !== 1 || gDeskClusters[0].ringId !== "ring1" || !gDeskClusters[0].members.some((m) => m.name === "monitor")) {
+    throw new Error("Graph misrouted local headless_stream monitor: " + JSON.stringify(gDeskClusters));
+  }
+
+  // Wave 12.1 Fix #3: is-live-work only on working pods, retired sub-worker hygiene, done-fleet non-auto-expand, coordinator·coor suppression
+  const killedList = Array.from({ length: 12 }, (_, i) => ({ name: `old-w${i + 1}`, role: "worker", state: "killed", steps: i + 1 }));
+  const stoppedList = Array.from({ length: 5 }, (_, i) => ({ name: `done-w${i + 1}`, role: "worker", state: "stopped", steps: i + 1 }));
+  const hySnap = {
+    fleet: { fleet_id: "flt-hy", title: "Hygiene Fleet", status: "active" },
+    nodes: [
+      { alias: "desktop", is_local: true, role: "anchor", ring: "ring1", reachable: true },
+      { alias: "laptop", is_local: false, role: "worker", ring: "ring3", reachable: true },
+      { alias: "deck", is_local: false, role: "worker", ring: "ring3", reachable: true },
+    ],
+    members: [
+      {
+        name: "coordinator", node_alias: "desktop", local: 1, role: "coordinator", ring: "ring1", state: "working",
+        sub_swarm: {
+          swarm_id: "sw-hy", head: 20, active_count: 2, total_count: 20,
+          workers: [
+            { name: "coordinator", role: "coordinator", state: "working", steps: 9 },
+            { name: "sub-live", role: "worker", state: "working", steps: 4 },
+            { name: "sub-qa", role: "verifier", state: "stopped", steps: 3 },
+            ...stoppedList,
+            ...killedList,
+          ],
+        },
+      },
+      {
+        name: "laptop-done", node_alias: "laptop", local: 0, role: "worker", ring: "ring3", state: "stopped",
+        sub_swarm: { swarm_id: "sw-lap", head: 5, active_count: 0, total_count: 2, workers: [{ name: "lap-old-1", role: "worker", state: "killed", steps: 2 }, { name: "lap-old-2", role: "worker", state: "stopped", steps: 3 }] },
+      },
+    ],
+    messages: [],
+  };
+  const hySvg = mkNode("svg", "hy-hive", SVG_NS), hyHideKilled = mkNode("input", "hy-hk");
+  const hyCtrl = createHiveController({ doc, win, svg: hySvg, hideKilled: hyHideKilled });
+  hyCtrl.update(hySnap);
+  const hyNodes = walk(hySvg);
+  const hyDeskPod = hyNodes.find((n) => n.getAttribute?.("data-pod") === "desktop");
+  const hyLapPod = hyNodes.find((n) => n.getAttribute?.("data-pod") === "laptop");
+  const hyDeckPod = hyNodes.find((n) => n.getAttribute?.("data-pod") === "deck");
+  if (!hyDeskPod?.classList.contains("is-live-work")) throw new Error("Working desktop pod missing is-live-work");
+  if (hyLapPod?.classList.contains("is-live-work") || hyLapPod?.classList.contains("is-working")) throw new Error("Idle/stopped laptop pod falsely got is-live-work");
+  if (hyDeckPod?.classList.contains("is-live-work") || hyDeckPod?.classList.contains("is-working")) throw new Error("Idle deck pod falsely got is-live-work");
+  const hyPills = hyNodes.filter((n) => n.classList?.contains("hive-worker-pill") && n.getAttribute?.("data-subworker"));
+  if (hyPills.length > 8) throw new Error("Non-focused pod rendered >8 sub-worker pills: " + hyPills.length);
+  if (hyPills.some((n) => n.classList.contains("hive-state-killed"))) throw new Error("Non-focused pod rendered killed sub-worker pills by default");
+  if (hyPills.some((n) => n.getAttribute("data-pod") === "laptop")) throw new Error("Stopped laptop lead should stay collapsed, not render worker pills");
+  const retiredBadge = hyNodes.find((n) => n.getAttribute?.("data-retired-badge") === "1");
+  if (!retiredBadge || !collectText(retiredBadge).includes("+12 retired")) throw new Error("Missing +12 retired badge: " + (retiredBadge && collectText(retiredBadge)));
+  const coordSubPill = hyPills.find((n) => n.getAttribute("data-subworker") === "coordinator");
+  if (!coordSubPill || collectText(coordSubPill).includes("·coor") || !collectText(coordSubPill).includes("coordinator")) {
+    throw new Error("Redundant coordinator·coor pill text not suppressed: " + (coordSubPill && collectText(coordSubPill)));
+  }
+  const hySubNames = hyPills.map((n) => n.getAttribute("data-subworker"));
+  if (hySubNames.length !== 6 || !hySubNames.includes("done-w5") || hySubNames.includes("sub-qa") || hySubNames.includes("done-w1")) {
+    throw new Error("Expected 2 live + 4 most recent stopped pills (6 total), got: " + JSON.stringify(hySubNames));
+  }
+  // Clicking +12 retired badge focuses desktop pod and reveals retired killed workers when hideKilled is unchecked
+  retiredBadge.dispatch("click");
+  const focusedPills = walk(hySvg).filter((n) => n.classList?.contains("hive-worker-pill") && n.getAttribute?.("data-subworker"));
+  if (!focusedPills.some((n) => n.getAttribute("data-subworker") === "old-w1")) throw new Error("Focused pod with hideKilled=false did not reveal retired sub-workers");
+  const focusedQa = focusedPills.find((n) => n.getAttribute("data-subworker") === "sub-qa");
+  if (!focusedQa || !collectText(focusedQa).includes("sub-qa·veri")) throw new Error("Informative sub-qa·veri role tag missing: " + (focusedQa && collectText(focusedQa)));
+  // With hideKilled=true, even focused pod hides killed sub-workers
+  hyHideKilled.checked = true;
+  hyCtrl.update(hySnap);
+  if (walk(hySvg).some((n) => n.classList?.contains("hive-worker-pill") && n.getAttribute?.("data-subworker") === "old-w1")) throw new Error("Focused pod with hideKilled=true leaked killed sub-worker");
+  hyCtrl.destroy();
+  // Closed/done fleet must NOT auto-expand dead/stopped leads unless focused or zoomed
+  const doneFleetModel = computeHiveModel({
+    ...hySnap,
+    fleet: { fleet_id: "flt-done", title: "Closed Fleet", status: "done" },
+    members: [{ name: "coordinator", node_alias: "desktop", local: 1, role: "coordinator", ring: "ring1", state: "stopped", sub_swarm: { swarm_id: "sw-d", head: 10, active_count: 1, total_count: 4, workers: [{ name: "w1", role: "worker", state: "stopped", steps: 2 }, { name: "w2", role: "worker", state: "killed", steps: 1 }] } }],
+  });
+  if (doneFleetModel.pods[0].leads[0].subExpanded !== false) throw new Error("Stopped lead on done fleet auto-expanded without focus/zoom");
+  if (doneFleetModel.pods[0].working !== false) throw new Error("Done fleet pod with no working leads/subs marked working");
+
+  // Wave 12.1 Fix #4: Board messages start collapsed, toggle expand/collapse, Expand all/Collapse all, jumpToSeq auto-expands
+  app.applySnapshot({
+    ...SNAP, etag: "etag-collapse-1",
+    fleet: { fleet_id: "flt-col", title: "Collapse Test", status: "active" },
+    fleets: [{ fleet_id: "flt-col", title: "Collapse Test", status: "active" }],
+    messages: [
+      { seq: 101, agent: "coordinator", channel: "main", text: "Line 1\nLine 2\nLine 3 long brief body" },
+      { seq: 102, agent: "worker-gpu", channel: "main", text: "@coordinator [done] see #101\nDetailed output line 2\nLine 3" },
+    ],
+  });
+  app.switchTab("board");
+  const c101 = byId["feed"].querySelector('[data-seq="101"]');
+  const c102 = byId["feed"].querySelector('[data-seq="102"]');
+  if (!c101?.classList.contains("is-collapsed") || c101.getAttribute("aria-expanded") !== "false") throw new Error("Message #101 did not start collapsed");
+  if (!c102?.classList.contains("is-collapsed") || c102.getAttribute("aria-expanded") !== "false") throw new Error("Message #102 did not start collapsed");
+  if (byId["f-expand-msgs"].textContent !== "Expand all" || byId["f-expand-msgs"].getAttribute("aria-pressed") !== "false") throw new Error("Expand all button wrong initial state");
+  // Click card #101 -> expands #101 only
+  c101.dispatch("click");
+  if (c101.classList.contains("is-collapsed") || c101.getAttribute("aria-expanded") !== "true") throw new Error("Clicking #101 did not expand card");
+  if (!c102.classList.contains("is-collapsed")) throw new Error("Clicking #101 unexpectedly expanded #102");
+  // Clicking agent button inside #102 must NOT toggle #102 collapse state
+  const agBtn102 = walk(c102).find((n) => n.classList?.contains("msg-agent"));
+  c102.dispatch("click", { target: agBtn102 });
+  if (!c102.classList.contains("is-collapsed")) throw new Error("Clicking agent button inside #102 toggled collapse state");
+  // Clicking chevron button on #101 collapses #101 back
+  const chev101 = walk(c101).find((n) => n.classList?.contains("msg-chev"));
+  if (!chev101 || chev101.getAttribute("aria-expanded") !== "true") throw new Error("Missing expanded chevron on #101");
+  chev101.dispatch("click");
+  if (!c101.classList.contains("is-collapsed") || chev101.getAttribute("aria-expanded") !== "false") throw new Error("Clicking chevron did not collapse #101");
+  // Expand all / Collapse all toggle button (+ single-card collapse while Expand all is active)
+  byId["f-expand-msgs"].dispatch("click");
+  if (byId["f-expand-msgs"].textContent !== "Collapse all" || byId["f-expand-msgs"].getAttribute("aria-pressed") !== "true") throw new Error("Expand all button did not flip to Collapse all");
+  if (c101.classList.contains("is-collapsed") || c102.classList.contains("is-collapsed")) throw new Error("Expand all did not expand all message cards");
+  c101.dispatch("click");
+  if (!c101.classList.contains("is-collapsed") || c102.classList.contains("is-collapsed") || byId["f-expand-msgs"].textContent !== "Expand all") {
+    throw new Error("Collapsing single card from Expand all mode did not preserve sibling or flip button");
+  }
+  byId["f-expand-msgs"].dispatch("click");
+  byId["f-expand-msgs"].dispatch("click");
+  if (byId["f-expand-msgs"].textContent !== "Expand all" || !c101.classList.contains("is-collapsed") || !c102.classList.contains("is-collapsed")) throw new Error("Collapse all did not collapse all message cards");
+  // jumpToSeq(102) auto-expands target card #102 immediately even when already rendered
+  app.jumpToSeq(102);
+  if (c102.classList.contains("is-collapsed") || c102.getAttribute("aria-expanded") !== "true" || !c102.classList.contains("is-highlight")) {
+    throw new Error("jumpToSeq(102) did not auto-expand and highlight target message card");
+  }
+  if (!c101.classList.contains("is-collapsed")) throw new Error("jumpToSeq(102) unexpectedly expanded #101");
 
   app.destroy();
   bridge.destroy();
