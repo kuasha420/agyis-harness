@@ -298,9 +298,27 @@ const COMPACTOR_MODES = {
 
 const COMPACTOR_TABLE_ROWS = [
   { id: "raw", label: "Raw baseline", trigger: "No compaction", saved: "0.0%", latency: "0.00 ms" },
-  { id: "l3", label: "L3 AST Fold", trigger: "Unsliced >16 KB code", saved: "77.2%", latency: "11.16 ms" },
-  { id: "l2", label: "L2 Unified Diff", trigger: "Changed file (<40% raw)", saved: "98.4%", latency: "3.08 ms" },
-  { id: "l1", label: "L1 Dedup Stub", trigger: "Unchanged (mtime+sha256)", saved: "99.2%", latency: "1.31 ms" },
+  {
+    id: "l3",
+    label: "L3 AST Fold",
+    trigger: "Unsliced >16 KB code (live: -86.96%)",
+    saved: "77.2% / 86.96%*",
+    latency: "11.16 ms",
+  },
+  {
+    id: "l2",
+    label: "L2 Unified Diff",
+    trigger: "Changed file (<40% raw)",
+    saved: "98.4%",
+    latency: "3.08 ms",
+  },
+  {
+    id: "l1",
+    label: "L1 Dedup Stub",
+    trigger: "Unchanged (live: -97.7%)",
+    saved: "99.2% / 97.7%*",
+    latency: "1.31 ms",
+  },
 ];
 
 const HASH_MODES = {
@@ -343,9 +361,9 @@ const RINGS_DATA = {
     cli: "agyis cockpit route <A-L|code|prefix>\nagyis code {outline,symbol,slice,patch,refs,impacted}\nagyis audit prefix --json && agyis doctor --cache",
     specs: [
       { label: "Execution Primitives", text: "/swarm, invoke_subagent, teamwork, and run_workflow with strict Author != Verifier separation." },
-      { label: "Reasoning-Sandwich Auto-Route", text: "PreToolUse overwrite on omitted/inherit subagent Model args: builder/research/custodian -> Helium Medium; planner/architect/reviewer/auditor -> Neon High." },
-      { label: "$0 SQLite+FTS5 Code Index", text: "Lazy .agyis/code_index.db (<25 ms incremental refresh, <10 ms symbol queries) powering agyis code and agyis test --diff." },
-      { label: "Zero-Token Efficiency Plane", text: "3-layer read compactor (<12 ms), $0-on-pass edit_guard, Turn-0 prefix audit, and 0-byte nominal hook silence." },
+      { label: "Reasoning-Sandwich Auto-Route", text: "PreToolUse overwrite on omitted/inherit Model args for invoke_subagent (48.8% -> 0.0% unintended xhigh live) and extended to swarm{action:\"add\"} workers." },
+      { label: "$0 SQLite+FTS5 Code Index", text: "Lazy .agyis/code_index.db (27 ms warm multi-language refresh on a multi-crate Rust workspace, <10 ms symbol queries) powering agyis code and agyis test --diff." },
+      { label: "Zero-Token Efficiency Plane", text: "3-layer read compactor (live AST_FOLD -86.96%, READ_DEDUP -97.7%), $0-on-pass edit_guard (edit fails 1.59% -> 0.82%), 0 hook KV busts across 10,945 calls." },
     ],
   },
   ring2: {
@@ -367,13 +385,13 @@ const RINGS_DATA = {
     title: "Smart Auto Visible/Headless Dispatch & Tiered Quota Gate",
     color: "#f59e0b",
     radius: 158,
-    summary: "Bridges 3 paired physical workstations beyond Antigravity's <=2 active WebRTC cap using multiplexed OpenSSH ControlMaster (<500 ms $0-token status).",
-    cli: "agyis fleet status [--cloud] [--json]\nagyis fleet dispatch <node> --mode auto --prompt \"<task>\"\nagyis fleet fanout --nodes <n1,n2> --tasks \"<task>\" && agyis fleet wait <group-id>\nagyis fleet handoff <node> --brief \"<summary>\" && agyis fleet quota --json",
+    summary: "Bridges 3 paired physical workstations in a 3-node LAN mesh beyond Antigravity's <=2 active WebRTC cap using multiplexed OpenSSH ControlMaster (<500 ms $0-token status), Fleet-of-Swarms nested /swarm, and direct PeerWakeupRelay (~42ms).",
+    cli: "agyis fleet status [--cloud] [--json]\nagyis fleet dispatch <node> --mode auto --prompt \"<task>\"\nagyis fleet fanout --nodes <n1,n2> --tasks \"<task>\" && agyis fleet wait <group-id>\nagyis fleet offload <task-type> --prompt \"<task>\" [--execute|--dry-run]\nagyis fleet send <node> <cid> \"<msg>\" [--dry-run]",
     specs: [
-      { label: "Smart Transport Split (--mode auto)", text: "Interactive dispatch & handoff default to visible (remote agentapi/ConversationService) so runs appear in Antigravity Mobile 'All devices' + push alerts; multi-node fanout/wait uses headless agy -p stream-json tracked in local WAL ~/.local/share/agyis/fleet/jobs.db." },
-      { label: "Tiered Shared Quota Gate", text: "Polls $0-token agy usage --json before dispatch: <20% remaining soft-warns and auto-downgrades effort (xhigh -> medium); <5% remaining hard-blocks pre-dispatch (--force bypass)." },
-      { label: "ControlMaster SSH + [CROSSTALK-V1]", text: "Streams D6-sanitized batons over SSH stdin (zero remote temp files), syncs branches with sync-git, guards sleep via systemd-inhibit keepawake, and declares nodes in user-owned 0600 ~/.config/agyis/fleet.json." },
-      { label: "Watchtower Fleet Tab", text: "Dual-renders desktop ui:// MCP App Fleet tab (<920 KiB cap) alongside crisp Markdown fallback for Antigravity Mobile Remote Control." },
+      { label: "Fleet-of-Swarms & PeerWakeupRelay", text: "Nested /swarm Hive workers communicate directly via PeerWakeupRelay (~42ms zero-coordinator peer wakeups), live mid-turn CLI token streaming, bounded zero-post waiting auto-resume, and [blocker]/[need-human] escalation." },
+      { label: "Smart Transport Split (--mode auto)", text: "Interactive dispatch & handoff default to visible (remote agentapi/ConversationService) so runs appear in Antigravity Mobile 'All devices' + push alerts; multi-node fanout/wait uses headless agy -p stream-json tracked in local WAL jobs.db." },
+      { label: "Tiered Shared Quota & $0 Local LLM", text: "Polls $0-token agy usage --json before dispatch (<20% soft-warns and downgrades effort; <5% hard-blocks). On-device Gemma 4 LiteRT (gemma4-e4b) runs $0.00 macro Watchtower verdicts." },
+      { label: "ControlMaster SSH & Diff-Aware Landing", text: "Streams D6-sanitized [CROSSTALK-V1] batons over SSH stdin (zero remote temp files), keeps hosts awake via systemd-inhibit, and lands branches through fleet_land diff-aware Gate 2 AFF." },
     ],
   },
   ring4: {
@@ -382,20 +400,20 @@ const RINGS_DATA = {
     color: "#0e754a",
     radius: 204,
     summary: "Combines consumer App/Mobile/Web Remote Agents (4A) and programmatic Gemini API managed sandboxes (4B) behind a hard .dirtyroom/ cleanroom gate and local GPG-signed Anchor harvest.",
-    cli: "agyis onboard --remote-agent [--emit-4b-hooks]\nagyis fleet dispatch --cloud --prompt \"<task>\" --max-tokens 150000\nagyis fleet harvest <pr|job-id> && git merge --no-ff -S <branch>",
+    cli: "agyis onboard --remote-agent [--emit-4b-hooks]\nagyis fleet cloud-status [--repo .] [--json]\nagyis fleet dispatch --cloud --prompt \"<task>\" --max-tokens 150000\nagyis fleet harvest <pr|job-id> && git merge --no-ff -S <branch>",
     subtabs: {
       surface4a: {
         label: "4A Native App/Mobile/Web",
         bullets: [
-          { label: "Bootstrap (.agents/environment.json)", text: "agyis onboard --remote-agent generates toolchain setup + zero-dep pure-stdlib agyis CLI bootstrap so agyis code, test, verify, audit aff, and rules --lint run inside cloud VMs." },
-          { label: "Pool & Capabilities", text: "Shares Ultra 20x 5h/weekly pool; supports Cloud /swarm, Cloud /automation, Network Secrets, Mobile diffs/comments/push, and agy agentview --remote-agent." },
+          { label: "Bootstrap (24 KiB Frontmatter-Based)", text: "Frontmatter-based 24 KiB agyis onboard --remote-agent generates toolchain setup + zero-dep pure-stdlib agyis CLI bootstrap so agyis code, test, verify, audit aff, and rules --lint run inside cloud VMs." },
+          { label: "Headless Discovery (cloud-status)", text: "Inspect Ring 4A sessions cleanly via agyis fleet cloud-status [--repo .] [--json] (read-only SQLite + CLI discovery, zero interactive TUI). Shares Ultra 20x pool with Cloud /swarm and Network Secrets." },
           { label: "Boundaries", text: "Fresh VM per conversation; no local stdio MCPs, no local plugins, and no interactive CLI -p headless dispatch." },
         ],
       },
       surface4b: {
         label: "4B Programmatic gemini-api",
         bullets: [
-          { label: "Async Headless Burst", text: "agyis fleet dispatch --cloud wraps gemini-api agent run --agent antigravity-preview-09-2026 --background --output-format json tracked in local WAL jobs.db." },
+          { label: "Async Headless Burst (agent run --body)", text: "agyis fleet dispatch --cloud wraps validated gemini-api agent run --body (--agent antigravity-preview-09-2026 --background --output-format json) tracked in local WAL jobs.db." },
           { label: "Cost Fence & Warm Cache", text: "$0 sandbox compute in preview (burns $100/mo Ultra developer credits), enforced max_total_tokens cap (cached tokens excluded), and 7-day warm environment_id snapshots." },
           { label: "In-Sandbox Hooks & Egress", text: "Supports snake_case .agents/hooks.json (pre_tool_execution / post_tool_execution via thin wire_compat.py adapter) plus airgapped or allowlisted egress." },
         ],
@@ -403,9 +421,9 @@ const RINGS_DATA = {
       harvest: {
         label: "Cleanroom Gate & Anchor Harvest",
         bullets: [
-          { label: "Hard Cleanroom Quarantine Gate", text: "Refuses Ring 4 on any repo with tracked .dirtyroom/, data/telemetry.db, .env* secrets, private keys (*.pem, *.key), or active PSL-RE-001 tags." },
-          { label: "Zero Cloud Keys / Never Auto-Merge", text: "Cloud sandboxes never hold GPG or production keys and always land output as Draft PRs, remote branches, or sandbox tarballs." },
-          { label: "Local Anchor Gate 2 & GPG Sign-Off", text: "agyis fleet harvest <pr|job-id> pulls into an isolated Anchor worktree, runs local aff --tests + verify --anti-synthetic + audit certify, emits an Anchor Operator Ledger for one-tap Mobile/Desktop approval, and GPG-signs merges locally." },
+          { label: "Hard Cleanroom Smuggling Gate", text: "Refuses Ring 4 on any repo with tracked .dirtyroom/, data/telemetry.db, .env* secrets, private keys (*.pem, *.key), or active PSL-RE-001 tags, and blocks tarball/patch smuggling on return." },
+          { label: "Zero Cloud Keys / Never Auto-Merge", text: "Cloud sandboxes never hold GPG or production keys and always land output as Draft PRs, remote branches, or verified sandbox tarballs." },
+          { label: "Hardened Local Anchor Gate 2", text: "agyis fleet harvest <pr|job-id> pulls into an isolated Anchor worktree, runs diff-aware Gate 2 AFF + verify --anti-synthetic + audit certify, emits an Anchor Operator Ledger for Mobile/Desktop approval, and GPG-signs merges locally." },
         ],
       },
     },
@@ -445,14 +463,22 @@ const RING_SCENARIOS = {
     transport: "Headless agy -p --output-format stream-json tracked in WAL ~/.local/share/agyis/fleet/jobs.db",
     gate: "Tiered quota gate PASS · single consolidated Anchor Operator Ledger alert on barrier join",
   },
+  fleet_of_swarms: {
+    ring: "ring3",
+    status: "PASS · Ring 3 Fleet-of-Swarms & Peer Relay",
+    tone: "is-pass",
+    command: "fleet_add(name=\"w1\", brief=\"<task>\", node=\"auto\", nested_swarm=True, workspace=\"share\") && fleet_land(worker=\"w1\")",
+    transport: "Nested /swarm Hive + PeerWakeupRelay (~42ms zero-coordinator direct peer comms) + live mid-turn CLI token streaming",
+    gate: "Bounded zero-post waiting auto-resume · [blocker] escalation · diff-aware Gate 2 AFF (100.0/100)",
+  },
   cloud_4b: {
     ring: "ring4",
     subtab: "surface4b",
     status: "PASS · Ring 4B Programmatic Cloud Burst",
     tone: "is-pass",
-    command: "agyis fleet dispatch --cloud --prompt \"Doc-gardening PR\" --max-tokens 150000 && agyis fleet harvest <job-id>",
-    transport: "gemini-api antigravity-preview-09-2026 --background (7-day warm environment_id) -> Draft PR",
-    gate: "Cleanroom gate PASS (0 .dirtyroom/secrets) -> Local Anchor Gate 2 + GPG-signed merge",
+    command: "agyis fleet cloud-status --json && agyis fleet dispatch --cloud --prompt \"Doc-gardening PR\" --max-tokens 150000",
+    transport: "Validated gemini-api agent run --body (7-day warm environment_id) + 24 KiB onboard --remote-agent -> Draft PR",
+    gate: "Cleanroom smuggling gate PASS -> hardened Anchor Gate 2 agyis fleet harvest + GPG-signed merge",
   },
   dirtyroom_block: {
     ring: "ring4",
