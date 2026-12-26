@@ -87,7 +87,7 @@ RemoteSteerHandler = Callable[..., Dict[str, Any]]
 _read_token_map = read_token_map
 _write_secure_json = write_secure_json
 _ASSET_CACHE_LOCK = threading.Lock()
-_ASSET_CACHE: OrderedDict[str, bytes] = OrderedDict()
+_ASSET_CACHE: OrderedDict[str, Tuple[Optional[Tuple[int, int]], bytes]] = OrderedDict()
 
 
 def _is_allowed_origin(origin: Optional[str]) -> bool:
@@ -110,16 +110,31 @@ def _extract_bearer_token(auth_header: Optional[str]) -> Optional[str]:
 
 
 def _load_static_asset(filename: str) -> Optional[bytes]:
-    with _ASSET_CACHE_LOCK:
-        if filename in _ASSET_CACHE:
-            _ASSET_CACHE.move_to_end(filename)
-            return _ASSET_CACHE[filename]
     try:
-        raw = importlib.resources.files("harness.fleet.assets.board").joinpath(filename).read_bytes()
+        res = importlib.resources.files("harness.fleet.assets.board").joinpath(filename)
+    except (FileNotFoundError, ModuleNotFoundError, OSError):
+        return None
+    sig: Optional[Tuple[int, int]] = None
+    stat_fn = getattr(res, "stat", None)
+    if callable(stat_fn):
+        try:
+            st = stat_fn()
+            sig = (st.st_mtime_ns, st.st_size)
+        except OSError:
+            with _ASSET_CACHE_LOCK:
+                _ASSET_CACHE.pop(filename, None)
+            return None
+    with _ASSET_CACHE_LOCK:
+        cached = _ASSET_CACHE.get(filename)
+        if cached is not None and cached[0] == sig:
+            _ASSET_CACHE.move_to_end(filename)
+            return cached[1]
+    try:
+        raw = res.read_bytes()
     except (FileNotFoundError, ModuleNotFoundError, OSError):
         return None
     with _ASSET_CACHE_LOCK:
-        _ASSET_CACHE[filename] = raw
+        _ASSET_CACHE[filename] = (sig, raw)
         while len(_ASSET_CACHE) > MAX_CACHE:
             _ASSET_CACHE.popitem(last=False)
     return raw

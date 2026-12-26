@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import http.client
+import importlib.resources
 import json
 import os
 from pathlib import Path
@@ -18,7 +19,10 @@ import subprocess
 import tempfile
 import time
 import unittest
+from unittest import mock
 from urllib.parse import quote
+
+import harness.fleet.board_server as board_server_mod
 
 from harness.fleet.board_client import (
     remote_crosstalk_send,
@@ -1200,6 +1204,53 @@ class TestFleetSidecarBoard(unittest.TestCase):
             if conn is not None:
                 conn.close()
             srv.stop()
+
+    def test_static_asset_hot_reload_on_mtime_and_size_change(self) -> None:
+        asset_dir = self.base / "hot_assets"
+        asset_dir.mkdir(parents=True, exist_ok=True)
+        css_file = asset_dir / "styles.css"
+        v1 = b"/* v1 */ .header{background:var(--fb-bg)}\n"
+        v2 = b"/* v2 updated */ .header{background:var(--fb-bg);box-shadow:none}\n"
+        v3 = b"/* v3 sameLen */ .header{background:var(--fb-bg);box-shadow:none}\n"
+        self.assertEqual(len(v2), len(v3))
+        css_file.write_bytes(v1)
+        real_files = importlib.resources.files
+
+        def _fake_files(pkg: str):
+            return asset_dir if pkg == "harness.fleet.assets.board" else real_files(pkg)
+
+        with board_server_mod._ASSET_CACHE_LOCK:
+            saved_cache = dict(board_server_mod._ASSET_CACHE)
+            board_server_mod._ASSET_CACHE.clear()
+        try:
+            with mock.patch("harness.fleet.board_server.importlib.resources.files", side_effect=_fake_files):
+                with self._start_server() as srv:
+                    st1, _, body1 = _http_request(srv.port, "GET", "/styles.css")
+                    self.assertEqual(st1, 200)
+                    self.assertEqual(body1, v1)
+
+                    # Size + content change invalidates cache immediately without restart
+                    css_file.write_bytes(v2)
+                    st2, _, body2 = _http_request(srv.port, "GET", "/styles.css")
+                    self.assertEqual(st2, 200)
+                    self.assertEqual(body2, v2)
+
+                    # Same-size content change with bumped mtime_ns also invalidates immediately
+                    prev_mtime = css_file.stat().st_mtime_ns
+                    css_file.write_bytes(v3)
+                    os.utime(css_file, ns=(prev_mtime + 2_000_000_000, prev_mtime + 2_000_000_000))
+                    st3, _, body3 = _http_request(srv.port, "GET", "/styles.css")
+                    self.assertEqual(st3, 200)
+                    self.assertEqual(body3, v3)
+
+                    # Removing asset evicts stale cache entry and returns 404
+                    css_file.unlink()
+                    st4, _, _ = _http_request(srv.port, "GET", "/styles.css")
+                    self.assertEqual(st4, 404)
+        finally:
+            with board_server_mod._ASSET_CACHE_LOCK:
+                board_server_mod._ASSET_CACHE.clear()
+                board_server_mod._ASSET_CACHE.update(saved_cache)
 
 
 if __name__ == "__main__":
