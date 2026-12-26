@@ -151,6 +151,29 @@ class TestInlineScriptGuardPolish(unittest.TestCase):
                 self.assertIn("SyntaxError", resp.get("reason", ""))
                 self.assertNotIn("inline_exec", json.dumps(resp.get("overwrite") or {}))
 
+    def test_deep_nested_subst_no_recursion_error_and_dangerous_script_denied(self) -> None:
+        from harness.hooks.inline_script_guard import _tokenize_posix_shell
+
+        # Defect #7a: 600-deep "$(" nesting must return unclosed=True cleanly, never RecursionError
+        deep_cmd = '"$(' * 600 + 'echo hi' + ')"' * 600
+        _, _, unclosed = _tokenize_posix_shell(deep_cmd)
+        self.assertTrue(unclosed)
+        dec_d, _ = check_inline_script_hygiene(deep_cmd)
+        self.assertEqual(dec_d, "allow")
+
+        # Defect #7b: Dangerous inline script must be hard-denied before scratch promotion
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            ws, state_dir = root / "ws", root / "state"
+            ws.mkdir()
+            with mock.patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": str(state_dir)}):
+                dec, mod, rsn = sanitize_command("bash -c 'echo hi\nrm -rf /'", workspace_dir=ws)
+                self.assertEqual(dec, "deny")
+                self.assertIsNone(mod)
+                self.assertIn("prohibited destructive pattern", rsn or "")
+                inline_dir = state_dir / "inline_exec"
+                self.assertFalse(inline_dir.exists() and any(inline_dir.iterdir()))
+
 
 class TestShellGuardScratchSymmetryAndAdversarial(unittest.TestCase):
     """Paper-cut #2: coordinator scratch symmetry, nested-quote fix, and bypass defenses."""
@@ -306,6 +329,92 @@ class TestShellGuardScratchSymmetryAndAdversarial(unittest.TestCase):
             # Direct _is_mutating_shell_command check for bare /tmp and nested cmdsubst
             self.assertTrue(_is_mutating_shell_command("rm -rf /tmp/", allow_scratch=True))
             self.assertFalse(_is_mutating_shell_command('echo "$(echo "x > y")"', allow_scratch=False))
+
+    def test_auditor_review_defects_1_through_6_hard_denied(self) -> None:
+        """Regression suite for all 6 drift_auditor security defects reproduced by ta-auditor (#412)."""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            art, ws = root / "art", root / "ws"
+            art.mkdir(); ws.mkdir()
+            ws_rel = str(ws)[len("/tmp/") :]
+
+            coordinator_bypasses = [
+                # Defect #1: POSIX backslash escapes bypassing .. check
+                r"rm -f scratch/\.\./harness/cli.py",
+                r"chmod 777 scratch/\.\./harness/cli.py",
+                r"cp scratch/a scratch/\.\./harness/cli.py",
+                r"mv scratch/\.\./harness/cli.py scratch/x",
+                r"echo pwn > /tmp/a/\.\./\.\./etc/passwd",
+                # Defect #2: // and /./ normpath bypasses on /tmp and denied_roots
+                "rm -rf /tmp//",
+                "rm -rf /tmp///",
+                "rm -rf //tmp//",
+                f"rm -f /tmp//{ws_rel}/harness/cli.py",
+                f"rm -f /tmp/./{ws_rel}/harness/cli.py",
+                f"echo pwn > /tmp//{ws_rel}/harness/cli.py",
+                f"echo pwn > /tmp/./{ws_rel}/harness/cli.py",
+                # Defect #3: cd/pushd + relative scratch and env -C/--chdir
+                "cd harness && mkdir -p scratch/pwn",
+                "cd harness && echo pwn > scratch/pwn",
+                "pushd harness && rm -f scratch/x",
+                "env --chdir=harness rm -rf scratch",
+                "env -C harness mkdir -p scratch/pwn",
+                "env -Charness mkdir -p scratch/pwn",
+                # Defect #4: branching CF taint with unsafe branch values
+                f'if true; then D={ws}/harness/cli.py; else D=/tmp/ok; fi; rm -f "$D"',
+                'if true; then D=/evil/scratch/x; else D=/tmp/ok; fi; rm -f "$D"',
+                # Defect #5: nested $(...) inside "${...}" and unquoted backticks
+                'echo "${x:-$(rm -rf harness/)}"',
+                'echo "${x:-`rm -rf harness/`}"',
+                "echo `rm -rf harness/`",
+                'echo ${x:-$(rm -rf harness/)}',
+                # Defect #6: noclobber >|, unlisted wrappers/escapes, git flags, sed -e ... -i
+                "echo pwn >| harness/cli.py",
+                "timeout 5 rm -rf harness/",
+                "nice rm -rf harness/",
+                "eval rm -rf harness/",
+                "find harness/ -ok rm -f {} \\;",
+                r"\rm -rf harness/",
+                "git -C . add harness/cli.py",
+                'git -c user.name=a commit -m "x"',
+                "sed -e 's/a/b/' -i harness/cli.py",
+            ]
+            for cmd in coordinator_bypasses:
+                with self.subTest(role="swarm_orchestrator", cmd=cmd):
+                    blk = check_auditor_write_block(self._payload("swarm_orchestrator", cmd, art, ws))
+                    self.assertIsNotNone(blk, f"Coordinator bypass NOT denied: {cmd}")
+                    self.assertEqual(blk["decision"], "deny")
+
+            auditor_bypasses = [
+                r"echo pwn > /tmp/a/\.\./\.\./etc/passwd",
+                f"echo pwn > /tmp//{ws_rel}/harness/cli.py",
+                f"echo pwn > /tmp/./{ws_rel}/harness/cli.py",
+                'if true; then D=scratch/a; else D=/tmp/ok; fi; echo x > "$D"',
+                'echo "${x:-$(rm -rf harness/)}"',
+                "echo `rm -rf harness/`",
+                "echo pwn >| harness/cli.py",
+                "timeout 5 rm -rf harness/",
+                r"\rm -rf harness/",
+                "git -C . add harness/cli.py",
+                'git -c user.name=a commit -m "x"',
+                "sed -e 's/a/b/' -i harness/cli.py",
+            ]
+            for cmd in auditor_bypasses:
+                with self.subTest(role="auditor", cmd=cmd):
+                    blk = check_auditor_write_block(self._payload("auditor", cmd, art, ws))
+                    self.assertIsNotNone(blk, f"Auditor bypass NOT denied: {cmd}")
+                    self.assertEqual(blk["decision"], "deny")
+
+            # Legitimate absolute-path scratch ops after cd and read-only git -C / command -v remain allowed
+            for ok_cmd in (
+                f"cd {ws} && mkdir -p {art}/scratch/sub && rm -f /tmp/agyis_tmp_ok.json",
+                "git -C . status",
+                "git -C . diff main",
+                "command -v rm",
+                'echo "${x:-$(cat "$f")}"',
+            ):
+                with self.subTest(legit_cmd=ok_cmd):
+                    self.assertIsNone(check_auditor_write_block(self._payload("swarm_orchestrator", ok_cmd, art, ws)))
 
 
 class TestAntiLoopSwarmAndCuaObservationCycles(unittest.TestCase):

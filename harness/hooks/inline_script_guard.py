@@ -73,6 +73,7 @@ _IDENT_CHARS: frozenset[str] = frozenset(
 )
 INLINE_EXEC_MAX_FILES: int = 100
 INLINE_EXEC_TTL_SECONDS: float = 24 * 3600.0
+_MAX_SCAN_DEPTH: int = 64
 
 
 @dataclass(frozen=True)
@@ -121,9 +122,11 @@ def _decode_ansi_c_escape(cmd: str, idx: int) -> Tuple[str, int]:
     return "\\" + ch, idx + 1
 
 
-def _scan_delimited_subst(cmd: str, start: int, open_ch: str, close_ch: str) -> Tuple[str, int, bool]:
+def _scan_delimited_subst(cmd: str, start: int, open_ch: str, close_ch: str, _depth: int = 0) -> Tuple[str, int, bool]:
     """Scans balanced `$(...)`, `${...}`, or legacy `` `...` `` substitution respecting nested quotes."""
     n = len(cmd)
+    if _depth > _MAX_SCAN_DEPTH:
+        return cmd[start:n], n, False
     if open_ch == "`":
         j = start + 1
         while j < n:
@@ -152,7 +155,7 @@ def _scan_delimited_subst(cmd: str, start: int, open_ch: str, close_ch: str) -> 
                 return cmd[start:n], n, False
             continue
         if ch == '"' or (ch == "$" and j + 1 < n and cmd[j + 1] == '"'):
-            _, j, ok = _scan_double_quoted(cmd, j + 1 if ch == "$" else j)
+            _, j, ok = _scan_double_quoted(cmd, j + 1 if ch == "$" else j, _depth + 1)
             if not ok:
                 return cmd[start:n], n, False
             continue
@@ -166,10 +169,13 @@ def _scan_delimited_subst(cmd: str, start: int, open_ch: str, close_ch: str) -> 
     return cmd[start:n], n, False
 
 
-def _scan_double_quoted(cmd: str, start: int) -> Tuple[str, int, bool]:
+def _scan_double_quoted(cmd: str, start: int, _depth: int = 0) -> Tuple[str, int, bool]:
     """Scans POSIX double-quoted segment starting at `start` (the opening quote)."""
+    n = len(cmd)
+    if _depth > _MAX_SCAN_DEPTH:
+        return "", n, False
     parts: List[str] = []
-    j, n = start + 1, len(cmd)
+    j = start + 1
     while j < n:
         ch = cmd[j]
         if ch == "\\" and j + 1 < n:
@@ -182,7 +188,7 @@ def _scan_double_quoted(cmd: str, start: int) -> Tuple[str, int, bool]:
         elif (ch == "$" and j + 1 < n and cmd[j + 1] in ("(", "{")) or ch == "`":
             o_ch = "`" if ch == "`" else cmd[j + 1]
             c_ch = "`" if ch == "`" else (")" if o_ch == "(" else "}")
-            seg, j, ok = _scan_delimited_subst(cmd, j, o_ch, c_ch)
+            seg, j, ok = _scan_delimited_subst(cmd, j, o_ch, c_ch, _depth + 1)
             parts.append(seg)
             if not ok:
                 return "".join(parts), n, False
