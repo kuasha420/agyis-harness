@@ -30,7 +30,7 @@ from harness.fleet.board_client import discover_active_broker, read_token_map, r
 from harness.fleet.board_db import FleetBoardDB
 from harness.fleet.board_mentions import resolve_wake_targets
 from harness.fleet.board_server import start_ephemeral_broker
-from harness.fleet.board_stream import GENERIC_ACTIVITIES, parse_stream_json_event
+from harness.fleet.board_stream import GENERIC_ACTIVITIES, MAX_INT64_SAFE, _ACTIVITY_LOCK, parse_stream_json_event
 from harness.fleet.board_wakeups import ClockFn, DEFAULT_WAKEUP_WINDOW_SECONDS, LsSenderFn, MAX_FLEET_TOKENS, MAX_PENDING_WAKE_EVENTS, WakeupCoalescer
 from harness.fleet.cloud import CliRunner, poll_cloud_4b_job
 from harness.fleet.dispatch import LocalExecRunner, dispatch_task
@@ -231,39 +231,39 @@ def apply_stream_event(
     kind, state = str(parsed.get("kind") or ""), str(parsed.get("state") or "working")
     activity, steps, tokens_used = str(parsed.get("activity") or ""), parsed.get("steps"), parsed.get("tokens_used")
     conv_id, model = str(parsed.get("conversation_id") or ""), str(parsed.get("model") or "")
-    cur = board_db.get_member(fleet_id, worker_name)
-    if cur is not None:
-        if isinstance(tokens_used, int):
-            tokens_used = max(int(cur.get("tokens_used") or 0), max(0, tokens_used))
-        if isinstance(steps, int):
-            steps = max(int(cur.get("steps") or 0), max(0, steps))
-        if kind == "step_update" and not parsed.get("activity_explicit", True) and str(cur.get("activity") or "").strip().lower() not in GENERIC_ACTIVITIES:
-            activity = ""
-    if handle is not None:
-        handle.state, handle.last_event_at = state, utc_now_iso(strip_microseconds=True)
-        if conv_id:
-            handle.remote_conversation_id = conv_id
-        if isinstance(steps, int):
-            handle.steps = max(handle.steps, steps)
-            steps = handle.steps
-        elif kind == "step_update":
-            handle.steps += 1
-            steps = max(handle.steps, int(cur.get("steps") or 0) if cur is not None else 0)
-            handle.steps = steps
-        elif kind == "result" and handle.steps == 0:
-            handle.steps = steps = max(1, int(cur.get("steps") or 0) if cur is not None else 0)
-        if isinstance(tokens_used, int):
-            handle.tokens_used = max(handle.tokens_used, tokens_used)
-            tokens_used = handle.tokens_used
+    with _ACTIVITY_LOCK:
+        cur = board_db.get_member(fleet_id, worker_name)
+        if cur is not None:
+            if isinstance(tokens_used, int):
+                tokens_used = min(max(int(cur.get("tokens_used") or 0), max(0, tokens_used)), MAX_INT64_SAFE)
+            if isinstance(steps, int):
+                steps = min(max(int(cur.get("steps") or 0), max(0, steps)), MAX_INT64_SAFE)
+            if kind == "step_update" and not parsed.get("activity_explicit", True) and str(cur.get("activity") or "").strip().lower() not in GENERIC_ACTIVITIES:
+                activity = ""
+        if handle is not None:
+            handle.state, handle.last_event_at = state, utc_now_iso(strip_microseconds=True)
+            if conv_id:
+                handle.remote_conversation_id = conv_id
+            if isinstance(steps, int):
+                handle.steps = min(max(handle.steps, steps), MAX_INT64_SAFE)
+                steps = handle.steps
+            elif kind == "step_update":
+                handle.steps = min(max(handle.steps + 1, int(cur.get("steps") or 0) if cur is not None else 0), MAX_INT64_SAFE)
+                steps = handle.steps
+            elif kind == "result" and handle.steps == 0:
+                handle.steps = steps = max(1, int(cur.get("steps") or 0) if cur is not None else 0)
+            if isinstance(tokens_used, int):
+                handle.tokens_used = min(max(handle.tokens_used, tokens_used), MAX_INT64_SAFE)
+                tokens_used = handle.tokens_used
+            if parsed.get("error"):
+                handle.last_error = str(parsed["error"])
+        meta_patch = {"last_event_kind": kind} if kind else None
         if parsed.get("error"):
-            handle.last_error = str(parsed["error"])
-    meta_patch = {"last_event_kind": kind} if kind else None
-    if parsed.get("error"):
-        meta_patch = {**(meta_patch or {}), "last_error": str(parsed["error"])[:300]}
-    updated = board_db.update_member_activity(
-        fleet_id, worker_name, state=state, activity=activity or None, steps=steps if isinstance(steps, int) else None,
-        tokens_used=tokens_used if isinstance(tokens_used, int) else None, conversation_id=conv_id or None, model=model or None, metadata_patch=meta_patch,
-    )
+            meta_patch = {**(meta_patch or {}), "last_error": str(parsed["error"])[:300]}
+        updated = board_db.update_member_activity(
+            fleet_id, worker_name, state=state, activity=activity or None, steps=steps if isinstance(steps, int) else None,
+            tokens_used=tokens_used if isinstance(tokens_used, int) else None, conversation_id=conv_id or None, model=model or None, metadata_patch=meta_patch,
+        )
     return {"event": parsed, "member": updated}
 
 

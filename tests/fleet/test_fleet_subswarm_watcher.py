@@ -33,6 +33,7 @@ from harness.fleet.board_driver import (
     parse_stream_json_event,
 )
 from harness.fleet.board_server import FleetBoardServer
+from harness.fleet.board_stream import MAX_INT64_SAFE, prepare_activity_update
 from harness.fleet.manifest import FleetNode
 from harness.remote.runner import RemoteRunner
 
@@ -58,11 +59,15 @@ def _pb_field_bytes(fn: int, raw: bytes) -> bytes:
     return _pb_varint((fn << 3) | 2) + _pb_varint(len(raw)) + raw
 
 
-def _make_gen_metadata_blob(inp: int, out: int, cache_read: int = 0, model: str = "gemini-4-neon") -> bytes:
+def _make_gen_metadata_blob(
+    inp: int, out: int, cache_read: int = 0, model: str = "gemini-4-neon", *, include_neg1_field9: bool = False,
+) -> bytes:
     usage = _pb_field_varint(1, 1532) + _pb_field_varint(2, inp) + _pb_field_varint(3, out)
     if cache_read:
         usage += _pb_field_varint(5, cache_read)
     inner = _pb_field_bytes(4, usage)
+    if include_neg1_field9:
+        inner = _pb_field_bytes(9, _pb_field_varint(2, (1 << 64) - 1)) + inner
     if model:
         inner += _pb_field_bytes(19, model.encode("utf-8"))
     return _pb_field_bytes(1, inner)
@@ -141,7 +146,6 @@ class TestLiveMidTurnTokenStreaming(unittest.TestCase):
     """Verify parse_stream_json_event, multi-pod DB isolation, monotonic /api/board/activity, and live watcher push."""
 
     def test_parse_stream_json_event_nested_usage_rich_activity_and_monotonic_apply(self) -> None:
-        # 1) usageMetadata.totalTokenCount + tool_call.name on step_update
         ev1 = parse_stream_json_event(json.dumps({
             "event": "step_update",
             "status": "running",
@@ -157,7 +161,6 @@ class TestLiveMidTurnTokenStreaming(unittest.TestCase):
         self.assertEqual(ev1["activity"], "tool: edit_file")
         self.assertTrue(ev1["activity_explicit"])
 
-        # 2) step.usage with cache_read_input_tokens + step.tool_name
         ev2 = parse_stream_json_event(json.dumps({
             "event": "step_update",
             "step": {
@@ -170,7 +173,6 @@ class TestLiveMidTurnTokenStreaming(unittest.TestCase):
         self.assertEqual(ev2["activity"], "tool: run_command")
         self.assertTrue(ev2["activity_explicit"])
 
-        # 3) token_usage + step.type fallback
         ev3 = parse_stream_json_event(json.dumps({
             "event": "step_update",
             "token_usage": {"prompt_tokens": 800, "completion_tokens": 120},
@@ -181,7 +183,6 @@ class TestLiveMidTurnTokenStreaming(unittest.TestCase):
         self.assertEqual(ev3["activity"], "thinking")
         self.assertTrue(ev3["activity_explicit"])
 
-        # 4) Gemini usageMetadata without totalTokenCount does not double-count cachedContentTokenCount
         ev4 = parse_stream_json_event(json.dumps({
             "event": "step_update",
             "usageMetadata": {"promptTokenCount": 1000, "cachedContentTokenCount": 600, "candidatesTokenCount": 200},
@@ -191,14 +192,12 @@ class TestLiveMidTurnTokenStreaming(unittest.TestCase):
         self.assertEqual(ev4["activity"], "working")
         self.assertFalse(ev4["activity_explicit"])
 
-        # 5) apply_stream_event keeps monotonic tokens/steps & preserves richer watcher activity on bare step_update
         with tempfile.TemporaryDirectory() as tmp:
             db = FleetBoardDB(Path(tmp) / "board.db")
             db.create_fleet("Mono Stream", fleet_id="flt_ms")
             db.upsert_member("flt_ms", "pod-a", node_alias="desktop", state="working", steps=25, tokens_used=50000, activity="tool: run_command")
             handle = WorkerHandle(fleet_id="flt_ms", worker_name="pod-a", node_alias="desktop", state="working")
 
-            # Bare step_update must NOT clobber "tool: run_command" with "working" or drop tokens from 50000 to 1200
             apply_stream_event(db, "flt_ms", "pod-a", json.dumps({"event": "step_update", "usage": {"total_tokens": 1200}}), handle=handle)
             m = db.get_member("flt_ms", "pod-a")
             assert m is not None
@@ -206,7 +205,6 @@ class TestLiveMidTurnTokenStreaming(unittest.TestCase):
             self.assertEqual(m["tokens_used"], 50000)
             self.assertEqual(m["steps"], 25)
 
-            # Higher token count advances cleanly, and terminal result updates activity & waiting state
             apply_stream_event(db, "flt_ms", "pod-a", json.dumps({"event": "result", "result": {"response": "All tests green", "usage": {"total_tokens": 64000}}}), handle=handle)
             m2 = db.get_member("flt_ms", "pod-a")
             assert m2 is not None
@@ -229,7 +227,6 @@ class TestLiveMidTurnTokenStreaming(unittest.TestCase):
                 ssh_runner=RemoteRunner(socket_dir=root / "ssh"),
             )
 
-            # Regular worker gets AGYIS_FLEET_WATCH_TOKENS=1 + workspace + watcher_src (not WATCH_SUBSWARM)
             driver.spawn_headless_stream_worker("flt_aw", "pod-reg", node, brief="Implement feature", workspace_path="/srv/wt-reg")
             reg_boot = json.loads(launched[0].stdin.getvalue().splitlines()[0])
             self.assertEqual(reg_boot["env"]["AGYIS_FLEET_WATCH_TOKENS"], "1")
@@ -238,34 +235,31 @@ class TestLiveMidTurnTokenStreaming(unittest.TestCase):
             self.assertTrue(reg_boot.get("watcher_src"))
             self.assertNotIn(reg_boot["env"]["AGYIS_FLEET_TOKEN"], reg_boot["watcher_src"])
 
-            # Nested lead gets BOTH AGYIS_FLEET_WATCH_TOKENS=1 and AGYIS_FLEET_WATCH_SUBSWARM=1
             driver.spawn_headless_stream_worker("flt_aw", "pod-lead", node, brief="Lead sub-swarm", workspace_path="/srv/wt-lead", nested_swarm=True, role="lead")
             lead_boot = json.loads(launched[1].stdin.getvalue().splitlines()[0])
             self.assertEqual(lead_boot["env"]["AGYIS_FLEET_WATCH_TOKENS"], "1")
             self.assertEqual(lead_boot["env"]["AGYIS_FLEET_WATCH_SUBSWARM"], "1")
             self.assertTrue(lead_boot.get("watcher_src"))
 
-    def test_conv_watcher_multi_pod_isolation_wal_incremental_and_pii_safety(self) -> None:
+    def test_conv_watcher_multi_pod_isolation_wal_retry_and_adversarial_pb(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             cli_root = root / "antigravity-cli"
+            desk_root = root / "antigravity"
             conv_dir = cli_root / "conversations"
-            wt_a = root / "wt-pod-desktop-a"
-            wt_b = root / "wt-pod-desktop-imani"
-            wt_c = root / "wt-pod-idle"
-            shared_ws = root / "shared-inherit-repo"
+            wt_a, wt_b, wt_c, shared_ws = root / "wt-pod-a", root / "wt-pod-imani", root / "wt-pod-idle", root / "shared-repo"
             for d in (wt_a, wt_b, wt_c, shared_ws):
                 d.mkdir(parents=True, exist_ok=True)
 
-            # Create TWO concurrent pods' WAL DBs in the SAME conversations/ dir (like desktop!)
+            # Active Desktop coordinator DB in shared_ws MUST NEVER be picked up by Tier-2 unpinned discovery!
+            _create_conv_db(
+                desk_root / "conversations" / "cid-coord-desk.db", cid="cid-coord-desk", workspace=shared_ws,
+                generations=[(99000, 1000, 0, "gemini-4-neon")], steps=[(14, 3, b"")],
+            )
             conn_a = _create_conv_db(
                 conv_dir / "cid-pod-a.db", cid="cid-pod-a", workspace=wt_a,
                 generations=[(30000, 1200, 0, "gemini-4-neon"), (25000, 800, 30000, "gemini-4-neon")],
-                steps=[
-                    (14, 3, b""),
-                    (132, 3, _make_tool_step_meta("write_file", '{"Content":"TOP_SECRET_CREDENTIAL"}')),
-                    (101, 3, b""),  # checkpoint should peek back to real tool step!
-                ],
+                steps=[(14, 3, b""), (132, 3, _make_tool_step_meta("write_file", '{"Content":"TOP_SECRET_CREDENTIAL"}')), (101, 3, b"")],
                 wal_keep_open=True,
             )
             conn_b = _create_conv_db(
@@ -277,24 +271,29 @@ class TestLiveMidTurnTokenStreaming(unittest.TestCase):
             assert conn_a is not None and conn_b is not None
             try:
                 min_mt = time.time_ns() - sw_mod.FRESH_GRACE_NS
-                w_a = sw_mod._ConvWatcher([cli_root], sw_mod._ConvWatcher.norm_ws(str(wt_a)), min_mt)
-                w_b = sw_mod._ConvWatcher([cli_root], sw_mod._ConvWatcher.norm_ws(str(wt_b)), min_mt)
-                w_c = sw_mod._ConvWatcher([cli_root], sw_mod._ConvWatcher.norm_ws(str(wt_c)), min_mt)
+                roots = [cli_root, desk_root]
+                w_a = sw_mod._ConvWatcher(roots, sw_mod._ConvWatcher.norm_ws(str(wt_a)), min_mt)
+                w_b = sw_mod._ConvWatcher(roots, sw_mod._ConvWatcher.norm_ws(str(wt_b)), min_mt)
+                w_c = sw_mod._ConvWatcher(roots, sw_mod._ConvWatcher.norm_ws(str(wt_c)), min_mt)
+                w_shared = sw_mod._ConvWatcher(roots, sw_mod._ConvWatcher.norm_ws(str(shared_ws)), min_mt)
 
-                # Each worktree pod resolves ONLY its own DB (zero cross-contamination!)
-                found_a = w_a.find_db("")
-                found_b = w_b.find_db("")
-                found_c = w_c.find_db("")
+                # Local ws:inherit worker MUST skip Desktop coordinator DB at ~/.gemini/antigravity/conversations/!
+                self.assertIsNone(w_shared.find_db(""))
+
+                found_a, found_b, found_c = w_a.find_db(""), w_b.find_db(""), w_c.find_db("")
                 assert found_a is not None and found_b is not None
                 self.assertEqual(found_a[1], "cid-pod-a")
                 self.assertEqual(found_b[1], "cid-pod-b")
                 self.assertIsNone(found_c)
 
-                # Token math = sum(input + output), excluding cache_read! Zero PII in activity!
+                # Token math = sum(input + output), excluding cache_read; zero PII; transient POST failure retries cleanly!
                 tel_a = w_a.poll(*found_a)
-                self.assertEqual(tel_a, (30000 + 1200 + 25000 + 800, 3, "tool: write_file", "gemini-4-neon"))
+                self.assertEqual(tel_a, (57000, 3, "tool: write_file", "gemini-4-neon"))
                 self.assertNotIn("SECRET", str(tel_a))
-                # Unchanged DB sig -> zero-cost noop
+                # Without mark_sent (simulating transient HTTP failure), next poll MUST retry instead of dropping!
+                self.assertEqual(w_a.poll(*found_a), tel_a)
+                # After HTTP 2xx mark_sent, unchanged sig returns None (zero SQLite open noop)
+                w_a.mark_sent(found_a[1], found_a[2], *tel_a)
                 self.assertIsNone(w_a.poll(*found_a))
 
                 tel_b = w_b.poll(*found_b)
@@ -303,21 +302,22 @@ class TestLiveMidTurnTokenStreaming(unittest.TestCase):
 
                 # Live uncheckpointed WAL append immediately visible to ?mode=ro incremental poll!
                 with conn_a:
-                    conn_a.execute("INSERT INTO gen_metadata VALUES (2, ?, 0)", (_make_gen_metadata_blob(4000, 300, 55000, "gemini-4-neon"),))
+                    conn_a.execute("INSERT INTO gen_metadata VALUES (2, ?, 0)", (_make_gen_metadata_blob(4000, 300, 55000, "gemini-4-neon", include_neg1_field9=True),))
                     conn_a.execute("INSERT INTO steps VALUES (3, 15, 3, ?)", (b"",))
                 found_a2 = w_a.find_db("cid-pod-a")
                 assert found_a2 is not None
                 tel_a2 = w_a.poll(*found_a2)
-                self.assertEqual(tel_a2, (57000 + 4300, 4, "thinking", "gemini-4-neon"))
+                self.assertEqual(tel_a2, (61300, 4, "thinking", "gemini-4-neon"))
 
-                # Same-workspace ws:inherit ambiguity check: 2 DBs in same dir MUST refuse to guess without pinned_cid!
+                # Staggered ws:inherit isolation: pod-a DB already claimed -> pod-b excludes claimed_cids and returns None!
                 _create_conv_db(conv_dir / "cid-inh-1.db", cid="cid-inh-1", workspace=shared_ws, generations=[(500, 50, 0, "gemini-4-neon")], steps=[(14, 3, b"")])
+                self.assertIsNone(w_shared.find_db("", claimed_cids={"cid-inh-1"}))
+                # Concurrent ws:inherit ambiguity: 2 unclaimed DBs in same dir -> refuses to guess without pinned_cid!
                 _create_conv_db(conv_dir / "cid-inh-2.db", cid="cid-inh-2", workspace=shared_ws, generations=[(900, 90, 0, "gemini-4-neon")], steps=[(14, 3, b"")])
-                w_inh = sw_mod._ConvWatcher([cli_root], sw_mod._ConvWatcher.norm_ws(str(shared_ws)), min_mt)
-                self.assertIsNone(w_inh.find_db(""))
-                f_inh1 = w_inh.find_db("cid-inh-1")
+                self.assertIsNone(w_shared.find_db(""))
+                f_inh1 = w_shared.find_db("cid-inh-1")
                 assert f_inh1 is not None
-                self.assertEqual(w_inh.poll(*f_inh1), (550, 1, "processing prompt", "gemini-4-neon"))
+                self.assertEqual(w_shared.poll(*f_inh1), (550, 1, "processing prompt", "gemini-4-neon"))
 
                 # Symlinked .db file rejected cleanly
                 outside_db = root / "outside.db"
@@ -326,75 +326,133 @@ class TestLiveMidTurnTokenStreaming(unittest.TestCase):
                 self.assertIsNone(w_c.find_db("cid-sym"))
                 self.assertIsNone(w_c.find_db(""))
 
-                # Corrupt protobuf blobs fail-open cleanly
-                self.assertEqual(sw_mod._ConvWatcher.decode_gen_usage(b"\xff\xff\xff\xff\xff"), (0, ""))
-                self.assertEqual(sw_mod._ConvWatcher.decode_step_tool(b"\x22\xff\x01"), "")
+                # Adversarial SQLite dynamic-typed non-bytes cells (TEXT/INTEGER) MUST NOT raise TypeError!
+                bad_db = conv_dir / "cid-dyn-types.db"
+                bconn = sqlite3.connect(str(bad_db))
+                bconn.execute("CREATE TABLE trajectory_metadata_blob (id TEXT PRIMARY KEY, data BLOB)")
+                bconn.execute("CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB, size INTEGER)")
+                bconn.execute("CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, metadata BLOB)")
+                with bconn:
+                    bconn.execute("INSERT INTO trajectory_metadata_blob VALUES ('main', 'not-bytes-text')")
+                    bconn.execute("INSERT INTO gen_metadata VALUES (0, 123456, 0)")
+                    bconn.execute("INSERT INTO steps VALUES (0, 132, 3, 'text-not-bytes')")
+                bconn.close()
+                self.assertEqual(sw_mod._ConvWatcher.read_workspaces(bad_db), set())
+                w_bad = sw_mod._ConvWatcher(roots, "", min_mt)
+                sig_bad = sw_mod._ConvWatcher.db_sig(bad_db)
+                assert sig_bad is not None
+                self.assertEqual(w_bad.poll(bad_db, "cid-dyn-types", sig_bad), (0, 1, "working", ""))
+
+                # Adversarial protobuf: invalid 10th varint byte (0x7F << 63) rejected; 524k-field 1 MiB blob bounded < 50ms!
+                bad_varint_usage = _pb_field_bytes(1, _pb_field_bytes(4, b"\x10" + (b"\x80" * 9) + b"\x7f"))
+                self.assertEqual(sw_mod._ConvWatcher.decode_gen_usage(bad_varint_usage), (0, ""))
+                self.assertEqual(sw_mod._ConvWatcher.decode_gen_usage("not-bytes"), (0, ""))
+                self.assertEqual(sw_mod._ConvWatcher.decode_step_tool(12345), "")
+                t0 = time.perf_counter()
+                fields = sw_mod._ConvWatcher._iter_pb(b"\x08\x01" * 524288)
+                elapsed_ms = (time.perf_counter() - t0) * 1000.0
+                self.assertEqual(len(fields), sw_mod.MAX_PB_FIELDS)
+                self.assertLess(elapsed_ms, 50.0)
             finally:
                 conn_a.close()
                 conn_b.close()
 
-    def test_api_board_activity_monotonic_terminal_guard_and_get_lookup(self) -> None:
+    def test_api_board_activity_monotonic_bounds_claimed_cids_and_terminal_guard(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             db = FleetBoardDB(root / "board.db")
-            db.create_fleet("Activity Guard", fleet_id="flt_ag", repo_root=str(root))
-            db.upsert_member("flt_ag", "pod-1", node_alias="desktop", state="working", conversation_id="cid-pod-1", workspace_path="/wt/pod-1", steps=10, tokens_used=12000, activity="working")
+            db.create_fleet("Activity Guard", fleet_id="flt_ag", coordinator_cid="cid-coord-0", repo_root=str(root))
+            db.upsert_member("flt_ag", "pod-1", node_alias="desktop", state="working", conversation_id="cid-pod-1", model="gemini-4-neon", workspace_path="/wt/pod-1", steps=10, tokens_used=12000, activity="working")
+            db.upsert_member("flt_ag", "pod-2", node_alias="desktop", state="working", conversation_id="", workspace_path="/wt/pod-2", steps=0, tokens_used=0, activity="")
             db.upsert_member("flt_ag", "pod-wait", node_alias="desktop", state="waiting", conversation_id="cid-wait", steps=40, tokens_used=50000, activity="Implemented Atlas & Yagorath")
             db.upsert_member("flt_ag", "pod-dead", node_alias="desktop", state="killed", steps=5, tokens_used=2000, activity="killed by operator")
 
             with FleetBoardServer(board_db=db, broker_file=root / "broker.json", token_file=root / "tokens.json", ui_token="ui_secret") as srv:
                 tok = srv.register_token("flt_ag")
 
-                # GET /api/board/activity requires Bearer auth (401 without auth or UI-only token)
-                st_401, _ = _http_req(srv.port, "GET", "/api/board/activity?fleet_id=flt_ag&member=pod-1")
-                self.assertEqual(st_401, 401)
-                st_ui, _ = _http_req(srv.port, "GET", "/api/board/activity?fleet_id=flt_ag&member=pod-1", headers={"X-Sidecar-Token": "ui_secret"})
-                self.assertEqual(st_ui, 401)
+                # GET /api/board/activity requires Bearer auth and exposes claimed_cids (excluding self)
+                self.assertEqual(_http_req(srv.port, "GET", "/api/board/activity?fleet_id=flt_ag&member=pod-1")[0], 401)
+                self.assertEqual(_http_req(srv.port, "GET", "/api/board/activity?fleet_id=flt_ag&member=pod-1", headers={"X-Sidecar-Token": "ui_secret"})[0], 401)
 
-                st_get, data_get = _http_req(srv.port, "GET", "/api/board/activity?fleet_id=flt_ag&member=pod-1", headers={"Authorization": f"Bearer {tok}"})
+                st_get, data_get = _http_req(srv.port, "GET", "/api/board/activity?fleet_id=flt_ag&member=pod-2", headers={"Authorization": f"Bearer {tok}"})
                 self.assertEqual(st_get, 200)
-                self.assertEqual(data_get["conversation_id"], "cid-pod-1")
-                self.assertEqual(data_get["workspace_path"], "/wt/pod-1")
-                self.assertEqual(data_get["tokens_used"], 12000)
+                self.assertEqual(data_get["conversation_id"], "")
+                self.assertEqual(set(data_get["claimed_cids"]), {"cid-coord-0", "cid-pod-1", "cid-wait"})
 
-                # Monotonic POST: lower tokens_used & steps NEVER decrease DB counters
-                st_m1, d_m1 = _http_req(
-                    srv.port, "POST", "/api/board/activity",
-                    headers={"Authorization": f"Bearer {tok}"},
-                    body={"fleet_id": "flt_ag", "member": "pod-1", "tokens_used": 4000, "steps": 3, "activity": "tool: read_file", "source": "watcher", "preserve_terminal": True},
+                # Watcher claiming another member's or coordinator's CID -> 409 Conflict with ZERO token/cid leak!
+                st_409, _ = _http_req(
+                    srv.port, "POST", "/api/board/activity", headers={"Authorization": f"Bearer {tok}"},
+                    body={"fleet_id": "flt_ag", "member": "pod-2", "conversation_id": "cid-pod-1", "tokens_used": 90000, "steps": 25, "source": "watcher", "preserve_terminal": True},
                 )
-                self.assertEqual(st_m1, 200)
-                self.assertEqual(d_m1["member"]["tokens_used"], 12000)
-                self.assertEqual(d_m1["member"]["steps"], 10)
-                self.assertEqual(d_m1["member"]["activity"], "tool: read_file")
+                self.assertEqual(st_409, 409)
+                m2_clean = db.get_member("flt_ag", "pod-2")
+                assert m2_clean is not None
+                self.assertEqual(m2_clean["tokens_used"], 0)
+                self.assertEqual(m2_clean["conversation_id"], "")
 
-                # Watcher POST with generic "working" does NOT clobber richer "tool: read_file"
+                # Monotonic + overflow clamping + negative seq clamping + empty-string preservation + bool/float rejection
+                st_ovf, d_ovf = _http_req(
+                    srv.port, "POST", "/api/board/activity", headers={"Authorization": f"Bearer {tok}"},
+                    body={"fleet_id": "flt_ag", "member": "pod-1", "tokens_used": 10**30, "steps": 10**30, "last_read_seq": -99, "last_post_seq": -5, "conversation_id": "", "model": "", "activity": "tool: read_file", "source": "watcher"},
+                )
+                self.assertEqual(st_ovf, 200)
+                self.assertEqual(d_ovf["member"]["tokens_used"], MAX_INT64_SAFE)
+                self.assertEqual(d_ovf["member"]["steps"], MAX_INT64_SAFE)
+                self.assertEqual(d_ovf["member"]["last_read_seq"], 0)
+                self.assertEqual(d_ovf["member"]["last_post_seq"], 0)
+                self.assertEqual(d_ovf["member"]["conversation_id"], "cid-pod-1")
+                self.assertEqual(d_ovf["member"]["model"], "gemini-4-neon")
+                self.assertEqual(d_ovf["member"]["activity"], "tool: read_file")
+
+                # Reject raw HTTP JSON Infinity, bool, fractional float, and path-traversal conversation_id cleanly with 400
+                conn_inf = http.client.HTTPConnection("127.0.0.1", srv.port, timeout=3.0)
+                try:
+                    raw_inf = b'{"fleet_id":"flt_ag","member":"pod-1","tokens_used":Infinity}'
+                    conn_inf.request("POST", "/api/board/activity", body=raw_inf, headers={"Authorization": f"Bearer {tok}", "Content-Type": "application/json", "Content-Length": str(len(raw_inf))})
+                    self.assertEqual(conn_inf.getresponse().status, 400)
+                finally:
+                    conn_inf.close()
+                for bad_body in (
+                    {"fleet_id": "flt_ag", "member": "pod-1", "tokens_used": True},
+                    {"fleet_id": "flt_ag", "member": "pod-1", "steps": False},
+                    {"fleet_id": "flt_ag", "member": "pod-1", "tokens_used": 12.5},
+                    {"fleet_id": "flt_ag", "member": "pod-1", "conversation_id": "../escape"},
+                ):
+                    st_bad, _ = _http_req(srv.port, "POST", "/api/board/activity", headers={"Authorization": f"Bearer {tok}"}, body=bad_body)
+                    self.assertEqual(st_bad, 400)
+                _, err_inf = prepare_activity_update({"tokens_used": float("inf")}, {"tokens_used": 0, "state": "working"})
+                self.assertIsNotNone(err_inf)
+                assert err_inf is not None
+                self.assertEqual(err_inf[0], 400)
+                # Length caps on conversation_id (<=128) and model (<=120)
+                st_cap, d_cap = _http_req(
+                    srv.port, "POST", "/api/board/activity", headers={"Authorization": f"Bearer {tok}"},
+                    body={"fleet_id": "flt_ag", "member": "pod-2", "conversation_id": "c" * 300, "model": "m" * 300},
+                )
+                self.assertEqual(st_cap, 200)
+                self.assertEqual(len(d_cap["member"]["conversation_id"]), 128)
+                self.assertEqual(len(d_cap["member"]["model"]), 120)
+
+                # Generic "working" from watcher does NOT clobber richer "tool: read_file"
                 st_m2, d_m2 = _http_req(
-                    srv.port, "POST", "/api/board/activity",
-                    headers={"Authorization": f"Bearer {tok}"},
+                    srv.port, "POST", "/api/board/activity", headers={"Authorization": f"Bearer {tok}"},
                     body={"fleet_id": "flt_ag", "member": "pod-1", "tokens_used": 25000, "steps": 18, "activity": "working", "source": "watcher", "preserve_terminal": True},
                 )
                 self.assertEqual(st_m2, 200)
-                self.assertEqual(d_m2["member"]["tokens_used"], 25000)
-                self.assertEqual(d_m2["member"]["steps"], 18)
                 self.assertEqual(d_m2["member"]["activity"], "tool: read_file")
 
-                # Terminal/idle protection: watcher POST on waiting member keeps state="waiting" & rich summary while updating monotonic tokens
+                # Terminal/idle protection on waiting & killed members
                 st_w, d_w = _http_req(
-                    srv.port, "POST", "/api/board/activity",
-                    headers={"Authorization": f"Bearer {tok}"},
+                    srv.port, "POST", "/api/board/activity", headers={"Authorization": f"Bearer {tok}"},
                     body={"fleet_id": "flt_ag", "member": "pod-wait", "state": "working", "activity": "tool: run_command", "tokens_used": 62000, "steps": 45, "source": "watcher", "preserve_terminal": True},
                 )
                 self.assertEqual(st_w, 200)
                 self.assertEqual(d_w["member"]["state"], "waiting")
                 self.assertEqual(d_w["member"]["activity"], "Implemented Atlas & Yagorath")
                 self.assertEqual(d_w["member"]["tokens_used"], 62000)
-                self.assertEqual(d_w["member"]["steps"], 45)
 
-                # Killed member NEVER resurrected via /api/board/activity
                 st_k, d_k = _http_req(
-                    srv.port, "POST", "/api/board/activity",
-                    headers={"Authorization": f"Bearer {tok}"},
+                    srv.port, "POST", "/api/board/activity", headers={"Authorization": f"Bearer {tok}"},
                     body={"fleet_id": "flt_ag", "member": "pod-dead", "state": "working", "activity": "zombie", "tokens_used": 100},
                 )
                 self.assertEqual(st_k, 200)
@@ -416,7 +474,6 @@ class TestLiveMidTurnTokenStreaming(unittest.TestCase):
             fake_agy.write_text("#!/bin/sh\nIFS= read -r _eof || true\n", encoding="utf-8")
             fake_agy.chmod(fake_agy.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 
-            # Unrelated coordinator swarm on same host MUST NOT attach to non-nested workers!
             unrel_sw = fake_home / ".gemini" / "antigravity" / "brain" / "cid-other-coord" / ".system_generated" / "swarm"
             unrel_sw.mkdir(parents=True, exist_ok=True)
             (unrel_sw / "swarm.json").write_text(json.dumps({"swarm_id": "cid-other-coord"}), encoding="utf-8")
@@ -437,10 +494,8 @@ class TestLiveMidTurnTokenStreaming(unittest.TestCase):
             assert conn_a is not None and conn_b is not None
 
             db = FleetBoardDB(root / "board.db")
-            db.create_fleet("E2E Live Tokens", fleet_id="flt_e2e", repo_root=str(root))
-            # pod-a has conversation_id pre-populated (tests Tier 1 GET /api/board/activity lookup!)
+            db.create_fleet("E2E Live Tokens", fleet_id="flt_e2e", coordinator_cid="cid-other-coord", repo_root=str(root))
             db.upsert_member("flt_e2e", "pod-a", node_alias="desktop", state="working", conversation_id="cid-e2e-a", workspace_path=str(wt_a))
-            # pod-b starts with conversation_id="" (tests Tier 2 workspace-isolated discovery!)
             db.upsert_member("flt_e2e", "pod-b", node_alias="desktop", state="working", conversation_id="", workspace_path=str(wt_b))
 
             watcher_src = load_subswarm_watcher_script()
@@ -479,13 +534,13 @@ class TestLiveMidTurnTokenStreaming(unittest.TestCase):
                     self.assertEqual(ma["model"], "gemini-4-neon")
                     self.assertNotIn("sub_swarm", ma["metadata"])
 
+                    # Tier-2 heuristic streams live tokens WITHOUT self-pinning conversation_id in board_db
                     self.assertEqual(mb["tokens_used"], 12300)
                     self.assertEqual(mb["activity"], "tool: edit_file")
                     self.assertEqual(mb["model"], "gemini-4-carbon")
-                    self.assertEqual(mb["conversation_id"], "cid-e2e-b")
+                    self.assertEqual(mb["conversation_id"], "")
                     self.assertNotIn("sub_swarm", mb["metadata"])
 
-                    # Append mid-turn WAL generation to pod-a ONLY -> pod-a advances, pod-b stays isolated at 12300!
                     with conn_a:
                         conn_a.execute("INSERT INTO gen_metadata VALUES (1, ?, 0)", (_make_gen_metadata_blob(8000, 500, 40000, "gemini-4-neon"),))
                         conn_a.execute("INSERT INTO steps VALUES (2, 132, 2, ?)", (_make_tool_step_meta("write_file"),))

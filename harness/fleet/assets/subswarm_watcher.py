@@ -23,7 +23,7 @@ from urllib.parse import quote, unquote, urlparse
 ALLOWED_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 SWARM_FILES = ("swarm.json", "members.json", "plan.json", "board.jsonl")
 MAX_JSON_BYTES, MAX_BOARD_BYTES, MAX_WORKERS = 256 * 1024, 512 * 1024, 64
-MAX_CONV_SCAN, MAX_BLOB_BYTES = 24, 1024 * 1024
+MAX_CONV_SCAN, MAX_BLOB_BYTES, MAX_PB_FIELDS, MAX_TOKEN_VAL = 24, 1024 * 1024, 4096, 10**12
 FRESH_GRACE_NS = 5_000_000_000
 _STEP_LABELS = {14: "processing prompt", 15: "thinking", 23: "compacting context"}
 _SAFE_IDENT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,63}$")
@@ -70,7 +70,7 @@ def _watched_roots() -> list[Path]:
 
 
 def _is_safe_cid(cid: str) -> bool:
-    return bool(cid) and not any(bad in cid for bad in ("/", "\\", "..", "\x00"))
+    return bool(cid) and len(cid) <= 128 and not any(bad in cid for bad in ("/", "\\", "..", "\x00"))
 
 
 def _is_real_dir(path: Path) -> bool:
@@ -106,6 +106,8 @@ class _ConvWatcher:
         val = shift = 0
         while pos < end and shift <= 63:
             b, pos = mv[pos], pos + 1
+            if shift == 63 and b > 1:
+                return -1, end
             val |= (b & 0x7F) << shift
             if not (b & 0x80):
                 return val, pos
@@ -113,18 +115,20 @@ class _ConvWatcher:
         return -1, end
 
     @classmethod
-    def _iter_pb(cls, buf: bytes | memoryview) -> list[tuple[int, int, object]]:
+    def _iter_pb(cls, buf: object) -> list[tuple[int, int, object]]:
+        if not isinstance(buf, (bytes, bytearray, memoryview)) or len(buf) > MAX_BLOB_BYTES:
+            return []
         mv, pos, end, out = memoryview(buf), 0, len(buf), []
-        while pos < end:
+        while pos < end and len(out) < MAX_PB_FIELDS:
             tag, pos = cls._varint(mv, pos, end)
             if tag <= 0 or (fn := tag >> 3) <= 0:
                 break
             wt = tag & 7
             if wt == 0:
-                val, pos = cls._varint(mv, pos, end)
-                if val < 0:
+                if (vp := cls._varint(mv, pos, end))[0] < 0:
                     break
-                out.append((fn, 0, val))
+                out.append((fn, 0, vp[0]))
+                pos = vp[1]
             elif wt == 2:
                 ln, pos = cls._varint(mv, pos, end)
                 if ln < 0 or pos + ln > end:
@@ -138,29 +142,25 @@ class _ConvWatcher:
         return out
 
     @classmethod
-    def decode_gen_usage(cls, blob: bytes | memoryview) -> tuple[int, str]:
-        if not blob or len(blob) > MAX_BLOB_BYTES:
-            return 0, ""
+    def decode_gen_usage(cls, blob: object) -> tuple[int, str]:
         for fn, wt, val in cls._iter_pb(blob):
             if fn == 1 and wt == 2 and isinstance(val, memoryview):
                 inp, out, model = 0, 0, ""
                 for sfn, swt, sval in cls._iter_pb(val):
                     if sfn == 4 and swt == 2 and isinstance(sval, memoryview):
                         for ufn, uwt, uval in cls._iter_pb(sval):
-                            if uwt == 0 and isinstance(uval, int):
+                            if uwt == 0 and isinstance(uval, int) and 0 <= uval < (1 << 63):
                                 if ufn == 2:
-                                    inp = max(0, uval)
+                                    inp = min(uval, MAX_TOKEN_VAL)
                                 elif ufn == 3:
-                                    out = max(0, uval)
+                                    out = min(uval, MAX_TOKEN_VAL)
                     elif sfn == 19 and swt == 2 and isinstance(sval, memoryview) and len(sval) <= 64 and _SAFE_IDENT_RE.match(cand := bytes(sval).decode("utf-8", errors="ignore").strip()):
                         model = cand
-                return inp + out, model
+                return min(inp + out, MAX_TOKEN_VAL), model
         return 0, ""
 
     @classmethod
-    def decode_step_tool(cls, blob: bytes | memoryview) -> str:
-        if not blob or len(blob) > MAX_BLOB_BYTES:
-            return ""
+    def decode_step_tool(cls, blob: object) -> str:
         for fn, wt, val in cls._iter_pb(blob):
             if fn == 4 and wt == 2 and isinstance(val, memoryview):
                 for sfn, swt, sval in cls._iter_pb(val):
@@ -169,10 +169,8 @@ class _ConvWatcher:
         return ""
 
     @classmethod
-    def decode_workspaces(cls, blob: bytes | memoryview) -> set[str]:
+    def decode_workspaces(cls, blob: object) -> set[str]:
         found: set[str] = set()
-        if not blob or len(blob) > MAX_BLOB_BYTES:
-            return found
         for fn, wt, val in cls._iter_pb(blob):
             if fn == 7 and wt == 2 and isinstance(val, memoryview) and len(val) <= 4096 and (norm := cls.norm_ws(bytes(val).decode("utf-8", errors="ignore"))):
                 found.add(norm)
@@ -216,30 +214,34 @@ class _ConvWatcher:
         try:
             row = conn.execute("SELECT data FROM trajectory_metadata_blob LIMIT 1").fetchone()
             return cls.decode_workspaces(row[0]) if (row and row[0]) else set()
-        except (sqlite3.Error, OSError):
+        except (sqlite3.Error, OSError, TypeError, ValueError):
             return set()
         finally:
             conn.close()
 
-    def find_db(self, pinned_cid: str) -> tuple[Path, str, tuple[int, int, int, int]] | None:
+    def find_db(self, pinned_cid: str, claimed_cids: set[str] | frozenset[str] = frozenset()) -> tuple[Path, str, tuple[int, int, int, int]] | None:
         if pinned_cid:
             return next(((cand, pinned_cid, sig) for root in self.roots if _is_safe_cid(pinned_cid) and _is_real_dir(cdir := root / "conversations") and (sig := self.db_sig(cand := cdir / f"{pinned_cid}.db")) is not None), None)
         if not self.ws_norm:
             return None
+        # Tier-2 unpinned discovery strictly skips Desktop/IDE roots so local workers never hijack coordinator DBs.
         fresh: list[tuple[int, Path, str, tuple[int, int, int, int]]] = []
         for root in self.roots:
-            if not _is_real_dir(cdir := root / "conversations"):
+            if root.name.lower() in {"antigravity", "antigravity-ide"} or not _is_real_dir(cdir := root / "conversations"):
                 continue
             try:
                 with os.scandir(cdir) as it:
                     for ent in it:
-                        if ent.name.endswith(".db") and not ent.is_symlink() and _is_safe_cid(cid := ent.name[:-3]) and (sig := self.db_sig(p := cdir / ent.name)) is not None and (mt := max(sig[0], sig[2])) >= self.min_mt:
+                        if ent.name.endswith(".db") and not ent.is_symlink() and _is_safe_cid(cid := ent.name[:-3]) and cid not in claimed_cids and (sig := self.db_sig(p := cdir / ent.name)) is not None and (mt := max(sig[0], sig[2])) >= self.min_mt:
                             fresh.append((mt, p, cid, sig))
             except OSError:
                 continue
         fresh.sort(key=lambda item: item[0], reverse=True)
         matches = [(p, cid, sig) for _, p, cid, sig in fresh[:MAX_CONV_SCAN] if self.ws_norm in self.read_workspaces(p)]
         return matches[0] if len(matches) == 1 else None
+
+    def mark_sent(self, cid: str, sig: tuple[int, int, int, int], tokens: int, steps: int, activity: str, model: str) -> None:
+        self.sig, self.last_sent = sig, (cid, tokens, steps, activity, model)
 
     def poll(self, db_path: Path, cid: str, sig: tuple[int, int, int, int]) -> tuple[int, int, str, str] | None:
         if self.cid == cid and self.sig == sig:
@@ -255,32 +257,31 @@ class _ConvWatcher:
                 if max_gm < self.last_gm_idx:
                     self.last_gm_idx, self.tokens = -1, 0
                 if max_gm > self.last_gm_idx:
-                    for idx, blob in conn.execute("SELECT idx, data FROM gen_metadata WHERE idx > ? ORDER BY idx ASC", (self.last_gm_idx,)).fetchall():
-                        if blob:
+                    for idx, blob in conn.execute("SELECT idx, data FROM gen_metadata WHERE idx > ? ORDER BY idx ASC", (self.last_gm_idx,)):
+                        if isinstance(blob, (bytes, bytearray, memoryview)):
                             delta, row_model = self.decode_gen_usage(blob)
-                            self.tokens, self.model = self.tokens + delta, row_model or self.model
+                            self.tokens, self.model = min(self.tokens + delta, MAX_TOKEN_VAL), row_model or self.model
                         self.last_gm_idx = int(idx)
-            except sqlite3.Error:
+            except (sqlite3.Error, TypeError, ValueError):
                 pass
             try:
-                steps = int((conn.execute("SELECT COUNT(*) FROM steps").fetchone() or (0,))[0])
-                for stype, meta in conn.execute("SELECT step_type, metadata FROM steps ORDER BY idx DESC LIMIT 5").fetchall():
-                    if stype == 132 and meta and (tname := self.decode_step_tool(meta)):
+                steps = max(0, int((conn.execute("SELECT COUNT(*) FROM steps").fetchone() or (0,))[0]))
+                for stype, meta in conn.execute("SELECT step_type, metadata FROM steps ORDER BY idx DESC LIMIT 5"):
+                    if stype == 132 and isinstance(meta, (bytes, bytearray, memoryview)) and (tname := self.decode_step_tool(meta)):
                         activity = f"tool: {tname}"
                         break
-                    if stype in _STEP_LABELS:
-                        activity = _STEP_LABELS[int(stype)]
+                    if isinstance(stype, int) and stype in _STEP_LABELS:
+                        activity = _STEP_LABELS[stype]
                         break
                 activity = activity or ("working" if steps > 0 else "")
-            except sqlite3.Error:
+            except (sqlite3.Error, TypeError, ValueError):
                 pass
         finally:
             conn.close()
-        self.sig = sig
-        if self.tokens == 0 and steps == 0:
+        if (self.tokens == 0 and steps == 0) or (cid, self.tokens, steps, activity, self.model) == self.last_sent:
+            self.sig = sig
             return None
-        snap = (cid, self.tokens, steps, activity, self.model)
-        return None if snap == self.last_sent else (self.tokens, steps, activity, self.model)
+        return self.tokens, steps, activity, self.model
 
 
 def _dir_sig(swarm_dir: Path) -> tuple[tuple[tuple[int, int], ...], int]:
@@ -352,9 +353,8 @@ def _open_regular_bytes(path: Path, max_bytes: int, *, tail: bool = False) -> by
 
 
 def _read_json(path: Path) -> dict[str, object] | None:
-    raw = _open_regular_bytes(path, MAX_JSON_BYTES, tail=False)
     try:
-        obj = json.loads(raw.decode("utf-8")) if raw is not None else None
+        obj = json.loads(raw.decode("utf-8")) if (raw := _open_regular_bytes(path, MAX_JSON_BYTES, tail=False)) is not None else None
         return obj if isinstance(obj, dict) else None
     except (UnicodeDecodeError, ValueError):
         return None
@@ -442,7 +442,7 @@ def _http_activity(host: str, port: int, target_path: str, token: str, method: s
         conn = http.client.HTTPConnection(host, port, timeout=3.0)
         conn.request(method, target_path, body=body, headers=hdrs)
         resp = conn.getresponse()
-        raw = resp.read(8192)
+        raw = resp.read(16384)
         obj = json.loads(raw.decode("utf-8", errors="replace")) if raw else None
         return resp.status, (obj if isinstance(obj, dict) else None)
     except (OSError, http.client.HTTPException, ValueError):
@@ -465,7 +465,7 @@ def main() -> int:
     orig_ppid = int(raw_ppid) if raw_ppid.isdigit() and int(raw_ppid) > 1 else os.getppid()
     pinned_cid = (os.environ.get("AGYIS_FLEET_SWARM_CID") or os.environ.get("AGYIS_FLEET_CONV_ID") or "").strip()
     watch_subswarm, watch_tokens = (os.environ.get("AGYIS_FLEET_WATCH_SUBSWARM") or "").strip() == "1", (os.environ.get("AGYIS_FLEET_WATCH_TOKENS") or "1").strip() != "0"
-    min_mt, roots, stop_ev, last_sig = time.time_ns() - FRESH_GRACE_NS, _watched_roots(), threading.Event(), None
+    min_mt, roots, stop_ev, last_sig, claimed_cids = time.time_ns() - FRESH_GRACE_NS, _watched_roots(), threading.Event(), None, set()
     conv, lookup_q = _ConvWatcher(roots, _ConvWatcher.norm_ws(os.environ.get("AGYIS_FLEET_WORKSPACE") or os.getcwd()), min_mt), f"{path}?fleet_id={quote(fid, safe='')}&member={quote(member, safe='')}"
     for sig in (signal.SIGINT, signal.SIGTERM):
         try:
@@ -475,17 +475,18 @@ def main() -> int:
     while not stop_ev.is_set() and _parent_alive(orig_ppid):
         if not pinned_cid:
             st_c, obj_c = _http_activity(host, port, lookup_q, tok, "GET")
-            if 200 <= st_c < 300 and isinstance(obj_c, dict) and _is_safe_cid(cand := str(obj_c.get("conversation_id") or "").strip()):
-                pinned_cid = cand
-        if watch_tokens and (found_db := conv.find_db(pinned_cid)) is not None and (tel := conv.poll(*found_db)) is not None:
+            if 200 <= st_c < 300 and isinstance(obj_c, dict):
+                if isinstance(raw_cl := obj_c.get("claimed_cids"), list):
+                    claimed_cids = {str(c).strip() for c in raw_cl if isinstance(c, str) and str(c).strip()}
+                if _is_safe_cid(cand := str(obj_c.get("conversation_id") or "").strip()):
+                    pinned_cid = cand
+        if watch_tokens and (found_db := conv.find_db(pinned_cid, claimed_cids)) is not None and (tel := conv.poll(*found_db)) is not None:
             tokens, steps, activity, model = tel
-            body: dict[str, object] = {"fleet_id": fid, "member": member, "tokens_used": tokens, "steps": steps, "conversation_id": found_db[1], "source": "watcher", "preserve_terminal": True, **({"activity": activity} if activity else {}), **({"model": model} if model else {})}
+            body: dict[str, object] = {"fleet_id": fid, "member": member, "tokens_used": tokens, "steps": steps, "conversation_id": found_db[1], "heuristic_cid": not bool(pinned_cid), "source": "watcher", "preserve_terminal": True, **({"activity": activity} if activity else {}), **({"model": model} if model else {})}
             if 200 <= _http_activity(host, port, path, tok, "POST", body)[0] < 300:
-                conv.last_sent = (found_db[1], tokens, steps, activity, model)
-        eff_swarm_cid = pinned_cid or conv.cid
-        if (watch_subswarm or eff_swarm_cid) and (found := _find_latest_swarm(roots, eff_swarm_cid, min_mt)) is not None and found[3] != last_sig:
-            if 200 <= _http_activity(host, port, path, tok, "POST", {"fleet_id": fid, "member": member, "metadata_patch": {"sub_swarm": _build_rollup(found[0], found[1], found[2], found[4])}})[0] < 300:
-                last_sig = found[3]
+                conv.mark_sent(found_db[1], found_db[2], tokens, steps, activity, model)
+        if (watch_subswarm or pinned_cid) and (found := _find_latest_swarm(roots, pinned_cid, min_mt)) is not None and found[3] != last_sig and 200 <= _http_activity(host, port, path, tok, "POST", {"fleet_id": fid, "member": member, "metadata_patch": {"sub_swarm": _build_rollup(found[0], found[1], found[2], found[4])}})[0] < 300:
+            last_sig = found[3]
         deadline = time.monotonic() + interval
         while not stop_ev.is_set() and _parent_alive(orig_ppid) and (rem := deadline - time.monotonic()) > 0:
             stop_ev.wait(min(0.25, rem))
