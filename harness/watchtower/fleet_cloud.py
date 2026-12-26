@@ -26,7 +26,12 @@ import sqlite3
 import subprocess
 from typing import Any, Callable, Mapping, Optional, Sequence
 
-from harness.fleet.board_client import resolve_fleet_data_dir, resolve_nodes_snapshot_path
+from harness.fleet.board_client import (
+    discover_active_broker,
+    resolve_broker_file_path,
+    resolve_fleet_data_dir,
+    resolve_nodes_snapshot_path,
+)
 from harness.fleet.jobs_db import is_terminal_status, resolve_jobs_db_path
 from harness.fleet.subswarm_reader import list_local_subswarms
 from harness.telemetry.redaction import anonymize_paths, strip_secrets
@@ -121,6 +126,39 @@ def resolve_watchtower_board_db_path(
     if home_dir_is_explicit and home_dir is not None:
         return (home_dir / ".local" / "share" / "agyis" / "fleet" / "board.db").resolve()
     return (resolve_fleet_data_dir() / "board.db").resolve()
+
+
+def resolve_watchtower_broker_path(
+    *, explicit_path: str | Path | None = None, home_dir: Path | None = None, home_dir_is_explicit: bool = False,
+) -> Path | None:
+    """Resolve `broker.json` honoring explicit path > AGYIS_FLEET_BROKER_FILE > hermetic home_dir > default."""
+    if explicit_path is not None and str(explicit_path).strip():
+        return Path(str(explicit_path).strip()).expanduser().resolve()
+    env_broker = (os.environ.get("AGYIS_FLEET_BROKER_FILE") or "").strip()
+    if env_broker:
+        return Path(env_broker).expanduser().resolve()
+    if home_dir_is_explicit:
+        return (home_dir / ".local" / "share" / "agyis" / "fleet" / "broker.json").resolve() if home_dir is not None else None
+    return resolve_broker_file_path()
+
+
+def load_live_board_http_url(
+    broker_file: str | Path | None = None,
+    *,
+    home_dir: Path | None = None,
+    home_dir_is_explicit: bool = False,
+    verify_health: bool = True,
+    timeout: float = 0.15,
+) -> str | None:
+    """Discover credential-free loopback HTTP URL (`http://127.0.0.1:<port>/`) of a live Fleet Board."""
+    bpath = resolve_watchtower_broker_path(
+        explicit_path=broker_file, home_dir=home_dir, home_dir_is_explicit=home_dir_is_explicit,
+    )
+    if bpath is None or not bpath.is_file():
+        return None
+    info = discover_active_broker(bpath, verify_health=verify_health, timeout=timeout, include_operator_token=False)
+    url = str(info.get("url") or "").strip() if isinstance(info, Mapping) else ""
+    return (url.rstrip("/") + "/") if url else None
 
 
 def load_fleet_board_summary(
@@ -671,6 +709,7 @@ def collect_watchtower_fleet_cloud(
     explicit_fleet_nodes_path: str | Path | None = None,
     explicit_jobs_db_path: str | Path | None = None,
     explicit_board_db_path: str | Path | None = None,
+    explicit_broker_file_path: str | Path | None = None,
     app_data_roots: Sequence[str | Path] | None = None,
     workspace_root: Path | None = None,
     home_dir: Path | None = None,
@@ -688,6 +727,7 @@ def collect_watchtower_fleet_cloud(
     )
     jobs_present, jobs = load_fleet_jobs_readonly(jobs_path, home_dir=home_dir)
     board_summary = load_fleet_board_summary(explicit_board_db_path, home_dir=home_dir, home_dir_is_explicit=home_dir_is_explicit)
+    board_http_url = load_live_board_http_url(explicit_broker_file_path, home_dir=home_dir, home_dir_is_explicit=home_dir_is_explicit)
     sub_swarms = load_local_subswarms_summary(app_data_roots=app_data_roots, home_dir=home_dir, home_dir_is_explicit=home_dir_is_explicit)
     ring4a = _resolve_ring4a(snap.get("embedded_4a"), watchtower_state_dir, ring4a_probe_result)
     nodes, vtargets = list(snap.get("nodes") or ()), list(snap.get("virtual_targets") or ())
@@ -717,6 +757,7 @@ def collect_watchtower_fleet_cloud(
             "active_fleets": board_summary["active_fleets"], "active_subswarms": sub_swarms["active_subswarms"],
             "active_subworkers": sub_swarms["active_subworkers"],
         },
+        "board_http_url": board_http_url,
         "board_summary": board_summary, "sub_swarms": sub_swarms, "nodes": nodes, "virtual_targets": vtargets,
         "jobs": jobs, "ring4a": ring4a, "quota": quota, "cache_ttl": cache_ttl,
         "anchor_ledger": anchor_ledger, "empty_guidance": FLEET_EMPTY_GUIDANCE,
@@ -727,7 +768,7 @@ __all__ = [
     "FLEET_CLOUD_SCHEMA_VERSION", "FLEET_EMPTY_GUIDANCE", "MAX_ANCHOR_LEDGERS", "MAX_FLEET_JOBS",
     "MAX_FLEET_NODES", "MAX_RING4A_SESSIONS", "MAX_SUBSWARMS", "Ring4ARunner",
     "build_cache_ttl_summary", "collect_watchtower_fleet_cloud", "load_fleet_board_summary",
-    "load_fleet_jobs_readonly", "load_fleet_nodes_snapshot", "load_local_subswarms_summary",
+    "load_fleet_jobs_readonly", "load_fleet_nodes_snapshot", "load_live_board_http_url", "load_local_subswarms_summary",
     "probe_ring4a_sessions", "resolve_fleet_nodes_path", "resolve_watchtower_board_db_path",
-    "resolve_watchtower_jobs_db_path", "scan_anchor_ledgers",
+    "resolve_watchtower_broker_path", "resolve_watchtower_jobs_db_path", "scan_anchor_ledgers",
 ]

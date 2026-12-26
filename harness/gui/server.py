@@ -52,6 +52,7 @@ from harness.watchtower.engine import get_default_engine
 from harness.watchtower.fleet_cloud import (
     load_fleet_board_summary,
     load_fleet_nodes_snapshot,
+    load_live_board_http_url,
     load_local_subswarms_summary,
     resolve_fleet_nodes_path,
 )
@@ -316,6 +317,7 @@ class TrajectoryRequestHandler(http.server.BaseHTTPRequestHandler):
             eff_state = self.state_dir if self.state_dir is not None else get_state_dir()
             home_override = self.state_dir.parent if self.state_dir is not None else None
             board_sum = load_fleet_board_summary(home_dir=home_override, home_dir_is_explicit=self.state_dir is not None)
+            board_http_url = load_live_board_http_url(home_dir=home_override, home_dir_is_explicit=self.state_dir is not None)
             sub_roots = [base_brain.parent] if self.brain_dir is not None else None
             sub_sum = load_local_subswarms_summary(
                 app_data_roots=sub_roots,
@@ -359,6 +361,7 @@ class TrajectoryRequestHandler(http.server.BaseHTTPRequestHandler):
                     "active_subworkers": sub_sum["active_subworkers"],
                     "reachable_nodes": reach_nodes,
                     "total_nodes": len(nodes_list),
+                    "board_http_url": board_http_url,
                 },
             })
             return True
@@ -375,7 +378,12 @@ class TrajectoryRequestHandler(http.server.BaseHTTPRequestHandler):
             return True
         if path == "/api/watchtower/fleet":
             base_brain = _resolve_brain_dir(self.brain_dir)
-            self._write_json(200, load_fleet_and_dag_snapshot(ws_root, brain_dir=base_brain, cid=cid))
+            fleet_snap = load_fleet_and_dag_snapshot(ws_root, brain_dir=base_brain, cid=cid)
+            home_override = self.state_dir.parent if self.state_dir is not None else None
+            fleet_snap["board_http_url"] = load_live_board_http_url(
+                home_dir=home_override, home_dir_is_explicit=self.state_dir is not None,
+            )
+            self._write_json(200, fleet_snap)
             return True
         if path == "/api/watchtower/obligations":
             self._write_json(200, load_obligation_coverage(ws_root))

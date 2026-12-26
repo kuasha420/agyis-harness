@@ -10,7 +10,7 @@
   var BOARD_URI = "sidecar://agyis-harness/fleet_board/";
   var TAB_ORDER = ["fleet", "fleet_cloud", "re", "mcp", "obligations", "policy"];
   var VALID_TABS = { fleet: true, fleet_cloud: true, re: true, mcp: true, obligations: true, policy: true };
-  var responseCache = new Map(), activeTab = "fleet", autoTimer = null, reQuery = "", reSearchTimer = null, refreshSeq = 0, activeRefreshCtrl = null, fleetLiveContainer = null;
+  var responseCache = new Map(), activeTab = "fleet", autoTimer = null, reQuery = "", reSearchTimer = null, refreshSeq = 0, activeRefreshCtrl = null, fleetLiveContainer = null, liveBoardHttpUrl = "";
 
   var ROUTES = {
     summary: "/api/watchtower/summary",
@@ -25,8 +25,8 @@
   var $ = function (id) { return document.getElementById(id); };
   var el = {
     portBadge: $("wt-port-badge"), version: $("wt-version"), fleetBoardLink: $("wt-fleet-board-link"),
-    fleetBoardBadge: $("wt-fleet-board-badge"), themeToggle: $("wt-theme-toggle"), refresh: $("wt-refresh"),
-    auto: $("wt-auto"), status: $("wt-status"), updated: $("wt-updated"),
+    fleetBoardBadge: $("wt-fleet-board-badge"), themeToggle: $("wt-theme-toggle"), themeLabel: $("wt-theme-label"),
+    refresh: $("wt-refresh"), auto: $("wt-auto"), status: $("wt-status"), updated: $("wt-updated"),
     reSearch: $("re-search-input"), reSearchClear: $("re-search-clear"), reBody: $("panel-re-body"),
     kpiConvos: $("kpi-convos"), kpiReNamed: $("kpi-re-named"), kpiReUnknowns: $("kpi-re-unknowns"),
     kpiMcpSaved: $("kpi-mcp-saved"), kpiObligations: $("kpi-obligations"), kpiFleet: $("kpi-fleet"),
@@ -40,6 +40,64 @@
     if (!el.status) return;
     el.status.textContent = msg;
     el.status.classList.toggle("is-error", Boolean(isError));
+  }
+
+  function isSafeLoopbackHttpUrl(raw) {
+    return typeof raw === "string" && /^http:\/\/(?:127\.0\.0\.1|localhost|\[::1\]):\d{1,5}\/?$/.test(raw.trim());
+  }
+
+  function isStandaloneBrowser() {
+    if (typeof window === "undefined" || !window.location) return false;
+    var proto = String(window.location.protocol || "").toLowerCase();
+    return proto === "http:" || proto === "https:";
+  }
+
+  function applyFleetBoardHref(linkEl) {
+    if (!linkEl) return;
+    if (isStandaloneBrowser() && isSafeLoopbackHttpUrl(liveBoardHttpUrl)) {
+      linkEl.href = liveBoardHttpUrl;
+      linkEl.target = "_blank";
+      linkEl.rel = "noopener noreferrer";
+      if (typeof linkEl.setAttribute === "function") {
+        linkEl.setAttribute("target", "_blank");
+        linkEl.setAttribute("rel", "noopener noreferrer");
+        linkEl.setAttribute("data-board-uri", BOARD_URI);
+      }
+      linkEl.title = "Open live Fleet Board (" + liveBoardHttpUrl + ") · Sidecar URI: " + BOARD_URI;
+    } else {
+      linkEl.href = BOARD_URI;
+      linkEl.target = "";
+      linkEl.rel = "";
+      if (typeof linkEl.removeAttribute === "function") {
+        linkEl.removeAttribute("target");
+        linkEl.removeAttribute("rel");
+      }
+      linkEl.title = "Open native Fleet Board Aux Pane (" + BOARD_URI + ")";
+    }
+  }
+
+  function updateLiveBoardHttpUrl(rawUrl) {
+    liveBoardHttpUrl = isSafeLoopbackHttpUrl(rawUrl) ? String(rawUrl).trim() : "";
+    applyFleetBoardHref(el.fleetBoardLink);
+    var cardLink = $("wt-fc-board-link");
+    if (cardLink) applyFleetBoardHref(cardLink);
+  }
+
+  function syncThemeUi() {
+    var root = typeof document !== "undefined" ? document.documentElement : null;
+    var isLight = Boolean(root && root.dataset && root.dataset.theme === "light");
+    if (el.themeToggle) el.themeToggle.textContent = isLight ? "Dark" : "Light";
+    if (el.themeLabel) el.themeLabel.textContent = isLight ? "Crimson Alabaster" : "Crimson Regent Obsidian";
+  }
+
+  function syncStickyHeaderOffset() {
+    if (typeof document === "undefined" || !document.documentElement || !document.documentElement.style) return;
+    var hdr = typeof document.querySelector === "function" ? document.querySelector(".wt-header") : null;
+    if (!hdr || typeof hdr.getBoundingClientRect !== "function") return;
+    var h = Math.floor(hdr.getBoundingClientRect().height || 0);
+    if (h > 0 && typeof document.documentElement.style.setProperty === "function") {
+      document.documentElement.style.setProperty("--wt-header-h", h + "px");
+    }
   }
 
   function cacheSet(key, value) {
@@ -226,6 +284,7 @@
     var fbs = data.fleet_board_summary;
     if (fbs && typeof fbs === "object") {
       updateHiveBadges(Number(fbs.active_fleets || 0), Number(fbs.active_subswarms || 0), Number(fbs.reachable_nodes || 0), Number(fbs.total_nodes || 0));
+      if (Object.prototype.hasOwnProperty.call(fbs, "board_http_url")) updateLiveBoardHttpUrl(fbs.board_http_url);
     }
     if (el.updated) el.updated.textContent = "Updated " + new Date().toLocaleTimeString();
   }
@@ -321,10 +380,17 @@
     if (!st || typeof st !== "object") return;
     cacheSet("fleet_cloud", st);
     updatePulseTabBadge(st);
+    if (fleetLiveContainer && typeof fleetLiveContainer.querySelector === "function" && st.macro && typeof st.macro === "object") {
+      var mv = fleetLiveContainer.querySelector(".wt-macro-verdict");
+      if (mv && st.macro.verdict) mv.title = String(st.macro.verdict);
+      var mf = fleetLiveContainer.querySelector(".wt-focus-pill");
+      if (mf && st.macro.focus) mf.title = String(st.macro.focus);
+    }
     var fc = st.fleet_cloud && typeof st.fleet_cloud === "object" ? st.fleet_cloud : null;
     if (fc) {
       var bs = fc.board_summary || {}, sw = fc.sub_swarms || {}, s = fc.summary || {};
       updateHiveBadges(Number(bs.active_fleets || 0), Number(sw.active_subswarms || 0), Number(s.reachable_nodes || 0), Array.isArray(fc.nodes) ? fc.nodes.length : Number(s.total_nodes || 0));
+      if (Object.prototype.hasOwnProperty.call(fc, "board_http_url")) updateLiveBoardHttpUrl(fc.board_http_url);
     }
   }
 
@@ -339,6 +405,9 @@
     var panel = el.panels.fleet;
     unmountWatchtowerFleet();
     clearNode(panel);
+    if (data && typeof data === "object" && Object.prototype.hasOwnProperty.call(data, "board_http_url")) {
+      updateLiveBoardHttpUrl(data.board_http_url);
+    }
     if (typeof window !== "undefined" && window.AgyisHudFleet && typeof window.AgyisHudFleet.mount === "function") {
       var liveCard = makeCard("Pulse & DAG · 0-Token Live Triage");
       liveCard.className = "wt-card wt-fleet-live-card";
@@ -437,11 +506,13 @@
     var asw = Number(sw.active_subswarms || 0), tsw = Number(sw.total_subswarms || 0), aswk = Number(sw.active_subworkers || 0);
     var onlineCount = Number(summary.reachable_nodes || 0), totalNodes = Array.isArray(fc.nodes) ? fc.nodes.length : Number(summary.total_nodes || 0);
     updateHiveBadges(af, asw, onlineCount, totalNodes);
+    if (Object.prototype.hasOwnProperty.call(fc, "board_http_url")) updateLiveBoardHttpUrl(fc.board_http_url);
 
     var hiveCard = makeCard("Fleet-of-Swarms Hive Summary");
     hiveCard.setAttribute("data-fleet-board-card", "1");
     var fbLink = makeEl("a", "wt-link", "Open Fleet Board");
-    fbLink.href = BOARD_URI;
+    fbLink.id = "wt-fc-board-link";
+    applyFleetBoardHref(fbLink);
     hiveCard.appendChild(appendKids(makeEl("div", "wt-fc-strip"), [
       appendKids(makeEl("div", "wt-fc-badges"), [
         makePill(af > 0 ? (af + "/" + tf + " active fleet" + (tf === 1 ? "" : "s")) : "0 active fleets", af > 0 ? "pass" : ""),
@@ -500,11 +571,14 @@
       var gitCell = repos.length ? appendKids(makeEl("div", "wt-fc-repo-list"), repos.slice(0, 3).map(function (r) {
         return appendKids(makeEl("div", "wt-fc-badges"), [makeEl("span", "wt-mono", (r.branch || "?") + (r.head ? "@" + r.head : "")), makePill(r.dirty ? Number(r.dirty_count || 0) + " dirty" : "clean", r.dirty ? "warn" : "pass")]);
       })) : (n.error ? String(n.error) : "-");
+      var gpuDisk = (n.gpu || "none") + " · " + (n.disk_root || "unknown");
+      var gpuCell = makeEl("span", "wt-mono wt-gpu-cell", gpuDisk);
+      gpuCell.title = gpuDisk;
       return [
-        makeEl("span", "wt-mono", (n.alias || "-") + (n.role ? " (" + n.role + ")" : "")),
+        makeEl("span", "wt-mono wt-node-name", (n.alias || "-") + (n.role ? " (" + n.role + ")" : "")),
         n.reachable ? makePill("ONLINE · " + Number(n.latency_ms || 0).toFixed(0) + "ms", "pass") : makePill("OFFLINE", "fail"),
         appendKids(makeEl("div"), [makeEl("div", "wt-mono", (n.cpu_cores ? n.cpu_cores + "c" : "-") + (n.cpu_load ? " · " + n.cpu_load : "") + " / " + ram), n.reachable ? buildNodeHwBars(n) : null]),
-        makeEl("span", "wt-mono", (n.gpu || "none") + " · " + (n.disk_root || "unknown")),
+        gpuCell,
         appendKids(makeEl("div", "wt-fc-badges"), [makePill("rc:" + rc, rc === "active" ? "pass" : (rc === "inactive" ? "warn" : "")), makePill("LS:" + Number(n.active_ls_count || 0), "")]),
         gitCell
       ];
@@ -604,10 +678,12 @@
     el.themeToggle.addEventListener("click", function () {
       var root = typeof document !== "undefined" ? document.documentElement : null;
       if (!root || !root.dataset) return;
-      var next = root.dataset.theme === "light" ? "dark" : "light";
-      root.dataset.theme = next;
-      el.themeToggle.textContent = next === "light" ? "Dark" : "Light";
+      root.dataset.theme = root.dataset.theme === "light" ? "dark" : "light";
+      syncThemeUi();
     });
+  }
+  if (typeof MutationObserver === "function" && typeof document !== "undefined" && document.documentElement) {
+    try { new MutationObserver(syncThemeUi).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] }); } catch (_) {}
   }
 
   document.querySelectorAll(".wt-tab").forEach(function (btn) {
@@ -625,6 +701,13 @@
       }
     });
     window.addEventListener("beforeunload", unmountWatchtowerFleet);
+    window.addEventListener("resize", syncStickyHeaderOffset);
+  }
+  if (typeof ResizeObserver === "function" && typeof document !== "undefined" && typeof document.querySelector === "function") {
+    try {
+      var hdrNode = document.querySelector(".wt-header");
+      if (hdrNode) new ResizeObserver(syncStickyHeaderOffset).observe(hdrNode);
+    } catch (_) {}
   }
 
   function manualRefresh() { refreshAll(true); }
@@ -642,6 +725,8 @@
     });
   }
 
+  syncThemeUi();
+  syncStickyHeaderOffset();
   activeTab = resolveInitialTab();
   applyTabVisibility(activeTab);
   refreshAll(true);
