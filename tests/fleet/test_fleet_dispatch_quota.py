@@ -473,8 +473,15 @@ class TestFleetStatusAndDispatch(unittest.TestCase):
         self.assertIsNotNone(vis_runner.calls[0]["input"])
         self.assertIn("Benchmark training loop", vis_runner.calls[0]["input"])
 
-        # 3. auto mode falls back cleanly to headless when NO_ACTIVE_LS (exit 42)
+        # 3. auto mode falls back cleanly sidecar -> visible_dispatch -> headless when NO_ACTIVE_LS (exit 42)
         def _fallback_handler(_t: str, cmd: str, inp: Optional[str]) -> subprocess.CompletedProcess[str]:
+            if "/api/crosstalk/create" in cmd:
+                return subprocess.CompletedProcess(
+                    args=[],
+                    returncode=42,
+                    stdout=json.dumps({"ok": False, "code": "SIDECAR_NOT_RUNNING", "error": "No live sidecar"}),
+                    stderr="",
+                )
             if "ConversationService" in cmd:
                 return subprocess.CompletedProcess(args=[], returncode=42, stdout="", stderr="NO_ACTIVE_LS\n")
             return subprocess.CompletedProcess(
@@ -497,10 +504,9 @@ class TestFleetStatusAndDispatch(unittest.TestCase):
         self.assertTrue(res_fb["ok"])
         self.assertEqual(res_fb["effective_mode"], "headless")
         self.assertEqual(res_fb["fallback_reason"], "no_active_ls")
-        self.assertEqual(len(fb_runner.calls), 2)
-        self.assertTrue(fb_runner.calls[0]["cmd"].startswith(f"{REMOTE_PATH_EXPORT}; "))
-        self.assertTrue(fb_runner.calls[1]["cmd"].startswith(f"{REMOTE_PATH_EXPORT}; "))
-        self.assertIn("agy -p --output-format stream-json", fb_runner.calls[1]["cmd"])
+        self.assertEqual(len(fb_runner.calls), 3)
+        self.assertTrue(all(c["cmd"].startswith(f"{REMOTE_PATH_EXPORT}; ") for c in fb_runner.calls))
+        self.assertIn("agy -p --output-format stream-json", fb_runner.calls[-1]["cmd"])
 
         # 4. Quota < 5% blocks dispatch unless --force
         res_blk = dispatch_task(
@@ -787,6 +793,145 @@ class TestFleetStatusAndDispatch(unittest.TestCase):
         self.assertTrue(res["ok"])
         self.assertEqual(res["job"]["status"], "completed")
         self.assertEqual(res["job"]["tokens_used"], 4321)
+
+    def test_dispatch_visible_sidecar_first_and_fallback_chain(self) -> None:
+        ok_usage = _usage_runner_from_dict({"gemini": {"remaining_fraction": 0.85}})
+
+        # 1. Remote mode="visible" succeeds immediately via sidecar POST /api/crosstalk/create (no visible_dispatch.py call!)
+        sc_runner = FakeRemoteRunner(
+            lambda _t, _c, _i: subprocess.CompletedProcess(
+                args=[],
+                returncode=0,
+                stdout=json.dumps({
+                    "ok": True,
+                    "conversation_id": "cid-sidecar-88",
+                    "transport_used": "ls_connect",
+                    "result": {"conversation": {"id": "cid-sidecar-88"}},
+                }),
+                stderr="",
+            )
+        )
+        res_sc = dispatch_task(
+            "gpu-1",
+            prompt="Launch visible GPU task",
+            mode="visible",
+            title="GPU Visible",
+            model="gemini-4",
+            manifest=self.manifest,
+            db=self.db,
+            runner=sc_runner,  # type: ignore[arg-type]
+            usage_runner=ok_usage,
+        )
+        self.assertTrue(res_sc["ok"], res_sc)
+        self.assertEqual(res_sc["effective_mode"], "visible")
+        self.assertEqual(res_sc["conversation_id"], "cid-sidecar-88")
+        self.assertEqual(res_sc["remote_conversation_id"], "cid-sidecar-88")
+        self.assertEqual(res_sc["transport_used"], "ls_connect")
+        self.assertEqual(len(sc_runner.calls), 1)
+        sent_req = json.loads(sc_runner.calls[0]["input"] or "{}")
+        self.assertEqual(sent_req["action"], "create")
+        self.assertEqual(sent_req["payload"]["title"], "GPU Visible")
+        self.assertEqual(sent_req["payload"]["model"], "gemini-4")
+        saved_job = self.db.get_job(res_sc["job"]["job_id"])
+        assert saved_job is not None
+        self.assertEqual(saved_job["result"]["conversation_id"], "cid-sidecar-88")
+        self.assertEqual(saved_job["result"]["transport_used"], "ls_connect")
+
+        # 2. Local anchor mode="visible" succeeds directly against local loopback sidecar /api/crosstalk/create
+        op_tok = "op_tok_dispatch_local_secret"
+        local_received: List[Dict[str, Any]] = []
+
+        class _LocalCreateHandler(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:  # noqa: N802
+                body = json.dumps({"ok": True, "port": srv.server_address[1]}).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_POST(self) -> None:  # noqa: N802
+                if self.headers.get("Authorization") != f"Bearer {op_tok}":
+                    self.send_response(401)
+                    self.end_headers()
+                    return
+                raw = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+                local_received.append({"path": self.path, "body": json.loads(raw.decode("utf-8"))})
+                body = json.dumps({"ok": True, "conversation_id": "cid-local-7", "transport_used": "agentapi", "result": {"id": "cid-local-7"}}).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+                return
+
+        srv = HTTPServer(("127.0.0.1", 0), _LocalCreateHandler)
+        t_srv = threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
+        t_srv.start()
+        try:
+            local_broker = self.root / "local_dispatch_broker.json"
+            local_broker.write_text(
+                json.dumps({"pid": os.getpid(), "host": "127.0.0.1", "port": srv.server_address[1], "operator_token": op_tok}),
+                encoding="utf-8",
+            )
+            res_loc = dispatch_task(
+                "anchor-1",
+                prompt="Open local desktop task",
+                mode="visible",
+                title="Local Visible",
+                manifest=self.manifest,
+                db=self.db,
+                broker_file=local_broker,
+                usage_runner=ok_usage,
+            )
+        finally:
+            srv.shutdown()
+            t_srv.join(timeout=2.0)
+            srv.server_close()
+
+        self.assertTrue(res_loc["ok"], res_loc)
+        self.assertEqual(res_loc["conversation_id"], "cid-local-7")
+        self.assertEqual(res_loc["transport_used"], "agentapi")
+        self.assertEqual(local_received[0]["path"], "/api/crosstalk/create")
+        self.assertNotIn(op_tok, json.dumps(res_loc))
+
+        # 3. Remote sidecar SIDECAR_NOT_RUNNING -> falls back cleanly to visible_dispatch.py
+        def _sidecar_down_vis_ok(_t: str, cmd: str, _i: Optional[str]) -> subprocess.CompletedProcess[str]:
+            if "/api/crosstalk/create" in cmd:
+                return subprocess.CompletedProcess(
+                    args=[], returncode=42,
+                    stdout=json.dumps({"ok": False, "code": "SIDECAR_NOT_RUNNING", "error": "No live sidecar"}),
+                    stderr="",
+                )
+            return subprocess.CompletedProcess(
+                args=[], returncode=0,
+                stdout=json.dumps({"conversation": {"id": "cid-vis-fallback"}}),
+                stderr="",
+            )
+
+        fb_vis_runner = FakeRemoteRunner(_sidecar_down_vis_ok)
+        res_fb_vis = dispatch_task(
+            "gpu-1", prompt="Fallback to visible script", mode="visible",
+            manifest=self.manifest, db=self.db, runner=fb_vis_runner, usage_runner=ok_usage,  # type: ignore[arg-type]
+        )
+        self.assertTrue(res_fb_vis["ok"], res_fb_vis)
+        self.assertEqual(res_fb_vis["effective_mode"], "visible")
+        self.assertEqual(res_fb_vis["conversation_id"], "cid-vis-fallback")
+        self.assertEqual(res_fb_vis["remote_conversation_id"], "cid-vis-fallback")
+        self.assertEqual(len(fb_vis_runner.calls), 2)
+
+        # 4. .dirtyroom/ prompt blocked pre-SSH in visible mode (never falls back to visible_dispatch.py!)
+        blk_runner = FakeRemoteRunner(lambda _t, _c, _i: subprocess.CompletedProcess(args=[], returncode=0, stdout="{}", stderr=""))
+        res_dirty = dispatch_task(
+            "gpu-1", prompt="Inspect .dirtyroom/secret.bin", mode="visible",
+            manifest=self.manifest, db=self.db, runner=blk_runner, usage_runner=ok_usage,  # type: ignore[arg-type]
+        )
+        self.assertFalse(res_dirty["ok"])
+        self.assertTrue(res_dirty.get("blocked"))
+        self.assertEqual(res_dirty.get("code"), "dirtyroom_leakage")
+        self.assertEqual(blk_runner.calls, [])
 
 
 if __name__ == "__main__":

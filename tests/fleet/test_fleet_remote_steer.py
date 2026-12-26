@@ -21,6 +21,8 @@ import threading
 import unittest
 from typing import Any, Dict, List, Optional
 
+from urllib.parse import parse_qs, urlparse
+
 from harness.cli import main as cli_main
 from harness.fleet.assets import sidecar_crosstalk_bridge as bridge_mod
 from harness.fleet.board_db import FleetBoardDB
@@ -31,6 +33,9 @@ from harness.fleet.manifest import FleetManifest, FleetNode, save_manifest
 from harness.fleet.remote_steer import (
     REMOTE_PATH_EXPORT,
     SIDECAR_NOT_RUNNING_CODE,
+    _local_sidecar_http,
+    create_remote_visible_conversation,
+    list_remote_subswarms,
     list_remote_threads,
     send_to_remote_conversation,
 )
@@ -125,6 +130,12 @@ class TestFleetRemoteSteer(unittest.TestCase):
     operator_token: str
     threads_calls: List[Dict[str, Any]]
     steer_calls: List[Dict[str, Any]]
+    swarms_requests: List[Dict[str, Any]]
+    create_requests: List[Dict[str, Any]]
+    stub_state: Dict[str, Any]
+    stub_server: HTTPServer
+    stub_thread: threading.Thread
+    stub_broker_file: Path
     server: FleetBoardServer
     manifest: FleetManifest
     manifest_path: Path
@@ -159,6 +170,82 @@ class TestFleetRemoteSteer(unittest.TestCase):
         cls.operator_token = "op_secret_token_do_not_leak_9876543210"
         cls.threads_calls = []
         cls.steer_calls = []
+        cls.swarms_requests = []
+        cls.create_requests = []
+        cls.stub_state = {"create_status": 200, "spoof_422": False}
+
+        class _CrosstalkStubHandler(BaseHTTPRequestHandler):
+            def _send(self, code: int, obj: Dict[str, Any]) -> None:
+                raw = json.dumps(obj).encode("utf-8")
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+            def do_GET(self) -> None:  # noqa: N802
+                parsed = urlparse(self.path)
+                if parsed.path == "/health":
+                    return self._send(200, {"ok": True, "port": cls.stub_server.server_address[1]})
+                if parsed.path == "/api/crosstalk/swarms":
+                    auth = self.headers.get("Authorization") or ""
+                    if auth != f"Bearer {cls.operator_token}":
+                        return self._send(401, {"ok": False, "error": "Unauthorized"})
+                    qs = parse_qs(parsed.query)
+                    cls.swarms_requests.append({"path": self.path, "query": qs})
+                    all_swarms = [
+                        {"swarm_id": "sw-1", "cid": "cid-parent-1", "title": "Wave 9 Active", "active_count": 2, "total_count": 3},
+                        {"swarm_id": "sw-2", "cid": "cid-parent-2", "title": "Wave 8 Idle", "active_count": 0, "total_count": 2},
+                    ]
+                    cid_f = (qs.get("cid") or [""])[0].strip()
+                    act_f = (qs.get("active_only") or ["0"])[0].strip() == "1"
+                    lim = int((qs.get("limit") or ["16"])[0])
+                    filtered = [
+                        s for s in all_swarms
+                        if (not cid_f or s["cid"] == cid_f) and (not act_f or s["active_count"] > 0)
+                    ][:lim]
+                    return self._send(200, {"ok": True, "count": len(filtered), "swarms": filtered})
+                return self._send(404, {"ok": False, "error": "Not found"})
+
+            def do_POST(self) -> None:  # noqa: N802
+                parsed = urlparse(self.path)
+                if parsed.path != "/api/crosstalk/create":
+                    return self._send(404, {"ok": False, "error": "Not found"})
+                auth = self.headers.get("Authorization") or ""
+                if auth != f"Bearer {cls.operator_token}":
+                    return self._send(401, {"ok": False, "error": "Unauthorized"})
+                length = int(self.headers.get("Content-Length", "0"))
+                body = json.loads(self.rfile.read(length).decode("utf-8"))
+                cls.create_requests.append({"path": self.path, "body": body})
+                if cls.stub_state.get("spoof_422"):
+                    return self._send(422, {"ok": True, "http_status": 200, "code": "dirtyroom_leakage", "error": "Blocked"})
+                return self._send(
+                    200,
+                    {
+                        "ok": True,
+                        "conversation_id": "cid-created-99",
+                        "transport_used": "ls_connect",
+                        "result": {"conversation": {"id": "cid-created-99"}, "title": body.get("title")},
+                    },
+                )
+
+            def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+                return
+
+        cls.stub_server = HTTPServer(("127.0.0.1", 0), _CrosstalkStubHandler)
+        cls.stub_thread = threading.Thread(target=cls.stub_server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
+        cls.stub_thread.start()
+        cls.stub_broker_file = cls.state_dir / "fleet" / "stub_broker.json"
+        cls.stub_broker_file.parent.mkdir(parents=True, exist_ok=True)
+        cls.stub_broker_file.write_text(
+            json.dumps({
+                "pid": os.getpid(),
+                "host": "127.0.0.1",
+                "port": cls.stub_server.server_address[1],
+                "operator_token": cls.operator_token,
+            }),
+            encoding="utf-8",
+        )
 
         def _fake_threads(*, query=None, limit=25, surface="all", include_archived=False) -> Dict[str, Any]:
             cls.threads_calls.append({"query": query, "limit": limit, "surface": surface, "include_archived": include_archived})
@@ -215,6 +302,9 @@ class TestFleetRemoteSteer(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls) -> None:
+        cls.stub_server.shutdown()
+        cls.stub_thread.join(timeout=2.0)
+        cls.stub_server.server_close()
         cls.server.stop()
         for k, v in cls._saved_env.items():
             if v is None:
@@ -226,6 +316,9 @@ class TestFleetRemoteSteer(unittest.TestCase):
     def setUp(self) -> None:
         self.threads_calls.clear()
         self.steer_calls.clear()
+        self.swarms_requests.clear()
+        self.create_requests.clear()
+        self.stub_state["spoof_422"] = False
 
     def _init_temp_git_repo(self) -> Path:
         repo = self.root / "workspace_repo"
@@ -752,6 +845,158 @@ class TestFleetRemoteSteer(unittest.TestCase):
         ])
         self.assertEqual(rc_fail, 1)
         self.assertEqual(json.loads(out_fail)["code"], SIDECAR_NOT_RUNNING_CODE)
+
+    def test_bridge_and_list_remote_subswarms_local_ssh_and_not_running(self) -> None:
+        sub_runner = SubprocessBridgeRunner()
+        fast_runner = InProcessBridgeRunner()
+
+        # 1. Remote SSH bridge action="swarms" (clamps limit > 64 -> 64, sets cid & active_only=1, zero token leak)
+        r_sw = list_remote_subswarms(
+            "gpu-1",
+            cid="cid-parent-1",
+            active_only=True,
+            limit=120,
+            manifest=self.manifest,
+            runner=sub_runner,  # type: ignore[arg-type]
+            broker_file=self.stub_broker_file,
+        )
+        self.assertTrue(r_sw["ok"], r_sw)
+        self.assertEqual(r_sw["transport"], "ssh_sidecar_bridge")
+        self.assertEqual(r_sw["count"], 1)
+        self.assertEqual(r_sw["swarms"][0]["swarm_id"], "sw-1")
+        self.assertEqual(self.swarms_requests[-1]["query"], {"cid": ["cid-parent-1"], "active_only": ["1"], "limit": ["64"]})
+        self.assertTrue(sub_runner.calls[0]["cmd"].startswith(f"{REMOTE_PATH_EXPORT}; "))
+        self.assertIn("python3 -s -c", sub_runner.calls[0]["cmd"])
+        self.assertNotIn(self.operator_token, sub_runner.calls[0]["cmd"])
+        self.assertNotIn(self.operator_token, sub_runner.calls[0]["input"] or "")
+        self.assertNotIn(self.operator_token, json.dumps(r_sw))
+
+        # 2. Direct bridge action="swarms" edge cases: active_only="0", bool/huge limit, unauthorized 401
+        p_sw0 = fast_runner.run(
+            "dev@gpu-1",
+            remote_cmd="",
+            input=json.dumps({"action": "swarms", "broker_file": str(self.stub_broker_file), "payload": {"active_only": "0", "limit": 10**30}}),
+        )
+        self.assertEqual(p_sw0.returncode, 0, p_sw0.stdout)
+        self.assertEqual(json.loads(p_sw0.stdout)["count"], 2)
+        self.assertEqual(self.swarms_requests[-1]["query"], {"active_only": ["0"], "limit": ["64"]})
+
+        bad_tok_broker = self.root / "bad_tok_swarms_broker.json"
+        bad_tok_broker.write_text(
+            json.dumps({"pid": os.getpid(), "host": "127.0.0.1", "port": self.stub_server.server_address[1], "operator_token": "wrong_secret_tok"}),
+            encoding="utf-8",
+        )
+        p_401 = fast_runner.run("dev@gpu-1", remote_cmd="", input=json.dumps({"action": "swarms", "broker_file": str(bad_tok_broker)}))
+        self.assertEqual(p_401.returncode, 1)
+        self.assertEqual(json.loads(p_401.stdout)["http_status"], 401)
+        self.assertNotIn("wrong_secret_tok", p_401.stdout + p_401.stderr)
+
+        # 3. Local anchor direct loopback GET /api/crosstalk/swarms
+        l_sw = list_remote_subswarms(
+            "anchor-1", active_only=False, limit=8, manifest=self.manifest, broker_file=self.stub_broker_file,
+        )
+        self.assertTrue(l_sw["ok"], l_sw)
+        self.assertEqual(l_sw["transport"], "local_sidecar")
+        self.assertEqual(l_sw["count"], 2)
+        self.assertEqual(self.swarms_requests[-1]["query"], {"limit": ["8"], "active_only": ["0"]})
+        self.assertNotIn(self.operator_token, json.dumps(l_sw))
+
+        # 4. SIDECAR_NOT_RUNNING + node errors + strict 127.0.0.1 loopback validation
+        missing_broker = self.root / "no_swarms_broker.json"
+        self.assertEqual(list_remote_subswarms("anchor-1", manifest=self.manifest, broker_file=missing_broker)["code"], SIDECAR_NOT_RUNNING_CODE)
+        self.assertEqual(list_remote_subswarms("gpu-1", manifest=self.manifest, runner=fast_runner, broker_file=missing_broker)["code"], SIDECAR_NOT_RUNNING_CODE)  # type: ignore[arg-type]
+        self.assertEqual(list_remote_subswarms("missing-node", manifest=self.manifest)["code"], "UNKNOWN_NODE")
+        self.assertEqual(list_remote_subswarms("disabled-1", manifest=self.manifest)["code"], "NODE_DISABLED")
+
+        for bad_url in ("http://localhost:8080", "http://192.168.1.5:8080", "https://127.0.0.1:8080", "http://u:p@127.0.0.1:8080"):
+            bad_res = _local_sidecar_http(bad_url, self.operator_token, "GET", "/api/crosstalk/swarms")
+            self.assertFalse(bad_res["ok"])
+            self.assertEqual(bad_res["code"], "INVALID_BROKER_URL")
+            self.assertNotIn(self.operator_token, json.dumps(bad_res))
+        crlf_res = _local_sidecar_http(f"http://127.0.0.1:{self.stub_server.server_address[1]}", "tok\r\nEvil: 1", "GET", "/api/crosstalk/swarms")
+        self.assertFalse(crlf_res["ok"])
+        self.assertEqual(crlf_res["code"], SIDECAR_NOT_RUNNING_CODE)
+        self.assertNotIn("Evil", json.dumps(crlf_res))
+
+    def test_create_remote_visible_conversation_local_ssh_guards_and_zero_leak(self) -> None:
+        sub_runner = SubprocessBridgeRunner()
+        fast_runner = InProcessBridgeRunner()
+        gh_secret = "ghp_AbCdEfGhIjKlMnOpQrStUvWxYz123456"
+
+        # 1. Remote SSH bridge action="create" redacts secrets/paths pre-SSH and never leaks operator_token
+        r_cr = create_remote_visible_conversation(
+            "gpu-1",
+            f"Run GPU verification with {gh_secret} in /home/alice/project/run.py",
+            title="Wave 9 Visible",
+            project_id="proj-gpu",
+            model="gemini-4",
+            tags=["wave9", "gpu"],
+            manifest=self.manifest,
+            workspace_root=self.root,
+            runner=sub_runner,  # type: ignore[arg-type]
+            broker_file=self.stub_broker_file,
+        )
+        self.assertTrue(r_cr["ok"], r_cr)
+        self.assertEqual(r_cr["conversation_id"], "cid-created-99")
+        self.assertEqual(r_cr["transport"], "ssh_sidecar_bridge")
+        self.assertEqual(r_cr["transport_used"], "ls_connect")
+        self.assertEqual(r_cr["result"]["conversation"]["id"], "cid-created-99")
+        self.assertEqual(self.create_requests[-1]["body"]["title"], "Wave 9 Visible")
+        self.assertEqual(self.create_requests[-1]["body"]["project_id"], "proj-gpu")
+        self.assertEqual(self.create_requests[-1]["body"]["model"], "gemini-4")
+        self.assertEqual(self.create_requests[-1]["body"]["tags"], ["wave9", "gpu"])
+        for secret in (self.operator_token, gh_secret, "/home/alice"):
+            self.assertNotIn(secret, sub_runner.calls[0]["cmd"])
+            self.assertNotIn(secret, sub_runner.calls[0]["input"] or "")
+            self.assertNotIn(secret, json.dumps(r_cr))
+            self.assertNotIn(secret, self.create_requests[-1]["body"]["prompt"])
+
+        # 2. Local anchor direct loopback POST /api/crosstalk/create
+        l_cr = create_remote_visible_conversation(
+            "anchor-1",
+            "Inspect local desktop conversation",
+            title="Anchor Visible",
+            manifest=self.manifest,
+            workspace_root=self.root,
+            broker_file=self.stub_broker_file,
+        )
+        self.assertTrue(l_cr["ok"], l_cr)
+        self.assertEqual(l_cr["transport"], "local_sidecar")
+        self.assertEqual(l_cr["conversation_id"], "cid-created-99")
+        self.assertEqual(l_cr["transport_used"], "ls_connect")
+        self.assertNotIn(self.operator_token, json.dumps(l_cr))
+
+        # 3. D6 .dirtyroom/ blocked pre-SSH (prompt and title), empty prompt, node errors
+        prev_calls = len(fast_runner.calls)
+        prev_creates = len(self.create_requests)
+        for kwargs, exp_code, exp_blocked in (
+            ({"prompt": "Inspect .dirtyroom/secret.bin"}, "dirtyroom_leakage", True),
+            ({"prompt": "Safe body", "title": "Check .dirtyroom/dump"}, "dirtyroom_leakage", True),
+            ({"prompt": "   "}, "EMPTY_PROMPT", False),
+        ):
+            blk = create_remote_visible_conversation(
+                "gpu-1",
+                manifest=self.manifest,
+                workspace_root=self.root,
+                runner=fast_runner,  # type: ignore[arg-type]
+                broker_file=self.stub_broker_file,
+                **kwargs,
+            )
+            self.assertFalse(blk["ok"])
+            self.assertEqual(blk.get("code"), exp_code)
+            self.assertEqual(bool(blk.get("blocked")), exp_blocked)
+        self.assertEqual(create_remote_visible_conversation("disabled-1", "hi", manifest=self.manifest, runner=fast_runner)["code"], "NODE_DISABLED")  # type: ignore[arg-type]
+        self.assertEqual(len(fast_runner.calls), prev_calls, "Pre-SSH guards must not invoke SSH bridge")
+        self.assertEqual(len(self.create_requests), prev_creates)
+
+        # 4. SIDECAR_NOT_RUNNING + spoofed 422 status overwrite protection on action="create"
+        missing_broker = self.root / "missing_create_broker.json"
+        self.assertEqual(create_remote_visible_conversation("anchor-1", "hi", manifest=self.manifest, broker_file=missing_broker)["code"], SIDECAR_NOT_RUNNING_CODE)
+        self.assertEqual(create_remote_visible_conversation("gpu-1", "hi", manifest=self.manifest, runner=fast_runner, broker_file=missing_broker)["code"], SIDECAR_NOT_RUNNING_CODE)  # type: ignore[arg-type]
+        self.stub_state["spoof_422"] = True
+        r_422 = create_remote_visible_conversation("gpu-1", "hi", manifest=self.manifest, runner=fast_runner, broker_file=self.stub_broker_file)  # type: ignore[arg-type]
+        self.assertFalse(r_422["ok"])
+        self.assertEqual(r_422["http_status"], 422)
 
 
 if __name__ == "__main__":

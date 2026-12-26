@@ -99,24 +99,26 @@ def _load_broker(raw_explicit: str) -> tuple[int, str] | int:
     return port, raw_token
 
 
-def main() -> int:
-    try:
-        req = json.loads(sys.stdin.read() or "{}")
-    except (OSError, json.JSONDecodeError, ValueError) as exc:
-        return _emit({"ok": False, "code": "INVALID_REQUEST", "error": f"Invalid stdin JSON: {exc}"}, 1)
-    if not isinstance(req, dict):
-        return _emit({"ok": False, "code": "INVALID_REQUEST", "error": "Stdin payload must be a JSON object"}, 1)
-    action = str(req.get("action") or "").strip().lower()
-    if action not in {"threads", "send"}:
-        return _emit({"ok": False, "code": "INVALID_ACTION", "error": f"Unsupported action: {action!r}"}, 1)
-    timeout = _clamp_timeout(req.get("timeout"), default=15.0)
-    payload = req.get("payload") if isinstance(req.get("payload"), dict) else {}
-    raw_broker = req.get("broker_file")
-    broker_info = _load_broker(raw_broker if isinstance(raw_broker, str) else "")
-    if isinstance(broker_info, int):
-        return broker_info
-    port, operator_token = broker_info
-    headers = {"Authorization": f"Bearer {operator_token}", "Accept": "application/json"}
+SUPPORTED_ACTIONS = frozenset({"threads", "send", "swarms", "create"})
+
+
+def _parse_bool_flag(raw: object) -> bool | None:
+    if raw is None:
+        return None
+    if isinstance(raw, bool):
+        return raw
+    if isinstance(raw, int):
+        return raw != 0
+    if isinstance(raw, str):
+        norm = raw.strip().lower()
+        if norm in {"1", "true", "yes"}:
+            return True
+        if norm in {"0", "false", "no", ""}:
+            return False
+    return bool(raw)
+
+
+def _build_request(action: str, payload: dict[str, object], headers: dict[str, str]) -> tuple[str, str, bytes | None]:
     if action == "threads":
         q: dict[str, str] = {}
         if str(payload.get("query") or "").strip():
@@ -130,11 +132,46 @@ def main() -> int:
             q["surface"] = str(payload["surface"]).strip().lower()
         if payload.get("include_archived"):
             q["include_archived"] = "1"
-        method, path, body = "GET", (f"/api/crosstalk/threads?{urlencode(q)}" if q else "/api/crosstalk/threads"), None
-    else:
-        body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
-        headers.update({"Content-Type": "application/json; charset=utf-8", "Content-Length": str(len(body))})
-        method, path = "POST", "/api/crosstalk/send"
+        return "GET", (f"/api/crosstalk/threads?{urlencode(q)}" if q else "/api/crosstalk/threads"), None
+    if action == "swarms":
+        q = {}
+        if str(payload.get("cid") or "").strip():
+            q["cid"] = str(payload["cid"]).strip()
+        if "active_only" in payload and payload.get("active_only") is not None:
+            flag = _parse_bool_flag(payload.get("active_only"))
+            if flag is not None:
+                q["active_only"] = "1" if flag else "0"
+        if payload.get("limit") is not None and not isinstance(payload.get("limit"), bool):
+            try:
+                q["limit"] = str(max(1, min(64, int(payload["limit"]))))
+            except (TypeError, ValueError, OverflowError):
+                pass
+        return "GET", (f"/api/crosstalk/swarms?{urlencode(q)}" if q else "/api/crosstalk/swarms"), None
+    body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+    headers.update({"Content-Type": "application/json; charset=utf-8", "Content-Length": str(len(body))})
+    path = "/api/crosstalk/create" if action == "create" else "/api/crosstalk/send"
+    return "POST", path, body
+
+
+def main() -> int:
+    try:
+        req = json.loads(sys.stdin.read() or "{}")
+    except (OSError, json.JSONDecodeError, ValueError) as exc:
+        return _emit({"ok": False, "code": "INVALID_REQUEST", "error": f"Invalid stdin JSON: {exc}"}, 1)
+    if not isinstance(req, dict):
+        return _emit({"ok": False, "code": "INVALID_REQUEST", "error": "Stdin payload must be a JSON object"}, 1)
+    action = str(req.get("action") or "").strip().lower()
+    if action not in SUPPORTED_ACTIONS:
+        return _emit({"ok": False, "code": "INVALID_ACTION", "error": f"Unsupported action: {action!r}"}, 1)
+    timeout = _clamp_timeout(req.get("timeout"), default=15.0)
+    payload = req.get("payload") if isinstance(req.get("payload"), dict) else {}
+    raw_broker = req.get("broker_file")
+    broker_info = _load_broker(raw_broker if isinstance(raw_broker, str) else "")
+    if isinstance(broker_info, int):
+        return broker_info
+    port, operator_token = broker_info
+    headers = {"Authorization": f"Bearer {operator_token}", "Accept": "application/json"}
+    method, path, body = _build_request(action, payload, headers)
     conn: http.client.HTTPConnection | None = None
     try:
         conn = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
