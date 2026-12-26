@@ -22,6 +22,8 @@ from harness.hooks.anti_loop_classifiers import (  # noqa: F401 - re-exported fo
     COORDINATION_BASENAMES,
     COORDINATION_DIRS,
     EXPLORATORY_SWEEP_TOOLS,
+    MCP_READONLY_EXACT_TOOLS,
+    MCP_READONLY_PREFIXES,
     PATH_KEYS,
     SPEC_DIR_PREFIXES,
     SWARM_OBSERVATION_TOOLS,
@@ -41,6 +43,7 @@ from harness.hooks.anti_loop_classifiers import (  # noqa: F401 - re-exported fo
     _is_exploratory_sweep,
     _is_idempotent_status_command,
     _is_manage_task_status,
+    _is_mcp_readonly_observation,
     _is_peer_heartbeat,
     _is_readonly_observation_item,
     _is_spec_file,
@@ -244,13 +247,14 @@ def _evaluate_repeat_and_frequency(
     freq_count = sum(1 for item in window_seq if _signatures_match(item, sig))
     is_cua_obs = _is_cua_readonly_observation(tool_name, tool_args)
     is_swarm_obs = _is_swarm_readonly_observation(tool_name, tool_args)
+    is_mcp_obs = _is_mcp_readonly_observation(tool_name, tool_args)
     if is_idempotent:
         max_freq = MAX_IDEMPOTENT_FREQUENCY_REPEATS
         frequency_exceeded = freq_count > max_freq
     elif is_cua_obs:
         max_freq = MAX_CUA_OBSERVATION_FREQUENCY_REPEATS
         frequency_exceeded = freq_count > max_freq
-    elif is_swarm_obs:
+    elif is_swarm_obs or is_mcp_obs:
         max_freq = MAX_SWARM_OBSERVATION_FREQUENCY_REPEATS
         frequency_exceeded = freq_count > max_freq
     elif is_spec:

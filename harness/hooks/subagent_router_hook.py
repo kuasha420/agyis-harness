@@ -7,10 +7,12 @@
 """
 Agyis Harness: PreToolUse Reasoning-Sandwich Subagent Router & Message Coalescing Guard (v2.2 D4).
 
-- On `invoke_subagent`: reads `policy.subagents` (`auto_route_models`, `default_worker_model`,
-  `verifier_model`). Never overrides explicit non-`inherit` `Model` arguments or `browser`
-  subagents. When `Model` is omitted/empty/`inherit`, routes verifier/planning roles to
-  `verifier_model` and worker/builder/research roles (or default) to `default_worker_model`.
+- On `invoke_subagent` and `swarm` (`action="add"`): reads `policy.subagents`
+  (`auto_route_models`, `default_worker_model`, `verifier_model`). Never overrides explicit
+  non-`inherit` model arguments or `browser` subagents. When model is omitted/empty/`inherit`,
+  routes verifier/planning roles to `verifier_model` and worker/monitor/builder/research roles
+  (or default) to `default_worker_model` (using `"Model"` for `invoke_subagent` and `"model"`
+  for `swarm`).
 - On `send_message`: enforces non-blocking coalescing advisories via `pending_advisories`
   when payload exceeds 4,096 bytes or >=3 rapid calls hit the same recipient within
   `policy.subagents.coalesce_burst_seconds`.
@@ -63,6 +65,7 @@ WORKER_ROLES: frozenset[str] = frozenset({
     "tester",
     "executioner",
     "investigator",
+    "monitor",
 })
 _WRAPPER_TOKENS: frozenset[str] = frozenset({
     "agyis",
@@ -166,6 +169,41 @@ def _route_invoke_subagent(
     if not target_model:
         return {}
     return strip_wire_keys({"overwrite": {"Model": target_model}}, allowed_keys=PRE_TOOL_WIRE_KEYS)
+
+
+def _route_swarm_add(
+    args: Mapping[str, Any],
+    policy: AgyisPolicy,
+) -> Dict[str, Any]:
+    """Computes PreToolUse overwrite for `swarm{action:'add'}` without overriding explicit models."""
+    sub_cfg = policy.subagents
+    if not sub_cfg.auto_route_models:
+        return {}
+
+    action = _first_str_arg(args, ("action", "Action")).lower()
+    if action != "add":
+        return {}
+
+    explicit_model = _first_str_arg(args, ("model", "Model"))
+    if explicit_model and explicit_model.lower() != "inherit":
+        return {}
+
+    name = _first_str_arg(args, ("name", "Name"))
+    brief_text = _first_str_arg(args, ("brief", "Brief", "Prompt", "prompt"))
+    brief_role = _extract_role_marker(brief_text)
+
+    tier: Optional[str] = None
+    for signal in (brief_role, name):
+        tier = _classify_role_token(signal)
+        if tier is not None:
+            break
+
+    target_model = (
+        sub_cfg.verifier_model if tier == "verifier" else sub_cfg.default_worker_model
+    ).strip()
+    if not target_model:
+        return {}
+    return strip_wire_keys({"overwrite": {"model": target_model}}, allowed_keys=PRE_TOOL_WIRE_KEYS)
 
 
 def _burst_state_path(conv_id: str, state_dir: Optional[Path] = None) -> Path:
@@ -288,7 +326,7 @@ def evaluate_subagent_router(
     if not norm:
         return {}
     tool_name = str(norm.get("toolName") or "").strip()
-    if tool_name not in ("invoke_subagent", "send_message"):
+    if tool_name not in ("invoke_subagent", "send_message", "swarm"):
         return {}
 
     tc = norm.get("toolCall") if isinstance(norm.get("toolCall"), Mapping) else {}
@@ -299,6 +337,8 @@ def evaluate_subagent_router(
 
     if tool_name == "invoke_subagent":
         return _route_invoke_subagent(args, eff_policy)
+    if tool_name == "swarm":
+        return _route_swarm_add(args, eff_policy)
     return _handle_send_message(norm, args, eff_policy, state_dir=state_dir, now=now)
 
 

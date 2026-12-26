@@ -4,7 +4,7 @@
 # Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
 
 """
-Pure @mention, @#channel, [done]/[stall], and Screenshot: parser for Fleet Board.
+Pure @mention, @#channel, [done]/[stall]/[blocker]/[need-human], and Screenshot: parser for Fleet Board.
 
 Mirrors Antigravity native Swarm board mention & screenshot semantics (pure functions,
 zero I/O, CPython >=3.12 stdlib only).
@@ -26,6 +26,7 @@ _MENTION_RE = re.compile(r"(?<![A-Za-z0-9_.-])@([A-Za-z0-9][A-Za-z0-9_-]{0,63})(
 _CHANNEL_MENTION_RE = re.compile(r"(?<![A-Za-z0-9_.-])@#([A-Za-z0-9][A-Za-z0-9_-]{0,63})(?![A-Za-z0-9_-])")
 _DONE_TAG_RE = re.compile(r"\[done\]", re.IGNORECASE)
 _STALL_TAG_RE = re.compile(r"\[stall\]", re.IGNORECASE)
+_BLOCKER_TAG_RE = re.compile(r"\[(?:blocker|need-human)\]", re.IGNORECASE)
 _SEQ_REF_RE = re.compile(r"(?<![A-Za-z0-9_@#])#(\d+)\b")
 _FENCED_CODE_RE = re.compile(r"(`{3,})[\s\S]*?\1")
 _DOUBLE_INLINE_CODE_RE = re.compile(r"``[^\n]*?``")
@@ -123,11 +124,14 @@ def parse_post(text: str, *, kind: Optional[str] = None) -> Dict[str, Any]:
     is_brief = (kind or "").strip().lower() == "brief"
     is_done = False if is_brief else bool(_DONE_TAG_RE.search(stripped))
     is_stall = False if is_brief else bool(_STALL_TAG_RE.search(stripped))
+    is_blocker = False if is_brief else bool(_BLOCKER_TAG_RE.search(stripped))
     tags: List[str] = []
     if is_done:
         tags.append("done")
     if is_stall:
         tags.append("stall")
+    if is_blocker:
+        tags.append("blocker")
     return {
         "mentions": mentions,
         "channel_mentions": channel_mentions,
@@ -135,6 +139,7 @@ def parse_post(text: str, *, kind: Optional[str] = None) -> Dict[str, Any]:
         "tags": tags,
         "is_done": is_done,
         "is_stall": is_stall,
+        "is_blocker": is_blocker,
         "screenshots": extract_screenshots(body),
         "seq_refs": extract_seq_refs(stripped),
     }

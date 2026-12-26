@@ -11,13 +11,11 @@ from collections import OrderedDict, deque
 import contextlib
 from dataclasses import dataclass, field
 import importlib.resources
-import io
 import json
 import os
 from pathlib import Path
 import re
 import secrets
-import select
 import shlex
 import signal
 import subprocess
@@ -26,11 +24,15 @@ import threading
 import time
 from typing import Any, Callable, Dict, IO, Iterable, List, Mapping, Optional, Tuple, Union
 
+from harness.fleet.auto_resume import (
+    AutoResumeTracker, DEFAULT_AUTO_NUDGE_COOLDOWN_S, DEFAULT_MAX_AUTO_NUDGES,
+    note_handle_stream_state, prepare_turn_dispatch, read_board_head_seq, resolve_auto_resume_config,
+)
 from harness.fleet.board_client import discover_active_broker, read_token_map, register_fleet_token, resolve_token_file_path
 from harness.fleet.board_db import FleetBoardDB
 from harness.fleet.board_mentions import resolve_wake_targets
 from harness.fleet.board_server import start_ephemeral_broker
-from harness.fleet.board_stream import GENERIC_ACTIVITIES, MAX_INT64_SAFE, _ACTIVITY_LOCK, parse_stream_json_event
+from harness.fleet.board_stream import GENERIC_ACTIVITIES, MAX_INT64_SAFE, _ACTIVITY_LOCK, _read_allocated_remote_port, parse_stream_json_event
 from harness.fleet.board_wakeups import ClockFn, DEFAULT_WAKEUP_WINDOW_SECONDS, LsSenderFn, MAX_FLEET_TOKENS, MAX_PENDING_WAKE_EVENTS, WakeupCoalescer
 from harness.fleet.cloud import CliRunner, poll_cloud_4b_job
 from harness.fleet.dispatch import LocalExecRunner, dispatch_task
@@ -45,7 +47,6 @@ from harness.utils.state import utc_now_iso
 MAX_ACTIVE_WORKERS, MAX_STDERR_TAIL, DEFAULT_ANCHOR_BROKER_PORT = 64, 64, 40625
 REMOTE_PATH_EXPORT = 'export PATH="$PATH:$HOME/.local/bin:$HOME/.gemini/antigravity/bin"'
 PopenFactory = Callable[..., Any]
-_ALLOCATED_PORT_RE = re.compile(r"Allocated port (\d+)\b")
 _SWARM_PREFIX_RE = re.compile(r"^/swarm(?:\s|$)", re.IGNORECASE)
 _MENTION_SWARM_RE = re.compile(r"^(@[a-z0-9][a-z0-9_-]*)\s+/swarm(?:\s+|$)", re.IGNORECASE)
 
@@ -157,72 +158,9 @@ def build_stream_ssh_command(
     return eff_runner.build_command(target=node.ssh_host, remote_cmd=remote_cmd, port=node.ssh_port, extra_options=["-T"], login_shell=True)
 
 
-def _match_allocated_port(line: str) -> Optional[int]:
-    m = _ALLOCATED_PORT_RE.search(line)
-    port = int(m.group(1)) if m else 0
-    return port if 1 <= port <= 65535 else None
-
-
-def _read_allocated_remote_port(stderr: Optional[IO[Any]], *, timeout: float = 5.0) -> Tuple[Optional[int], List[str]]:
-    """Parse `Allocated port <N>` from SSH stderr (real OS fd via select, or non-blocking mock stream)."""
-    captured: List[str] = []
-    if stderr is None:
-        return None, captured
-    try:
-        cand = stderr.fileno()
-        fd: Optional[int] = cand if isinstance(cand, int) and cand >= 0 else None
-    except (AttributeError, io.UnsupportedOperation, ValueError, OSError):
-        fd = None
-    if fd is None:
-        try:
-            for raw in stderr:
-                line = (raw.decode("utf-8", errors="replace") if isinstance(raw, (bytes, bytearray)) else str(raw)).rstrip("\r\n")
-                captured.append(line)
-                if (port := _match_allocated_port(line)) is not None:
-                    return port, captured
-        except (OSError, ValueError):
-            pass
-        return None, captured
-    deadline, buf = time.monotonic() + max(0.0, float(timeout)), bytearray()
-
-    def _flush_buf(*, force: bool = False) -> Optional[int]:
-        if not buf and not force:
-            return None
-        line = buf.decode("utf-8", errors="replace").rstrip("\r\n")
-        buf.clear()
-        captured.append(line)
-        return _match_allocated_port(line)
-
-    while True:
-        try:
-            ready, _, _ = select.select([fd], [], [], max(0.0, deadline - time.monotonic()))
-        except InterruptedError:
-            continue
-        except (OSError, ValueError):
-            break
-        if not ready:
-            break
-        try:
-            ch = os.read(fd, 1)
-        except (OSError, ValueError):
-            break
-        if not ch:
-            return _flush_buf(), captured
-        if ch == b"\n" or len(buf) >= 16384:
-            if ch != b"\n":
-                buf.extend(ch)
-            if (port := _flush_buf(force=True)) is not None:
-                return port, captured
-            if time.monotonic() >= deadline:
-                break
-        else:
-            buf.extend(ch)
-    return _flush_buf(), captured
-
-
 def apply_stream_event(
     board_db: FleetBoardDB, fleet_id: str, worker_name: str, event: Union[str, bytes, Mapping[str, Any]], *,
-    handle: Optional[WorkerHandle] = None,
+    handle: Optional[WorkerHandle] = None, clock: Optional[ClockFn] = None,
 ) -> Optional[Dict[str, Any]]:
     """Ingest a stream-json event (raw line or parsed dict) into `board_db.update_member_activity`."""
     parsed = parse_stream_json_event(event) if isinstance(event, (str, bytes, bytearray)) else dict(event)
@@ -241,7 +179,9 @@ def apply_stream_event(
             if kind == "step_update" and not parsed.get("activity_explicit", True) and str(cur.get("activity") or "").strip().lower() not in GENERIC_ACTIVITIES:
                 activity = ""
         if handle is not None:
+            prev_state = handle.state
             handle.state, handle.last_event_at = state, utc_now_iso(strip_microseconds=True)
+            note_handle_stream_state(handle, state, prev_state=prev_state, clock=clock)
             if conv_id:
                 handle.remote_conversation_id = conv_id
             if isinstance(steps, int):
@@ -288,13 +228,19 @@ class WorkerHandle:
     remote_conversation_id: str = ""
     remote_job_id: str = ""
     state: str = "starting"
+    role: str = "worker"
     turns_sent: int = 0
     steps: int = 0
     tokens_used: int = 0
+    last_dispatch_seq: int = 0
+    waiting_since_mono: Optional[float] = None
+    auto_nudges_sent: int = 0
+    auto_resume_escalated: bool = False
     last_error: str = ""
     started_at: str = field(default_factory=lambda: utc_now_iso(strip_microseconds=True))
     last_event_at: str = field(default_factory=lambda: utc_now_iso(strip_microseconds=True))
     _write_lock: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
+    _waiting_clock: Optional[ClockFn] = field(default=None, repr=False, compare=False)
     _stdout_thread: Optional[threading.Thread] = field(default=None, repr=False, compare=False)
     _stderr_thread: Optional[threading.Thread] = field(default=None, repr=False, compare=False)
 
@@ -309,16 +255,18 @@ class WorkerHandle:
 
     def to_summary(self) -> Dict[str, Any]:
         return {
-            "fleet_id": self.fleet_id, "worker_name": self.worker_name, "node_alias": self.node_alias,
+            "fleet_id": self.fleet_id, "worker_name": self.worker_name, "node_alias": self.node_alias, "role": self.role,
             "transport": self.transport, "state": self.state, "alive": self.is_alive(), "turns_sent": self.turns_sent,
-            "steps": self.steps, "tokens_used": self.tokens_used, "remote_conversation_id": self.remote_conversation_id,
-            "remote_job_id": self.remote_job_id, "workspace_path": self.workspace_path, "branch_name": self.branch_name,
+            "auto_nudges_sent": self.auto_nudges_sent, "steps": self.steps, "tokens_used": self.tokens_used,
+            "remote_conversation_id": self.remote_conversation_id, "remote_job_id": self.remote_job_id,
+            "workspace_path": self.workspace_path, "branch_name": self.branch_name,
             "remote_bind_port": self.remote_bind_port, "started_at": self.started_at, "last_event_at": self.last_event_at,
         }
 
 
 def send_turn_to_worker(
     worker_handle: WorkerHandle, content: str, *, board_db: Optional[FleetBoardDB] = None,
+    dispatch_seq: Optional[int] = None, is_auto_nudge: bool = False,
 ) -> Dict[str, Any]:
     """Write a multi-turn user message as NDJSON onto a persistent worker's stdin pipe."""
     if worker_handle.state == "killed":
@@ -330,17 +278,28 @@ def send_turn_to_worker(
         worker_handle.state = "stopped"
         return {"ok": False, "worker": worker_handle.worker_name, "error": f"Worker process already exited ({worker_handle.proc.poll()})."}
     payload_obj = {"event": "user", "message": {"content": str(content)}}
+    pre_seq = 0 if is_auto_nudge else max(int(dispatch_seq or 0), read_board_head_seq(board_db, worker_handle.fleet_id))
+    meta_patch: Optional[Dict[str, Any]] = None
     try:
         with worker_handle._write_lock:
+            meta_patch = prepare_turn_dispatch(worker_handle, pre_seq=pre_seq, is_auto_nudge=is_auto_nudge)
+            worker_handle.state, worker_handle.last_event_at = "working", utc_now_iso(strip_microseconds=True)
             stream.write(json.dumps(payload_obj, separators=(",", ":")) + "\n")
             stream.flush()
             worker_handle.turns_sent += 1
-            worker_handle.state, worker_handle.last_event_at = "working", utc_now_iso(strip_microseconds=True)
     except (OSError, ValueError) as exc:
         worker_handle.state, worker_handle.last_error = "stopped", str(exc)
         return {"ok": False, "worker": worker_handle.worker_name, "error": f"Failed writing turn to stdin: {exc}"}
     if board_db is not None:
-        board_db.update_member_activity(worker_handle.fleet_id, worker_handle.worker_name, state="working", activity=f"turn #{worker_handle.turns_sent}: {str(content).strip()[:100]}")
+        with _ACTIVITY_LOCK:
+            still_working = worker_handle.state == "working"
+            if still_working or meta_patch is not None:
+                board_db.update_member_activity(
+                    worker_handle.fleet_id, worker_handle.worker_name,
+                    state="working" if still_working else None,
+                    activity=f"turn #{worker_handle.turns_sent}: {str(content).strip()[:100]}" if still_working else None,
+                    metadata_patch=meta_patch,
+                )
     return {"ok": True, "fleet_id": worker_handle.fleet_id, "worker": worker_handle.worker_name, "turns_sent": worker_handle.turns_sent, "payload": payload_obj}
 
 
@@ -446,6 +405,21 @@ def ingest_cloud_4b_status(
     return {"ok": True, "fleet_id": fleet_id, "worker_name": worker_name, "job_id": job_id, "cloud_status": raw_status, "member": member, "posted_message": posted_msg, "job": job}
 
 
+class _DriverPeerRelay(PeerWakeupRelay):
+    """PeerWakeupRelay subclass invoking a lightweight post-poll auto-resume check."""
+
+    def __init__(self, *args: Any, on_tick: Optional[Callable[[], Any]] = None, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._on_tick = on_tick
+
+    def poll_once(self) -> int:
+        delivered = super().poll_once()
+        if self._on_tick is not None and not self._db_missing():
+            with contextlib.suppress(Exception):
+                self._on_tick()
+        return delivered
+
+
 class FleetBoardDriver:
     """Anchor supervisor coordinating persistent stream workers, brokers, tokens, and reactive wakeups."""
 
@@ -456,10 +430,13 @@ class FleetBoardDriver:
         token_file: Optional[Union[str, Path]] = None, auto_start_broker: bool = False, persist_tokens: bool = True,
         start_reader_threads: Optional[bool] = None, enable_peer_relay: bool = True,
         peer_relay_poll_interval: float = DEFAULT_RELAY_POLL_INTERVAL_S,
+        max_auto_nudges: Optional[int] = None, auto_nudge_cooldown_s: Optional[float] = None,
+        clock: Optional[ClockFn] = None,
     ) -> None:
         self.board_db = board_db
         self._explicit_anchor_port = anchor_port is not None
         self.anchor_port = int(anchor_port) if anchor_port is not None else DEFAULT_ANCHOR_BROKER_PORT
+        self._clock: ClockFn = clock or time.monotonic
         self.registry = WorkerRegistry(
             max_workers=max_workers, on_register=self._on_worker_registered,
             before_register=lambda h: self.peer_relay.seed_fleet_cursor(h.fleet_id) if (self.peer_relay is not None and h.transport == "headless_stream") else None,
@@ -471,10 +448,19 @@ class FleetBoardDriver:
         self._start_reader_threads, self._ephemeral_broker = start_reader_threads, None
         self._fleet_tokens: OrderedDict[str, str] = OrderedDict()
         self._lock = threading.RLock()
-        self.peer_relay: Optional[PeerWakeupRelay] = PeerWakeupRelay(
+        self.auto_resume = AutoResumeTracker(
+            board_db, lambda h, text, **kw: send_turn_to_worker(h, text, **kw),
+            max_auto_nudges=max_auto_nudges, cooldown_s=auto_nudge_cooldown_s, clock=self._clock,
+        )
+        self.peer_relay: Optional[PeerWakeupRelay] = _DriverPeerRelay(
             board_db, active_targets_fn=self._active_stream_targets, poll_interval_s=peer_relay_poll_interval,
             deliver_fn=lambda fid, target, text, seq=None: self.deliver_followup(fid, target, text, seq=seq, _from_relay=True),
+            on_tick=self.check_auto_resume,
         ) if enable_peer_relay else None
+
+    def check_auto_resume(self, fleet_id: Optional[str] = None) -> List[Dict[str, Any]]:
+        """Evaluate registered headless_stream handles for zero-post `waiting` stall recovery."""
+        return self.auto_resume.check_handles(self.registry.list_handles(fleet_id), fleet_id=fleet_id)
 
     def _active_stream_targets(self) -> Dict[str, List[str]]:
         targets: Dict[str, List[str]] = {}
@@ -484,6 +470,7 @@ class FleetBoardDriver:
         return targets
 
     def _on_worker_registered(self, handle: WorkerHandle) -> None:
+        self.auto_resume.forget(handle.fleet_id, handle.worker_name)
         if self.peer_relay is not None and handle.transport == "headless_stream":
             self.peer_relay.start()
             self.peer_relay.notify()
@@ -501,7 +488,7 @@ class FleetBoardDriver:
         if seq is not None and self.peer_relay is not None and not _from_relay:
             if not self.peer_relay.mark_delivered(fleet_id, worker_name, int(seq)):
                 return {"ok": True, "deduplicated": True, "fleet_id": fleet_id, "worker_name": worker_name}
-        return send_turn_to_worker(handle, text, board_db=self.board_db)
+        return send_turn_to_worker(handle, text, board_db=self.board_db, dispatch_seq=seq)
 
     def ensure_broker(self) -> Dict[str, Any]:
         """Resolve explicit port, discover active sidecar broker, or auto-start ephemeral broker."""
@@ -549,7 +536,7 @@ class FleetBoardDriver:
         try:
             for raw in handle.stdout or ():
                 try:
-                    apply_stream_event(self.board_db, handle.fleet_id, handle.worker_name, raw, handle=handle)
+                    apply_stream_event(self.board_db, handle.fleet_id, handle.worker_name, raw, handle=handle, clock=self._clock)
                 except Exception:  # noqa: BLE001 — keep draining pipe to avoid deadlock
                     pass
         except (OSError, ValueError):
@@ -626,6 +613,7 @@ class FleetBoardDriver:
             proc=proc, stdin=getattr(proc, "stdin", None), stdout=getattr(proc, "stdout", None), stderr=proc_stderr,
             ssh_argv=list(argv), anchor_port=self.anchor_port, remote_bind_port=eff_remote_port,
             workspace_path=workspace_path, branch_name=branch_name, state="starting",
+            role=str(role or "worker").strip().lower() or "worker", _waiting_clock=self._clock,
         )
         handle.stderr_tail.extend(captured_stderr)
         if is_nested:
@@ -662,10 +650,11 @@ class FleetBoardDriver:
 
     def consume_worker_stream(self, handle: WorkerHandle, lines: Optional[Iterable[Union[str, bytes]]] = None) -> List[Dict[str, Any]]:
         """Consume NDJSON lines from a worker stream (or explicit iterable) and update `board_db`."""
-        return [res for raw in (lines if lines is not None else (handle.stdout or ())) if (res := apply_stream_event(self.board_db, handle.fleet_id, handle.worker_name, raw, handle=handle)) is not None]
+        return [res for raw in (lines if lines is not None else (handle.stdout or ())) if (res := apply_stream_event(self.board_db, handle.fleet_id, handle.worker_name, raw, handle=handle, clock=self._clock)) is not None]
 
     def stop_worker(self, fleet_id: str, worker_name: str) -> Dict[str, Any]:
         """Gracefully close stdin / terminate an active worker handle and remove it from registry."""
+        self.auto_resume.forget(fleet_id, worker_name)
         handle = self.registry.remove(fleet_id, worker_name)
         if handle is None:
             return {"ok": True, "stopped": False, "reason": "not_running"}
@@ -693,7 +682,11 @@ def supervise_stream_worker(spec: Mapping[str, Any]) -> int:
     """Detached supervisor owning a headless_stream worker, its pipes, and ephemeral broker until exit."""
     fid, w_name = str(spec.get("fleet_id") or "").strip(), str(spec.get("worker_name") or "").strip()
     db = FleetBoardDB(spec.get("db_path") or None)
-    driver = FleetBoardDriver(db, anchor_port=None, auto_start_broker=True, start_reader_threads=True, enable_peer_relay=False)
+    max_nudges, cooldown_s = resolve_auto_resume_config(spec=spec)
+    driver = FleetBoardDriver(
+        db, anchor_port=None, auto_start_broker=True, start_reader_threads=True, enable_peer_relay=False,
+        max_auto_nudges=max_nudges, auto_nudge_cooldown_s=cooldown_s,
+    )
     stop_ev, emitted = threading.Event(), False
     for sig in (signal.SIGINT, signal.SIGTERM):
         with contextlib.suppress(ValueError, OSError):
@@ -720,7 +713,8 @@ def supervise_stream_worker(spec: Mapping[str, Any]) -> int:
                 for msg in new_msgs:
                     last_seq = max(last_seq, int(msg.get("seq") or 0))
                     if w_name in resolve_wake_targets(msg, members, channels) and handle.is_alive():
-                        send_turn_to_worker(handle, f"[FLEET-BOARD #{msg['seq']} {msg['agent']} #{msg['channel']}] {msg['text']}", board_db=db)
+                        send_turn_to_worker(handle, f"[FLEET-BOARD #{msg['seq']} {msg['agent']} #{msg['channel']}] {msg['text']}", board_db=db, dispatch_seq=int(msg.get("seq") or 0))
+            driver.check_auto_resume(fid)
             stop_ev.wait(0.02)
         for t in (handle._stdout_thread, handle._stderr_thread):
             if t is not None and t.is_alive():
@@ -738,12 +732,14 @@ def supervise_stream_worker(spec: Mapping[str, Any]) -> int:
 
 
 __all__ = [
-    "ClockFn", "DEFAULT_ANCHOR_BROKER_PORT", "DEFAULT_WAKEUP_WINDOW_SECONDS", "FleetBoardDriver", "LsSenderFn",
+    "AutoResumeTracker", "ClockFn", "DEFAULT_ANCHOR_BROKER_PORT", "DEFAULT_AUTO_NUDGE_COOLDOWN_S",
+    "DEFAULT_MAX_AUTO_NUDGES", "DEFAULT_WAKEUP_WINDOW_SECONDS", "FleetBoardDriver", "LsSenderFn",
     "MAX_ACTIVE_WORKERS", "MAX_FLEET_TOKENS", "MAX_PENDING_WAKE_EVENTS", "MAX_STDERR_TAIL", "PopenFactory",
     "REMOTE_PATH_EXPORT", "WakeupCoalescer", "WorkerHandle", "WorkerRegistry", "_read_allocated_remote_port",
     "apply_stream_event", "build_bootstrap_stdin_payload", "build_reverse_tunnel_args", "build_stream_ssh_command",
     "dispatch_visible_worker", "format_nested_swarm_prompt", "generate_fleet_token", "ingest_cloud_4b_status",
-    "load_subswarm_watcher_script", "parse_stream_json_event", "send_turn_to_worker", "supervise_stream_worker",
+    "load_subswarm_watcher_script", "parse_stream_json_event", "resolve_auto_resume_config", "send_turn_to_worker",
+    "supervise_stream_worker",
 ]
 
 if __name__ == "__main__":

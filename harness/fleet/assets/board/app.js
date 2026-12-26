@@ -16,7 +16,7 @@ const POLL_ACTIVE_MS = 1500, POLL_IDLE_MS = 5000, POLL_HIDDEN_MS = 60000;
 const MAX_MESSAGES = 200, MAX_SCREENSHOTS = 24, MAX_ALERTS = 32, MAX_HARVESTS = 64, MAX_NODES = 64;
 const MD_INLINE_RE = /(?:^|(?<=\n))[ \t]*#{1,6}[ \t]+([^\n]+)|`([^`\n]+)`|\*\*((?:[^*\n]|\*(?!\*))+)\*\*|(@#[a-z][a-z0-9-]{0,23}|@[\w-]+|#[1-9]\d{0,7})/gi;
 const MD_INNER_RE = /`([^`\n]+)`|(@#[a-z][a-z0-9-]{0,23}|@[\w-]+|#[1-9]\d{0,7})/gi;
-const { arr, lo, trunc, resolveHost, fmtHostLabel, mk, add, svgEl, patchText: pt, patchAttr: pa, patchClass: pc, normState, fmtMemberTok, fmtGpuShort, stripMdInline, fmtMs, isDirectPeerMsg, reconcileList: rec, createShimmerText: mkShim, updateShimmerText: upShim, appendFeedDelta } = domMod;
+const { arr, lo, trunc, resolveHost, fmtHostLabel, mk, add, svgEl, patchText: pt, patchAttr: pa, patchClass: pc, normState, fmtMemberTok, fmtGpuShort, stripMdInline, fmtMs, isDirectPeerMsg, parseMentions, reconcileList: rec, createShimmerText: mkShim, updateShimmerText: upShim, appendFeedDelta } = domMod;
 const hid = (n, f) => n?.classList?.toggle("hidden", Boolean(f));
 const on = (n, ev, fn) => n?.addEventListener?.(ev, fn);
 const mkBtn = (doc, cls, text, fn) => { const b = mk(doc, "button", cls, text); b.type = "button"; if (fn) b.addEventListener("click", fn); return b; };
@@ -31,12 +31,71 @@ function safeFrameUrl(s) {
  const raw = (typeof s?.url === "string" && s.url) || (typeof s?.path === "string" && s.path.startsWith("/") ? `/api/frame?path=${encodeURIComponent(s.path)}` : "");
  return (raw.startsWith("/api/") || raw.startsWith("./api/")) ? raw : "";
 }
+function stripCodeSpans(raw) {
+ const s = String(raw || "");
+ return s.includes("`") ? s.replace(/```[\s\S]*?```/g, "\n").replace(/``[^\n]*?``/g, " ").replace(/`[^`\n]*`/g, " ") : s;
+}
 function parseTags(m) {
- const out = [], txt = String(m?.text || ""), k = lo(m?.kind), isB = k === "brief";
- if (k === "done" || (typeof m?.is_done === "boolean" ? m.is_done : (!isB && /\[done\]/i.test(txt)))) out.push("done");
- if (k === "stall" || (typeof m?.is_stall === "boolean" ? m.is_stall : (!isB && /\[stall\]/i.test(txt)))) out.push("stall");
+ const out = [], k = lo(m?.kind), isB = k === "brief", clean = isB ? "" : stripCodeSpans(m?.text);
+ if (!isB && (k === "done" || (typeof m?.is_done === "boolean" ? m.is_done : /\[done\]/i.test(clean)))) out.push("done");
+ if (!isB && (k === "stall" || (typeof m?.is_stall === "boolean" ? m.is_stall : /\[stall\]/i.test(clean)))) out.push("stall");
+ if (!isB && (k === "blocker" || (typeof m?.is_blocker === "boolean" ? m.is_blocker : /\[(?:blocker|need-human)\]/i.test(clean)))) out.push("blocker");
  if (k === "error") out.push("error");
  return out;
+}
+function memberMatchesMention(memberLower, tokenLower) {
+ if (!memberLower || !tokenLower) return false;
+ if (memberLower === tokenLower) return true;
+ return memberLower.startsWith(`${tokenLower}-`) && /^\d+$/.test(memberLower.slice(tokenLower.length + 1));
+}
+function extractExplicitMentions(m) {
+ const parsed = parseMentions(m), out = new Set(parsed.names.map(lo).filter((n) => n && n !== "all"));
+ const clean = stripCodeSpans(m?.text);
+ if (!out.size) {
+  const re = /(?:^|[^\w.-])@([a-z0-9][a-z0-9_-]{0,63})(?![a-z0-9_-])/gi;
+  let mt; while ((mt = re.exec(clean)) !== null) { const tok = lo(mt[1]); if (tok && tok !== "all") out.add(tok); }
+ }
+ const hasAll = typeof m?.broadcast === "boolean" ? m.broadcast : (typeof m?.all === "boolean" ? m.all : /(?:^|[^\w.-])@all(?![a-z0-9_-])/i.test(clean));
+ return { names: [...out], all: hasAll };
+}
+function buildDoneTracker(messages, members) {
+ const latestDoneSeq = new Map(), latestAssignSeq = new Map(), roster = arr(members).map((m) => lo(m?.name)).filter(Boolean);
+ for (let i = 0; i < arr(messages).length; i++) {
+  const m = messages[i]; if (!m || typeof m !== "object") continue;
+  const seq = Number(m.seq || i + 1), sender = lo(m.agent), k = lo(m.kind), tags = parseTags(m);
+  if (tags.includes("done") && sender) latestDoneSeq.set(sender, Math.max(latestDoneSeq.get(sender) || 0, seq));
+  if (tags.includes("blocker") && sender) latestAssignSeq.set(sender, Math.max(latestAssignSeq.get(sender) || 0, seq));
+  if (!(k === "brief" || (!tags.includes("done") && !tags.includes("stall") && !/^(?:fleet-)?monitor(?:-\d+)?$/i.test(sender)))) continue;
+  const ment = extractExplicitMentions(m);
+  for (const tok of ment.names) {
+   if (tok === sender) continue;
+   let hit = false;
+   for (const rName of roster) if (rName !== sender && memberMatchesMention(rName, tok)) { latestAssignSeq.set(rName, Math.max(latestAssignSeq.get(rName) || 0, seq)); hit = true; }
+   if (!hit) latestAssignSeq.set(tok, Math.max(latestAssignSeq.get(tok) || 0, seq));
+  }
+  if (k === "brief" && ment.all) for (const rName of roster) if (rName !== sender) latestAssignSeq.set(rName, Math.max(latestAssignSeq.get(rName) || 0, seq));
+ }
+ return { latestDoneSeq, latestAssignSeq };
+}
+function isTaskDone(name, mem, tracker, fleetDone) {
+ const rawSt = lo(mem?.state || mem?.status || mem?.phase || "waiting"), st = normState(mem), key = lo(name);
+ if (rawSt === "failed" || rawSt === "error" || st === "working" || st === "stalled") return false;
+ const doneSeq = tracker?.latestDoneSeq?.get(key) || 0, assignSeq = tracker?.latestAssignSeq?.get(key) || 0;
+ const hasFreshDone = doneSeq > 0 && doneSeq > assignSeq;
+ if (st === "stopped") return rawSt === "done" || rawSt === "completed" || doneSeq === 0 || hasFreshDone;
+ if (st === "killed") return hasFreshDone || Boolean(fleetDone);
+ return hasFreshDone;
+}
+function dedupeHarvests(list) {
+ const byW = new Map(), order = [];
+ for (let i = 0; i < list.length; i++) {
+  const h = list[i]; if (!h || typeof h !== "object") continue;
+  const k = lo(h.worker_name) || lo(h.branch_name) || `#${i}`, id = Number(h.id || 0), ts = String(h.updated_at || h.created_at || "");
+  const prev = byW.get(k);
+  if (!prev) { byW.set(k, { h, id, ts }); order.push(k); }
+  else if (id > prev.id || (id === prev.id && ts > prev.ts)) byW.set(k, { h, id, ts });
+ }
+ return order.map((k) => byW.get(k).h);
 }
 function mergeMessages(prev, next) {
  const bySeq = new Map();
@@ -74,7 +133,7 @@ function deriveAlerts(snap) {
  const out = [], seen = new Set();
  const push = (a) => {
   if (!a || out.length >= MAX_ALERTS) return;
-  const k = String(a.id || (a.kind === "stall" && a.member ? `stall:${a.member}` : `${a.kind || "a"}:${a.member || ""}:${a.title || a.message || ""}`));
+  const k = String(a.id || (a.kind === "stall" && a.member ? `stall:${a.member}` : (a.kind === "harvest_fail" && a.member ? `harvest_fail:${lo(a.member)}` : ((a.kind === "blocker_post" || a.kind === "stall_post") && a.seq ? `${a.kind}:${a.seq}` : `${a.kind || "a"}:${a.member || ""}:${a.title || a.message || ""}`))));
   if (!seen.has(k)) { seen.add(k); out.push({ ...a, _key: k }); }
  };
  for (const a of arr(snap?.alerts)) push(a);
@@ -149,6 +208,7 @@ function createFleetBoardApp(options = {}) {
   state.tab = next;
   doc.querySelectorAll(".tab").forEach((b) => { const isOn = b.getAttribute("data-tab") === next; b.classList.toggle("active", isOn); pa(b, "aria-selected", String(isOn)); pa(b, "tabindex", isOn ? "0" : "-1"); });
   for (const id of valid) $(`tab-${id}`)?.classList.toggle("active", id === next);
+  if (next === "board" && state.follow && el.feed) el.feed.scrollTop = el.feed.scrollHeight;
   if (next === "graph" && state.snap) { setTopologyView(state.topologyView); activeTopo()?.update(state.snap); }
   if (next === "raw" && state.snap) renderRaw();
  }
@@ -254,29 +314,31 @@ function createFleetBoardApp(options = {}) {
   if (el.ovAlerts) {
    hid(el.ovAlerts, !alerts.length);
    rec(el.ovAlerts, alerts, (a) => a._key, (a) => {
-    const strong = mk(doc, "strong", ""), span = sp("", "");
+    const badge = sp("pill pill-danger alert-pill hidden", ""), strong = mk(doc, "strong", ""), span = sp("", "");
     const seqB = mkBtn(doc, "seq-pill hidden", "", () => { if (row._a?.seq) jumpToSeq(row._a.seq); });
     const recB = mkBtn(doc, "btn btn-sm btn-danger hidden", "Recover", () => { if (row._a?.node_alias) runAction({ action: "recover", node_alias: row._a.node_alias }, recB); });
-    const row = dv("alert-row", dv("", strong, span), dv("btn-grp", seqB, recB)); row.setAttribute("role", "listitem");
-    row._r = { strong, span, seqB, recB }; row._a = a; return row;
+    const row = dv("alert-row", dv("alert-copy", badge, strong, span), dv("btn-grp", seqB, recB)); row.setAttribute("role", "listitem");
+    row._r = { badge, strong, span, seqB, recB }; row._a = a; return row;
    }, (row, a) => {
     row._a = a; const sev = (a.severity === "danger" || a.severity === "error") ? "danger" : (a.severity === "warn" || a.severity === "warning") ? "warn" : "info";
-    pc(row, `alert-row alert-${sev}`); pt(row._r.strong, `${a.title || (a.member ? `${a.kind || "Alert"} (${a.member})` : (a.kind || "Alert"))}: `);
+    const isBlk = a.kind === "blocker_post" || a.kind === "blocker";
+    pc(row, `alert-row alert-${sev}`); hid(row._r.badge, !isBlk); pt(row._r.badge, isBlk ? "[blocker]" : "");
+    pt(row._r.strong, `${a.title || (a.member ? `${a.kind || "Alert"} (${a.member})` : (a.kind || "Alert"))}: `);
     pt(row._r.span, String(a.message || "")); hid(row._r.seqB, !a.seq); if (a.seq) pt(row._r.seqB, `#${a.seq}`);
     hid(row._r.recB, a.kind !== "unreachable" || !a.node_alias);
    });
   }
   const plan = snap?.plan || {}, goal = plan.goal && typeof plan.goal === "object" ? plan.goal : {};
   const membersArr = arr(snap?.members), byName = new Map(membersArr.map((m) => [String(m.name), m]));
-  const doneMembers = new Set();
-  for (const m of arr(snap?.messages)) if (m?.agent && parseTags(m).includes("done")) doneMembers.add(String(m.agent));
+  const tracker = buildDoneTracker(snap?.messages, membersArr);
   const fleetDone = lo(snap?.fleet?.status) === "done", fleetActive = lo(snap?.fleet?.status || "active") === "active";
-  const isTaskDone = (name, mem) => { const st = normState(mem); return st === "stopped" || (st === "killed" && (doneMembers.has(String(name)) || fleetDone)); };
+  const taskDone = (name, mem) => isTaskDone(name, mem, tracker, fleetDone);
   const threads = arr(plan.threads).length ? plan.threads : (plan.tasks && typeof plan.tasks === "object" && Object.keys(plan.tasks).length ? [{ id: "default", title: "Active Assignments", goal: "", tasks: Object.keys(plan.tasks) }] : []);
   const tKeyOf = (n) => (n && typeof n === "object" ? String(n.id || n.name || n.member || "") : String(n));
   let totT = 0, doneT = 0;
-  for (const th of threads) { const ts = arr(th.tasks); totT += ts.length; doneT += ts.filter((n) => { const k = tKeyOf(n); return isTaskDone(k, byName.get(k)); }).length; }
-  const pct = totT > 0 ? doneT / totT : (membersArr.length ? membersArr.filter((m) => isTaskDone(m.name, m)).length / membersArr.length : 0);
+  for (const th of threads) { const ts = arr(th.tasks); totT += ts.length; doneT += ts.filter((n) => { const k = tKeyOf(n); return taskDone(k, byName.get(k)); }).length; }
+  const doneM = membersArr.filter((m) => taskDone(m.name, m)).length;
+  const pct = totT > 0 ? doneT / totT : (membersArr.length ? doneM / membersArr.length : 0);
   let activeMembers = 0, activeSubs = 0;
   for (const m of membersArr) {
    if (normState(m) === "working") activeMembers += 1;
@@ -296,8 +358,10 @@ function createFleetBoardApp(options = {}) {
    pt(el.ovGoal._r.h2, goal.title || snap?.fleet?.title || "Fleet Goal"); pt(el.ovGoal._r.p, gLine);
    hid(el.ovGoal._r.workPill, !showWork); pa(el.ovGoal._r.workPill, "data-working-count", String(showWork ? totalWorking : 0));
    pt(el.ovGoal._r.workLbl, activeMembers > 0 ? (activeSubs > 0 ? `${activeMembers} working · ${activeSubs} sub` : `${activeMembers} working`) : `${activeSubs} sub working`);
-   pt(el.ovGoal._r.pill, totT ? `${doneT}/${totT}` : `${activeMembers} active`);
-   pc(el.ovGoal._r.rFg, `goal-ring-fg${(fleetDone || pct >= 1) ? " is-done" : ""}`);
+   const hasProg = totT > 0 ? doneT > 0 : doneM > 0;
+   pc(el.ovGoal._r.pill, `pill ${(fleetDone || hasProg) ? "pill-ok" : "pill-muted"}`);
+   pt(el.ovGoal._r.pill, totT ? `${doneT}/${totT}` : (doneM > 0 ? `${doneM}/${membersArr.length}` : `${activeMembers} active`));
+   pc(el.ovGoal._r.rFg, `goal-ring-fg${(fleetDone || pct > 0) ? " is-done" : ""}`);
    pa(el.ovGoal._r.rFg, "stroke-dasharray", `${Math.max(0.04, pct).toFixed(2)} 1`);
   }
   if (el.ovThreads) {
@@ -308,8 +372,8 @@ function createFleetBoardApp(options = {}) {
     const card = dv("thread-card", dv("thread-head", title, cnt), dv("thread-bar", fill), gEl, tEl); card._r = { title, cnt, fill, gEl, tEl }; return card;
    }, (card, th) => {
     if (th._e || !card._r) return;
-    const ts = arr(th.tasks), done = ts.filter((n) => { const k = tKeyOf(n); return isTaskDone(k, byName.get(k)); }).length;
-    pt(card._r.title, th.title || th.id || "Thread"); pt(card._r.cnt, `${done}/${ts.length}`);
+    const ts = arr(th.tasks), done = ts.filter((n) => { const k = tKeyOf(n); return taskDone(k, byName.get(k)); }).length;
+    pt(card._r.title, th.title || th.id || "Thread"); pc(card._r.cnt, `pill ${done > 0 ? "pill-ok" : "pill-muted"}`); pt(card._r.cnt, `${done}/${ts.length}`);
     card._r.fill.style.transform = `scaleX(${(ts.length ? done / ts.length : 0).toFixed(3)})`;
     const g = typeof th.goal === "string" ? th.goal : (th.goal?.line || th.goal?.summary || th.goal?.description || th.goal?.title || "");
     card._r.gEl.classList.toggle("hidden", !g); pt(card._r.gEl, g);
@@ -317,15 +381,15 @@ function createFleetBoardApp(options = {}) {
      const dot = sp("dot"), nm = sp("task-member"), shim = mkShim(doc, "", "task-desc"), row = dv("task-row", dot, nm, shim);
      row._r = { dot, nm, shim }; return row;
     }, (row, tn) => {
-     const k = tKeyOf(tn), mem = byName.get(k), st = normState(mem);
-     pc(row._r.dot, `dot dot-${isTaskDone(k, mem) ? "done" : st}`); pt(row._r.nm, k); upShim(row._r.shim, formatTaskDesc(tn && typeof tn === "object" ? tn : plan.tasks?.[k], mem, st), st === "working");
+     const k = tKeyOf(tn), mem = byName.get(k), st = normState(mem), isD = taskDone(k, mem);
+     pc(row._r.dot, `dot dot-${isD ? "done" : st}`); pt(row._r.nm, k); upShim(row._r.shim, formatTaskDesc(tn && typeof tn === "object" ? tn : plan.tasks?.[k], mem, isD ? "done" : st), st === "working");
     });
    });
   }
   if (el.ovHarvests) {
    if (!el.ovHarvests._list) add(el.ovHarvests, mk(doc, "h3", "section-title", "Gate 2 Harvests"), el.ovHarvests._list = dv(""));
-   const hs = arr(snap?.harvests).slice(0, MAX_HARVESTS);
-   rec(el.ovHarvests._list, hs.length ? hs : [{ _e: true, worker_name: "__e__" }], (h, i) => String(h.branch_name || h.worker_name || i), (h) => {
+   const hs = dedupeHarvests(arr(snap?.harvests)).slice(0, MAX_HARVESTS);
+   rec(el.ovHarvests._list, hs.length ? hs : [{ _e: true, worker_name: "__e__" }], (h, i) => String(h.worker_name || h.branch_name || i), (h) => {
     if (h._e) return mk(doc, "div", "card muted", "No worker branches queued for Gate 2 landing.");
     const nm = sp("thread-title", ""), pill = sp("pill", ""), br = dv("harvest-branch");
     const landB = mkBtn(doc, "btn btn-sm btn-primary", "Land / Gate 2", () => runAction({ action: "land", fleet_id: state.fleetId, worker_name: card._h.w, branch_name: card._h.br }, landB));
@@ -353,8 +417,8 @@ function createFleetBoardApp(options = {}) {
   }
  }
  function renderMsgCard(m) {
-  const seq = Number(m.seq || 0), open = isExp(seq);
-  const card = mk(doc, "article", `msg-card${open ? "" : " is-collapsed"}${seq === state.highlightSeq ? " is-highlight" : ""}`);
+  const seq = Number(m.seq || 0), open = isExp(seq), tags = parseTags(m);
+  const card = mk(doc, "article", `msg-card${open ? "" : " is-collapsed"}${seq === state.highlightSeq ? " is-highlight" : ""}${tags.includes("blocker") ? " is-blocker" : ""}`);
   pa(card, "data-seq", String(seq)); pa(card, "aria-expanded", String(open));
   const chev = mkBtn(doc, "msg-chev", open ? "▾" : "▸", (ev) => { ev?.stopPropagation?.(); togCard(seq); });
   pa(chev, "aria-expanded", String(open)); pa(chev, "aria-label", open ? "Collapse message" : "Expand message"); card._chev = chev;
@@ -372,7 +436,7 @@ function createFleetBoardApp(options = {}) {
    const msTxt = m.relay_latency_ms != null && Number.isFinite(Number(m.relay_latency_ms)) ? `direct · ${fmtMs(m.relay_latency_ms)}ms` : "direct";
    head.appendChild(sp("pill pill-peer", msTxt));
   }
-  for (const tag of parseTags(m)) head.appendChild(sp(`pill ${tag === "done" ? "pill-ok" : tag === "stall" ? "pill-warn" : "pill-danger"}`, `[${tag}]`));
+  for (const tag of tags) head.appendChild(sp(`pill ${tag === "done" ? "pill-ok" : tag === "stall" ? "pill-warn" : "pill-danger"}`, `[${tag}]`));
   head.appendChild(sp("msg-time", fmtTime(m.ts || m.created_at)));
   const body = dv("msg-body"), rawText = String(m.text || "").replace(/^(?:[ \t]*\r?\n)+/, "");
   card._body = body; card._rawText = rawText; card._openState = open;
@@ -710,5 +774,5 @@ function createFleetBoardApp(options = {}) {
   },
  };
 }
-return { createFleetBoardApp, formatTaskDesc, fmtGpuShort, stripMdInline, fmtMemberTok };
+return { createFleetBoardApp, formatTaskDesc, fmtGpuShort, stripMdInline, fmtMemberTok, parseTags, buildDoneTracker, isTaskDone, dedupeHarvests };
 });
