@@ -24,7 +24,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Union
 
 from harness.fleet.board_client import resolve_nodes_snapshot_path
 from harness.fleet.manifest import FleetManifest, FleetNode, load_manifest
-from harness.fleet.quota import UsageRunner, evaluate_quota_gate
+from harness.fleet.quota import QuotaGateResult, UsageRunner, evaluate_quota_gate
 from harness.policy.loader import load_policy_safe
 from harness.policy.models import AgyisPolicy
 from harness.remote.runner import RemoteRunner
@@ -44,6 +44,8 @@ def _build_gpu_probe_snippet() -> str:
     )
     lspci_awk = (
         r"""awk '{"""
+        r"""if(tolower($0) !~ /vga|3d|display/) next; """
+        r"""if(++n>2) exit; """
         r"""sub(/^[^ ]+[ \t]+[^:]+:[ \t]*/,""); """
         r"""gsub(/[ \t]*\((rev|prog-if) [^)]+\)/,""); """
         r"""sub(/^Advanced Micro Devices, Inc\. \[AMD\/ATI\][ \t]*/,"AMD "); """
@@ -73,8 +75,8 @@ def _build_gpu_probe_snippet() -> str:
             (
                 'if [ -z "$GPU_OUT" ] && command -v lspci >/dev/null 2>&1; then '
                 "GPU_OUT=$(if command -v timeout >/dev/null 2>&1; then "
-                "timeout 0.4s lspci 2>/dev/null; "
-                "else lspci 2>/dev/null; fi | grep -iE 'vga|3d|display' | head -n 2 | "
+                "timeout 0.3s lspci 2>/dev/null; "
+                "else lspci 2>/dev/null; fi | "
                 f"{lspci_awk}); fi"
             ),
             (
@@ -88,7 +90,7 @@ def _build_gpu_probe_snippet() -> str:
                 'case "$_vid" in 0x1002|0x1002*) _vn=AMD;; 0x10de|0x10DE*) _vn=NVIDIA;; 0x8086|0x8086*) _vn=Intel;; *) _vn="$_vid";; esac; '
                 'GPU_OUT="${_vn}${_did:+ DRM $_did}"; break; done; fi'
             ),
-            r"""GPU_OUT=$(printf '%s' "$GPU_OUT" | tr '\r\n\t' '   ' | tr -s ' ' | sed 's/^ //;s/ $//' | cut -c1-120)""",
+            r"""[ -n "$GPU_OUT" ] && GPU_OUT=$(printf '%s\n' "$GPU_OUT" | awk '{gsub(/[\r\n\t ]+/," "); sub(/^ /,""); sub(/ $/,""); if($0!="") out=(out ? out " " : "") $0} END{print substr(out,1,120)}')""",
             'echo "GPU=${GPU_OUT:-none}"',
         ]
     )
@@ -98,11 +100,11 @@ def build_node_probe_command(repo_roots: Sequence[str] = ()) -> str:
     """Build a compact POSIX shell command emitting KEY=VALUE host telemetry lines."""
     parts: List[str] = [
         "set +e",
-        "echo HOST=$(hostname 2>/dev/null || uname -n)",
+        "read -r _h < /proc/sys/kernel/hostname 2>/dev/null || _h=$(hostname 2>/dev/null || uname -n); echo HOST=$_h",
         "echo CPU_CORES=$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 0)",
-        "echo LOADAVG=$(awk '{print $1}' /proc/loadavg 2>/dev/null || uptime | awk -F'load average:' '{print $2}' | awk -F',' '{gsub(/ /,\"\"); print $1}')",
-        "echo MEM=$(free -m 2>/dev/null | awk '/^Mem:/ {print $3\"/\"$2}' || echo unknown)",
-        "echo DISK=$(df -h / 2>/dev/null | awk 'NR==2 {print $3\"/\"$2\" (\"$5\")\"}' || echo unknown)",
+        "read -r _la _ < /proc/loadavg 2>/dev/null || _la=$(uptime | awk -F'load average:' '{print $2}' | awk -F',' '{gsub(/ /,\"\"); print $1}'); echo LOADAVG=$_la",
+        "free -m 2>/dev/null | awk '/^Mem:/ {print \"MEM=\"$3\"/\"$2; f=1} END{if(!f) print \"MEM=unknown\"}'",
+        "df -h / 2>/dev/null | awk 'NR==2 {print \"DISK=\"$3\"/\"$2\" (\"$5\")\"; f=1} END{if(!f) print \"DISK=unknown\"}'",
         _build_gpu_probe_snippet(),
         (
             "if systemctl --user is-active agy-remote-control >/dev/null 2>&1 "
@@ -275,6 +277,26 @@ def write_fleet_nodes_snapshot(
     return target
 
 
+def _fail_open_quota_result(policy: AgyisPolicy, exc: Exception) -> QuotaGateResult:
+    """Build a fail-open QuotaGateResult so unexpected quota errors never discard node telemetry."""
+    warn = f"quota gate exception ({exc}); failing open."
+    return QuotaGateResult(
+        decision="allow",
+        allowed=True,
+        remaining_pct=None,
+        soft_warn_pct=float(policy.fleet.quota_soft_warn_pct),
+        hard_floor_pct=float(policy.fleet.quota_hard_floor_pct),
+        requested_effort=None,
+        recommended_effort=None,
+        downgraded=False,
+        forced=False,
+        fail_open=True,
+        pools=[],
+        warnings=[warn],
+        reason=warn,
+    )
+
+
 def collect_fleet_status(
     *,
     manifest: Optional[FleetManifest] = None,
@@ -289,8 +311,9 @@ def collect_fleet_status(
     timeout: float = 8.0,
     write_snapshot: bool = True,
     snapshot_path: Optional[Union[str, Path]] = None,
+    refresh_quota: bool = False,
 ) -> Dict[str, Any]:
-    """Run parallel ControlMaster SSH probes across all enabled nodes and persist `fleet_nodes.json`."""
+    """Run parallel ControlMaster SSH probes + concurrent quota gate and persist `fleet_nodes.json`."""
     eff_policy = policy if policy is not None else load_policy_safe(workspace_root=workspace_root)
     eff_manifest = manifest or load_manifest(
         manifest_path,
@@ -303,8 +326,14 @@ def collect_fleet_status(
 
     results_by_alias: Dict[str, Dict[str, Any]] = {}
     if nodes:
-        workers = min(MAX_STATUS_WORKERS, max(1, len(nodes)))
+        workers = min(MAX_STATUS_WORKERS, max(2, len(nodes) + 1))
         with ThreadPoolExecutor(max_workers=workers) as pool:
+            quota_fut = pool.submit(
+                evaluate_quota_gate,
+                policy=eff_policy,
+                runner=usage_runner,
+                refresh=refresh_quota,
+            )
             fut_map = {
                 pool.submit(
                     probe_node_status,
@@ -325,9 +354,17 @@ def collect_fleet_status(
                         "reachable": False,
                         "error": f"probe exception: {exc}",
                     }
+            try:
+                quota_res = quota_fut.result()
+            except Exception as exc:  # noqa: BLE001 — fail-open quota isolation preserves node probes
+                quota_res = _fail_open_quota_result(eff_policy, exc)
+    else:
+        try:
+            quota_res = evaluate_quota_gate(policy=eff_policy, runner=usage_runner, refresh=refresh_quota)
+        except Exception as exc:  # noqa: BLE001 — fail-open quota isolation
+            quota_res = _fail_open_quota_result(eff_policy, exc)
 
     ordered_nodes = [results_by_alias[n.alias] for n in nodes if n.alias in results_by_alias]
-    quota_res = evaluate_quota_gate(policy=eff_policy, runner=usage_runner)
 
     cloud_info: Optional[Dict[str, Any]] = None
     if include_cloud:

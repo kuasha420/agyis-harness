@@ -202,9 +202,9 @@ class TestPeerWakeupRelayUnit(_FleetRelayTestBase):
 
     def test_constants_and_format_peer_followup(self) -> None:
         self.assertEqual(MAX_RELAY_DEDUP, 1024)
-        self.assertEqual(DEFAULT_POLL_INTERVAL_SECONDS, 0.08)
-        self.assertEqual(DEFAULT_RELAY_POLL_INTERVAL_S, 0.08)
-        self.assertEqual(IDLE_POLL_INTERVAL_SECONDS, 0.25)
+        self.assertEqual(DEFAULT_POLL_INTERVAL_SECONDS, 0.04)
+        self.assertEqual(DEFAULT_RELAY_POLL_INTERVAL_S, 0.04)
+        self.assertEqual(IDLE_POLL_INTERVAL_SECONDS, 0.20)
         self.assertEqual(IDLE_BACKOFF_AFTER_SECONDS, 10.0)
         self.assertEqual(MAX_RELAY_LATENCY_MS, 60000.0)
 

@@ -15,16 +15,32 @@ fail-open with warning if `agy` is unavailable) and enforces:
 
 from __future__ import annotations
 
+from collections import OrderedDict
 from dataclasses import asdict, dataclass, field
 import json
+import math
+import os
+from pathlib import Path
 import shutil
+import stat
 import subprocess
-from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence
+import threading
+import time
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
+from harness.fleet.board_client import resolve_nodes_snapshot_path, write_secure_json
 from harness.policy.loader import load_policy_safe
 from harness.policy.models import AgyisPolicy
 
 UsageRunner = Callable[[Sequence[str], float], subprocess.CompletedProcess[str]]
+
+DEFAULT_QUOTA_CACHE_TTL_S: float = 60.0
+MAX_QUOTA_CACHE_BYTES: int = 65536
+_MAX_MEM_CACHE_ENTRIES: int = 16
+_MAX_FUTURE_SKEW_S: float = 5.0
+
+_QUOTA_CACHE_LOCK = threading.Lock()
+_QUOTA_MEM_CACHE: OrderedDict[str, Tuple[Tuple[int, int, int], float, Tuple["QuotaPoolSnapshot", ...]]] = OrderedDict()
 
 _EFFORT_DOWNGRADE_MAP: Dict[str, str] = {
     "xhigh": "medium",
@@ -170,67 +186,200 @@ def parse_usage_payload(payload: Any) -> List[QuotaPoolSnapshot]:
     return pools
 
 
+def resolve_quota_cache_path(cache_path: Optional[Union[str, Path]] = None) -> Path:
+    """Resolve `fleet_quota_cache.json` beside `fleet_nodes.json` (preserving symlinks for O_NOFOLLOW checks)."""
+    if cache_path is not None and str(cache_path).strip():
+        return Path(str(cache_path).strip()).expanduser()
+    return resolve_nodes_snapshot_path(None, for_write=True).parent / "fleet_quota_cache.json"
+
+
+def clear_quota_cache() -> None:
+    """Clear the bounded in-memory quota cache."""
+    with _QUOTA_CACHE_LOCK:
+        _QUOTA_MEM_CACHE.clear()
+
+
+def _resolve_cache_ttl(cache_ttl_s: Optional[float]) -> float:
+    if cache_ttl_s is not None:
+        val = float(cache_ttl_s)
+        return val if math.isfinite(val) and val > 0.0 else 0.0
+    raw_env = (os.environ.get("AGYIS_QUOTA_CACHE_TTL_S") or "").strip()
+    if raw_env:
+        try:
+            env_val = float(raw_env)
+            if math.isfinite(env_val):
+                return max(0.0, env_val)
+        except ValueError:
+            pass
+    return DEFAULT_QUOTA_CACHE_TTL_S
+
+
+def _put_mem_cache(
+    cache_key: str,
+    file_sig: Tuple[int, int, int],
+    cached_at: float,
+    pools: Tuple[QuotaPoolSnapshot, ...],
+) -> None:
+    with _QUOTA_CACHE_LOCK:
+        _QUOTA_MEM_CACHE[cache_key] = (file_sig, cached_at, pools)
+        _QUOTA_MEM_CACHE.move_to_end(cache_key)
+        while len(_QUOTA_MEM_CACHE) > _MAX_MEM_CACHE_ENTRIES:
+            _QUOTA_MEM_CACHE.popitem(last=False)
+
+
+def _evict_mem_cache(cache_key: str) -> None:
+    with _QUOTA_CACHE_LOCK:
+        _QUOTA_MEM_CACHE.pop(cache_key, None)
+
+
+def _parse_cached_pools(raw_pools: Any) -> Optional[Tuple[QuotaPoolSnapshot, ...]]:
+    if not isinstance(raw_pools, list) or not raw_pools:
+        return None
+    parsed: List[QuotaPoolSnapshot] = []
+    for item in raw_pools:
+        if not isinstance(item, dict):
+            return None
+        name, rem, reset_t = item.get("pool"), item.get("remaining_pct"), item.get("reset_time")
+        if (
+            not isinstance(name, str)
+            or not name.strip()
+            or not _is_real_number(rem)
+            or (reset_t is not None and not isinstance(reset_t, str))
+        ):
+            return None
+        pct = float(rem)
+        if not math.isfinite(pct) or not (0.0 <= pct <= 100.0):
+            return None
+        parsed.append(QuotaPoolSnapshot(pool=name.strip(), remaining_pct=round(pct, 2), reset_time=reset_t or None))
+    return tuple(parsed)
+
+
+def _read_quota_cache(
+    path: Path, *, ttl_s: float, now_epoch: float
+) -> Optional[Tuple[float, Tuple[QuotaPoolSnapshot, ...]]]:
+    """Read warm quota pools from bounded in-memory or 0600 O_NOFOLLOW disk cache within TTL."""
+    if ttl_s <= 0.0:
+        return None
+    cache_key = os.path.abspath(str(path))
+    try:
+        st = os.lstat(path)
+    except OSError:
+        _evict_mem_cache(cache_key)
+        return None
+    if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode) or not (0 < st.st_size <= MAX_QUOTA_CACHE_BYTES):
+        _evict_mem_cache(cache_key)
+        return None
+    file_sig = (st.st_ino, st.st_mtime_ns, st.st_size)
+
+    with _QUOTA_CACHE_LOCK:
+        mem_hit = _QUOTA_MEM_CACHE.get(cache_key)
+        if mem_hit is not None and mem_hit[0] == file_sig:
+            if -_MAX_FUTURE_SKEW_S <= (now_epoch - mem_hit[1]) <= ttl_s:
+                _QUOTA_MEM_CACHE.move_to_end(cache_key)
+                return mem_hit[1], mem_hit[2]
+            _QUOTA_MEM_CACHE.pop(cache_key, None)
+            return None
+
+    fd = -1
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        fst = os.fstat(fd)
+        if not stat.S_ISREG(fst.st_mode) or not (0 < fst.st_size <= MAX_QUOTA_CACHE_BYTES):
+            return None
+        with os.fdopen(fd, "r", encoding="utf-8") as fh:
+            fd = -1
+            raw_text = fh.read(MAX_QUOTA_CACHE_BYTES + 1)
+    except (OSError, UnicodeDecodeError):
+        return None
+    finally:
+        if fd >= 0:
+            os.close(fd)
+
+    if len(raw_text) > MAX_QUOTA_CACHE_BYTES:
+        return None
+    try:
+        data = json.loads(raw_text)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(data, dict) or data.get("raw_ok") is not True or not _is_real_number(data.get("cached_at_epoch")):
+        return None
+    cached_at = float(data["cached_at_epoch"])
+    if not math.isfinite(cached_at) or not (-_MAX_FUTURE_SKEW_S <= (now_epoch - cached_at) <= ttl_s):
+        return None
+    pools_tuple = _parse_cached_pools(data.get("pools"))
+    if pools_tuple is None:
+        return None
+    _put_mem_cache(cache_key, file_sig, cached_at, pools_tuple)
+    return cached_at, pools_tuple
+
+
+def _write_quota_cache(path: Path, pools: Sequence[QuotaPoolSnapshot], *, cached_at_epoch: float) -> None:
+    """Atomically persist real quota pools (`0600`, symlink-rejecting) and update bounded memory cache."""
+    if not pools:
+        return
+    payload = {"cached_at_epoch": float(cached_at_epoch), "pools": [p.to_dict() for p in pools], "raw_ok": True}
+    try:
+        write_secure_json(path, payload)
+        st = os.lstat(path)
+    except OSError:
+        return
+    if stat.S_ISREG(st.st_mode):
+        _put_mem_cache(os.path.abspath(str(path)), (st.st_ino, st.st_mtime_ns, st.st_size), float(cached_at_epoch), tuple(pools))
+
+
+def _fail_open_snap(warning: str, raw: Any = None) -> Dict[str, Any]:
+    return {"available": False, "pools": [], "raw": raw, "warning": warning, "cached": False}
+
+
 def poll_agy_usage(
     *,
     runner: Optional[UsageRunner] = None,
     agy_bin: Optional[str] = None,
     timeout: float = 15.0,
+    use_cache: Optional[bool] = None,
+    refresh: bool = False,
+    cache_ttl_s: Optional[float] = None,
+    cache_path: Optional[Union[str, Path]] = None,
+    now_fn: Optional[Callable[[], float]] = None,
 ) -> Dict[str, Any]:
-    """Poll `$0`-token `agy usage --json` cleanly, failing open when unavailable."""
+    """Poll `$0`-token `agy usage --json` cleanly with 60s TTL cache, failing open when unavailable."""
+    eff_ttl = _resolve_cache_ttl(cache_ttl_s)
+    cache_enabled = (eff_ttl > 0.0) and (bool(use_cache) if use_cache is not None else (runner is None))
+    clock = now_fn or time.time
+    eff_cache_path = resolve_quota_cache_path(cache_path) if cache_enabled else None
+
+    if cache_enabled and not refresh and eff_cache_path is not None:
+        hit = _read_quota_cache(eff_cache_path, ttl_s=eff_ttl, now_epoch=float(clock()))
+        if hit is not None:
+            cached_at, cached_pools = hit
+            return {"available": True, "pools": list(cached_pools), "raw": None, "warning": None, "cached": True, "cached_at_epoch": cached_at}
+
     eff_bin = agy_bin or shutil.which("agy") or "agy"
     cmd = [eff_bin, "usage", "--json"]
     exec_fn = runner or _default_usage_runner
     try:
         proc = exec_fn(cmd, timeout)
     except (FileNotFoundError, OSError, subprocess.SubprocessError) as exc:
-        return {
-            "available": False,
-            "pools": [],
-            "raw": None,
-            "warning": f"agy usage unavailable ({exc}); failing open.",
-        }
+        return _fail_open_snap(f"agy usage unavailable ({exc}); failing open.")
 
     if proc.returncode != 0:
         detail = (proc.stderr or proc.stdout or f"exit {proc.returncode}").strip()[:200]
-        return {
-            "available": False,
-            "pools": [],
-            "raw": None,
-            "warning": f"agy usage exited {proc.returncode} ({detail}); failing open.",
-        }
+        return _fail_open_snap(f"agy usage exited {proc.returncode} ({detail}); failing open.")
 
     raw_stdout = (proc.stdout or "").strip()
     if not raw_stdout:
-        return {
-            "available": False,
-            "pools": [],
-            "raw": None,
-            "warning": "agy usage returned empty output; failing open.",
-        }
+        return _fail_open_snap("agy usage returned empty output; failing open.")
     try:
         parsed = json.loads(raw_stdout)
     except json.JSONDecodeError as exc:
-        return {
-            "available": False,
-            "pools": [],
-            "raw": raw_stdout[:200],
-            "warning": f"agy usage returned invalid JSON ({exc}); failing open.",
-        }
+        return _fail_open_snap(f"agy usage returned invalid JSON ({exc}); failing open.", raw=raw_stdout[:200])
 
     pools = parse_usage_payload(parsed)
     if not pools:
-        return {
-            "available": False,
-            "pools": [],
-            "raw": parsed,
-            "warning": "agy usage JSON contained no recognizable remaining quota pools; failing open.",
-        }
-    return {
-        "available": True,
-        "pools": pools,
-        "raw": parsed,
-        "warning": None,
-    }
+        return _fail_open_snap("agy usage JSON contained no recognizable remaining quota pools; failing open.", raw=parsed)
+    if cache_enabled and eff_cache_path is not None:
+        _write_quota_cache(eff_cache_path, pools, cached_at_epoch=float(clock()))
+    return {"available": True, "pools": pools, "raw": parsed, "warning": None, "cached": False}
 
 
 def evaluate_quota_gate(
@@ -242,29 +391,63 @@ def evaluate_quota_gate(
     force: bool = False,
     runner: Optional[UsageRunner] = None,
     usage_snapshot: Optional[Dict[str, Any]] = None,
+    use_cache: Optional[bool] = None,
+    refresh: bool = False,
+    cache_ttl_s: Optional[float] = None,
+    cache_path: Optional[Union[str, Path]] = None,
+    now_fn: Optional[Callable[[], float]] = None,
 ) -> QuotaGateResult:
     """Evaluate tiered soft-warn (<20%) and hard-floor (<5%) quota policy before dispatch."""
     eff_policy = policy if policy is not None else load_policy_safe(workspace_root=workspace_root)
     soft_pct = float(eff_policy.fleet.quota_soft_warn_pct)
     hard_pct = float(eff_policy.fleet.quota_hard_floor_pct)
 
-    snap = usage_snapshot if usage_snapshot is not None else poll_agy_usage(runner=runner)
-    if not snap.get("available"):
-        warn = str(snap.get("warning") or "agy usage unavailable; failing open.")
+    snap = (
+        usage_snapshot
+        if usage_snapshot is not None
+        else poll_agy_usage(
+            runner=runner,
+            use_cache=use_cache,
+            refresh=refresh,
+            cache_ttl_s=cache_ttl_s,
+            cache_path=cache_path,
+            now_fn=now_fn,
+        )
+    )
+    def _verdict(
+        decision: str,
+        allowed: bool,
+        *,
+        remaining_pct: Optional[float],
+        recommended_effort: Optional[str],
+        downgraded: bool = False,
+        forced: bool = False,
+        fail_open: bool = False,
+        pools_val: Optional[List[QuotaPoolSnapshot]] = None,
+        warnings: Optional[List[str]] = None,
+        reason: str = "",
+    ) -> QuotaGateResult:
         return QuotaGateResult(
-            decision="allow",
-            allowed=True,
-            remaining_pct=None,
+            decision=decision,
+            allowed=allowed,
+            remaining_pct=remaining_pct,
             soft_warn_pct=soft_pct,
             hard_floor_pct=hard_pct,
             requested_effort=requested_effort,
-            recommended_effort=requested_effort,
-            downgraded=False,
-            forced=force,
-            fail_open=True,
-            pools=[],
-            warnings=[warn],
-            reason=warn,
+            recommended_effort=recommended_effort,
+            downgraded=downgraded,
+            forced=forced,
+            fail_open=fail_open,
+            pools=pools_val or [],
+            warnings=warnings or [],
+            reason=reason,
+        )
+
+    if not snap.get("available"):
+        warn = str(snap.get("warning") or "agy usage unavailable; failing open.")
+        return _verdict(
+            "allow", True, remaining_pct=None, recommended_effort=requested_effort,
+            forced=force, fail_open=True, warnings=[warn], reason=warn,
         )
 
     pools: List[QuotaPoolSnapshot] = list(snap.get("pools") or [])
@@ -277,17 +460,9 @@ def evaluate_quota_gate(
 
     min_pool = min(filtered, key=lambda p: p.remaining_pct)
     rem = min_pool.remaining_pct
-
     if rem >= soft_pct:
-        return QuotaGateResult(
-            decision="allow",
-            allowed=True,
-            remaining_pct=rem,
-            soft_warn_pct=soft_pct,
-            hard_floor_pct=hard_pct,
-            requested_effort=requested_effort,
-            recommended_effort=requested_effort,
-            pools=pools,
+        return _verdict(
+            "allow", True, remaining_pct=rem, recommended_effort=requested_effort, pools_val=pools,
             reason=f"Quota healthy ({rem:.1f}% remaining in '{min_pool.pool}' >= {soft_pct:.1f}%).",
         )
 
@@ -298,18 +473,9 @@ def evaluate_quota_gate(
             f"(below {soft_pct:.1f}% threshold); recommending effort '{rec_effort}'"
             + (f" (downgraded from '{requested_effort}')." if did_downgrade and requested_effort else ".")
         )
-        return QuotaGateResult(
-            decision="soft_warn",
-            allowed=True,
-            remaining_pct=rem,
-            soft_warn_pct=soft_pct,
-            hard_floor_pct=hard_pct,
-            requested_effort=requested_effort,
-            recommended_effort=rec_effort,
-            downgraded=did_downgrade,
-            pools=pools,
-            warnings=[msg],
-            reason=msg,
+        return _verdict(
+            "soft_warn", True, remaining_pct=rem, recommended_effort=rec_effort,
+            downgraded=did_downgrade, pools_val=pools, warnings=[msg], reason=msg,
         )
 
     if force:
@@ -317,46 +483,31 @@ def evaluate_quota_gate(
             f"Quota hard-floor bypassed via --force: {rem:.1f}% remaining in '{min_pool.pool}' "
             f"(< {hard_pct:.1f}% floor); recommending effort '{rec_effort}'."
         )
-        return QuotaGateResult(
-            decision="allow_forced",
-            allowed=True,
-            remaining_pct=rem,
-            soft_warn_pct=soft_pct,
-            hard_floor_pct=hard_pct,
-            requested_effort=requested_effort,
-            recommended_effort=rec_effort,
-            downgraded=did_downgrade,
-            forced=True,
-            pools=pools,
-            warnings=[msg],
-            reason=msg,
+        return _verdict(
+            "allow_forced", True, remaining_pct=rem, recommended_effort=rec_effort,
+            downgraded=did_downgrade, forced=True, pools_val=pools, warnings=[msg], reason=msg,
         )
 
     block_msg = (
         f"Quota hard-floor blocked dispatch: {rem:.1f}% remaining in '{min_pool.pool}' "
         f"is below {hard_pct:.1f}% hard floor. Wait for quota reset or pass --force to override."
     )
-    return QuotaGateResult(
-        decision="block",
-        allowed=False,
-        remaining_pct=rem,
-        soft_warn_pct=soft_pct,
-        hard_floor_pct=hard_pct,
-        requested_effort=requested_effort,
-        recommended_effort=rec_effort,
-        downgraded=did_downgrade,
-        pools=pools,
-        warnings=[block_msg],
-        reason=block_msg,
+    return _verdict(
+        "block", False, remaining_pct=rem, recommended_effort=rec_effort,
+        downgraded=did_downgrade, pools_val=pools, warnings=[block_msg], reason=block_msg,
     )
 
 
 __all__ = [
+    "DEFAULT_QUOTA_CACHE_TTL_S",
+    "MAX_QUOTA_CACHE_BYTES",
     "QuotaGateResult",
     "QuotaPoolSnapshot",
     "UsageRunner",
+    "clear_quota_cache",
     "downgrade_effort",
     "evaluate_quota_gate",
     "parse_usage_payload",
     "poll_agy_usage",
+    "resolve_quota_cache_path",
 ]

@@ -20,6 +20,7 @@ import secrets
 import signal
 import sys
 import threading
+import time
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 from urllib.parse import parse_qs, unquote, urlparse
 
@@ -55,10 +56,11 @@ from harness.fleet.board_wakeups import (
     should_wake_coordinator,
 )
 from harness.utils.context import get_active_brain_dir
-from harness.utils.state import utc_now_iso
+from harness.utils.state import atomic_write_text, utc_now_iso
 
 MAX_BODY_BYTES = 1 * 1024 * 1024
 MAX_FRAME_BYTES = 8 * 1024 * 1024
+NODES_REFRESH_TTL_S = 120.0
 ALLOWED_ORIGIN_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 HTML_CSP = "frame-src 'none'; child-src 'none'"
 STATIC_ROUTES: Dict[str, Tuple[str, str]] = {
@@ -211,6 +213,53 @@ def _broker_payload(srv: FleetBoardServer) -> Dict[str, Any]:
     }
 
 
+def _touch_board_wake_sentinel(db_path: Optional[Union[str, Path]], fleet_id: str, seq: int) -> None:
+    """Atomically write 0600 `board_wake.seq` sentinel (rejecting symlinks & :memory:) for <50ms wakeups."""
+    if not isinstance(db_path, (str, Path)):
+        return
+    raw = str(db_path).strip()
+    if not raw or raw == ":memory:" or raw.startswith("file::memory:"):
+        return
+    sentinel = Path(raw).parent / "board_wake.seq"
+    try:
+        if not sentinel.parent.is_dir() or sentinel.is_symlink():
+            return
+        atomic_write_text(sentinel, f"{fleet_id}:{int(seq)}\n", mode=0o600, fsync=False, reject_symlink=True)
+    except OSError:
+        pass
+
+
+def _run_bg_nodes_refresh(srv: FleetBoardServer) -> None:
+    """Background daemon target for single-flight `fleet_nodes.json` refresh + `nodes:refresh` SSE tick."""
+    try:
+        if srv._stopped:
+            return
+        if srv._nodes_refresh_fn is not None:
+            srv._nodes_refresh_fn()
+        else:
+            from harness.fleet.status import collect_fleet_status
+
+            snap_path = (
+                srv.nodes_file
+                if (srv._nodes_file_explicit or srv.nodes_file != srv._initial_nodes_file)
+                else None
+            )
+            collect_fleet_status(write_snapshot=True, timeout=5.0, snapshot_path=snap_path)
+        if not srv._stopped:
+            fid = ""
+            try:
+                fid = srv.board_db.resolve_active_fleet_id(None) or ""
+            except Exception:  # noqa: BLE001 — SSE refresh tick must remain best-effort
+                fid = ""
+            srv.publish_tick(fid, kind="nodes:refresh")
+    except Exception as exc:  # noqa: BLE001 — background refresh must never crash daemon
+        if os.environ.get("AGYIS_FLEET_SERVER_DEBUG") == "1":
+            sys.stderr.write(f"[fleet-board] bg nodes refresh error: {exc}\n")
+    finally:
+        with srv._nodes_refresh_lock:
+            srv._nodes_refresh_inflight = False
+
+
 class _LoopbackHTTPServer(ThreadingHTTPServer):
     allow_reuse_address, daemon_threads = True, True
 
@@ -348,6 +397,9 @@ class FleetBoardServer:
         remote_steer_handler: Optional[RemoteSteerHandler] = None,
         sse_keepalive_seconds: float = DEFAULT_KEEPALIVE_SECONDS,
         max_sse_clients: int = DEFAULT_MAX_CLIENTS,
+        enable_bg_node_refresh: bool = False,
+        nodes_refresh_ttl_s: float = NODES_REFRESH_TTL_S,
+        nodes_refresh_fn: Optional[Callable[[], Any]] = None,
     ) -> None:
         if host != LOOPBACK_HOST or not (0 <= port <= 65535) or mode not in {"sidecar", "ephemeral"}:
             raise ValueError(f"Invalid FleetBoardServer bind config: host={host!r}, port={port!r}, mode={mode!r}")
@@ -373,6 +425,13 @@ class FleetBoardServer:
         self._swarms_handler, self._create_handler, self._remote_steer_handler = swarms_handler, create_handler, remote_steer_handler
         self._event_hub = BoardEventHub(max_clients=max_sse_clients)
         self._sse_keepalive = max(0.05, float(sse_keepalive_seconds))
+        self._enable_bg_node_refresh = bool(enable_bg_node_refresh)
+        self._nodes_refresh_ttl_s = max(0.0, float(nodes_refresh_ttl_s))
+        self._nodes_refresh_fn = nodes_refresh_fn
+        self._nodes_refresh_lock = threading.Lock()
+        self._nodes_refresh_inflight = False
+        self._nodes_refresh_thread: Optional[threading.Thread] = None
+        self._last_nodes_refresh_mono = 0.0
         self._lock, self._stop_lock = threading.Lock(), threading.Lock()
         self._fleet_tokens: OrderedDict[str, str] = OrderedDict()
         self._file_cache: OrderedDict[Tuple[str, int, int, int], Any] = OrderedDict()
@@ -407,6 +466,39 @@ class FleetBoardServer:
             self._lock, self._file_cache, nodes_path, lambda p: json.loads(p.read_text(encoding="utf-8"))
         )
         return (raw if isinstance(raw, dict) else {}), sig
+
+    def maybe_refresh_nodes_async(self, *, force: bool = False) -> bool:
+        """Non-blocking single-flight background `fleet_nodes.json` refresher (sidecar mode only)."""
+        if not self._enable_bg_node_refresh or self.mode != "sidecar" or self._stopped:
+            return False
+        if not force:
+            nodes_path = (
+                self.nodes_file
+                if (self._nodes_file_explicit or self.nodes_file != self._initial_nodes_file)
+                else resolve_nodes_snapshot_path(None)
+            )
+            try:
+                st = nodes_path.stat()
+                if (time.time() - st.st_mtime) < self._nodes_refresh_ttl_s:
+                    return False
+            except OSError:
+                pass
+        now_mono = time.monotonic()
+        with self._nodes_refresh_lock:
+            if self._nodes_refresh_inflight:
+                return False
+            if (
+                not force
+                and self._last_nodes_refresh_mono > 0.0
+                and (now_mono - self._last_nodes_refresh_mono) < self._nodes_refresh_ttl_s
+            ):
+                return False
+            self._nodes_refresh_inflight = True
+            self._last_nodes_refresh_mono = now_mono
+            t = threading.Thread(target=_run_bg_nodes_refresh, args=(self,), name="agyis-fleet-nodes-refresh", daemon=True)
+            self._nodes_refresh_thread = t
+        t.start()
+        return True
 
     def register_token(self, fleet_id: str, token: Optional[str] = None, *, persist: bool = True) -> str:
         """Register a per-fleet Bearer token in bounded memory or 0600 token file."""
@@ -470,6 +562,7 @@ class FleetBoardServer:
         return (True, "ui", req_fleet) if self.authorize_ui_only(ui_tok, has_any_auth=has_ui_header) else (False, "", "")
 
     def build_fleet_response(self, query: Dict[str, List[str]], *, include_frame_token: bool) -> Dict[str, Any]:
+        self.maybe_refresh_nodes_async()
         req_fleet, req_etag = (query.get("fleet_id") or [""])[0].strip() or None, (query.get("etag") or [""])[0].strip() or None
         raw_since, raw_tail = (query.get("since") or [""])[0].strip(), (query.get("tail") or [str(MAX_LIMIT)])[0].strip()
         nodes_snap, nodes_sig = self._read_nodes_snapshot()
@@ -549,6 +642,7 @@ class FleetBoardServer:
         except ValueError as exc:
             return 400, {"ok": False, "error": str(exc)}
         tick_kind = "board:peer" if msg.get("direct_peer") else "post"
+        _touch_board_wake_sentinel(getattr(self.board_db, "db_path", None), eff_id, int(msg.get("seq") or 0))
         self.publish_tick(eff_id, head_seq=int(msg.get("seq") or 0), kind=tick_kind)
         if self._on_post is not None:
             try:
@@ -605,6 +699,7 @@ class FleetBoardServer:
             _write_secure_json(self.broker_file, _broker_payload(self))
             self._thread = threading.Thread(target=self._httpd.serve_forever, kwargs={"poll_interval": 0.01}, name=f"agyis-fleet-board-{self.port}", daemon=True)
             self._thread.start()
+        self.maybe_refresh_nodes_async()
         return self
 
     def serve_forever(self) -> None:
@@ -613,6 +708,7 @@ class FleetBoardServer:
             self._started_at = utc_now_iso(strip_microseconds=True)
             self._serving = True
             _write_secure_json(self.broker_file, _broker_payload(self))
+        self.maybe_refresh_nodes_async()
         try:
             self._httpd.serve_forever(poll_interval=0.2)
         finally:
@@ -633,6 +729,8 @@ class FleetBoardServer:
             try:
                 if self._thread and self._thread.is_alive() and threading.current_thread() is not self._thread:
                     self._thread.join(timeout=2.0)
+                if self._nodes_refresh_thread and self._nodes_refresh_thread.is_alive() and threading.current_thread() is not self._nodes_refresh_thread:
+                    self._nodes_refresh_thread.join(timeout=0.3)
                 self._httpd.server_close()
             except OSError:
                 pass
@@ -664,7 +762,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     for flag in ("--db", "--brain-root", "--broker-file", "--token-file", "--nodes-file"):
         p.add_argument(flag, default=None)
     a = p.parse_args(argv)
-    srv = FleetBoardServer(host=LOOPBACK_HOST, port=a.port, mode=a.mode, db_path=a.db, brain_root=a.brain_root, broker_file=a.broker_file, token_file=a.token_file, nodes_file=a.nodes_file)
+    srv = FleetBoardServer(
+        host=LOOPBACK_HOST, port=a.port, mode=a.mode, db_path=a.db, brain_root=a.brain_root,
+        broker_file=a.broker_file, token_file=a.token_file, nodes_file=a.nodes_file,
+        enable_bg_node_refresh=(a.mode == "sidecar"),
+    )
     for sig in (signal.SIGINT, signal.SIGTERM):
         try:
             signal.signal(sig, lambda _s, _f: threading.Thread(target=srv.stop, daemon=True).start())
@@ -679,7 +781,7 @@ def main(argv: Optional[List[str]] = None) -> int:
 
 __all__ = [
     "ALLOWED_ORIGIN_HOSTS", "BoardEventHub", "CreateHandler", "FRAME_MIME_TYPES", "FleetBoardServer", "HTML_CSP",
-    "KillHandler", "LOOPBACK_HOST", "LandHandler", "MAX_BODY_BYTES", "MAX_CACHE", "MAX_FRAME_BYTES", "PostCallback",
+    "KillHandler", "LOOPBACK_HOST", "LandHandler", "MAX_BODY_BYTES", "MAX_CACHE", "MAX_FRAME_BYTES", "NODES_REFRESH_TTL_S", "PostCallback",
     "RecoverHandler", "RemoteSteerHandler", "STATIC_ROUTES", "SteerHandler", "SwarmsHandler", "ThreadsHandler",
     "WakeupCoalescer", "discover_active_broker", "main", "read_token_map", "register_fleet_token",
     "resolve_broker_file_path", "resolve_fleet_data_dir", "resolve_nodes_snapshot_path", "resolve_token_file_path",

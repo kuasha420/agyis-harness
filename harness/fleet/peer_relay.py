@@ -10,24 +10,70 @@ from __future__ import annotations
 from collections import OrderedDict
 from datetime import datetime, timezone
 import logging
+import os
 from pathlib import Path
+import stat
 import threading
 import time
-from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 from harness.fleet.board_db import FleetBoardDB
 from harness.fleet.board_mentions import resolve_wake_targets
 
 MAX_RELAY_DEDUP: int = 1024
-DEFAULT_POLL_INTERVAL_SECONDS: float = 0.08
+DEFAULT_POLL_INTERVAL_SECONDS: float = 0.04
 DEFAULT_RELAY_POLL_INTERVAL_S: float = DEFAULT_POLL_INTERVAL_SECONDS
-IDLE_POLL_INTERVAL_SECONDS: float = 0.25
+IDLE_POLL_INTERVAL_SECONDS: float = 0.20
 IDLE_BACKOFF_AFTER_SECONDS: float = 10.0
+STAT_SKIP_MAX_AGE_SECONDS: float = 0.5
 MAX_RELAY_LATENCY_MS: float = 60000.0
 
 _PAGE_LIMIT: int = 50
 _MAX_DRAIN_PAGES: int = 20
+_MAX_WAKE_SENTINEL_BYTES: int = 64
 _LOG = logging.getLogger(__name__)
+_DBStatSig = Tuple[int, int, int, int, int, int, int, bytes]
+
+
+def _read_wake_sentinel_sig(sentinel: Path) -> Tuple[int, int, int, bytes]:
+    try:
+        st = os.lstat(sentinel)
+        if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode) or st.st_size > _MAX_WAKE_SENTINEL_BYTES:
+            return 0, 0, 0, b""
+        fd = os.open(sentinel, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        try:
+            fst = os.fstat(fd)
+            if not stat.S_ISREG(fst.st_mode) or fst.st_size > _MAX_WAKE_SENTINEL_BYTES:
+                return 0, 0, 0, b""
+            tok = os.read(fd, _MAX_WAKE_SENTINEL_BYTES)
+        finally:
+            os.close(fd)
+        return st.st_mtime_ns, st.st_size, st.st_ino, tok
+    except OSError:
+        return 0, 0, 0, b""
+
+
+def _stat_db_signature(db_path: Optional[Union[str, Path]]) -> Optional[_DBStatSig]:
+    """Capture DB/WAL/wake-sentinel stat signature in <0.05ms (returns None for :memory: or missing)."""
+    if not isinstance(db_path, (str, Path)):
+        return None
+    raw = str(db_path).strip()
+    if not raw or raw == ":memory:" or raw.startswith("file::memory:"):
+        return None
+    p = Path(raw)
+    try:
+        db_st = os.stat(p)
+    except OSError:
+        return None
+    wal_mtime_ns, wal_size = 0, 0
+    try:
+        wal_st = os.stat(f"{p}-wal")
+        if wal_st.st_size > 0:
+            wal_mtime_ns, wal_size = wal_st.st_mtime_ns, wal_st.st_size
+    except OSError:
+        pass
+    wm, ws, wi, wtok = _read_wake_sentinel_sig(p.parent / "board_wake.seq")
+    return (db_st.st_mtime_ns, db_st.st_size, wal_mtime_ns, wal_size, wm, ws, wi, wtok)
 
 
 def _parse_created_at_epoch(raw: Any) -> Optional[float]:
@@ -68,6 +114,7 @@ class PeerWakeupRelay:
         idle_poll_interval_s: float = IDLE_POLL_INTERVAL_SECONDS,
         idle_backoff_after_s: float = IDLE_BACKOFF_AFTER_SECONDS,
         max_dedup: int = MAX_RELAY_DEDUP,
+        stat_skip_max_age_s: float = STAT_SKIP_MAX_AGE_SECONDS,
     ) -> None:
         self._board_db = board_db
         self._active_targets_fn = active_targets_fn
@@ -75,6 +122,7 @@ class PeerWakeupRelay:
         self._poll_interval_s = max(0.01, float(poll_interval_s))
         self._idle_poll_interval_s = max(self._poll_interval_s, float(idle_poll_interval_s))
         self._idle_backoff_after_s = max(0.0, float(idle_backoff_after_s))
+        self._stat_skip_max_age_s = max(0.0, float(stat_skip_max_age_s))
         self._max_dedup = max(1, int(max_dedup))
         self._dedup: OrderedDict[Tuple[str, str, int], bool] = OrderedDict()
         self._cursors: OrderedDict[str, int] = OrderedDict()
@@ -83,10 +131,15 @@ class PeerWakeupRelay:
         self._wake_event = threading.Event()
         self._thread: Optional[threading.Thread] = None
         self._last_activity_mono: float = time.monotonic()
-        self._relayed_count, self._dedup_skips, self._errors, self._polls = 0, 0, 0, 0
+        self._relayed_count, self._dedup_skips, self._errors, self._polls, self._stat_skips = 0, 0, 0, 0, 0
         self._last_latency_ms: Optional[float] = None
         self._latency_sum_ms: float = 0.0
         self._latency_samples: int = 0
+        self._last_db_sig: Optional[_DBStatSig] = None
+        self._last_active_key: Optional[Tuple[Tuple[str, Tuple[str, ...]], ...]] = None
+        self._last_full_poll_mono: float = 0.0
+        self._bypass_stat_skip: bool = True
+        self._force_poll_gen: int = 0
 
     def _db_missing(self) -> bool:
         db_path = getattr(self._board_db, "db_path", None)
@@ -96,6 +149,8 @@ class PeerWakeupRelay:
         _LOG.debug("PeerWakeupRelay %s: %s", context, exc)
         with self._lock:
             self._errors += 1
+            self._bypass_stat_skip = True
+            self._force_poll_gen += 1
 
     def _set_cursor_locked(self, fleet_id: str, seq: int) -> int:
         cur = max(self._cursors.get(fleet_id, 0), max(0, int(seq)))
@@ -109,6 +164,8 @@ class PeerWakeupRelay:
         """Initialize the per-fleet cursor once so pre-registration posts are skipped."""
         fid = str(fleet_id)
         with self._lock:
+            self._bypass_stat_skip = True
+            self._force_poll_gen += 1
             if fid in self._cursors:
                 self._cursors.move_to_end(fid)
                 return self._cursors[fid]
@@ -155,6 +212,7 @@ class PeerWakeupRelay:
                 "dedup_skips": self._dedup_skips,
                 "errors": self._errors,
                 "polls": self._polls,
+                "stat_skips": self._stat_skips,
                 "last_latency_ms": self._last_latency_ms,
                 "avg_latency_ms": avg_ms,
             }
@@ -169,6 +227,8 @@ class PeerWakeupRelay:
         """Immediately wake the background poll loop (<5ms) and reset idle backoff."""
         with self._lock:
             self._last_activity_mono = time.monotonic()
+            self._bypass_stat_skip = True
+            self._force_poll_gen += 1
         self._wake_event.set()
 
     def _current_wait_interval(self) -> float:
@@ -212,9 +272,10 @@ class PeerWakeupRelay:
                 break
             self._wake_event.wait(self._current_wait_interval())
 
-    def _drain_fleet_messages(self, fleet_id: str, since: int) -> Tuple[List[Mapping[str, Any]], int]:
+    def _drain_fleet_messages(self, fleet_id: str, since: int) -> Tuple[List[Mapping[str, Any]], int, bool]:
         drained: List[Mapping[str, Any]] = []
         cursor = since
+        capped = False
         for _ in range(_MAX_DRAIN_PAGES):
             page = self._board_db.read_messages(fleet_id, since=cursor, limit=_PAGE_LIMIT)
             if not page:
@@ -226,7 +287,9 @@ class PeerWakeupRelay:
             cursor = page_max
             if len(page) < _PAGE_LIMIT:
                 break
-        return drained, cursor
+        else:
+            capped = True
+        return drained, cursor, capped
 
     def _deliver_message(
         self,
@@ -287,13 +350,17 @@ class PeerWakeupRelay:
         with self._lock:
             since = self._cursors.get(fleet_id, 0)
         try:
-            messages, max_seq = self._drain_fleet_messages(fleet_id, since)
+            messages, max_seq, capped = self._drain_fleet_messages(fleet_id, since)
         except Exception as exc:  # noqa: BLE001 — isolate per-fleet DB read failures
             if self._db_missing():
                 self._stop_event.set()
                 return 0
             self._record_error(f"read_messages failed for {fleet_id}", exc)
             return 0
+        if capped:
+            with self._lock:
+                self._bypass_stat_skip = True
+                self._force_poll_gen += 1
         if not messages:
             return 0
         with self._lock:
@@ -321,7 +388,7 @@ class PeerWakeupRelay:
         return delivered
 
     def poll_once(self) -> int:
-        """Poll all fleets with active targets once and return total followups delivered."""
+        """Poll all fleets with active targets once, fast-skipping SQLite when DB/WAL/wake stats are unchanged."""
         if self._db_missing():
             self._stop_event.set()
             return 0
@@ -340,9 +407,34 @@ class PeerWakeupRelay:
                 active_fleets.append((fid, target_map))
         if not active_fleets:
             return 0
+
+        active_key = tuple(sorted((fid, tuple(sorted(tmap.keys()))) for fid, tmap in active_fleets))
+        now_mono = time.monotonic()
+        with self._lock:
+            gen_before = self._force_poll_gen
+            bypass = self._bypass_stat_skip
+            last_sig = self._last_db_sig
+            last_active = self._last_active_key
+            last_full = self._last_full_poll_mono
+            errors_before = self._errors
+
+        sig_before = _stat_db_signature(getattr(self._board_db, "db_path", None))
+        within_safety_window = self._stat_skip_max_age_s > 0.0 and (now_mono - last_full) < self._stat_skip_max_age_s
+        if not bypass and within_safety_window and sig_before is not None and last_sig == sig_before and last_active == active_key:
+            with self._lock:
+                self._stat_skips += 1
+            return 0
+
         with self._lock:
             self._polls += 1
-        return sum(self._poll_fleet(fid, target_map) for fid, target_map in active_fleets)
+        delivered = sum(self._poll_fleet(fid, target_map) for fid, target_map in active_fleets)
+        with self._lock:
+            if self._errors == errors_before and self._force_poll_gen == gen_before:
+                self._last_db_sig = sig_before
+                self._last_active_key = active_key
+                self._last_full_poll_mono = now_mono
+                self._bypass_stat_skip = False
+        return delivered
 
 
 __all__ = [
@@ -353,5 +445,6 @@ __all__ = [
     "MAX_RELAY_DEDUP",
     "MAX_RELAY_LATENCY_MS",
     "PeerWakeupRelay",
+    "STAT_SKIP_MAX_AGE_SECONDS",
     "format_peer_followup",
 ]
