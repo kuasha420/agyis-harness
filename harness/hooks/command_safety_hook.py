@@ -365,9 +365,10 @@ def sanitize_command(
             )
         else:
             promo_dec, promo_cmd, promo_reason = promote_inline_script_to_scratch(cmd, workspace_dir=workspace_dir)
-        if promo_dec != "allow" or promo_cmd is None:
+        if promo_dec != "allow":
             return ("deny", None, promo_reason or hygiene_reason)
-        modified_cmd = cmd = promo_cmd
+        if promo_cmd is not None:
+            modified_cmd = cmd = promo_cmd
         if promo_reason:
             reasons.append(promo_reason)
 

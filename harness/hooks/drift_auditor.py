@@ -27,13 +27,8 @@ from harness.hooks.wire_compat import emit_stderr_diagnostic, enqueue_pending_ad
 from harness.utils.state import get_state_dir
 
 _MUTATION_TOOL_NAMES = frozenset({
-    "write_file",
-    "edit_file",
-    "create_file",
-    "insert_edit_into_file",
-    "write_to_file",
-    "replace_file_content",
-    "multi_replace_file_content",
+    "write_file", "edit_file", "create_file", "insert_edit_into_file",
+    "write_to_file", "replace_file_content", "multi_replace_file_content",
 })
 
 _HARMLESS_REDIR_RE = re.compile(
@@ -43,19 +38,33 @@ _HARMLESS_REDIR_RE = re.compile(
 )
 _QUOTED_LITERAL_RE = re.compile(r"\$'(?:\\.|[^'\\])*'|'[^']*'|\"(?:\\.|[^\"\\])*\"")
 _CMD_START_MUTATION_RE = re.compile(
-    r"(?:^|[;&|()]\s*|\b(?:sudo|env|xargs|nohup|exec|time|command)(?:\s+-[^\s]+)*\s+)"
+    r"(?:^|(?:[;&|()]|(?<!\$)\{\s)\s*|\b(?:sudo|env|xargs|nohup|exec|time|command)(?:\s+-[^\s]+)*\s+)"
     r"(?:[A-Za-z_][A-Za-z0-9_]*=[^\s]+\s+)*"
     r"(?:rm|rmdir|mv|cp|touch|mkdir|chmod|chown|truncate|dd|tee|ln|patch)\b",
     re.I,
 )
-_CMD_START_MUTATION_NO_MKDIR_RE = re.compile(
-    r"(?:^|[;&|()]\s*|\b(?:sudo|env|xargs|nohup|exec|time|command)(?:\s+-[^\s]+)*\s+)"
+_CMD_START_MUTATION_HARD_RE = re.compile(
+    r"(?:^|(?:[;&|()]|(?<!\$)\{\s)\s*|\b(?:sudo|env|xargs|nohup|exec|time|command)(?:\s+-[^\s]+)*\s+)"
     r"(?:[A-Za-z_][A-Za-z0-9_]*=[^\s]+\s+)*"
-    r"(?:rm|rmdir|mv|cp|touch|chmod|chown|truncate|dd|tee|ln|patch)\b",
+    r"(?:rmdir|chown|truncate|dd|tee|ln|patch)\b",
     re.I,
 )
-_MKDIR_CMD_RE = re.compile(r"\bmkdir\b", re.I)
-_MKDIR_OPT_ARG_FLAGS = frozenset({"-m", "--mode", "--context"})
+_SCRATCH_FILE_OP_BINS = frozenset({"mkdir", "chmod", "touch", "rm", "cp", "mv"})
+_SCRATCH_FILE_OP_RE = re.compile(r"\b(?:mkdir|chmod|touch|rm|cp|mv)\b", re.I)
+_CHMOD_MODE_RE = re.compile(r"^(?:[0-7]{3,4}|[ugoa]*[+-=][rwxXstugo]+(?:,[ugoa]*[+-=][rwxXstugo]+)*)$")
+# Per-command safe flag spec: (bool_short, bool_long, eq_prefixes, opt_arg_flags, attached_short_prefixes)
+_SCRATCH_OP_SPECS: Dict[str, Tuple[frozenset[str], frozenset[str], Tuple[str, ...], frozenset[str], Tuple[str, ...]]] = {
+    "mkdir": (frozenset("pvZ"), frozenset({"--parents", "--verbose"}), ("--mode=", "--context="), frozenset({"-m", "--mode", "--context"}), ("-m",)),
+    "touch": (frozenset("acfhmu"), frozenset({"--no-create", "--no-dereference"}), ("--date=", "--reference=", "--time="), frozenset({"-d", "--date", "-r", "--reference", "-t", "--time"}), ("-d", "-r", "-t")),
+    "rm": (frozenset("fiIrRdv"), frozenset({"--force", "--interactive", "--one-file-system", "--no-preserve-root", "--preserve-root", "--recursive", "--dir", "--verbose"}), ("--interactive=", "--preserve-root="), frozenset(), ()),
+    "chmod": (frozenset("cfvRHLP"), frozenset({"--changes", "--silent", "--quiet", "--verbose", "--recursive", "--no-preserve-root", "--preserve-root"}), ("--reference=",), frozenset({"--reference"}), ()),
+    "cp": (frozenset("afinpPrRuvLPHTdx"), frozenset({"--archive", "--force", "--interactive", "--no-clobber", "--preserve", "--recursive", "--update", "--verbose", "--dereference", "--no-dereference", "--no-target-directory", "--one-file-system"}), ("--preserve=", "--no-preserve="), frozenset(), ()),
+    "mv": (frozenset("finuvT"), frozenset({"--force", "--interactive", "--no-clobber", "--update", "--verbose", "--no-target-directory"}), (), frozenset(), ()),
+}
+_SAFE_PREFIX_WRAPPERS = frozenset({"env", "nohup", "exec", "time", "command"})
+_UNSAFE_PREFIX_WRAPPERS = frozenset({"sudo", "xargs"})
+_CONTROL_PREFIXES = frozenset({"if", "while", "until", "then", "do", "else", "elif", "!", "{"})
+_REDIR_TOKEN_RE = re.compile(r"^(?:[012]|&)?>>?")
 _INPLACE_OR_GIT_MUTATION_RE = re.compile(
     r"\bsed\s+(?:-[a-zA-Z]*i|--in-place)\b"
     r"|\bperl\s+-[a-zA-Z]*i\b"
@@ -67,7 +76,7 @@ _INLINE_FILE_WRITE_RE = re.compile(
     r"(?:write_text|write_bytes|os\.remove|os\.unlink|os\.replace|os\.rename|os\.mkdir|os\.makedirs|os\.chmod|os\.chown"
     r"|\.unlink\s*\(|Path\([^)]*\)\.(?:rename|replace|mkdir|rmdir|touch|write_text|write_bytes)\s*\(|shutil\."
     r"|open\([^)]*(?:,\s*['\"][^'\"]*[wax+]|\bmode\s*=\s*['\"][^'\"]*[wax+]))"
-    r"|\bnode\s+(?:-[^\s]+\s+)*-e\b.*?(?:fs\.writeFile(?:Sync)?|fs\.appendFile(?:Sync)?|fs\.rm(?:Sync)?|fs\.unlink(?:Sync)?|fs\.mkdir(?:Sync)?|fs\.rename(?:Sync)?))",
+    r"|\bnode\s+(?:-[^\s]+\s+)*-e\b.*?(?:fs|require\(['\"](?:node:)?fs(?:/promises)?['\"]\))\.(?:writeFile(?:Sync)?|appendFile(?:Sync)?|rm(?:Sync)?|unlink(?:Sync)?|mkdir(?:Sync)?|rename(?:Sync)?))",
     re.I | re.DOTALL,
 )
 _NESTED_SHELL_C_RE = re.compile(
@@ -89,23 +98,11 @@ _BRANCHING_CF_RE = re.compile(r"\|\||\b(?:if|elif|else|case)\b")
 _BAD_REDIR_CHARS_RE = re.compile(r"[$`*?\x00-\x1f\x7f\[]")
 
 _ROLE_EXTRACT_KEYS = (
-    "subagent_role",
-    "subagentRole",
-    "agent_role",
-    "agentRole",
-    "agent_type",
-    "agentType",
-    "role",
-    "agent_name",
-    "agentName",
-    "agent",
+    "subagent_role", "subagentRole", "agent_role", "agentRole",
+    "agent_type", "agentType", "role", "agent_name", "agentName", "agent",
 )
 _ROLE_EXTRACT_ENV_KEYS = (
-    "AGYIS_SUBAGENT_ROLE",
-    "AGYIS_AGENT_ROLE",
-    "AGYIS_ROLE",
-    "AGYIS_AGENT_NAME",
-    "ANTIGRAVITY_AGENT_ROLE",
+    "AGYIS_SUBAGENT_ROLE", "AGYIS_AGENT_ROLE", "AGYIS_ROLE", "AGYIS_AGENT_NAME", "ANTIGRAVITY_AGENT_ROLE",
 )
 _CROSSTALK_DRIFT_CMD_RE = re.compile(
     r"(?:"
@@ -149,49 +146,28 @@ _OVERRIDE_EXPLICIT_ROLES = frozenset({"deep_execution", "forensic_auditor", "swa
 
 
 def is_exempt_file(path_str: str) -> bool:
-    """
-    Determines if a target file is exempt from anti-drift enforcement.
-    Exemptions include:
-    - Markdown documents (.md, .markdown)
-    - Documentation / text (.txt, .rst, .adoc)
-    - Artifact files (.agents/artifacts/*, brain directories)
-    - Temporary scratch files (scratch/*, tmp/*, /tmp/*)
-    """
+    """Returns True for markdown/docs, artifact dirs, brain dirs, and temporary scratch/tmp paths."""
     if not path_str or not path_str.strip():
         return True
-
     p = Path(path_str)
     if p.suffix.lower() in (".md", ".markdown", ".txt", ".rst", ".adoc"):
         return True
-
-    normalized = path_str.replace("\\", "/").lower()
+    norm = path_str.replace("\\", "/").lower()
     exempt_patterns = (
-        ".agents/artifacts/",
-        "scratch/",
-        "/scratch/",
-        "tmp/",
-        "/tmp/",
-        ".system_generated/",
-        "/brain/",
-        ".gemini/antigravity/",
+        ".agents/artifacts/", "scratch/", "/scratch/", "tmp/", "/tmp/",
+        ".system_generated/", "/brain/", ".gemini/antigravity/",
     )
-    for pattern in exempt_patterns:
-        if pattern in normalized or normalized.startswith(pattern.lstrip("/")):
-            return True
-
-    parts = [part.lower() for part in p.parts]
-    return any(exempt_dir in parts for exempt_dir in ("scratch", "tmp"))
+    if any(pat in norm or norm.startswith(pat.lstrip("/")) for pat in exempt_patterns):
+        return True
+    return any(part.lower() in ("scratch", "tmp") for part in p.parts)
 
 
 def _expand_shell_expr(
-    raw_expr: str,
-    quoted_entries: List[Tuple[str, str]],
-    env_map: Dict[str, Optional[str]],
-    max_depth: int = 2,
+    raw_expr: str, quoted_entries: List[Tuple[str, str]], env_map: Dict[str, Optional[str]], max_depth: int = 2,
 ) -> Optional[str]:
     """Unmask __Q(n)__ tokens (single quotes literal) and expand strict $VAR/${VAR}."""
     def _exp_seg(seg: str) -> Optional[str]:
-        if "`" in seg or "$(" in seg or "<(" in seg or ">(" in seg:
+        if any(bad in seg for bad in ("`", "$(", "<(", ">(")):
             return None
         cur = seg
         for _ in range(max_depth):
@@ -244,122 +220,280 @@ def _is_under_scratch_roots(target_norm: str, scratch_roots: Optional[List[str]]
     if not scratch_roots:
         return False
     stripped = _strip_dot_slash(target_norm).rstrip("/")
-    for root in scratch_roots:
-        r_norm = _strip_dot_slash(root).rstrip("/")
-        if not r_norm:
-            continue
-        if stripped == r_norm or stripped.startswith(r_norm + "/"):
-            return True
-    return False
+    return any(
+        (r_norm := _strip_dot_slash(root).rstrip("/")) and (stripped == r_norm or stripped.startswith(r_norm + "/"))
+        for root in scratch_roots
+    )
 
 
 def _is_exempt_redir_norm(
-    target_norm: str,
-    allow_scratch: bool,
-    scratch_roots: Optional[List[str]] = None,
+    target_norm: str, allow_scratch: bool, scratch_roots: Optional[List[str]] = None, denied_roots: Optional[List[str]] = None,
 ) -> bool:
     norm = _strip_dot_slash(target_norm)
-    if not norm or ".." in Path(norm).parts:
+    parts = Path(norm).parts if norm else ()
+    if not norm or ".." in parts or ".git" in parts:
         return False
-    if norm == "/dev/null" or norm.startswith(("/dev/null", "/tmp/", ".agents/artifacts/")):
+    if norm == "/dev/null" or norm.startswith(".agents/artifacts/"):
         return True
-    if not allow_scratch:
-        return False
-    in_scratch = norm.startswith("scratch/") or "/scratch/" in norm
-    return bool(in_scratch and _is_under_scratch_roots(norm, scratch_roots))
+    if allow_scratch and (norm.startswith("scratch/") or "/scratch/" in norm) and _is_under_scratch_roots(norm, scratch_roots):
+        return True
+    return norm.startswith("/tmp/") and not (denied_roots and _is_under_scratch_roots(norm, denied_roots))
 
 
-def _is_exempt_scratch_dir_norm(
-    target_norm: str,
-    scratch_roots: Optional[List[str]] = None,
-) -> bool:
+def _is_exempt_scratch_dir_norm(target_norm: str, scratch_roots: Optional[List[str]] = None) -> bool:
     norm = _strip_dot_slash(target_norm)
-    if not norm or ".." in Path(norm).parts:
+    parts = Path(norm).parts if norm else ()
+    if not norm or ".." in parts or ".git" in parts:
         return False
     stripped = norm.rstrip("/")
-    in_scratch = (
-        stripped == "scratch"
-        or stripped.startswith("scratch/")
-        or stripped.endswith("/scratch")
-        or "/scratch/" in stripped
-    )
+    in_scratch = stripped == "scratch" or stripped.startswith("scratch/") or stripped.endswith("/scratch") or "/scratch/" in stripped
     return bool(in_scratch and _is_under_scratch_roots(stripped, scratch_roots))
 
 
-def _are_mkdir_segments_exempt(
+def _is_exempt_scratch_target_norm(
+    target_norm: str,
+    scratch_roots: Optional[List[str]] = None,
+    denied_roots: Optional[List[str]] = None,
+) -> bool:
+    """Returns True only when target_norm is strictly inside scratch_roots or allowed /tmp/<child>."""
+    norm = _strip_dot_slash(target_norm)
+    if not norm or "{" in norm or "}" in norm:
+        return False
+    parts = Path(norm).parts
+    if ".." in parts or ".git" in parts:
+        return False
+    if _is_exempt_scratch_dir_norm(norm, scratch_roots=scratch_roots):
+        return True
+    if norm.startswith("/tmp/"):
+        rel = [p for p in Path(norm[len("/tmp/") :]).parts if p not in ("", ".")]
+        if not rel:
+            return False
+        if scratch_roots is not None and not _is_under_scratch_roots(norm, scratch_roots):
+            return False
+        return not (denied_roots and _is_under_scratch_roots(norm, denied_roots))
+    return False
+
+
+def _consume_scratch_op_flag(
+    cmd_bin: str,
+    eff_tok: str,
+    arg_tokens: List[re.Match[str]],
+    j: int,
+    seg_start: int,
+    abs_pos: int,
+    target_dirs: List[Tuple[str, int]],
+    chmod_has_mode: bool,
+) -> Optional[Tuple[int, bool]]:
+    """Validates one option flag for a scratch file-op; returns (next_idx, chmod_has_mode) or None."""
+    short_ok, long_ok, eq_ok, opt_arg_flags, att_prefixes = _SCRATCH_OP_SPECS[cmd_bin]
+    if cmd_bin == "chmod" and not chmod_has_mode and _CHMOD_MODE_RE.match(eff_tok):
+        return j + 1, True
+    if cmd_bin in ("cp", "mv"):
+        if eff_tok in ("-t", "--target-directory"):
+            if j + 1 >= len(arg_tokens):
+                return None
+            nt = arg_tokens[j + 1]
+            target_dirs.append((nt.group(0), seg_start + nt.start()))
+            return j + 2, chmod_has_mode
+        if eff_tok.startswith("--target-directory=") or (eff_tok.startswith("-t") and len(eff_tok) > 2):
+            val = eff_tok[len("--target-directory=") :] if eff_tok.startswith("--") else eff_tok[2:]
+            if not val:
+                return None
+            target_dirs.append((val, abs_pos))
+            return j + 1, chmod_has_mode
+    if eff_tok in opt_arg_flags:
+        if j + 1 >= len(arg_tokens):
+            return None
+        return j + 2, (True if cmd_bin == "chmod" and eff_tok == "--reference" else chmod_has_mode)
+    if eq_ok and eff_tok.startswith(eq_ok):
+        return j + 1, (True if cmd_bin == "chmod" and eff_tok.startswith("--reference=") else chmod_has_mode)
+    if att_prefixes and len(eff_tok) > 2 and eff_tok.startswith(att_prefixes):
+        return j + 1, chmod_has_mode
+    if eff_tok in long_ok or (not eff_tok.startswith("--") and all(c in short_ok for c in eff_tok[1:])):
+        return j + 1, chmod_has_mode
+    return None
+
+
+def _extract_scratch_op_targets(
+    cmd_bin: str,
+    arg_tokens: List[re.Match[str]],
+    seg_start: int,
+    unquoted: str,
+    quoted_entries: List[Tuple[str, str]],
+) -> Optional[List[Tuple[str, int]]]:
+    """Parses scratch-eligible file-op args fail-closed, returning destination/mutated (raw, pos) pairs."""
+    operands: List[Tuple[str, int]] = []
+    target_dirs: List[Tuple[str, int]] = []
+    after_dd, chmod_has_mode, j = False, cmd_bin != "chmod", 0
+    while j < len(arg_tokens):
+        mt = arg_tokens[j]
+        tok, abs_pos = mt.group(0), seg_start + mt.start()
+        if tok == "}":
+            j += 1; continue
+        if _REDIR_TOKEN_RE.match(tok):
+            j += 2 if tok in (">", ">>", "1>", "1>>", "2>", "2>>", "&>", "&>>") else 1
+            continue
+        eff_tok = tok
+        if not after_dd and ("__Q" in tok or "$" in tok or "`" in tok):
+            eff_tok = _resolve_shell_redir_target(tok, abs_pos, unquoted, quoted_entries) or ""
+            if not eff_tok:
+                return None
+        if not after_dd and eff_tok == "--":
+            after_dd = True; j += 1; continue
+        if not after_dd and eff_tok.startswith("-") and eff_tok != "-":
+            step = _consume_scratch_op_flag(cmd_bin, eff_tok, arg_tokens, j, seg_start, abs_pos, target_dirs, chmod_has_mode)
+            if step is None:
+                return None
+            j, chmod_has_mode = step
+            continue
+        if cmd_bin == "chmod" and not chmod_has_mode:
+            mode_val = eff_tok if not after_dd else _resolve_shell_redir_target(tok, abs_pos, unquoted, quoted_entries)
+            if not mode_val or not _CHMOD_MODE_RE.match(mode_val):
+                return None
+            chmod_has_mode = True; j += 1; continue
+        if cmd_bin == "cp" and ("$" in tok or "`" in tok):
+            return None
+        operands.append((tok, abs_pos))
+        j += 1
+    if cmd_bin == "cp":
+        return (target_dirs if operands else None) if target_dirs else ([operands[-1]] if len(operands) >= 2 else None)
+    if cmd_bin == "mv":
+        return (operands + target_dirs if operands else None) if target_dirs else (operands if len(operands) >= 2 else None)
+    return operands or None
+
+
+def _are_scratch_file_op_segments_exempt(
     unquoted: str,
     quoted_entries: List[Tuple[str, str]],
     scratch_roots: Optional[List[str]] = None,
+    denied_roots: Optional[List[str]] = None,
 ) -> bool:
-    """Allows `mkdir` only when every resolved target path is strictly under scratch/."""
+    """Allows mkdir/chmod/touch/rm/cp/mv only when every mutated target resolves inside scratch_roots or /tmp/."""
     for seg_m in re.finditer(r"[^;&|()\n]+", unquoted):
-        seg = seg_m.group(0)
-        tokens = list(re.finditer(r"\S+", seg))
+        tokens = list(re.finditer(r"\S+", seg_m.group(0)))
         idx = 0
         while idx < len(tokens):
             tok = tokens[idx].group(0)
+            tok_low = tok.lower()
             if "=" in tok and not tok.startswith("-"):
                 idx += 1
                 continue
-            if tok.lower() in (
-                "sudo", "env", "xargs", "nohup", "exec", "time", "command",
-                "if", "while", "until", "then", "do", "else", "elif", "!",
-            ):
+            if tok_low in _UNSAFE_PREFIX_WRAPPERS:
+                if any(t.group(0).rsplit("/", 1)[-1].lower() in _SCRATCH_FILE_OP_BINS for t in tokens[idx + 1 :]):
+                    return False
+                break
+            if tok_low in _CONTROL_PREFIXES:
                 idx += 1
-                while idx < len(tokens) and tokens[idx].group(0).startswith("-"):
-                    idx += 1
+                continue
+            if tok_low in _SAFE_PREFIX_WRAPPERS:
+                idx += 1
+                while idx < len(tokens):
+                    wt = tokens[idx].group(0)
+                    if wt.startswith("-") and wt != "-":
+                        idx += 2 if (tok_low == "env" and wt in ("-u", "-C", "--unset", "--chdir")) else 1
+                    elif tok_low == "env" and "=" in wt:
+                        idx += 1
+                    else:
+                        break
                 continue
             break
         if idx >= len(tokens):
             continue
-        if tokens[idx].group(0).rsplit("/", 1)[-1].lower() != "mkdir":
+        cmd_bin = tokens[idx].group(0).rsplit("/", 1)[-1].lower()
+        if cmd_bin == "find" and any(t.group(0) in ("-exec", "-execdir", "-delete") for t in tokens[idx + 1 :]):
+            return False
+        if cmd_bin not in _SCRATCH_FILE_OP_BINS:
             continue
-        j = idx + 1
-        targets: List[Tuple[str, int]] = []
-        after_dd = False
-        while j < len(tokens):
-            mt = tokens[j]
-            tok = mt.group(0)
-            if tok in (">", ">>", "1>", "1>>", "2>", "2>>", "&>", "&>>"):
-                j += 2
-                continue
-            if not after_dd and tok == "--":
-                after_dd = True
-                j += 1
-                continue
-            if not after_dd and tok.startswith("-") and tok != "-":
-                j += 2 if tok in _MKDIR_OPT_ARG_FLAGS else 1
-                continue
-            targets.append((tok, seg_m.start() + mt.start()))
-            j += 1
+        targets = _extract_scratch_op_targets(cmd_bin, tokens[idx + 1 :], seg_m.start(), unquoted, quoted_entries)
         if not targets:
             return False
         for raw_target, abs_pos in targets:
             resolved = _resolve_shell_redir_target(raw_target, abs_pos, unquoted, quoted_entries)
-            if resolved is None or not _is_exempt_scratch_dir_norm(resolved, scratch_roots=scratch_roots):
+            if resolved is None or not _is_exempt_scratch_target_norm(resolved, scratch_roots=scratch_roots, denied_roots=denied_roots):
                 return False
     return True
 
 
+_are_mkdir_segments_exempt = _are_scratch_file_op_segments_exempt
+
+
 def _extract_scratch_roots(payload: dict) -> List[str]:
-    """Extracts explicit `<artifactDir>/scratch` and `<repo>/scratch` roots from payload."""
-    roots: List[str] = []
-    for key in ("artifactDirectoryPath", "artifact_directory_path", "artifactDirectory", "artifact_dir"):
-        raw = payload.get(key)
-        if isinstance(raw, str) and raw.strip():
-            roots.append(str(Path(os.path.expanduser(raw.strip())) / "scratch"))
+    """Extracts explicit `<artifactDir>/scratch`, `<repo>/scratch`, `scratch`, and `/tmp` roots from payload."""
     ws_raw = payload.get("workspacePaths") or payload.get("workspace_paths") or []
-    if isinstance(ws_raw, (list, tuple)):
-        for item in ws_raw:
-            ws_str = item.get("path") if isinstance(item, dict) else item
-            if isinstance(ws_str, str) and ws_str.strip():
-                roots.append(str(Path(os.path.expanduser(ws_str.strip())) / "scratch"))
-    for key in ("workspacePath", "workspace", "cwd"):
-        raw = payload.get(key)
-        if isinstance(raw, str) and raw.strip():
-            roots.append(str(Path(os.path.expanduser(raw.strip())) / "scratch"))
-    roots.append("scratch")
+    raw_dirs = [
+        *(payload.get(k) for k in ("artifactDirectoryPath", "artifact_directory_path", "artifactDirectory", "artifact_dir")),
+        *(item.get("path") if isinstance(item, dict) else item for item in (ws_raw if isinstance(ws_raw, (list, tuple)) else ())),
+        *(payload.get(k) for k in ("workspacePath", "workspace", "cwd")),
+    ]
+    roots = [str(Path(os.path.expanduser(r.strip())) / "scratch") for r in raw_dirs if isinstance(r, str) and r.strip()]
+    roots.extend(("scratch", "/tmp"))
     return list(dict.fromkeys(roots))
+
+
+def _mask_shell_quotes(cmd: str) -> Tuple[str, List[Tuple[str, str]], List[str]]:
+    """Masks single, ANSI-C, and double-quoted literals (respecting nested `$(...)`/`${...}`/backticks)."""
+    out: List[str] = []
+    quoted: List[Tuple[str, str]] = []
+    substs: List[str] = []
+    i, n = 0, len(cmd)
+    while i < n:
+        ch = cmd[i]
+        if ch == "\\" and i + 1 < n:
+            out.append(cmd[i : i + 2]); i += 2
+        elif ch == "'":
+            end = cmd.find("'", i + 1)
+            if end == -1:
+                out.append(ch); i += 1
+            else:
+                out.append(f"__Q{len(quoted)}__"); quoted.append(("'", cmd[i + 1 : end])); i = end + 1
+        elif ch == "$" and i + 1 < n and cmd[i + 1] == "'":
+            j = i + 2
+            while j < n and cmd[j] != "'":
+                j += 2 if (cmd[j] == "\\" and j + 1 < n) else 1
+            if j >= n:
+                out.append(cmd[i : i + 2]); i += 2
+            else:
+                out.append(f"__Q{len(quoted)}__"); quoted.append(("'", cmd[i + 2 : j])); i = j + 1
+        elif ch == '"':
+            j, ok = i + 1, False
+            while j < n:
+                dc = cmd[j]
+                if dc == "\\" and j + 1 < n:
+                    j += 2
+                elif dc == "$" and j + 1 < n and cmd[j + 1] in ("(", "{"):
+                    o_ch, c_ch = cmd[j + 1], (")" if cmd[j + 1] == "(" else "}")
+                    sub_start, k, depth, in_sq, in_dq = j + 2, j + 2, 1, False, False
+                    while k < n and depth > 0:
+                        sc = cmd[k]
+                        if not in_sq and sc == "\\" and k + 1 < n:
+                            k += 2; continue
+                        if sc == "'" and not in_dq: in_sq = not in_sq
+                        elif sc == '"' and not in_sq: in_dq = not in_dq
+                        elif not in_sq and not in_dq:
+                            depth += (1 if sc == o_ch else (-1 if sc == c_ch else 0))
+                        k += 1
+                    if o_ch == "(" and depth == 0:
+                        substs.append(cmd[sub_start : k - 1])
+                    j = k
+                elif dc == "`":
+                    k = j + 1
+                    while k < n and cmd[k] != "`":
+                        k += 2 if (cmd[k] == "\\" and k + 1 < n) else 1
+                    if k < n:
+                        substs.append(cmd[j + 1 : k]); j = k + 1
+                    else:
+                        j = n
+                elif dc == '"':
+                    ok = True; break
+                else:
+                    j += 1
+            if ok:
+                out.append(f"__Q{len(quoted)}__"); quoted.append(('"', cmd[i + 1 : j])); i = j + 1
+            else:
+                out.append(ch); i += 1
+        else:
+            out.append(ch); i += 1
+    return "".join(out), quoted, substs
 
 
 def _resolve_shell_redir_target(
@@ -404,6 +538,7 @@ def _is_mutating_shell_command(
     _depth: int = 0,
     *,
     scratch_roots: Optional[List[str]] = None,
+    denied_roots: Optional[List[str]] = None,
 ) -> bool:
     """Returns True when a shell command performs filesystem or git mutations."""
     if not cmd or not cmd.strip():
@@ -420,32 +555,29 @@ def _is_mutating_shell_command(
             else:
                 inner_cmd = (double_body or "").replace('\\"', '"').replace("\\\\", "\\")
             if inner_cmd and _is_mutating_shell_command(
-                inner_cmd, allow_scratch=allow_scratch, _depth=_depth + 1, scratch_roots=scratch_roots
+                inner_cmd, allow_scratch=allow_scratch, _depth=_depth + 1,
+                scratch_roots=scratch_roots, denied_roots=denied_roots,
             ):
                 return True
-    quoted_entries: List[Tuple[str, str]] = []
-
-    def _mask_quote(match: re.Match[str]) -> str:
-        idx = len(quoted_entries)
-        raw_q = match.group(0)
-        if raw_q.startswith("$'"):
-            quoted_entries.append(("'", raw_q[2:-1]))
-        else:
-            quoted_entries.append((raw_q[0], raw_q[1:-1]))
-        return f"__Q{idx}__"
-
-    masked = _QUOTED_LITERAL_RE.sub(_mask_quote, cmd)
+    masked, quoted_entries, cmd_substs = _mask_shell_quotes(cmd)
+    if _depth < 3:
+        for sub_cmd in cmd_substs:
+            if sub_cmd.strip() and _is_mutating_shell_command(
+                sub_cmd, allow_scratch=allow_scratch, _depth=_depth + 1,
+                scratch_roots=scratch_roots, denied_roots=denied_roots,
+            ):
+                return True
     unquoted = _HARMLESS_REDIR_RE.sub(" ", masked)
-    mut_re = _CMD_START_MUTATION_NO_MKDIR_RE if allow_scratch else _CMD_START_MUTATION_RE
+    mut_re = _CMD_START_MUTATION_HARD_RE if allow_scratch else _CMD_START_MUTATION_RE
     if mut_re.search(unquoted) or _INPLACE_OR_GIT_MUTATION_RE.search(unquoted):
         return True
-    if allow_scratch and _MKDIR_CMD_RE.search(unquoted):
-        if not _are_mkdir_segments_exempt(unquoted, quoted_entries, scratch_roots=scratch_roots):
+    if allow_scratch and _SCRATCH_FILE_OP_RE.search(unquoted):
+        if not _are_scratch_file_op_segments_exempt(unquoted, quoted_entries, scratch_roots=scratch_roots, denied_roots=denied_roots):
             return True
     for m in _FILE_REDIR_RE.finditer(unquoted):
         target_norm = _resolve_shell_redir_target(m.group(1), m.start(), unquoted, quoted_entries)
         if target_norm is None or not _is_exempt_redir_norm(
-            target_norm, allow_scratch=allow_scratch, scratch_roots=scratch_roots
+            target_norm, allow_scratch=allow_scratch, scratch_roots=scratch_roots, denied_roots=denied_roots,
         ):
             return True
     return False
@@ -457,24 +589,8 @@ def _extract_target_file(payload: dict) -> str:
     tool_args = tool_call.get("args", {}) if isinstance(tool_call, dict) else {}
     if not isinstance(tool_args, dict):
         tool_args = {}
-
-    target = (
-        tool_args.get("Path")
-        or tool_args.get("TargetFile")
-        or tool_args.get("target_file")
-        or tool_args.get("FilePath")
-        or tool_args.get("file_path")
-        or tool_args.get("AbsolutePath")
-        or tool_args.get("path")
-        or payload.get("Path")
-        or payload.get("TargetFile")
-        or payload.get("target_file")
-        or payload.get("FilePath")
-        or payload.get("file_path")
-        or payload.get("AbsolutePath")
-        or payload.get("path")
-        or ""
-    )
+    keys = ("Path", "TargetFile", "target_file", "FilePath", "file_path", "AbsolutePath", "path")
+    target = next((v for src in (tool_args, payload) for k in keys if (v := src.get(k))), "")
     return str(target).strip()
 
 
@@ -510,58 +626,34 @@ def check_crosstalk_role_guard(
     explicit_raw: str = "",
     conv_id: Optional[str] = None,
 ) -> Optional[dict]:
-    """
-    Advisory-only (Decision D6) role-boundary check for cross-thread shell patterns.
-
-    Emits stderr diagnostics and queues a PreInvocation markdown/systemMessage
-    advisory when a `subagents: false` or read-only/execution subagent role
-    executes raw ConversationService/agentapi/crosstalk shell calls. Never denies.
-    """
+    """Advisory-only (D6) role-boundary check for cross-thread shell patterns; never denies."""
     if not isinstance(payload, dict):
         return None
     tool_call = payload.get("toolCall", {})
-    tool_name = tool_call.get("name") or "" if isinstance(tool_call, dict) else ""
-    if not tool_name:
-        tool_name = payload.get("tool_name") or payload.get("action") or ""
+    tool_name = (tool_call.get("name") or "" if isinstance(tool_call, dict) else "") or payload.get("tool_name") or payload.get("action") or ""
     if tool_name.strip().lower() not in ("run_command", "execute_command", "bash"):
         return None
-
-    tool_args = tool_call.get("args", {}) if isinstance(tool_call, dict) else {}
-    if not isinstance(tool_args, dict):
-        tool_args = {}
-    cmd = str(
-        tool_args.get("CommandLine")
-        or tool_args.get("command")
-        or payload.get("CommandLine")
-        or payload.get("command")
-        or ""
-    )
+    tool_args = tool_call.get("args", {}) if isinstance(tool_call, dict) and isinstance(tool_call.get("args"), dict) else {}
+    cmd = str(tool_args.get("CommandLine") or tool_args.get("command") or payload.get("CommandLine") or payload.get("command") or "")
     if not cmd or not _CROSSTALK_DRIFT_CMD_RE.search(cmd):
         return None
-
     if conv_id is None:
         conv_id = str(payload.get("conversationId") or payload.get("conversation_id") or "default")
     if role is None:
         explicit_raw = explicit_raw or _extract_explicit_raw_role(payload)
-        resolved_role, exact_agent = resolve_hook_role_and_agent(
-            payload, role=explicit_raw or None, conv_id=conv_id, state_dir=get_state_dir(),
-        )
+        resolved_role, exact_agent = resolve_hook_role_and_agent(payload, role=explicit_raw or None, conv_id=conv_id, state_dir=get_state_dir())
         role = explicit_raw or exact_agent or resolved_role or ""
-
     r_lower = role.strip().lower().replace("-", "_")
-    if any(tok in r_lower for tok in ("coordinator", "planner", "architect", "orchestrator", "flight_director")):
-        if not _has_explicit_subagents_false(payload):
-            return None
-
     explicit_subagents_false = _has_explicit_subagents_false(payload)
-    is_restricted_role = (
+    if any(tok in r_lower for tok in ("coordinator", "planner", "architect", "orchestrator", "flight_director")) and not explicit_subagents_false:
+        return None
+    is_restricted = (
         r_lower in _SUBAGENTS_FALSE_ROLES
         or any(tok in r_lower for tok in ("auditor", "reviewer", "investigator", "custodian"))
         or ("builder" in r_lower and bool(exact_agent or explicit_raw))
     )
-    if not (explicit_subagents_false or is_restricted_role):
+    if not (explicit_subagents_false or is_restricted):
         return None
-
     display_role = role or "subagents:false"
     reason = (
         f"[AGYIS CROSSTALK ROLE ADVISORY] Restricted/non-spawning role '{display_role}' "
@@ -642,33 +734,27 @@ def _evaluate_mutation_tool_block(payload: dict, role: str, flags: Dict[str, boo
 
 
 def _evaluate_shell_tool_block(
-    payload: dict,
-    tool_call: object,
-    role: str,
-    flags: Dict[str, bool],
-    exact_agent: str,
-    explicit_raw: str,
-    conv_id: str,
+    payload: dict, tool_call: object, role: str, flags: Dict[str, bool], exact_agent: str, explicit_raw: str, conv_id: str,
 ) -> Optional[dict]:
     """Evaluates mutating shell commands and crosstalk role advisories for restricted roles."""
-    shell_restricted = (
-        flags["reviewer"]
-        or flags["planner"]
-        or flags["coordinator"]
-        or flags["auditor"]
-        or flags["investigator"]
-        or flags["explicit_write_false"]
-    )
+    shell_restricted = any(flags[k] for k in ("reviewer", "planner", "coordinator", "auditor", "investigator", "explicit_write_false"))
     if not flags["custodian"] and shell_restricted:
-        tool_args = tool_call.get("args", {}) if isinstance(tool_call, dict) else {}
-        if not isinstance(tool_args, dict):
-            tool_args = {}
+        tool_args = tool_call.get("args", {}) if isinstance(tool_call, dict) and isinstance(tool_call.get("args"), dict) else {}
         cmd = tool_args.get("CommandLine") or tool_args.get("command") or payload.get("CommandLine") or payload.get("command") or ""
-        allow_scratch = flags["investigator"] and not (
-            flags["reviewer"] or flags["planner"] or flags["coordinator"] or flags["auditor"]
+        allow_scratch = (flags["investigator"] or flags["coordinator"]) and not (
+            flags["reviewer"] or flags["planner"] or flags["auditor"] or flags["explicit_write_false"]
         )
         scratch_roots = _extract_scratch_roots(payload) if allow_scratch else None
-        if _is_mutating_shell_command(cmd, allow_scratch=allow_scratch, scratch_roots=scratch_roots):
+        ws_raw = payload.get("workspacePaths") or payload.get("workspace_paths") or []
+        denied_roots = [
+            str(Path(os.path.expanduser(s.strip())))
+            for s in (
+                *(item.get("path") if isinstance(item, dict) else item for item in (ws_raw if isinstance(ws_raw, (list, tuple)) else ())),
+                *(payload.get(k) for k in ("workspacePath", "workspace", "cwd")),
+            )
+            if isinstance(s, str) and s.strip()
+        ] or None
+        if _is_mutating_shell_command(cmd, allow_scratch=allow_scratch, scratch_roots=scratch_roots, denied_roots=denied_roots):
             return {
                 "decision": "deny",
                 "reason": (
@@ -676,52 +762,25 @@ def _evaluate_shell_tool_block(
                     "mutating shell commands (filesystem modifications, git write operations, or unexempted output redirections)."
                 ),
             }
-    return check_crosstalk_role_guard(
-        payload,
-        role=role,
-        exact_agent=exact_agent,
-        explicit_raw=explicit_raw,
-        conv_id=conv_id,
-    )
+    return check_crosstalk_role_guard(payload, role=role, exact_agent=exact_agent, explicit_raw=explicit_raw, conv_id=conv_id)
 
 
 def check_auditor_write_block(payload: dict) -> Optional[dict]:
-    """
-    PSL PreToolUse Write-Block Guard (ADR-024 / ADR-025).
-
-    Blocks file modification tools (write_to_file, replace_file_content, edit_file)
-    when the calling subagent role is an auditor, planner, coordinator, reviewer,
-    investigator (non-exempt), custodian, or any agent declaring write: false.
-    """
+    """PSL PreToolUse Write-Block Guard (ADR-024 / ADR-025) for read-only and artifact-only roles."""
     if not isinstance(payload, dict):
         return None
-
     role, exact_agent, explicit_raw, conv_id = _resolve_effective_role(payload)
     flags = _classify_role_flags(role, payload)
-
     if (flags["builder"] or flags["main"]) and not flags["explicit_write_false"]:
         if not flags["main"] or _has_explicit_subagents_false(payload):
-            crosstalk_adv = check_crosstalk_role_guard(
-                payload, role=role, exact_agent=exact_agent, explicit_raw=explicit_raw, conv_id=conv_id,
-            )
-            if crosstalk_adv is not None:
-                return crosstalk_adv
+            return check_crosstalk_role_guard(payload, role=role, exact_agent=exact_agent, explicit_raw=explicit_raw, conv_id=conv_id)
         return None
-
-    should_block = any(
-        flags[k] for k in ("investigator", "auditor", "planner", "coordinator", "reviewer", "custodian", "explicit_write_false")
-    )
+    should_block = any(flags[k] for k in ("investigator", "auditor", "planner", "coordinator", "reviewer", "custodian", "explicit_write_false"))
     if not should_block:
-        return check_crosstalk_role_guard(
-            payload, role=role, exact_agent=exact_agent, explicit_raw=explicit_raw, conv_id=conv_id,
-        )
-
+        return check_crosstalk_role_guard(payload, role=role, exact_agent=exact_agent, explicit_raw=explicit_raw, conv_id=conv_id)
     tool_call = payload.get("toolCall", {})
-    tool_name = tool_call.get("name") or "" if isinstance(tool_call, dict) else ""
-    if not tool_name:
-        tool_name = payload.get("tool_name") or payload.get("action") or ""
+    tool_name = (tool_call.get("name") or "" if isinstance(tool_call, dict) else "") or payload.get("tool_name") or payload.get("action") or ""
     tool_lower = tool_name.strip().lower()
-
     if tool_lower in _MUTATION_TOOL_NAMES:
         return _evaluate_mutation_tool_block(payload, role, flags)
     if tool_lower in ("run_command", "execute_command", "bash"):
