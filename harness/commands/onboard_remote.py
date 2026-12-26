@@ -34,6 +34,8 @@ from harness.utils.frontmatter import parse_frontmatter
 from harness.utils.state import atomic_write_json
 
 CLOUD_RULES_BUDGET_BYTES = 24 * 1024  # 24 KiB Remote Agent rules/skills prompt budget
+_MAX_AUDIT_READ_BYTES = 256 * 1024  # Bounded per-file read cap for cloud rules/skills audit
+_MAX_MCP_CONFIG_BYTES = 64 * 1024
 SURFACE_4B_TOOL_MATCHER = (
     "code_execution|view_file|write_to_file|replace_file_content|list_dir|delete_file"
 )
@@ -79,7 +81,7 @@ def detect_project_toolchains(workspace_root: Path) -> List[str]:
 
 
 def _extract_frontmatter_bytes(text: str) -> int:
-    """Return UTF-8 byte length of leading YAML frontmatter, or first 512 bytes if absent."""
+    """Return UTF-8 byte length of leading YAML frontmatter, or capped 512 UTF-8 bytes if absent."""
     clean = text.lstrip("\ufeff")
     if clean.startswith("---"):
         lines = clean.splitlines(keepends=True)
@@ -89,7 +91,15 @@ def _extract_frontmatter_bytes(text: str) -> int:
                 buf.append(line)
                 if line.strip() == "---":
                     return len("".join(buf).encode("utf-8"))
-    return len(clean[:512].encode("utf-8"))
+    return min(512, len(clean.encode("utf-8")))
+
+
+def _is_within_workspace(path: Path, ws_resolved: Path) -> bool:
+    """Return True only when `path` (following any symlinks) resolves inside `ws_resolved`."""
+    try:
+        return path.resolve().is_relative_to(ws_resolved)
+    except OSError:
+        return False
 
 
 def _extract_rule_trigger(text: str) -> str:
@@ -124,12 +134,14 @@ def audit_cloud_rules_and_skills(
     budget_bytes: int = CLOUD_RULES_BUDGET_BYTES,
 ) -> Dict[str, Any]:
     """Audit `.agents/` Turn-0 rules + skill frontmatter for <=24 KiB budget, home paths, and stdio MCPs."""
+    ws_resolved = workspace_root.resolve()
     scanned_files: List[Dict[str, Any]] = []
     rules_bytes = 0
     skill_frontmatter_bytes = 0
     total_skill_body_bytes = 0
     hardcoded_paths: List[Dict[str, Any]] = []
     stdio_mcps: List[Dict[str, Any]] = []
+    external_symlinks: List[Dict[str, Any]] = []
 
     candidates: List[Tuple[str, Path]] = []
     for top in ("AGENTS.md", "GEMINI.md"):
@@ -144,12 +156,22 @@ def audit_cloud_rules_and_skills(
         candidates.extend(("skill", p) for p in sorted(skills_dir.glob("*/SKILL.md"))[:100])
 
     for kind, path in candidates:
+        rel = path.relative_to(workspace_root).as_posix()
+        if not _is_within_workspace(path, ws_resolved):
+            external_symlinks.append(
+                {
+                    "path": rel,
+                    "remediation": "Replace symlinks pointing outside the repository root with in-repo files for Ring 4 cloud sandboxes.",
+                }
+            )
+            continue
         try:
-            raw = path.read_bytes()
+            file_size = path.stat().st_size
+            with path.open("rb") as fh:
+                raw = fh.read(_MAX_AUDIT_READ_BYTES)
         except OSError:
             continue
-        size = len(raw)
-        rel = path.relative_to(workspace_root).as_posix()
+        size = max(file_size, len(raw))
         text = raw.decode("utf-8", errors="replace")
 
         if kind == "skill":
@@ -196,8 +218,17 @@ def audit_cloud_rules_and_skills(
         cfg_path = workspace_root / rel_mcp
         if not cfg_path.is_file():
             continue
+        if not _is_within_workspace(cfg_path, ws_resolved):
+            external_symlinks.append(
+                {
+                    "path": rel_mcp,
+                    "remediation": "Replace external MCP config symlink with an in-repo configuration.",
+                }
+            )
+            continue
         try:
-            parsed = json.loads(cfg_path.read_text(encoding="utf-8"))
+            with cfg_path.open("rb") as fh:
+                parsed = json.loads(fh.read(_MAX_MCP_CONFIG_BYTES).decode("utf-8"))
         except (OSError, json.JSONDecodeError, ValueError):
             continue
         if not isinstance(parsed, dict):
@@ -235,6 +266,10 @@ def audit_cloud_rules_and_skills(
         warnings.append(
             f"Detected {len(stdio_mcps)} local stdio MCP server(s) incompatible with Ring 4 cloud sandboxes."
         )
+    if external_symlinks:
+        warnings.append(
+            f"Skipped {len(external_symlinks)} symlink(s) resolving outside workspace root (unsafe/missing in Ring 4 cloud sandboxes)."
+        )
 
     return {
         "total_bytes": total_bytes,
@@ -246,8 +281,9 @@ def audit_cloud_rules_and_skills(
         "scanned_files": scanned_files,
         "hardcoded_paths": hardcoded_paths,
         "stdio_mcps": stdio_mcps,
+        "external_symlinks": external_symlinks,
         "warnings": warnings,
-        "cloud_safe": within_budget and not hardcoded_paths and not stdio_mcps,
+        "cloud_safe": within_budget and not hardcoded_paths and not stdio_mcps and not external_symlinks,
     }
 
 

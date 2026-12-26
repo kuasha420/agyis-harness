@@ -62,6 +62,11 @@ _CLOUD_STATUS_MAP: Dict[str, str] = {
 _AGY_CONV_LINE_RE = re.compile(
     r"^(?P<id>[0-9a-fA-F-]{8,64})\s+\S+\s+\S+\s+(?P<modified>\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2})\s+(?P<status>\S+)\s+(?P<title>.*)$"
 )
+_ALLOWLIST_DOMAIN_RE = re.compile(
+    r"(?:\*\.)?(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+(?:[A-Za-z]{2,63}|xn--[A-Za-z0-9-]{2,59})"
+)
+_SAFE_IDENT_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}")
+_MAX_INT64 = (1 << 63) - 1
 _MAX_SURFACE_4A_SESSIONS = 50
 _MAX_SUMMARY_SCAN_ROWS = 5000
 
@@ -107,11 +112,15 @@ def _default_cli_runner(cmd: Sequence[str], cwd: Optional[Path], timeout: float)
 
 
 def _list_repo_files(repo_root: Path, git_runner: Optional[CliRunner] = None) -> List[str]:
-    """Return tracked file paths via `git ls-files`, falling back to bounded directory scan."""
+    """Return tracked file paths via `git -c core.quotePath=false ls-files -z`, falling back to bounded scan."""
     if (repo_root / ".git").exists():
-        proc = git_runner(["git", "ls-files"], repo_root, 10.0) if git_runner is not None else run_git(["ls-files"], cwd=repo_root, timeout=10.0)
+        git_args = ["-c", "core.quotePath=false", "ls-files", "-z"]
+        proc = git_runner(["git", *git_args], repo_root, 10.0) if git_runner is not None else run_git(git_args, cwd=repo_root, timeout=10.0)
         if proc is not None and proc.returncode == 0:
-            return [line.strip().replace("\\", "/") for line in (proc.stdout or "").splitlines() if line.strip()]
+            raw_out = proc.stdout or ""
+            if "\0" in raw_out:
+                return [entry.replace("\\", "/") for entry in raw_out.split("\0") if entry]
+            return [line.strip().replace("\\", "/") for line in raw_out.splitlines() if line.strip()]
     files: List[str] = []
     for root, dirs, filenames in os.walk(repo_root):
         dirs[:] = [d for d in dirs if d not in _WALK_SKIP_DIRS]
@@ -204,19 +213,53 @@ def _normalize_cloud_status(raw: Any, default: str = "running") -> str:
     return _CLOUD_STATUS_MAP.get(low, default)
 
 
+def _parse_nonneg_int(val: Any) -> Optional[int]:
+    if isinstance(val, bool):
+        return None
+    if isinstance(val, int):
+        return max(0, val)
+    if isinstance(val, str):
+        s = val.strip()
+        if s.isdigit():
+            return int(s)
+    return None
+
+
 def _extract_tokens_used(parsed: Mapping[str, Any]) -> Optional[int]:
-    direct = parsed.get("tokens_used")
-    if isinstance(direct, int) and not isinstance(direct, bool):
-        return max(0, direct)
+    direct = _parse_nonneg_int(parsed.get("tokens_used"))
+    if direct is not None:
+        return direct
     usage = parsed.get("usage")
     if isinstance(usage, Mapping):
-        total = usage.get("total_tokens")
-        if isinstance(total, int) and not isinstance(total, bool):
-            return max(0, total)
-        in_t, out_t = usage.get("total_input_tokens"), usage.get("total_output_tokens")
-        if isinstance(in_t, int) and not isinstance(in_t, bool) and isinstance(out_t, int) and not isinstance(out_t, bool):
-            return max(0, in_t + out_t)
+        total = _parse_nonneg_int(usage.get("total_tokens"))
+        if total is not None:
+            return total
+        in_t, out_t = _parse_nonneg_int(usage.get("total_input_tokens")), _parse_nonneg_int(usage.get("total_output_tokens"))
+        if in_t is not None and out_t is not None:
+            return in_t + out_t
     return None
+
+
+def _validate_safe_ident(label: str, val: str) -> Optional[str]:
+    if "\n" in val or "\r" in val or "\0" in val or ".." in val or not _SAFE_IDENT_RE.fullmatch(val):
+        return f"Invalid {label}: {val!r} (must match [A-Za-z0-9][A-Za-z0-9._:@-]{{0,127}} with no '..', spaces, slashes, or leading '-')."
+    return None
+
+
+def _validate_allowlist_hosts(raw_hosts: Optional[Sequence[str]]) -> Tuple[List[str], Optional[str]]:
+    if raw_hosts is None:
+        return [], None
+    cleaned: List[str] = []
+    for item in raw_hosts:
+        if not isinstance(item, str):
+            return [], f"Invalid network_allowlist entry: {item!r}"
+        host = item.strip()
+        if not host:
+            continue
+        if len(host) > 253 or "\n" in host or "\r" in host or "\0" in host or not _ALLOWLIST_DOMAIN_RE.fullmatch(host):
+            return [], f"Invalid network_allowlist domain {host!r} (expected strict hostname or *.domain; bare '*', schemes, paths, and control chars are rejected)."
+        cleaned.append(host)
+    return cleaned, None
 
 
 def _extract_environment_id(parsed: Mapping[str, Any], fallback: Optional[str] = None) -> Optional[str]:
@@ -259,10 +302,22 @@ def build_cloud_4b_run_command(
     airgap: bool = False,
 ) -> Tuple[Optional[List[str]], Dict[str, Any], Dict[str, Any], Optional[str]]:
     """Build schema-validated `gemini-api agent run` command + JSON `--body` (strict `--agent` vs `--model` exclusion)."""
+    if not isinstance(prompt, str) or not prompt.strip():
+        return None, {}, {}, "prompt must be a non-empty string."
+    if isinstance(max_total_tokens, bool) or not isinstance(max_total_tokens, int) or max_total_tokens < 1000 or max_total_tokens > _MAX_INT64:
+        return None, {}, {}, f"max_total_tokens must be an int between 1000 and {_MAX_INT64}, got {max_total_tokens!r}"
+
     clean_agent = agent.strip() if isinstance(agent, str) else None
     clean_model = (model or "").strip()
     clean_env_id = (environment_id or "").strip()
-    cleaned_hosts = [h.strip() for h in (network_allowlist or ()) if h and h.strip()]
+    cleaned_hosts, host_err = _validate_allowlist_hosts(network_allowlist)
+    if host_err is not None:
+        return None, {}, {}, host_err
+    if airgap and cleaned_hosts:
+        return None, {}, {}, "airgap=True and network_allowlist are mutually exclusive; pass either airgap or allowlist, not both."
+    for lbl, val in (("agent", clean_agent or ""), ("model", clean_model), ("environment_id", clean_env_id)):
+        if val and (ident_err := _validate_safe_ident(lbl, val)) is not None:
+            return None, {}, {}, ident_err
 
     explicit_model_mode = bool(model_mode) or (agent is not None and clean_agent == "" and bool(clean_model))
     if explicit_model_mode:
@@ -279,12 +334,12 @@ def build_cloud_4b_run_command(
         return cmd, body_payload, {"variant": "model", "agent": None, "model": clean_model, "target": f"cloud:gemini-api:{clean_model}"}, None
 
     eff_agent = clean_agent or default_agent
-    if max_total_tokens < 1000:
-        return None, {}, {}, f"max_total_tokens must be >= 1000, got {max_total_tokens}"
+    if ident_err := _validate_safe_ident("agent", eff_agent):
+        return None, {}, {}, ident_err
 
     body_payload = {}
     if eff_agent.lower().startswith("antigravity"):
-        agent_cfg: Dict[str, Any] = {"type": "antigravity", "max_total_tokens": str(int(max_total_tokens))}
+        agent_cfg: Dict[str, Any] = {"type": "antigravity", "max_total_tokens": str(max_total_tokens)}
         if clean_model:
             agent_cfg["model"] = clean_model
         body_payload["agent_config"] = agent_cfg
@@ -342,27 +397,15 @@ def dispatch_cloud_4b(
             "cleanroom": cleanroom.to_dict(),
         }
 
-    eff_budget = int(max_total_tokens) if max_total_tokens is not None else int(eff_policy.cloud.default_max_total_tokens)
+    eff_budget: Any = eff_policy.cloud.default_max_total_tokens if max_total_tokens is None else max_total_tokens
     eff_bin = gemini_bin or shutil.which("gemini-api") or "gemini-api"
     cmd, body_payload, meta, build_err = build_cloud_4b_run_command(
-        prompt,
-        gemini_bin=eff_bin,
-        agent=agent,
-        default_agent=eff_policy.cloud.programmatic_agent,
-        model=model,
-        model_mode=model_mode,
-        max_total_tokens=eff_budget,
-        environment_id=environment_id,
-        network_allowlist=network_allowlist,
-        airgap=airgap,
+        prompt, gemini_bin=eff_bin, agent=agent, default_agent=eff_policy.cloud.programmatic_agent,
+        model=model, model_mode=model_mode, max_total_tokens=eff_budget,
+        environment_id=environment_id, network_allowlist=network_allowlist, airgap=airgap,
     )
     if build_err is not None or cmd is None:
-        return {
-            "ok": False,
-            "status": "invalid",
-            "ring": "ring4b",
-            "error": build_err or "Invalid gemini-api cloud dispatch parameters.",
-        }
+        return {"ok": False, "status": "invalid", "ring": "ring4b", "error": build_err or "Invalid gemini-api cloud dispatch parameters."}
 
     if dry_run:
         return {
@@ -535,8 +578,9 @@ def _classify_remote_agent_summary(row: Mapping[str, Any]) -> Optional[str]:
         return f"source:{src}"
 
     app_dir = str(row.get("app_data_dir") or "").strip().lower()
-    if app_dir and app_dir not in _LOCAL_APP_DATA_DIRS and ("remote" in app_dir or "cloud" in app_dir):
-        return f"app_data_dir:{app_dir}"
+    app_leaf = app_dir.rstrip("/\\").rsplit("/", 1)[-1].rsplit("\\", 1)[-1] if app_dir else ""
+    if app_leaf and app_leaf not in _LOCAL_APP_DATA_DIRS and ("remote" in app_leaf or "cloud" in app_leaf):
+        return f"app_data_dir:{app_leaf}"
 
     uris = _parse_workspace_uris(row.get("workspace_uris"))
     for uri in uris:

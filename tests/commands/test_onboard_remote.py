@@ -102,6 +102,35 @@ class TestOnboardRemoteFrontmatterBudgetAndToolchains(unittest.TestCase):
         self.assertEqual(len(out_real["written_files"]), 2)
         self.assertEqual(json.loads((ws / ".agents" / "hooks.json").read_text(encoding="utf-8")), build_surface_4b_hooks_json())
 
+    def test_multibyte_utf8_frontmatter_cap_and_external_symlink_rejection(self) -> None:
+        ws = self.root / "sec_repo"
+        (ws / ".agents" / "skills" / "emoji-skill").mkdir(parents=True)
+        (ws / ".agents" / "skills" / "inrepo-link").mkdir(parents=True)
+        (ws / ".agents" / "skills" / "escape-link").mkdir(parents=True)
+        (ws / "skills" / "real-skill").mkdir(parents=True)
+
+        # Multibyte UTF-8 skill without frontmatter MUST cap Turn-0 footprint at 512 bytes (not 512 chars = 2048 bytes!)
+        (ws / ".agents" / "skills" / "emoji-skill" / "SKILL.md").write_text("🚀" * 512, encoding="utf-8")
+
+        # In-repo symlink is allowed (matches agyis-harness `.agents/skills/* -> ../../skills/*`)
+        inrepo_target = ws / "skills" / "real-skill" / "SKILL.md"
+        inrepo_fm = "---\nname: real-skill\ndescription: Safe in-repo symlink\n---\n"
+        inrepo_target.write_text(inrepo_fm + "Body\n", encoding="utf-8")
+        (ws / ".agents" / "skills" / "inrepo-link" / "SKILL.md").symlink_to(inrepo_target)
+
+        # Symlink escaping workspace_root MUST be skipped (never read!) and flagged as warning
+        outside = self.root / "outside_secret.md"
+        outside.write_text("Leaked path: /home/victim/secret\n" + ("S" * 30000), encoding="utf-8")
+        (ws / ".agents" / "skills" / "escape-link" / "SKILL.md").symlink_to(outside)
+
+        audit = audit_cloud_rules_and_skills(ws)
+        self.assertEqual(audit["skill_frontmatter_bytes"], 512 + len(inrepo_fm.encode("utf-8")))
+        self.assertEqual(audit["hardcoded_paths"], [])  # Outside symlink was never read!
+        self.assertEqual(len(audit["external_symlinks"]), 1)
+        self.assertEqual(audit["external_symlinks"][0]["path"], ".agents/skills/escape-link/SKILL.md")
+        self.assertFalse(audit["cloud_safe"])
+        self.assertTrue(any("outside workspace root" in w for w in audit["warnings"]))
+
 
 if __name__ == "__main__":
     unittest.main()

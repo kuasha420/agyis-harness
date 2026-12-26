@@ -22,6 +22,7 @@ from unittest.mock import patch
 from harness.cli import build_parser, main as cli_main
 from harness.fleet.cloud import (
     build_cloud_4b_run_command,
+    check_cloud_cleanroom,
     discover_surface_4a_sessions,
     dispatch_cloud_4b,
     get_cloud_status,
@@ -257,6 +258,87 @@ class TestSurface4BGeminiApiContract(unittest.TestCase):
         self.assertEqual(polled["job"]["tokens_used"], 9876)
         self.assertEqual(polled["job"]["branch_or_pr"], "https://github.com/org/repo/pull/7")
 
+    def test_security_validation_blocks_injection_conflicts_overflow_and_parses_str_int64(self) -> None:
+        # 1. Non-ASCII tracked forbidden files must never bypass cleanroom via core.quotePath=true
+        utf8_repo = self.root / "utf8_repo"
+        utf8_repo.mkdir()
+        git_env = {
+            **os.environ,
+            "GIT_AUTHOR_NAME": "Test Bot",
+            "GIT_AUTHOR_EMAIL": "bot@example.test",
+            "GIT_COMMITTER_NAME": "Test Bot",
+            "GIT_COMMITTER_EMAIL": "bot@example.test",
+        }
+        subprocess.run(["git", "init", "-b", "main"], cwd=utf8_repo, check=True, capture_output=True, env=git_env)
+        cafe = utf8_repo / "café"
+        cafe.mkdir()
+        for fname in (".env", "deploy.pem", "id_rsa", "telemetry.db"):
+            (cafe / fname).write_text("secret\n", encoding="utf-8")
+        subprocess.run(["git", "add", "-f", "café"], cwd=utf8_repo, check=True, capture_output=True, env=git_env)
+        subprocess.run(["git", "commit", "-m", "utf8 secrets"], cwd=utf8_repo, check=True, capture_output=True, env=git_env)
+        cr = check_cloud_cleanroom(utf8_repo)
+        self.assertFalse(cr.allowed)
+        self.assertEqual(
+            {v.code for v in cr.violations},
+            {"TRACKED_ENV_SECRET", "TRACKED_PRIVATE_KEY", "TRACKED_TELEMETRY_DB"},
+        )
+
+        # 2. Strict validation on allowlist, identifiers, airgap conflict, empty prompt, bool/int64 overflow
+        bad_allowlists = [
+            ["*"],
+            ["*.com"],
+            ["https://evil.com/x"],
+            ["evil.com\nX-Inject: 1"],
+            ["evil.com; rm -rf /"],
+        ]
+        for allow in bad_allowlists:
+            cmd, _, _, err = build_cloud_4b_run_command("Run", gemini_bin="gemini-api", network_allowlist=allow)
+            self.assertIsNone(cmd, f"Expected reject for allowlist {allow!r}")
+            self.assertIsNotNone(err)
+
+        for kwargs in (
+            dict(prompt="", gemini_bin="gemini-api"),
+            dict(prompt="   \n\t ", gemini_bin="gemini-api"),
+            dict(prompt="Run", gemini_bin="gemini-api", agent="--help"),
+            dict(prompt="Run", gemini_bin="gemini-api", model="-m evil"),
+            dict(prompt="Run", gemini_bin="gemini-api", environment_id="../../etc/passwd\n--evil"),
+            dict(prompt="Run", gemini_bin="gemini-api", environment_id="env/bad"),
+            dict(prompt="Run", gemini_bin="gemini-api", airgap=True, network_allowlist=["pypi.org"]),
+            dict(prompt="Run", gemini_bin="gemini-api", max_total_tokens=True),
+            dict(prompt="Run", gemini_bin="gemini-api", max_total_tokens=10**25),
+        ):
+            cmd, _, _, err = build_cloud_4b_run_command(**kwargs)  # type: ignore[arg-type]
+            self.assertIsNone(cmd, f"Expected reject for {kwargs!r}")
+            self.assertIsNotNone(err)
+
+        # Dispatch rejects bool/overflow before int() coercion
+        res_bool = dispatch_cloud_4b("Run", repo_root=self.repo, max_total_tokens=True, dry_run=True)  # type: ignore[arg-type]
+        self.assertFalse(res_bool["ok"])
+        self.assertEqual(res_bool["status"], "invalid")
+
+        # 3. Protojson string-encoded int64 token counts parsed cleanly
+        def _str_tokens_runner(cmd: Sequence[str], _cwd: Optional[Path], _t: float) -> subprocess.CompletedProcess[str]:
+            if "run" in cmd:
+                return subprocess.CompletedProcess(
+                    args=list(cmd),
+                    returncode=0,
+                    stdout=json.dumps({"id": "v1_str_tok", "status": "in_progress", "usage": {"total_tokens": "4200"}}),
+                    stderr="",
+                )
+            return subprocess.CompletedProcess(
+                args=list(cmd),
+                returncode=0,
+                stdout=json.dumps({"id": "v1_str_tok", "status": "completed", "usage": {"total_input_tokens": "8000", "total_output_tokens": "1876"}}),
+                stderr="",
+            )
+
+        d_str = dispatch_cloud_4b("Run", repo_root=self.repo, db=self.db, cli_runner=_str_tokens_runner, gemini_bin="gemini-api")
+        self.assertTrue(d_str["ok"])
+        self.assertEqual(d_str["job"]["tokens_used"], 4200)
+        p_str = poll_cloud_4b_job(d_str["job"]["job_id"], db=self.db, cli_runner=_str_tokens_runner, gemini_bin="gemini-api")
+        self.assertTrue(p_str["ok"])
+        self.assertEqual(p_str["job"]["tokens_used"], 9876)
+
 
 class TestSurface4AHeadlessDiscoveryAndCli(unittest.TestCase):
     def setUp(self) -> None:
@@ -282,6 +364,18 @@ class TestSurface4AHeadlessDiscoveryAndCli(unittest.TestCase):
                     "tb-ring4-cloud",
                     json.dumps(["file:///home/dev/worktrees/swarm-tb-ring4-cloud"]),
                     "2026-12-26 19:00:00+00:00",
+                ),
+                # Local user whose home directory name is 'cloud' — MUST NOT trigger false positive on app_data_dir!
+                (
+                    "local-home-cloud",
+                    "Local User Named Cloud",
+                    "preview",
+                    "CASCADE_RUN_STATUS_IDLE",
+                    "",
+                    "/home/cloud/.gemini/antigravity",
+                    "self",
+                    json.dumps(["file:///home/cloud/repo"]),
+                    "2026-12-26 19:01:00+00:00",
                 ),
                 # Genuine Surface 4A session marked via source
                 (
@@ -320,10 +414,11 @@ class TestSurface4AHeadlessDiscoveryAndCli(unittest.TestCase):
         self.assertTrue(res["available"])
         self.assertEqual(res["source"], "sqlite_summaries_ro")
         self.assertIsNone(res["warning"])
-        self.assertEqual(res["local_conversations_scanned"], 3)
+        self.assertEqual(res["local_conversations_scanned"], 4)
         ids = [s["id"] for s in res["sessions"]]
         self.assertEqual(ids, ["remote-src-1", "remote-uri-2"])
         self.assertNotIn("local-1", ids)
+        self.assertNotIn("local-home-cloud", ids)
 
     def test_discover_4a_truthful_empty_state_and_headless_cli_fallback_never_invokes_agentview(self) -> None:
         # 1. Existing DB with zero remote sessions -> truthful empty state with clear note
