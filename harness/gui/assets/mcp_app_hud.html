@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-agyis-palette="crimson">
+<html lang="en" data-agyis-palette="crimson" data-agyis-version="__AGYIS_VERSION__">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -21,6 +21,16 @@
     --accent-green: #2ad089;
     --accent-amber: #f5b74f;
     --accent-danger: #ff6b6b;
+    --accent-info: #60a5fa;
+    --tint-ok: color-mix(in srgb, var(--accent-green) 14%, var(--color-background-secondary));
+    --tint-warn: color-mix(in srgb, var(--accent-amber) 14%, var(--color-background-secondary));
+    --tint-fail: color-mix(in srgb, var(--accent-danger) 15%, var(--color-background-secondary));
+    --tint-pri: color-mix(in srgb, var(--color-ring-primary) 15%, var(--color-background-secondary));
+    --tint-rose: color-mix(in srgb, var(--accent-rose) 14%, var(--color-background-secondary));
+    --tint-info: color-mix(in srgb, var(--accent-info) 14%, var(--color-background-secondary));
+    --hairline: color-mix(in srgb, var(--color-text-primary) 10%, transparent);
+    --surface-hover: color-mix(in srgb, var(--color-text-primary) 6%, var(--color-background-tertiary));
+    --shadow-elev: rgba(6, 3, 5, 0.55);
     --step-user: #60a5fa;
     --step-planner: #f5b74f;
     --step-tool: #2dd4bf;
@@ -35,6 +45,35 @@
     accent-color: #dc143c;
   }
 
+  :root[data-theme="light"] {
+    --color-background-primary: #faf6f7;
+    --color-background-secondary: #ffffff;
+    --color-background-tertiary: #f5ecee;
+    --color-text-primary: #1e1217;
+    --color-text-secondary: #684c56;
+    --color-border-primary: #e5d2d8;
+    --color-ring-primary: #c21235;
+    --accent-rose: #be123c;
+    --accent-quartz: #9f1239;
+    --accent-green: #168053;
+    --accent-amber: #a16207;
+    --accent-danger: #c81e32;
+    --accent-info: #2563eb;
+    --shadow-elev: rgba(30, 18, 23, 0.14);
+    --step-user: #2563eb;
+    --step-planner: #b45309;
+    --step-tool: #0f766e;
+    --step-checkpoint: #15803d;
+    --step-system: #6d28d9;
+    --step-thinking: #4338ca;
+    --step-error: #c81e32;
+    --step-generic: #475569;
+    color-scheme: light;
+    accent-color: #c21235;
+  }
+
+  :root[data-theme="dark"] { color-scheme: dark; }
+
   [data-agyis-palette="aegis"] {
     --color-background-primary: #070c17;
     --color-background-secondary: #0f172a;
@@ -48,12 +87,33 @@
     accent-color: #2557ff;
   }
 
+  :root[data-theme="light"][data-agyis-palette="aegis"] {
+    --color-background-primary: #f4f7fc;
+    --color-background-secondary: #ffffff;
+    --color-background-tertiary: #eaf0fa;
+    --color-text-primary: #0f172a;
+    --color-text-secondary: #4b5d7a;
+    --color-border-primary: #cdd9ee;
+    --color-ring-primary: #1d4ed8;
+    --accent-rose: #2563eb;
+    --accent-quartz: #1e40af;
+    accent-color: #1d4ed8;
+  }
+
   .re-accent-scope,
   #panel-re,
   #panel-obligations,
   #panel-mcp {
     --re-accent: #dc143c;
     --re-accent-soft: #fb7185;
+  }
+
+  :root[data-theme="light"] .re-accent-scope,
+  :root[data-theme="light"] #panel-re,
+  :root[data-theme="light"] #panel-obligations,
+  :root[data-theme="light"] #panel-mcp {
+    --re-accent: #dc143c;
+    --re-accent-soft: #be123c;
   }
 
   .re-accent-scope .obs-card h3,
@@ -68,19 +128,17 @@
     background: linear-gradient(90deg, var(--re-accent), var(--re-accent-soft));
   }
 
-  :root[data-theme="light"] { color-scheme: light; }
-  :root[data-theme="dark"] { color-scheme: dark; }
-
   * {
     box-sizing: border-box;
-    scrollbar-color: #4a2334 #0b0709;
+    scrollbar-color: var(--color-border-primary) var(--color-background-primary);
     scrollbar-width: thin;
   }
   ::-webkit-scrollbar { width: 7px; height: 7px; }
-  ::-webkit-scrollbar-track { background: #0b0709; }
-  ::-webkit-scrollbar-thumb { background: #4a2334; border-radius: 999px; border: 2px solid #0b0709; }
-  ::-webkit-scrollbar-thumb:hover { background: #dc143c; }
-  input[type="checkbox"] { accent-color: #dc143c; color-scheme: dark; cursor: pointer; }
+  ::-webkit-scrollbar-track { background: var(--color-background-primary); }
+  ::-webkit-scrollbar-thumb { background: var(--color-border-primary); border-radius: 999px; border: 2px solid var(--color-background-primary); }
+  ::-webkit-scrollbar-thumb:hover { background: var(--color-ring-primary); }
+  :focus-visible { outline: 2px solid var(--color-ring-primary); outline-offset: 1px; }
+  input[type="checkbox"] { accent-color: var(--color-ring-primary); color-scheme: inherit; cursor: pointer; }
 
   html, body {
     margin: 0;
@@ -105,9 +163,16 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 6px;
-    padding: 8px 10px;
+    padding: 7px 10px;
     background: var(--color-background-secondary);
     border-bottom: 1px solid var(--color-border-primary);
+  }
+
+  .hud-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-right: 2px;
   }
 
   .hud-title {
@@ -116,8 +181,59 @@
     letter-spacing: 0.05em;
     text-transform: uppercase;
     color: var(--accent-rose);
-    margin-right: 4px;
   }
+
+  .hud-version-pill {
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    font-weight: 600;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: var(--color-background-tertiary);
+    border: 1px solid var(--color-border-primary);
+    color: var(--color-text-secondary);
+  }
+
+  .hud-hive-pill {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: var(--tint-pri);
+    border: 1px solid color-mix(in srgb, var(--accent-rose) 48%, var(--color-border-primary));
+    color: var(--color-text-primary);
+    font-family: var(--font-sans);
+    font-size: 10.5px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background-color 0.14s ease, border-color 0.14s ease, transform 0.12s ease;
+  }
+  .hud-hive-pill:hover {
+    background: color-mix(in srgb, var(--color-ring-primary) 24%, var(--color-background-secondary));
+    border-color: var(--accent-rose);
+  }
+  .hud-hive-pill:active { transform: scale(0.98); }
+  .hud-hive-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--color-ring-primary);
+    flex-shrink: 0;
+  }
+  .hud-hive-pill.has-live .hud-hive-dot { background: var(--accent-green); }
+  .hud-hive-count {
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: var(--color-background-tertiary);
+    border: 1px solid var(--color-border-primary);
+    color: var(--accent-quartz);
+  }
+  .hud-header.is-wt-mode .wt-traj-only { display: none; }
 
   .hud-input, .hud-select, .hud-btn {
     background: var(--color-background-tertiary);
@@ -233,6 +349,9 @@
   }
 
   .tab-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
     padding: 6px 10px;
     background: transparent;
     color: var(--color-text-secondary);
@@ -248,6 +367,32 @@
   .tab-btn.active {
     color: var(--accent-rose);
     border-bottom-color: var(--color-ring-primary);
+  }
+
+  .tab-count {
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    font-weight: 700;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: var(--color-background-tertiary);
+    border: 1px solid var(--color-border-primary);
+    color: var(--color-text-secondary);
+  }
+  .tab-count.tab-count-crit {
+    background: var(--tint-fail);
+    border-color: color-mix(in srgb, var(--accent-danger) 58%, var(--color-border-primary));
+    color: var(--accent-danger);
+  }
+  .tab-count.tab-count-ok {
+    background: var(--tint-ok);
+    border-color: color-mix(in srgb, var(--accent-green) 55%, var(--color-border-primary));
+    color: var(--accent-green);
+  }
+  .tab-count.tab-count-pri {
+    background: var(--tint-pri);
+    border-color: color-mix(in srgb, var(--accent-rose) 52%, var(--color-border-primary));
+    color: var(--accent-rose);
   }
 
   .tab-panel {
@@ -320,9 +465,11 @@
   }
   .gauge-fill {
     height: 100%;
-    width: 0%;
+    width: 100%;
+    transform-origin: left center;
+    transform: scaleX(0);
     background: var(--accent-green);
-    transition: width 0.2s ease, background-color 0.2s ease;
+    transition: transform 0.2s ease, background-color 0.2s ease;
   }
   .gauge-fill.rose { background: var(--accent-rose); }
   .gauge-fill.teal { background: var(--step-tool); }
@@ -370,10 +517,11 @@
   }
   .pill-btn { cursor: pointer; }
   .pill-btn:hover { border-color: var(--accent-rose); }
-  .pill.warn { border-color: var(--accent-amber); color: var(--accent-amber); }
-  .pill.crit { border-color: var(--accent-danger); color: var(--accent-danger); }
-  .pill.safe { border-color: var(--accent-green); color: var(--accent-green); }
-  .pill.rose { border-color: var(--accent-rose); color: var(--accent-quartz); }
+  .pill.warn { border-color: color-mix(in srgb, var(--accent-amber) 55%, var(--color-border-primary)); background: var(--tint-warn); color: var(--accent-amber); }
+  .pill.crit { border-color: color-mix(in srgb, var(--accent-danger) 58%, var(--color-border-primary)); background: var(--tint-fail); color: var(--accent-danger); }
+  .pill.safe { border-color: color-mix(in srgb, var(--accent-green) 55%, var(--color-border-primary)); background: var(--tint-ok); color: var(--accent-green); }
+  .pill.rose { border-color: color-mix(in srgb, var(--accent-rose) 52%, var(--color-border-primary)); background: var(--tint-pri); color: var(--accent-quartz); }
+  .pill.info { border-color: color-mix(in srgb, var(--accent-info) 55%, var(--color-border-primary)); background: var(--tint-info); color: var(--accent-info); }
 
   .hud-toolbar {
     display: flex;
@@ -571,7 +719,10 @@
   }
   .bar-fill {
     height: 100%;
+    width: 100%;
+    transform-origin: left center;
     background: linear-gradient(90deg, var(--color-ring-primary), var(--accent-rose));
+    transition: transform 0.22s ease;
   }
 
   .inline-form {
@@ -805,12 +956,28 @@
   }
 
   .wt-live-dot {
+    position: relative;
     display: inline-block;
     width: 7px;
     height: 7px;
     border-radius: 50%;
     background: var(--accent-green);
     flex-shrink: 0;
+  }
+
+  .wt-live-dot.is-live::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    background: var(--accent-green);
+    opacity: 0.65;
+    animation: wt-radar 2.1s cubic-bezier(0.2, 0.7, 0.3, 1) infinite;
+  }
+
+  @keyframes wt-radar {
+    0% { transform: scale(1); opacity: 0.72; }
+    100% { transform: scale(2.6); opacity: 0; }
   }
 
   .wt-live-dot.is-warn { background: var(--accent-amber); }
@@ -1339,6 +1506,22 @@
   .wt-psychosis-card {
     position: relative;
     cursor: help;
+    transition: border-color 0.16s ease, background-color 0.16s ease;
+  }
+
+  .wt-psychosis-card.psy-tier-calm {
+    background: color-mix(in srgb, var(--accent-green) 9%, var(--color-background-secondary));
+    border-color: color-mix(in srgb, var(--accent-green) 42%, var(--color-border-primary));
+  }
+
+  .wt-psychosis-card.psy-tier-elevated {
+    background: color-mix(in srgb, var(--accent-amber) 11%, var(--color-background-secondary));
+    border-color: color-mix(in srgb, var(--accent-amber) 45%, var(--color-border-primary));
+  }
+
+  .wt-psychosis-card.psy-tier-singularity {
+    background: color-mix(in srgb, var(--color-ring-primary) 15%, var(--color-background-secondary));
+    border-color: color-mix(in srgb, var(--color-ring-primary) 58%, var(--color-border-primary));
   }
 
   .wt-psychosis-card:focus {
@@ -1365,7 +1548,7 @@
     border: 1px solid var(--color-border-primary);
     background: var(--color-background-secondary);
     color: var(--color-text-primary);
-    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.55);
+    box-shadow: 0 10px 24px var(--shadow-elev);
     z-index: 30;
     white-space: normal;
     line-height: 1.4;
@@ -1423,66 +1606,173 @@
 
   .fc-quota-fill {
     height: 100%;
+    width: 100%;
+    transform-origin: left center;
     background: var(--accent-green);
+    transition: transform 0.22s ease, background-color 0.2s ease;
   }
 
   .fc-quota-fill.warn { background: var(--accent-amber); }
   .fc-quota-fill.crit { background: var(--accent-danger); }
 
-  .fc-cmd-box {
-    margin: 6px 0 4px 0;
-    padding: 7px 9px;
-    border-radius: 6px;
-    background: var(--color-background-primary);
-    border: 1px dashed var(--color-border-primary);
-    font-family: var(--font-mono);
-    font-size: 11px;
-    color: var(--accent-rose);
-    word-break: break-word;
+  .fc-tok-fill {
+    height: 100%;
+    width: 100%;
+    transform-origin: left center;
+    background: var(--accent-rose);
+    transition: transform 0.2s ease;
   }
 
-  .fc-repo-stack {
+  .wt-hw-bars {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+    margin-top: 3px;
+  }
+  .wt-hw-mini {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    font-family: var(--font-mono);
+    font-size: 9px;
+    color: var(--color-text-secondary);
+  }
+  .wt-hw-track {
+    width: 32px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--hairline);
+    overflow: hidden;
+  }
+  .wt-hw-fill {
+    height: 100%;
+    width: 100%;
+    transform-origin: left center;
+    transition: transform 0.2s ease;
+  }
+  .wt-hw-fill.hw-ok { background: color-mix(in srgb, var(--accent-green) 86%, var(--color-background-secondary)); }
+  .wt-hw-fill.hw-warn { background: color-mix(in srgb, var(--accent-amber) 88%, var(--color-background-secondary)); }
+  .wt-hw-fill.hw-err { background: color-mix(in srgb, var(--accent-danger) 90%, var(--color-background-secondary)); }
+
+  .wt-subswarm-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+    gap: 6px;
+    margin-top: 6px;
+  }
+  .wt-subswarm-chip {
     display: flex;
     flex-direction: column;
     gap: 3px;
-  }
-
-  .fc-tok-bar {
-    height: 4px;
-    border-radius: 999px;
-    background: var(--color-background-primary);
+    padding: 6px 8px;
+    border-radius: 6px;
+    background: var(--color-background-secondary);
     border: 1px solid var(--color-border-primary);
-    overflow: hidden;
-    margin-top: 3px;
-    min-width: 64px;
+  }
+  .wt-subswarm-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 5px;
+    font-size: 10.5px;
+    font-weight: 600;
   }
 
-  .fc-tok-fill {
-    height: 100%;
-    background: var(--accent-rose);
+  .wt-empty-card {
+    background: var(--color-background-tertiary);
+    border: 1px solid var(--color-border-primary);
+    border-radius: 8px;
+    padding: 13px;
   }
+  .wt-empty-badge {
+    display: inline-block;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 700;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: var(--tint-pri);
+    color: var(--accent-rose);
+    border: 1px solid color-mix(in srgb, var(--accent-rose) 45%, var(--color-border-primary));
+  }
+  .wt-empty-title { margin: 8px 0 4px 0; font-size: 13.5px; font-weight: 700; color: var(--color-text-primary); }
+  .wt-empty-copy { margin: 0 0 10px 0; color: var(--color-text-secondary); font-size: 11.5px; }
+  .wt-qs-blk { margin-bottom: 7px; }
+  .wt-qs-blk:last-child { margin-bottom: 0; }
+  .wt-qs-lbl { font-size: 9.5px; font-weight: 600; color: var(--color-text-secondary); margin-bottom: 3px; text-transform: uppercase; letter-spacing: 0.04em; }
+  .wt-qs-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 5px 8px;
+    border-radius: 5px;
+    background: var(--color-background-secondary);
+    border: 1px solid var(--color-border-primary);
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+  }
+  .wt-qs-row code { overflow-wrap: anywhere; color: var(--accent-rose); }
 
   .hidden { display: none !important; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .wt-live-dot.is-live::after { animation: none; opacity: 0; }
+    *, *::before, *::after {
+      animation-duration: 0.001ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.001ms !important;
+    }
+  }
 </style>
 </head>
 <body>
 <div class="hud-shell">
-  <header class="hud-header">
-    <span class="hud-title">Regent Cockpit</span>
-    <input id="convo-filter" class="hud-input" type="search" placeholder="Filter conversations..." aria-label="Filter conversations" />
-    <select id="convo-select" class="hud-select" aria-label="Select conversation"></select>
+  <header id="hud-header" class="hud-header">
+    <div class="hud-brand">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="18" height="18" aria-hidden="true">
+        <defs>
+          <linearGradient id="mcp-shield-edge" x1="16" y1="12" x2="112" y2="116" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#dc143c" />
+            <stop offset="52%" stop-color="#fb7185" />
+            <stop offset="100%" stop-color="#fda4af" />
+          </linearGradient>
+          <linearGradient id="mcp-shield-body" x1="64" y1="12" x2="64" y2="116" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#1c1218" />
+            <stop offset="100%" stop-color="#0b0709" />
+          </linearGradient>
+        </defs>
+        <path d="M40 12 L88 12 L112 32 L112 74 L64 116 L16 74 L16 32 Z" fill="url(#mcp-shield-body)" stroke="url(#mcp-shield-edge)" stroke-width="4" stroke-linejoin="miter" />
+        <polygon points="31,83 52,31 61,31 42,83" fill="#f6eef0" />
+        <polygon points="97,83 76,31 67,31 86,83" fill="#f6eef0" />
+        <polygon points="64,47 64,63 53,63" fill="#fecdd3" />
+        <polygon points="64,47 75,63 64,63" fill="#fb7185" />
+        <polygon points="53,63 64,63 64,79" fill="#dc143c" />
+        <polygon points="64,63 75,63 64,79" fill="#fda4af" />
+      </svg>
+      <span id="hud-title" class="hud-title" data-testid="hud-surface-title">Regent Cockpit</span>
+      <span id="hud-version-badge" class="hud-version-pill">v2.2</span>
+    </div>
+    <input id="convo-filter" class="hud-input wt-traj-only" type="search" placeholder="Filter conversations..." aria-label="Filter conversations" />
+    <select id="convo-select" class="hud-select wt-traj-only" aria-label="Select conversation"></select>
     <button id="btn-refresh" class="hud-btn" type="button">Refresh</button>
-    <button id="btn-open-transcript" class="hud-btn hidden" type="button">Open Transcript</button>
+    <button id="btn-open-transcript" class="hud-btn wt-traj-only hidden" type="button">Open Transcript</button>
+    <button id="btn-header-fleet-board" type="button" class="hud-hive-pill" data-testid="header-fleet-board-pill" data-open-fleet-board="1" title="Open native Fleet Board Aux Pane">
+      <span class="hud-hive-dot" aria-hidden="true"></span>
+      <span>Open Fleet Board</span>
+      <span id="hdr-fleet-board-badge" class="hud-hive-count">0F · 0S</span>
+    </button>
   </header>
 
   <nav class="hud-tabs" role="tablist" aria-label="Regent Cockpit Tabs">
-    <button type="button" role="tab" class="tab-btn active" data-tab="trajectory" aria-selected="true">Trajectory</button>
-    <button type="button" role="tab" class="tab-btn" data-tab="re" aria-selected="false">RE Overlay</button>
-    <button type="button" role="tab" class="tab-btn" data-tab="mcp" aria-selected="false">MCP Pruning</button>
-    <button type="button" role="tab" class="tab-btn" data-tab="fleet" aria-selected="false">Fleet &amp; DAG</button>
-    <button type="button" role="tab" class="tab-btn" data-tab="fleet_cloud" aria-selected="false">Fleet &amp; Cloud</button>
-    <button type="button" role="tab" class="tab-btn" data-tab="obligations" aria-selected="false">Obligations</button>
-    <button type="button" role="tab" class="tab-btn" data-tab="policy" aria-selected="false">Policy &amp; Cron</button>
+    <button type="button" role="tab" class="tab-btn active" data-tab="trajectory" data-testid="tab-trajectory" aria-selected="true" title="Trajectory (Alt+1)"><span>Trajectory</span></button>
+    <button type="button" role="tab" class="tab-btn" data-tab="re" data-testid="tab-re" aria-selected="false" title="RE Overlay (Alt+2)"><span>RE Overlay</span><span id="mcp-tc-re" class="tab-count hidden"></span></button>
+    <button type="button" role="tab" class="tab-btn" data-tab="mcp" data-testid="tab-mcp" aria-selected="false" title="MCP Pruning (Alt+3)"><span>MCP Pruning</span></button>
+    <button type="button" role="tab" class="tab-btn" data-tab="fleet" data-testid="tab-fleet" aria-selected="false" title="Pulse &amp; DAG (Alt+4)"><span>Pulse &amp; DAG</span><span id="mcp-tc-fleet" class="tab-count hidden"></span></button>
+    <button type="button" role="tab" class="tab-btn" data-tab="fleet_cloud" data-testid="tab-fleet_cloud" aria-selected="false" title="Fleet &amp; Cloud (Alt+5)"><span>Fleet &amp; Cloud</span><span id="mcp-tc-fleet-cloud" class="tab-count hidden"></span></button>
+    <button type="button" role="tab" class="tab-btn" data-tab="obligations" data-testid="tab-obligations" aria-selected="false" title="Obligations (Alt+6)"><span>Obligations</span><span id="mcp-tc-obligations" class="tab-count hidden"></span></button>
+    <button type="button" role="tab" class="tab-btn" data-tab="policy" data-testid="tab-policy" aria-selected="false" title="Policy &amp; Cron (Alt+7)"><span>Policy &amp; Cron</span></button>
   </nav>
 
   <section id="panel-trajectory" class="tab-panel" role="tabpanel">
@@ -1574,17 +1864,6 @@
 
   <section id="panel-fleet-cloud" class="tab-panel hidden" role="tabpanel">
     <div class="tab-scroll">
-      <div id="fc-board-launcher" class="obs-card" data-fleet-board-card="1">
-        <div class="fc-topbar">
-          <div class="fc-pills">
-            <strong>Open Fleet Board (Native Aux Pane)</strong>
-            <span id="fc-fleet-board-badge" class="pill">No Active Fleet</span>
-            <span id="fc-fleet-nodes-badge" class="pill">0/0 Nodes</span>
-            <span class="mono">sidecar://agyis-harness/fleet_board/</span>
-          </div>
-          <button id="btn-open-fleet-board" type="button" class="hud-btn btn-sm" data-open-fleet-board="1">Open Fleet Board</button>
-        </div>
-      </div>
       <div id="fleet-cloud-content"></div>
     </div>
   </section>
@@ -1612,6 +1891,14 @@
   var MAX_QUEUE_SIZE = 16;
   var REQUEST_TTL_MS = 30000;
   var PREF_DEBOUNCE_MS = 250;
+  var WT_STATE_DEDUPE_MS = 15000;
+  var SVG_NS = "http://www.w3.org/2000/svg";
+  var BOARD_URI = "sidecar://agyis-harness/fleet_board/";
+  var MCP_TAB_ORDER = ["trajectory", "re", "mcp", "fleet", "fleet_cloud", "obligations", "policy"];
+  var APP_VERSION = (function () {
+    var v = document.documentElement && document.documentElement.dataset && document.documentElement.dataset.agyisVersion;
+    return (v && v !== "__AGYIS_VERSION__") ? String(v) : "2.2";
+  })();
   var nextRpcId = 1;
   var pendingRequests = new Map();
   var pendingQueue = [];
@@ -1650,6 +1937,9 @@
     reArtifactReqSeq: 0,
     reQuery: "",
     watchtower: null,
+    watchtowerFetchedAt: 0,
+    watchtowerScrollTop: 0,
+    watchtowerListEl: null,
     watchtowerTier: "priority",
     watchtowerPsyPinned: false,
     watchtowerPsyCardEl: null,
@@ -1663,6 +1953,15 @@
   };
 
   var el = {
+    hudHeader: document.getElementById("hud-header"),
+    hudTitle: document.getElementById("hud-title"),
+    hudVersionBadge: document.getElementById("hud-version-badge"),
+    btnHeaderFleetBoard: document.getElementById("btn-header-fleet-board"),
+    hdrFleetBoardBadge: document.getElementById("hdr-fleet-board-badge"),
+    tcRe: document.getElementById("mcp-tc-re"),
+    tcFleet: document.getElementById("mcp-tc-fleet"),
+    tcFleetCloud: document.getElementById("mcp-tc-fleet-cloud"),
+    tcObligations: document.getElementById("mcp-tc-obligations"),
     convoFilter: document.getElementById("convo-filter"),
     convoSelect: document.getElementById("convo-select"),
     btnRefresh: document.getElementById("btn-refresh"),
@@ -1699,6 +1998,8 @@
     reArtifactContent: document.getElementById("re-artifact-content")
   };
 
+  if (el.hudVersionBadge) el.hudVersionBadge.textContent = "v" + APP_VERSION;
+
   var TAB_PANELS = {
     trajectory: document.getElementById("panel-trajectory"),
     re: document.getElementById("panel-re"),
@@ -1731,9 +2032,183 @@
     return node;
   }
 
-  function clearNode(node) {
-    if (node) node.innerHTML = "";
+  function makeSvgEl(tag, attrs, text) {
+    var node = (typeof document !== "undefined" && typeof document.createElementNS === "function")
+      ? document.createElementNS(SVG_NS, tag)
+      : document.createElement(tag);
+    if (attrs && typeof node.setAttribute === "function") {
+      Object.keys(attrs).forEach(function (k) { node.setAttribute(k, String(attrs[k])); });
+    }
+    if (text !== undefined && text !== null) node.textContent = String(text);
+    return node;
   }
+
+  function replaceKids(node, kids) {
+    if (!node) return;
+    if (typeof node.replaceChildren === "function") {
+      node.replaceChildren.apply(node, kids);
+      return;
+    }
+    while (node.firstChild && typeof node.removeChild === "function") {
+      node.removeChild(node.firstChild);
+    }
+    node.textContent = "";
+    if (Array.isArray(node.children)) node.children.length = 0;
+    for (var i = 0; i < kids.length; i++) node.appendChild(kids[i]);
+  }
+
+  function clearNode(node) {
+    replaceKids(node, []);
+  }
+
+  function wtCopyText(text, btn, idleLabel) {
+    if (!text) return;
+    var flash = function () {
+      if (!btn) return;
+      btn.textContent = "Copied!";
+      setTimeout(function () { btn.textContent = idleLabel || "Copy"; }, 1200);
+    };
+    if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      try {
+        var res = navigator.clipboard.writeText(text);
+        if (res && typeof res.then === "function") res.then(flash).catch(function () {});
+        else flash();
+        return;
+      } catch (_) {}
+    }
+    if (typeof document !== "undefined" && typeof document.execCommand === "function" && document.body) {
+      try {
+        var ta = document.createElement("textarea");
+        ta.value = text;
+        if (ta.style) { ta.style.position = "fixed"; ta.style.opacity = "0"; }
+        document.body.appendChild(ta);
+        if (typeof ta.focus === "function") ta.focus();
+        if (typeof ta.select === "function") ta.select();
+        document.execCommand("copy");
+        if (typeof document.body.removeChild === "function") document.body.removeChild(ta);
+        flash();
+      } catch (_) {}
+    }
+  }
+
+  function makeEmptyQuickstartCard(badgeText, titleText, copyBody, quickstarts, cardId) {
+    var card = makeEl("div", "wt-empty-card");
+    if (cardId) card.id = cardId;
+    card.appendChild(makeEl("span", "wt-empty-badge", badgeText));
+    card.appendChild(makeEl("h3", "wt-empty-title", titleText));
+    card.appendChild(makeEl("p", "wt-empty-copy", copyBody));
+    (quickstarts || []).forEach(function (qs) {
+      var blk = makeEl("div", "wt-qs-blk");
+      blk.appendChild(makeEl("div", "wt-qs-lbl", qs.label));
+      var row = makeEl("div", "wt-qs-row");
+      row.appendChild(makeEl("code", "", qs.cmd));
+      var cBtn = makeEl("button", "hud-btn btn-sm", "Copy");
+      cBtn.type = "button";
+      cBtn.setAttribute("data-testid", "wt-copy-cmd");
+      cBtn.setAttribute("data-copy-cmd", qs.cmd);
+      cBtn.addEventListener("click", function () { wtCopyText(qs.cmd, cBtn, "Copy"); });
+      row.appendChild(cBtn);
+      blk.appendChild(row);
+      card.appendChild(blk);
+    });
+    return card;
+  }
+
+  function setTabCount(badgeEl, text, toneCls) {
+    if (!badgeEl) return;
+    if (!text) {
+      badgeEl.textContent = "";
+      badgeEl.className = "tab-count hidden";
+      return;
+    }
+    badgeEl.textContent = String(text);
+    badgeEl.className = "tab-count" + (toneCls ? " " + toneCls : "");
+  }
+
+  function setScaleX(node, pct) {
+    if (!node || !node.style) return;
+    var clamped = Math.max(0, Math.min(100, Number(pct || 0)));
+    var ratio = clamped / 100;
+    node.style.transform = "scaleX(" + ratio.toFixed(3) + ")";
+    if (typeof node.setAttribute === "function") node.setAttribute("data-pct", clamped.toFixed(1) + "%");
+  }
+
+  function openFleetBoardLink() {
+    callHostMethod("ui/open-link", { url: BOARD_URI }).catch(function () {
+      setStatus("Fleet Board: " + BOARD_URI);
+    });
+  }
+
+  function updateHeaderHivePill(af, asw, on, tot) {
+    var txt = af + "F · " + asw + "S" + (tot > 0 ? (" · " + on + "/" + tot) : "");
+    if (el.hdrFleetBoardBadge) el.hdrFleetBoardBadge.textContent = txt;
+    if (el.btnHeaderFleetBoard && el.btnHeaderFleetBoard.classList) {
+      el.btnHeaderFleetBoard.classList.toggle("has-live", af > 0 || asw > 0 || on > 0);
+    }
+    if (af > 0 || asw > 0) {
+      setTabCount(el.tcFleetCloud, af + "F · " + asw + "S", "tab-count-ok");
+    } else if (tot > 0) {
+      setTabCount(el.tcFleetCloud, on + "/" + tot, on === tot ? "tab-count-ok" : "tab-count-pri");
+    } else {
+      setTabCount(el.tcFleetCloud, "", "");
+    }
+  }
+
+  function updateSurfaceHeader() {
+    var wtMode = isGlobalSurface() || state.activeTab !== "trajectory";
+    if (el.hudTitle) el.hudTitle.textContent = wtMode ? "Watchtower" : "Regent Cockpit";
+    if (el.hudHeader && el.hudHeader.classList) {
+      el.hudHeader.classList.toggle("is-wt-mode", wtMode && state.activeTab !== "mcp");
+    }
+  }
+
+  function bgLum(raw) {
+    if (typeof raw !== "string") return null;
+    var s = raw.trim().toLowerCase();
+    if (!s) return null;
+    if (s.indexOf("#") === 0) {
+      var h = s.length === 4 ? (s[1] + s[1] + s[2] + s[2] + s[3] + s[3]) : s.slice(1);
+      if (h.length !== 6) return null;
+      var r = parseInt(h.slice(0, 2), 16) / 255, g = parseInt(h.slice(2, 4), 16) / 255, b = parseInt(h.slice(4, 6), 16) / 255;
+      return isFinite(r + g + b) ? 0.2126 * r + 0.7152 * g + 0.0722 * b : null;
+    }
+    var m = s.match(/[\d.]+/g);
+    if (!m || m.length < 3) return null;
+    var sc = s.indexOf("color(") === 0 ? 1 : 255;
+    var lum = 0.2126 * (Number(m[0]) / sc) + 0.7152 * (Number(m[1]) / sc) + 0.0722 * (Number(m[2]) / sc);
+    return isFinite(lum) ? lum : null;
+  }
+
+  function probeHostTheme(explicitBg) {
+    var r = document.documentElement;
+    if (!r) return null;
+    var rawBg = (typeof explicitBg === "string" && explicitBg.trim()) ? explicitBg : "";
+    if (!rawBg && typeof window !== "undefined" && typeof window.getComputedStyle === "function") {
+      try {
+        var cs = window.getComputedStyle(r);
+        rawBg = (cs && typeof cs.getPropertyValue === "function" ? (cs.getPropertyValue("--background") || cs.getPropertyValue("--color-background-primary")) : "") || (cs && cs.backgroundColor) || "";
+      } catch (_) {}
+    }
+    if (!rawBg && r.style && typeof r.style.getPropertyValue === "function") {
+      rawBg = r.style.getPropertyValue("--background") || r.style.getPropertyValue("--color-background-primary") || "";
+    }
+    var lum = bgLum(rawBg);
+    if (lum === null) return null;
+    var theme = lum < 0.5 ? "dark" : "light";
+    if (r.dataset && r.dataset.theme !== theme) r.dataset.theme = theme;
+    if (r.style && r.style.colorScheme !== theme) r.style.colorScheme = theme;
+    return theme;
+  }
+
+  (function setupThemeObserver() {
+    var MO = (typeof window !== "undefined" && window.MutationObserver) || (typeof MutationObserver === "function" ? MutationObserver : null);
+    if (typeof MO === "function" && document.documentElement) {
+      try {
+        var obs = new MO(function () { probeHostTheme(); });
+        obs.observe(document.documentElement, { attributes: true, attributeFilter: ["style"] });
+      } catch (_) {}
+    }
+  })();
 
   function evictExpiredRequests(now) {
     var cutoff = (typeof now === "number" ? now : Date.now()) - REQUEST_TTL_MS;
@@ -1784,7 +2259,7 @@
     prefTimer = setTimeout(function () {
       prefTimer = null;
       var payload = {
-        active_tab: state.activeTab === "re_artifact" ? "re" : (state.activeTab === "fleet_cloud" ? "fleet" : state.activeTab),
+        active_tab: state.activeTab === "re_artifact" ? "re" : state.activeTab,
         filter_mode: state.filterMode
       };
       if (state.activeCid) payload.selected_cid = state.activeCid;
@@ -1814,8 +2289,12 @@
           root.style.setProperty(k, vars[k]);
         }
       });
+      if (!ctx.theme) {
+        probeHostTheme(vars["--background"] || vars["--color-background-primary"]);
+      }
     }
     updateCapabilityControls();
+    updateSurfaceHeader();
   }
 
   function updateCapabilityControls() {
@@ -1943,7 +2422,7 @@
     var t = state.trajectory || {};
     var util = Number(t.utilization_pct || 0);
     el.metricUtil.textContent = util.toFixed(1) + "%";
-    el.gaugeFill.style.width = Math.max(0, Math.min(100, util)) + "%";
+    setScaleX(el.gaugeFill, util);
     el.gaugeFill.style.background = util >= 90 ? "var(--accent-danger)" : (util >= 70 ? "var(--accent-amber)" : "var(--accent-green)");
 
     var bd = t.token_breakdown || {};
@@ -1953,8 +2432,8 @@
     var cacheTok = Number(t.cache_tokens || bd.cache_read_tokens || bd.cached_tokens || 0);
     var toolPct = Math.max(0, Math.min(100, (toolTok / maxTokNum) * 100));
     var cachePct = Math.max(0, Math.min(100, (cacheTok / maxTokNum) * 100));
-    el.gaugeFillTools.style.width = toolPct.toFixed(1) + "%";
-    el.gaugeFillCache.style.width = cachePct.toFixed(1) + "%";
+    setScaleX(el.gaugeFillTools, toolPct);
+    setScaleX(el.gaugeFillCache, cachePct);
 
     el.metricTokens.textContent = Number(t.total_tokens || 0).toLocaleString() + " / " + Number(t.max_context_tokens || 0).toLocaleString();
     el.metricVelocity.textContent = Number(t.burn_rate_tokens_per_min || 0).toFixed(0) + " tok/min";
@@ -2594,7 +3073,7 @@
         row.appendChild(makeEl("span", "mono", t.tool || t.name || "tool"));
         var track = makeEl("div", "bar-track");
         var fill = makeEl("div", "bar-fill");
-        fill.style.width = pct.toFixed(1) + "%";
+        setScaleX(fill, pct);
         track.appendChild(fill);
         row.appendChild(track);
         row.appendChild(makeEl("span", "mono", pct.toFixed(0) + "%"));
@@ -2616,6 +3095,36 @@
       if (pref.ultra_20x_3p_5h_usd !== undefined) poolParts.push("Ultra 20x 3P 5h: $" + Number(pref.ultra_20x_3p_5h_usd).toFixed(2));
       if (pref.carbon_surcharge_flag) poolParts.push("Carbon: " + pref.carbon_surcharge_flag);
       if (poolParts.length) qCard.appendChild(makeEl("div", "sub-note", poolParts.join(" · ")));
+
+      var tiers = Array.isArray(pref.tiers) ? pref.tiers : [];
+      if (tiers.length) {
+        var tt = makeEl("table", "obs-table");
+        var tHead = makeEl("thead");
+        var tHr = makeEl("tr");
+        ["Account Tier", "Basis", "Gemini (5h / wk)", "3P Claude (5h / wk)"].forEach(function (h) { tHr.appendChild(makeEl("th", "", h)); });
+        tHead.appendChild(tHr);
+        tt.appendChild(tHead);
+        var tBody = makeEl("tbody");
+        tiers.forEach(function (t) {
+          var tr = makeEl("tr");
+          var basis = String(t.basis || "measured");
+          var cls = basis === "measured" ? "safe" : (basis === "inferred" ? "warn" : "");
+          var gem5 = Number(t.gemini_5h_usd || 0) > 0 ? "$" + Number(t.gemini_5h_usd).toFixed(2) : "Weekly only";
+          var gemW = Number(t.gemini_weekly_usd || 0) > 0 ? "$" + Number(t.gemini_weekly_usd).toFixed(2) : "Unmeasured";
+          var tp5 = Number(t.third_party_5h_usd || 0) > 0 ? "$" + Number(t.third_party_5h_usd).toFixed(2) : "-";
+          var tpW = Number(t.third_party_weekly_usd || 0) > 0 ? "$" + Number(t.third_party_weekly_usd).toFixed(2) : "-";
+          tr.appendChild(makeEl("td", "mono", t.label || t.key || "-"));
+          var bTd = makeEl("td");
+          bTd.appendChild(makeEl("span", "pill " + cls, basis));
+          tr.appendChild(bTd);
+          tr.appendChild(makeEl("td", "mono", gem5 + " / " + gemW));
+          tr.appendChild(makeEl("td", "mono", tp5 + " / " + tpW));
+          tBody.appendChild(tr);
+        });
+        tt.appendChild(tBody);
+        qCard.appendChild(tt);
+      }
+
       var models = Array.isArray(pref.models) ? pref.models : [];
       if (models.length) {
         var pt = makeEl("table", "obs-table");
@@ -2697,8 +3206,7 @@
     if (!targetEl) return;
     var series = Array.isArray(hourly) ? hourly.slice(0, 24) : [];
     if (!series.length) {
-      clearNode(targetEl);
-      targetEl.appendChild(makeEl("div", "empty-note", "No 24h cycle data yet."));
+      replaceKids(targetEl, [makeEl("div", "empty-note", "No 24h cycle data yet.")]);
       return;
     }
     var maxSteps = 1;
@@ -2708,7 +3216,12 @@
     }
     var bw = 10;
     var gap = 5;
-    var parts = [];
+    var svgEl = makeSvgEl("svg", {
+      viewBox: "0 0 384 74",
+      "class": "wt-pulse-svg",
+      role: "img",
+      "aria-label": "24h compute and sleep cycle"
+    });
     for (var j = 0; j < series.length; j++) {
       var row = series[j] || ["", 0, "sleep"];
       var lbl = String(row[0] == null ? "" : row[0]);
@@ -2720,22 +3233,28 @@
       var fill = mode === "sleep"
         ? "var(--accent-green)"
         : (steps >= maxSteps * 0.72 ? "var(--accent-amber)" : "var(--accent-rose)");
-      var opacity = mode === "sleep" ? "0.45" : "1";
-      parts.push(
-        '<rect x="' + x + '" y="' + y + '" width="' + bw + '" height="' + barH
-        + '" rx="2" fill="' + fill + '" fill-opacity="' + opacity + '">'
-        + "<title>" + escapeHtml(lbl) + ":00 · " + steps + " steps (" + escapeHtml(mode) + ")</title>"
-        + "</rect>"
-      );
+      var rect = makeSvgEl("rect", {
+        x: x,
+        y: y,
+        width: bw,
+        height: barH,
+        rx: 2,
+        fill: fill,
+        "fill-opacity": mode === "sleep" ? "0.45" : "1"
+      });
+      rect.appendChild(makeSvgEl("title", null, lbl + ":00 · " + steps + " steps (" + mode + ")"));
+      svgEl.appendChild(rect);
       if (j % 3 === 0) {
-        parts.push(
-          '<text x="' + (x + bw / 2) + '" y="69" text-anchor="middle" font-size="11" fill="var(--color-text-secondary)">'
-          + escapeHtml(lbl) + "</text>"
-        );
+        svgEl.appendChild(makeSvgEl("text", {
+          x: x + bw / 2,
+          y: 69,
+          "text-anchor": "middle",
+          "font-size": 11,
+          fill: "var(--color-text-secondary)"
+        }, lbl));
       }
     }
-    targetEl.innerHTML = '<svg viewBox="0 0 384 74" class="wt-pulse-svg" role="img" aria-label="24h compute and sleep cycle">'
-      + parts.join("") + "</svg>";
+    replaceKids(targetEl, [svgEl]);
   }
 
   function setWatchtowerPsychosisPinned(pinned) {
@@ -2970,10 +3489,13 @@
   function renderWatchtowerFleet(wt) {
     if (!el.fleetWatchtowerHost) return;
     ensureWatchtowerDocListeners();
+    if (state.watchtowerListEl && typeof state.watchtowerListEl.scrollTop === "number") {
+      state.watchtowerScrollTop = state.watchtowerListEl.scrollTop;
+    }
     clearNode(el.fleetWatchtowerHost);
 
     var card = makeEl("div", "obs-card wt-mcp-card");
-    card.appendChild(makeEl("h3", "", "Watchtower v2 Live Fleet & 0-Token Pulse"));
+    card.appendChild(makeEl("h3", "", "Pulse & DAG · 0-Token Live Triage"));
 
     if (!wt || typeof wt !== "object") {
       card.appendChild(makeEl("div", "empty-note", "Watchtower v2 telemetry unavailable — showing observatory DAG & sessions below."));
@@ -2982,6 +3504,11 @@
     }
 
     var counts = wt.counts || {};
+    var p0Cnt = Number(counts.p0 || 0), priCnt = Number(counts.priority || 0);
+    if (p0Cnt > 0) setTabCount(el.tcFleet, p0Cnt + " P0", "tab-count-crit");
+    else if (priCnt > 0) setTabCount(el.tcFleet, String(priCnt), "");
+    else setTabCount(el.tcFleet, "", "");
+
     var topbar = makeEl("div", "wt-topbar");
     var tierBar = makeEl("div", "wt-tier-bar");
     tierBar.setAttribute("role", "tablist");
@@ -3003,7 +3530,7 @@
     });
 
     var statusGrp = makeEl("div", "wt-status-group");
-    var dot = makeEl("span", "wt-live-dot");
+    var dot = makeEl("span", "wt-live-dot is-live");
     var modeSpan = makeEl("span", "", "MCP · 0 TOK");
     var refreshBtn = makeEl("button", "hud-btn btn-sm", "Refresh");
     refreshBtn.type = "button";
@@ -3122,10 +3649,10 @@
 
     var grid = makeEl("div", "wt-fleet-grid");
 
-    // Left: Fleet Triage Feed
+    // Left: Pulse & DAG Triage Feed
     var feedCol = makeEl("div", "wt-col");
     var feedHead = makeEl("div", "wt-col-head");
-    feedHead.appendChild(makeEl("span", "", "Fleet Triage Feed"));
+    feedHead.appendChild(makeEl("span", "", "Pulse & DAG Triage Feed"));
     var health = wt.health || {};
     feedHead.appendChild(makeEl("span", "mono", hText + " · " + Number(health.watched_repos || 0) + " repos"));
     feedCol.appendChild(feedHead);
@@ -3328,7 +3855,8 @@
 
     var psyScore = Number(psy.score || 0);
     var psyTone = psyScore >= 85 ? "wt-tone-fail" : (psyScore >= 50 ? "wt-tone-warn" : "wt-tone-pass");
-    var psyCard = makeEl("div", "wt-mini-card wt-psychosis-card" + (state.watchtowerPsyPinned ? " is-pinned" : ""));
+    var psyTierCls = psyScore >= 85 ? "psy-tier-singularity" : (psyScore >= 50 ? "psy-tier-elevated" : "psy-tier-calm");
+    var psyCard = makeEl("div", "wt-mini-card wt-psychosis-card " + psyTierCls + (state.watchtowerPsyPinned ? " is-pinned" : ""));
     psyCard.id = "mcp-wt-psychosis-card";
     state.watchtowerPsyCardEl = psyCard;
     psyCard.setAttribute("tabindex", "0");
@@ -3381,6 +3909,10 @@
     grid.appendChild(pulseCol);
     card.appendChild(grid);
     el.fleetWatchtowerHost.appendChild(card);
+    state.watchtowerListEl = listEl;
+    if (typeof listEl.scrollTop === "number" && state.watchtowerScrollTop > 0) {
+      listEl.scrollTop = state.watchtowerScrollTop;
+    }
   }
 
   function fcTok(n) { var v = Number(n || 0); return (!isFinite(v) || v <= 0) ? "0" : v >= 1e6 ? (v / 1e6).toFixed(1) + "M" : v >= 1e3 ? (v / 1e3).toFixed(1) + "k" : String(Math.round(v)); }
@@ -3391,6 +3923,33 @@
   function fcP(c, t, tip, id) { var s = makeEl("span", c, t); if (tip) s.title = String(tip); if (id) s.id = id; return s; }
   function fcB(c, ks, id) { var d = makeEl("div", c); if (id) d.id = id; ks.forEach(function (k) { if (k) d.appendChild(k); }); return d; }
   function fcC(t, ks, id) { return fcB("obs-card", [makeEl("h3", "", t)].concat(ks), id); }
+  function fcHwMini(label, ratio, tip) {
+    var clamped = Math.max(0, Math.min(1, Number(ratio || 0)));
+    var tone = clamped >= 0.88 ? "hw-err" : (clamped >= 0.7 ? "hw-warn" : "hw-ok");
+    var wrap = makeEl("span", "wt-hw-mini");
+    if (tip) wrap.title = tip;
+    wrap.appendChild(makeEl("span", "", label));
+    var track = makeEl("span", "wt-hw-track");
+    var fill = makeEl("span", "wt-hw-fill " + tone);
+    fill.style.transform = "scaleX(" + clamped.toFixed(3) + ")";
+    track.appendChild(fill);
+    wrap.appendChild(track);
+    return wrap;
+  }
+  function fcNodeHwBars(n) {
+    var bars = [];
+    var cores = Number(n.cpu_cores || 0);
+    var loadNum = parseFloat(String(n.cpu_load || "").split(/[\s,]+/)[0]);
+    if (cores > 0 && isFinite(loadNum) && loadNum >= 0) {
+      bars.push(fcHwMini("CPU", Math.min(1, loadNum / cores), "Load " + loadNum.toFixed(2) + " / " + cores + "c"));
+    }
+    if (n.ram_used_mb != null && Number(n.ram_total_mb || 0) > 0) {
+      bars.push(fcHwMini("RAM", Math.min(1, Number(n.ram_used_mb) / Number(n.ram_total_mb)), (n.ram_used_mb / 1024).toFixed(1) + "/" + (n.ram_total_mb / 1024).toFixed(1) + "G"));
+    }
+    var dm = /\((\d+(?:\.\d+)?)%\)/.exec(String(n.disk_root || ""));
+    if (dm && isFinite(Number(dm[1]))) bars.push(fcHwMini("DSK", Number(dm[1]) / 100, "Disk " + n.disk_root));
+    return bars.length ? fcB("wt-hw-bars", bars) : null;
+  }
   function fcTbl(hs, rs) {
     var t = makeEl("table", "obs-table"), th = makeEl("thead"), hr = makeEl("tr"), tb = makeEl("tbody");
     hs.forEach(function (h) { hr.appendChild(makeEl("th", "", h)); }); th.appendChild(hr); t.appendChild(th);
@@ -3401,38 +3960,179 @@
     });
     t.appendChild(tb); return t;
   }
-  function renderFleetCloudTab(wt){
-    var host=el.fleetCloudContent;if(!host)return;
+  function renderFleetCloudTab(wt) {
+    var host = el.fleetCloudContent;
+    if (!host) return;
     clearNode(host);
-    var fc=wt&&typeof wt.fleet_cloud==="object"?wt.fleet_cloud:null;
-    if(!fc){host.appendChild(fcC("Fleet & Cloud Control Plane (Ring 3 + Ring 4)",[makeEl("div","empty-note","Loading live Fleet & Cloud telemetry...")]));return;}
-    var sum=fc.summary||{},q=fc.quota||{},ttl=fc.cache_ttl||{},led=fc.anchor_ledger||{};
-    var fbB=document.getElementById("fc-fleet-board-badge"),fbN=document.getElementById("fc-fleet-nodes-badge"),fbBtn=document.getElementById("btn-open-fleet-board"),u="sidecar://agyis-harness/fleet_board/";
-    var af=Number((fc.board_summary&&fc.board_summary.active_fleets)||sum.active_jobs||0),on=Number(sum.reachable_nodes||0),tn=Array.isArray(fc.nodes)?fc.nodes.length:Number(sum.total_nodes||0);
-    if(fbB){fbB.textContent=af>0?af+" Active Fleet"+(af===1?"":"s"):"No Active Fleet";fbB.className=af>0?"pill safe":"pill";}
-    if(fbN){fbN.textContent=on+"/"+tn+" Nodes";fbN.className=tn>0&&on===tn?"pill safe":"pill warn";}
-    if(fbBtn&&!fbBtn._fb){fbBtn._fb=1;fbBtn.addEventListener("click",function(){callHostMethod("ui/open-link",{url:u}).catch(function(){setStatus("Fleet Board: "+u);});});}
-    var ref=makeEl("button","hud-btn btn-sm","Refresh");ref.type="button";ref.setAttribute("data-fc-refresh","1");ref.addEventListener("click",function(){loadWatchtowerState(true);});
-    var rem=q.remaining_pct!=null?Number(q.remaining_pct):null,qd=String(q.decision||"unknown"),tp=ttl.third_party_ttl||null,fk=ttl.fork_cold_prefill&&Number(ttl.fork_cold_prefill.context_tokens||0)>0?ttl.fork_cold_prefill:null;
-    var hk=[fcB("fc-topbar",[fcB("fc-pills",[fcP(fc.configured?"pill safe":"pill warn",fc.configured?"CONFIGURED":"UNCONFIGURED"),fc.anchor&&fcP("pill rose","Anchor: "+fc.anchor),fc.snapshot_stale&&fcP("pill warn","STALE SNAPSHOT"),fc.generated_at&&fcP("mono","Snapshot: "+fc.generated_at)]),ref]),fcB("fc-pills",[fcP(fcTone(qd),rem!==null?"Shared Quota: "+rem.toFixed(1)+"% · "+qd.toUpperCase():"Shared Quota: unavailable"),q.downgraded&&q.recommended_effort&&fcP("pill warn","Effort -> "+q.recommended_effort),tp&&tp.label?fcP(tp.is_cold?"pill crit":tp.state==="warning"?"pill warn":"pill safe",tp.label,tp.model?tp.model+" · "+Number(tp.context_tokens||0).toLocaleString()+" tok":"","fc-3p-ttl-badge"):fcP("pill","3P 300s-TTL: no active Claude session"),fk&&fk.label&&fcP("pill warn",fk.label,fk.warning||"","fc-fork-cost-badge")])];
-    if(rem!==null){var fl=makeEl("div","fc-quota-fill"+(qd==="block"?" crit":/soft_warn|allow_forced/.test(qd)?" warn":""));fl.id="fc-quota-bar-fill";fl.style.width=Math.max(0,Math.min(100,rem)).toFixed(1)+"%";var qs="Soft <"+Number(q.soft_warn_pct||20).toFixed(0)+"% · Floor <"+Number(q.hard_floor_pct||5).toFixed(0)+"%";if(Array.isArray(q.pools)&&q.pools.length)qs+=" · "+q.pools.slice(0,4).map(function(p){return(p.pool||"pool")+" "+Number(p.remaining_pct||0).toFixed(0)+"%";}).join(" · ");hk.push(fcB("fc-quota-track",[fl]),makeEl("div","sub-note",qs));}
-    host.appendChild(fcC("Fleet & Cloud Control Plane (Ring 3 + Ring 4)",hk));
-    if(!fc.configured){host.appendChild(fcC("Fleet & Cloud Not Configured",[makeEl("div","empty-note","No Ring 3 physical nodes (fleet_nodes.json) or Ring 4 cloud jobs (jobs.db) detected."),makeEl("div","fc-cmd-box",fc.empty_guidance||"agyis fleet init && agyis fleet status"),makeEl("div","sub-note","Ring 4 cloud burst: agyis onboard --remote-agent && agyis fleet dispatch --cloud")],"fc-empty-state"));return;}
-    var nodes=Array.isArray(fc.nodes)?fc.nodes:[];
-    host.appendChild(fcC("Ring 3 Physical Fleet ("+Number(sum.reachable_nodes||0)+"/"+nodes.length+" Online)",[nodes.length?fcTbl(["Node","Reach","CPU / RAM","GPU / Disk","RC / LS","Git Repos"],nodes.map(function(n){var ram=n.ram_used_mb!=null&&n.ram_total_mb?(n.ram_used_mb/1024).toFixed(1)+"/"+(n.ram_total_mb/1024).toFixed(1)+"G":"-",rcs=String(n.remote_control_daemon||"unknown"),rs=Array.isArray(n.git_repos)?n.git_repos:[];return[fcB("fc-pills",[fcP("mono",n.alias||"-"),n.role&&fcP("pill",n.role)].concat((n.hardware_tags||[]).slice(0,3).map(function(t){return fcP("pill rose",t);}))),n.reachable?fcP("pill safe","ONLINE · "+Number(n.latency_ms||0).toFixed(0)+"ms"):fcP("pill crit","OFFLINE",n.error||""),fcP("mono",(n.cpu_cores?n.cpu_cores+"c":"-")+(n.cpu_load?" · "+n.cpu_load:"")+" / "+ram),fcP("mono",(n.gpu||"none")+" · "+(n.disk_root||"unknown")),fcB("fc-pills",[fcP(fcTone(rcs),"rc:"+rcs),fcP("pill","LS:"+Number(n.active_ls_count||0))]),rs.length?fcB("fc-repo-stack",rs.slice(0,3).map(function(r){return fcB("fc-pills",[fcP("mono",(r.branch||"?")+(r.head?"@"+r.head:"")),fcP(r.dirty?"pill warn":"pill safe",r.dirty?Number(r.dirty_count||0)+" dirty":"clean")]);})):(n.error||"-")];})):makeEl("div","empty-note","No Ring 3 nodes cached — run agyis fleet status.")]));
-    var jobs=Array.isArray(fc.jobs)?fc.jobs:[],r4a=fc.ring4a||{},r4s=Array.isArray(r4a.sessions)?r4a.sessions:[];
-    var jk=[fcB("fc-pills",[fcP("pill safe","Gate 2 PASS: "+Number(led.gate2_passed||0)),fcP(Number(led.gate2_failed||0)>0?"pill crit":"pill","Gate 2 FAIL: "+Number(led.gate2_failed||0)),fcP(Number(led.pending_harvest||0)>0?"pill warn":"pill","Pending Harvest: "+Number(led.pending_harvest||0)),led.latest&&led.latest.ledger_path&&fcP("mono","Ledger: "+led.latest.ledger_path)])];
-    if(r4s.length)jk.push(fcB("fc-repo-stack",r4s.slice(0,6).map(function(s){return fcB("obs-row-item",[fcP("pill rose","ring4a"),fcP(fcTone(s.status),s.status||"running"),makeEl("span","",s.title||s.id||"Remote Agent"),s.branch_or_pr&&fcP("mono",s.branch_or_pr)]);})));
-    else if(r4a.warning)jk.push(makeEl("div","sub-note","Ring 4A: "+r4a.warning));
-    jk.push(jobs.length?fcTbl(["Job","Ring","Target","Status","Tokens","Branch / PR","Gate 2"],jobs.map(function(j){var tk=[makeEl("div","mono",j.token_budget?fcTok(j.tokens_used)+" / "+fcTok(j.token_budget)+(j.token_pct!=null?" ("+j.token_pct+"%)":""):fcTok(j.tokens_used))];if(j.token_budget&&j.token_pct!=null){var tf=makeEl("div","fc-tok-fill");tf.style.width=Math.max(0,Math.min(100,Number(j.token_pct))).toFixed(1)+"%";tk.push(fcB("fc-tok-bar",[tf]));}var hs=String((j.harvest&&j.harvest.status)||"none");return[fcP("mono",j.job_id||"-",j.prompt_summary||""),fcP("pill rose",j.ring||"-"),fcP("mono",j.target||"-"),fcP(fcTone(j.status),j.status||"unknown"),fcB("",tk),fcP("mono",j.branch_or_pr||"-"),hs==="pass"?fcP("pill safe","Gate 2 PASS"):hs==="fail"?fcP("pill crit","Gate 2 FAIL"):hs==="pending"?fcP("pill warn","Pending Harvest"):"-"];})):makeEl("div","empty-note","No jobs recorded in persistent WAL jobs.db."));
-    host.appendChild(fcC("Ring 4A/4B Cloud Jobs & Anchor Operator Ledger ("+jobs.length+" Jobs · "+r4s.length+" R4A)",jk));
+    var fc = wt && typeof wt.fleet_cloud === "object" ? wt.fleet_cloud : null;
+    if (!fc) {
+      host.appendChild(fcC("Fleet & Cloud Control Plane (Ring 3 + Ring 4)", [makeEl("div", "empty-note", "Loading live Fleet & Cloud telemetry...")]));
+      return;
+    }
+    var sum = fc.summary || {}, bs = fc.board_summary || {}, sw = fc.sub_swarms || {};
+    var q = fc.quota || {}, ttl = fc.cache_ttl || {}, led = fc.anchor_ledger || {};
+    var af = Number(bs.active_fleets || 0), tf = Number(bs.total_fleets || 0);
+    var wm = Number(bs.working_members || 0), tm = Number(bs.total_members || 0);
+    var asw = Number(sw.active_subswarms || 0), tsw = Number(sw.total_subswarms || 0), aswk = Number(sw.active_subworkers || 0);
+    var on = Number(sum.reachable_nodes || 0), tn = Array.isArray(fc.nodes) ? fc.nodes.length : Number(sum.total_nodes || 0);
+    updateHeaderHivePill(af, asw, on, tn);
+
+    // 1. Unified Fleet-of-Swarms Hive Summary card (real board_summary + sub_swarms + Open Fleet Board CTA)
+    var openBtn = makeEl("button", "hud-btn btn-sm", "Open Fleet Board");
+    openBtn.type = "button";
+    openBtn.id = "btn-open-fleet-board";
+    openBtn.setAttribute("data-open-fleet-board", "1");
+    openBtn.addEventListener("click", openFleetBoardLink);
+    var hiveKids = [
+      fcB("fc-topbar", [
+        fcB("fc-pills", [
+          fcP(af > 0 ? "pill safe" : "pill", af > 0 ? (af + "/" + tf + " Active Fleet" + (tf === 1 ? "" : "s")) : "No Active Fleet", "", "fc-fleet-board-badge"),
+          tm > 0 && fcP(wm > 0 ? "pill safe" : "pill info", wm + "/" + tm + " working"),
+          fcP(asw > 0 ? "pill safe" : "pill", asw + "/" + tsw + " Sub-Swarms" + (aswk > 0 ? (" · " + aswk + " active") : "")),
+          fcP(tn > 0 && on === tn ? "pill safe" : (tn > 0 ? "pill warn" : "pill"), on + "/" + tn + " Nodes", "", "fc-fleet-nodes-badge"),
+          fcP("mono", BOARD_URI)
+        ]),
+        openBtn
+      ])
+    ];
+    if (bs.latest_fleet_title) hiveKids.push(makeEl("div", "sub-note", "Latest Fleet: " + bs.latest_fleet_title));
+    var swList = Array.isArray(sw.swarms) ? sw.swarms : [];
+    if (swList.length) {
+      hiveKids.push(fcB("wt-subswarm-grid", swList.slice(0, 6).map(function (item) {
+        return fcB("wt-subswarm-chip", [
+          fcB("wt-subswarm-head", [
+            makeEl("span", "mono", item.title || String(item.swarm_id || "").slice(0, 12) || "sub-swarm"),
+            fcP(item.active_count > 0 ? "pill safe" : "pill info", item.surface || "desktop")
+          ]),
+          fcB("fc-pills", [
+            fcP(item.active_count > 0 ? "pill safe" : "pill", Number(item.active_count || 0) + "/" + Number(item.total_count || 0) + " active"),
+            makeEl("span", "mono", "#" + Number(item.head || 0))
+          ])
+        ]);
+      })));
+    }
+    var hiveCard = fcC("Fleet-of-Swarms Hive Summary", hiveKids, "fc-hive-summary");
+    hiveCard.setAttribute("data-fleet-board-card", "1");
+    host.appendChild(hiveCard);
+
+    // 2. Shared Quota & 3P Cache Governance
+    var ref = makeEl("button", "hud-btn btn-sm", "Refresh");
+    ref.type = "button";
+    ref.setAttribute("data-fc-refresh", "1");
+    ref.addEventListener("click", function () { loadWatchtowerState(true); });
+    var rem = q.remaining_pct != null ? Number(q.remaining_pct) : null, qd = String(q.decision || "unknown");
+    var tp = ttl.third_party_ttl || null;
+    var fk = ttl.fork_cold_prefill && Number(ttl.fork_cold_prefill.context_tokens || 0) > 0 ? ttl.fork_cold_prefill : null;
+    var hk = [
+      fcB("fc-topbar", [
+        fcB("fc-pills", [
+          fcP(fc.configured ? "pill safe" : "pill warn", fc.configured ? "CONFIGURED" : "UNCONFIGURED"),
+          fc.anchor && fcP("pill rose", "Anchor: " + fc.anchor),
+          fc.snapshot_stale && fcP("pill warn", "STALE SNAPSHOT"),
+          fc.generated_at && fcP("mono", "Snapshot: " + fc.generated_at)
+        ]),
+        ref
+      ]),
+      fcB("fc-pills", [
+        fcP(fcTone(qd), rem !== null ? "Shared Quota: " + rem.toFixed(1) + "% · " + qd.toUpperCase() : "Shared Quota: unavailable"),
+        q.downgraded && q.recommended_effort && fcP("pill warn", "Effort -> " + q.recommended_effort),
+        tp && tp.label ? fcP(tp.is_cold ? "pill crit" : tp.state === "warning" ? "pill warn" : "pill safe", tp.label, tp.model ? tp.model + " · " + Number(tp.context_tokens || 0).toLocaleString() + " tok" : "", "fc-3p-ttl-badge") : fcP("pill", "3P 300s-TTL: no active Claude session"),
+        fk && fk.label && fcP("pill warn", fk.label, fk.warning || "", "fc-fork-cost-badge")
+      ])
+    ];
+    if (rem !== null) {
+      var fl = makeEl("div", "fc-quota-fill" + (qd === "block" ? " crit" : /soft_warn|allow_forced/.test(qd) ? " warn" : ""));
+      fl.id = "fc-quota-bar-fill";
+      setScaleX(fl, rem);
+      var qs = "Soft <" + Number(q.soft_warn_pct || 20).toFixed(0) + "% · Floor <" + Number(q.hard_floor_pct || 5).toFixed(0) + "%";
+      if (Array.isArray(q.pools) && q.pools.length) {
+        qs += " · " + q.pools.slice(0, 4).map(function (p) { return (p.pool || "pool") + " " + Number(p.remaining_pct || 0).toFixed(0) + "%"; }).join(" · ");
+      }
+      hk.push(fcB("fc-quota-track", [fl]), makeEl("div", "sub-note", qs));
+    }
+    host.appendChild(fcC("Fleet & Cloud Control Plane (Ring 3 + Ring 4)", hk));
+
+    if (!fc.configured) {
+      host.appendChild(makeEmptyQuickstartCard(
+        "UNCONFIGURED",
+        "Fleet & Cloud Not Configured",
+        "No Ring 3 physical nodes (fleet_nodes.json) or Ring 4 cloud jobs (jobs.db) detected yet. Copy a command below to get started.",
+        [
+          { label: "Start Multi-Device Fleet-of-Swarms", cmd: "/fleet" },
+          { label: "Initialize & Probe Ring 3 Physical Mesh", cmd: fc.empty_guidance || "agyis fleet init && agyis fleet status" },
+          { label: "Onboard Ring 4 Remote Cloud Agent", cmd: "agyis onboard --remote-agent" }
+        ],
+        "fc-empty-state"
+      ));
+      return;
+    }
+
+    var nodes = Array.isArray(fc.nodes) ? fc.nodes : [];
+    host.appendChild(fcC("Ring 3 Physical Fleet (" + Number(sum.reachable_nodes || 0) + "/" + nodes.length + " Online)", [
+      nodes.length ? fcTbl(["Node", "Reach", "CPU / RAM", "GPU / Disk", "RC / LS", "Git Repos"], nodes.map(function (n) {
+        var ram = n.ram_used_mb != null && n.ram_total_mb ? (n.ram_used_mb / 1024).toFixed(1) + "/" + (n.ram_total_mb / 1024).toFixed(1) + "G" : "-";
+        var rcs = String(n.remote_control_daemon || "unknown"), rs = Array.isArray(n.git_repos) ? n.git_repos : [];
+        var cpuRamCell = fcB("", [
+          fcP("mono", (n.cpu_cores ? n.cpu_cores + "c" : "-") + (n.cpu_load ? " · " + n.cpu_load : "") + " / " + ram),
+          n.reachable ? fcNodeHwBars(n) : null
+        ]);
+        return [
+          fcB("fc-pills", [fcP("mono", n.alias || "-"), n.role && fcP("pill", n.role)].concat((n.hardware_tags || []).slice(0, 3).map(function (t) { return fcP("pill rose", t); }))),
+          n.reachable ? fcP("pill safe", "ONLINE · " + Number(n.latency_ms || 0).toFixed(0) + "ms") : fcP("pill crit", "OFFLINE", n.error || ""),
+          cpuRamCell,
+          fcP("mono", (n.gpu || "none") + " · " + (n.disk_root || "unknown")),
+          fcB("fc-pills", [fcP(fcTone(rcs), "rc:" + rcs), fcP("pill", "LS:" + Number(n.active_ls_count || 0))]),
+          rs.length ? fcB("fc-repo-stack", rs.slice(0, 3).map(function (r) { return fcB("fc-pills", [fcP("mono", (r.branch || "?") + (r.head ? "@" + r.head : "")), fcP(r.dirty ? "pill warn" : "pill safe", r.dirty ? Number(r.dirty_count || 0) + " dirty" : "clean")]); })) : (n.error || "-")
+        ];
+      })) : makeEl("div", "empty-note", "No Ring 3 nodes cached — run agyis fleet status.")
+    ]));
+
+    var jobs = Array.isArray(fc.jobs) ? fc.jobs : [], r4a = fc.ring4a || {}, r4s = Array.isArray(r4a.sessions) ? r4a.sessions : [];
+    var jk = [fcB("fc-pills", [
+      fcP("pill safe", "Gate 2 PASS: " + Number(led.gate2_passed || 0)),
+      fcP(Number(led.gate2_failed || 0) > 0 ? "pill crit" : "pill", "Gate 2 FAIL: " + Number(led.gate2_failed || 0)),
+      fcP(Number(led.pending_harvest || 0) > 0 ? "pill warn" : "pill", "Pending Harvest: " + Number(led.pending_harvest || 0)),
+      led.latest && led.latest.ledger_path && fcP("mono", "Ledger: " + led.latest.ledger_path)
+    ])];
+    if (r4s.length) {
+      jk.push(fcB("fc-repo-stack", r4s.slice(0, 6).map(function (s) {
+        return fcB("obs-row-item", [fcP("pill rose", "ring4a"), fcP(fcTone(s.status), s.status || "running"), makeEl("span", "", s.title || s.id || "Remote Agent"), s.branch_or_pr && fcP("mono", s.branch_or_pr)]);
+      })));
+    } else if (r4a.warning) {
+      jk.push(makeEl("div", "sub-note", "Ring 4A: " + r4a.warning));
+    }
+    jk.push(jobs.length ? fcTbl(["Job", "Ring", "Target", "Status", "Tokens", "Branch / PR", "Gate 2"], jobs.map(function (j) {
+      var tk = [makeEl("div", "mono", j.token_budget ? fcTok(j.tokens_used) + " / " + fcTok(j.token_budget) + (j.token_pct != null ? " (" + j.token_pct + "%)" : "") : fcTok(j.tokens_used))];
+      if (j.token_budget && j.token_pct != null) {
+        var tf = makeEl("div", "fc-tok-fill");
+        setScaleX(tf, Number(j.token_pct));
+        tk.push(fcB("fc-tok-bar", [tf]));
+      }
+      var hs = String((j.harvest && j.harvest.status) || "none");
+      return [
+        fcP("mono", j.job_id || "-", j.prompt_summary || ""),
+        fcP("pill rose", j.ring || "-"),
+        fcP("mono", j.target || "-"),
+        fcP(fcTone(j.status), j.status || "unknown"),
+        fcB("", tk),
+        fcP("mono", j.branch_or_pr || "-"),
+        hs === "pass" ? fcP("pill safe", "Gate 2 PASS") : hs === "fail" ? fcP("pill crit", "Gate 2 FAIL") : hs === "pending" ? fcP("pill warn", "Pending Harvest") : "-"
+      ];
+    })) : makeEl("div", "empty-note", "No jobs recorded in persistent WAL jobs.db."));
+    host.appendChild(fcC("Ring 4A/4B Cloud Jobs & Anchor Operator Ledger (" + jobs.length + " Jobs · " + r4s.length + " R4A)", jk));
   }
 
   function loadWatchtowerState(refresh) {
+    if (!refresh && state.watchtower && state.watchtowerFetchedAt > 0 && (Date.now() - state.watchtowerFetchedAt) < WT_STATE_DEDUPE_MS) {
+      renderWatchtowerFleet(state.watchtower);
+      renderFleetCloudTab(state.watchtower);
+      return Promise.resolve();
+    }
     return callTool("get_watchtower_state", { refresh: Boolean(refresh) })
       .then(function (res) {
         if (res && !res.isError && res.structuredContent && typeof res.structuredContent === "object") {
           state.watchtower = res.structuredContent;
+          state.watchtowerFetchedAt = Date.now();
           renderWatchtowerFleet(state.watchtower);
           renderFleetCloudTab(state.watchtower);
         } else {
@@ -3494,7 +4194,7 @@
 
     var subs = (sc && Array.isArray(sc.subagents)) ? sc.subagents : [];
     var subCard = makeEl("div", "obs-card");
-    subCard.appendChild(makeEl("h3", "", "Fleet Subagents & Sessions (" + subs.length + ")"));
+    subCard.appendChild(makeEl("h3", "", "Local Subagents & Sessions (" + subs.length + ")"));
     if (!subs.length) {
       subCard.appendChild(makeEl("div", "empty-note", "No active subagents."));
     } else {
@@ -3658,6 +4358,7 @@
     Object.keys(TAB_PANELS).forEach(function (k) {
       if (TAB_PANELS[k]) TAB_PANELS[k].classList.toggle("hidden", k !== state.activeTab);
     });
+    updateSurfaceHeader();
     if (state.activeTab !== "fleet") {
       state.watchtowerPsyPinned = false;
       state.watchtowerConfirmItemId = null;
@@ -4022,12 +4723,30 @@
       return;
     }
     applyPrefs(sc);
+    if (sc.version && el.hudVersionBadge) el.hudVersionBadge.textContent = "v" + String(sc.version);
+    if (sc.summary_badges && typeof sc.summary_badges === "object") {
+      var sb = sc.summary_badges;
+      var unk = Number(sb.open_unknowns || 0), named = Number(sb.re_named || 0);
+      if (unk > 0) setTabCount(el.tcRe, unk + "?", "tab-count-pri");
+      else if (named > 0) setTabCount(el.tcRe, String(named), "");
+      var obPct = Number(sb.obligation_pct || 0);
+      if (obPct > 0) setTabCount(el.tcObligations, Math.round(obPct) + "%", obPct >= 90 ? "tab-count-ok" : "");
+    }
     if (Array.isArray(sc.conversations)) state.conversations = sc.conversations;
     if (sc.active_cid) state.activeCid = sc.active_cid;
     renderConversations();
     if (sc.trajectory) applyStructuredTrajectory(sc.trajectory, false);
-    if (sc.fleet_cloud && typeof sc.fleet_cloud === "object") { state.watchtower = sc; renderWatchtowerFleet(sc); renderFleetCloudTab(sc); }
-    else if (sc.watchtower && typeof sc.watchtower === "object") { state.watchtower = sc.watchtower; renderWatchtowerFleet(sc.watchtower); renderFleetCloudTab(sc.watchtower); }
+    if (sc.fleet_cloud && typeof sc.fleet_cloud === "object") {
+      state.watchtower = sc;
+      state.watchtowerFetchedAt = Date.now();
+      renderWatchtowerFleet(sc);
+      renderFleetCloudTab(sc);
+    } else if (sc.watchtower && typeof sc.watchtower === "object") {
+      state.watchtower = sc.watchtower;
+      state.watchtowerFetchedAt = Date.now();
+      renderWatchtowerFleet(sc.watchtower);
+      renderFleetCloudTab(sc.watchtower);
+    }
     if (sc.active_tab && TAB_PANELS[sc.active_tab]) switchTab(sc.active_tab, false);
     if (state.activeCid && state.steps.length === 0) loadTrajectory(state.activeCid, null, 0, false);
   }
@@ -4149,10 +4868,28 @@
     });
   }
 
+  if (el.btnHeaderFleetBoard) {
+    el.btnHeaderFleetBoard.addEventListener("click", openFleetBoardLink);
+  }
+
   document.querySelectorAll(".tab-btn").forEach(function (btn) {
     btn.addEventListener("click", function () {
       switchTab(btn.getAttribute("data-tab") || "trajectory", true);
     });
+  });
+
+  window.addEventListener("keydown", function (ev) {
+    if (!ev || ev.defaultPrevented || ev.isComposing || !ev.altKey || ev.ctrlKey || ev.metaKey) return;
+    var tgt = ev.target;
+    var tag = tgt ? String(tgt.tagName || "").toUpperCase() : "";
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (tgt && tgt.isContentEditable)) return;
+    if (/^[1-7]$/.test(String(ev.key || ""))) {
+      var targetTab = MCP_TAB_ORDER[Number(ev.key) - 1];
+      if (targetTab) {
+        if (typeof ev.preventDefault === "function") ev.preventDefault();
+        switchTab(targetTab, true);
+      }
+    }
   });
 
   document.querySelectorAll("[data-filter]").forEach(function (btn) {
@@ -4166,10 +4903,12 @@
     });
   });
 
+  probeHostTheme();
+
   // Handshake: ui/initialize -> ui/notifications/initialized (SEP-1865 2026-01-26)
   callHostMethod("ui/initialize", {
     protocolVersion: "2026-01-26",
-    appInfo: { name: "agyis-hud", version: "2.1.0" },
+    appInfo: { name: "agyis-hud", version: APP_VERSION },
     appCapabilities: {}
   })
     .then(function (res) {
@@ -4177,7 +4916,7 @@
       applyHostContext(res || {});
       sendNotification("ui/notifications/initialized", {});
       if (state.activeTab !== "re_artifact") {
-        setStatus("Connected to Regent Cockpit host.");
+        setStatus("Connected to " + (isGlobalSurface() ? "Watchtower" : "Regent Cockpit") + " host.");
       }
       bootstrapCockpit(0);
     })

@@ -26,8 +26,9 @@ import sqlite3
 import subprocess
 from typing import Any, Callable, Mapping, Optional, Sequence
 
-from harness.fleet.board_client import resolve_nodes_snapshot_path
+from harness.fleet.board_client import resolve_fleet_data_dir, resolve_nodes_snapshot_path
 from harness.fleet.jobs_db import is_terminal_status, resolve_jobs_db_path
+from harness.fleet.subswarm_reader import list_local_subswarms
 from harness.telemetry.redaction import anonymize_paths, strip_secrets
 from harness.utils.sqlite import open_readonly_sqlite
 from harness.utils.state import get_state_dir
@@ -46,6 +47,7 @@ MAX_VIRTUAL_TARGETS = 16
 MAX_RING4A_SESSIONS = 20
 MAX_ANCHOR_LEDGERS = 10
 MAX_THIRD_PARTY_SESSIONS = 5
+MAX_SUBSWARMS = 12
 
 Ring4ARunner = Callable[[Sequence[str], float], subprocess.CompletedProcess[str]]
 
@@ -105,6 +107,107 @@ def resolve_watchtower_jobs_db_path(
     if home_dir_is_explicit and home_dir is not None:
         return (home_dir / ".local" / "share" / "agyis" / "fleet" / "jobs.db").resolve()
     return resolve_jobs_db_path()
+
+
+def resolve_watchtower_board_db_path(
+    *, explicit_path: str | Path | None = None, home_dir: Path | None = None, home_dir_is_explicit: bool = False,
+) -> Path:
+    """Resolve `board.db` honoring explicit path > AGYIS_FLEET_BOARD_DB > hermetic home_dir > default."""
+    if explicit_path is not None and str(explicit_path).strip():
+        return Path(str(explicit_path).strip()).expanduser().resolve()
+    env_db = (os.environ.get("AGYIS_FLEET_BOARD_DB") or "").strip()
+    if env_db:
+        return Path(env_db).expanduser().resolve()
+    if home_dir_is_explicit and home_dir is not None:
+        return (home_dir / ".local" / "share" / "agyis" / "fleet" / "board.db").resolve()
+    return (resolve_fleet_data_dir() / "board.db").resolve()
+
+
+def load_fleet_board_summary(
+    board_db_path: str | Path | None = None, *, home_dir: Path | None = None, home_dir_is_explicit: bool = False,
+) -> dict[str, Any]:
+    """Read-only fail-open summary of persistent WAL `board.db` fleets and active members."""
+    empty: dict[str, Any] = {
+        "available": False, "active_fleets": 0, "total_fleets": 0,
+        "working_members": 0, "total_members": 0, "latest_fleet_id": "", "latest_fleet_title": "",
+    }
+    db_path = resolve_watchtower_board_db_path(
+        explicit_path=board_db_path, home_dir=home_dir, home_dir_is_explicit=home_dir_is_explicit,
+    )
+    if not db_path.is_file():
+        return empty
+    conn: sqlite3.Connection | None = None
+    try:
+        conn = open_readonly_sqlite(db_path, timeout=0.5, row_factory=True)
+        frow = conn.execute(
+            "SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN LOWER(status) = 'active' THEN 1 ELSE 0 END), 0) AS active FROM fleets"
+        ).fetchone()
+        latest = conn.execute(
+            "SELECT fleet_id, title FROM fleets ORDER BY CASE WHEN LOWER(status) = 'active' THEN 0 ELSE 1 END ASC, updated_at DESC LIMIT 1"
+        ).fetchone()
+        mrow = conn.execute(
+            "SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN LOWER(m.state) IN ('working', 'starting') THEN 1 ELSE 0 END), 0) AS working "
+            "FROM fleet_members m JOIN fleets f ON f.fleet_id = m.fleet_id WHERE LOWER(f.status) = 'active' AND LOWER(m.state) != 'killed'"
+        ).fetchone()
+        return {
+            "available": True,
+            "active_fleets": int(frow["active"] or 0) if frow is not None else 0,
+            "total_fleets": int(frow["total"] or 0) if frow is not None else 0,
+            "working_members": int(mrow["working"] or 0) if mrow is not None else 0,
+            "total_members": int(mrow["total"] or 0) if mrow is not None else 0,
+            "latest_fleet_id": str(latest["fleet_id"] or "").strip()[:64] if latest is not None else "",
+            "latest_fleet_title": _scrub(latest["title"], home_dir=home_dir, max_len=120) if latest is not None else "",
+        }
+    except (sqlite3.Error, OSError):
+        return empty
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except sqlite3.Error:
+                pass
+
+
+def load_local_subswarms_summary(
+    *,
+    app_data_roots: Sequence[str | Path] | None = None,
+    home_dir: Path | None = None,
+    home_dir_is_explicit: bool = False,
+    limit: int = MAX_SUBSWARMS,
+) -> dict[str, Any]:
+    """Read-only fail-open summary of local Desktop + CLI `.system_generated/swarm/` rollups."""
+    empty: dict[str, Any] = {"available": False, "active_subswarms": 0, "total_subswarms": 0, "active_subworkers": 0, "swarms": []}
+    eff_roots: Sequence[str | Path] | None = app_data_roots
+    if eff_roots is None and home_dir_is_explicit:
+        if home_dir is None:
+            return empty
+        eff_roots = [c for c in (home_dir / ".gemini" / "antigravity", home_dir / ".gemini" / "antigravity-cli", home_dir) if (c / "brain").is_dir()]
+        if not eff_roots:
+            return empty
+    try:
+        raw_swarms = list_local_subswarms(app_data_roots=eff_roots, limit=max(1, min(MAX_SUBSWARMS, int(limit))))
+    except (OSError, ValueError):
+        return empty
+
+    compact: list[dict[str, Any]] = []
+    active_subswarms = active_subworkers = 0
+    for sw in raw_swarms[:MAX_SUBSWARMS]:
+        if not isinstance(sw, Mapping):
+            continue
+        act, tot = max(0, int(sw.get("active_count") or 0)), max(0, int(sw.get("total_count") or 0))
+        if act > 0:
+            active_subswarms += 1
+            active_subworkers += act
+        compact.append({
+            "swarm_id": str(sw.get("swarm_id") or "").strip()[:64],
+            "surface": str(sw.get("surface") or "desktop").strip()[:16],
+            "title": _scrub(sw.get("title"), home_dir=home_dir, max_len=96),
+            "active_count": act, "total_count": tot, "head": max(0, int(sw.get("head") or 0)),
+        })
+    return {
+        "available": bool(compact), "active_subswarms": active_subswarms,
+        "total_subswarms": len(compact), "active_subworkers": active_subworkers, "swarms": compact,
+    }
 
 
 def _normalize_node(raw: Mapping[str, Any], *, home_dir: Path | None = None) -> dict[str, Any]:
@@ -564,6 +667,8 @@ def collect_watchtower_fleet_cloud(
     parsed_by_cid: Mapping[str, Mapping[str, Any]] = (),
     explicit_fleet_nodes_path: str | Path | None = None,
     explicit_jobs_db_path: str | Path | None = None,
+    explicit_board_db_path: str | Path | None = None,
+    app_data_roots: Sequence[str | Path] | None = None,
     workspace_root: Path | None = None,
     home_dir: Path | None = None,
     state_dir_is_explicit: bool = False,
@@ -572,86 +677,54 @@ def collect_watchtower_fleet_cloud(
 ) -> dict[str, Any]:
     """Build the unified `watchtower.fleet_cloud.v1` live snapshot (strictly fail-open & zero fakes)."""
     nodes_path = resolve_fleet_nodes_path(
-        watchtower_state_dir,
-        explicit_path=explicit_fleet_nodes_path,
-        state_dir_is_explicit=state_dir_is_explicit,
+        watchtower_state_dir, explicit_path=explicit_fleet_nodes_path, state_dir_is_explicit=state_dir_is_explicit,
     )
     nodes_present, snap = load_fleet_nodes_snapshot(nodes_path, now_ts=now_ts, home_dir=home_dir)
-
     jobs_path = resolve_watchtower_jobs_db_path(
-        explicit_path=explicit_jobs_db_path,
-        home_dir=home_dir,
-        home_dir_is_explicit=home_dir_is_explicit,
+        explicit_path=explicit_jobs_db_path, home_dir=home_dir, home_dir_is_explicit=home_dir_is_explicit,
     )
     jobs_present, jobs = load_fleet_jobs_readonly(jobs_path, home_dir=home_dir)
-
+    board_summary = load_fleet_board_summary(explicit_board_db_path, home_dir=home_dir, home_dir_is_explicit=home_dir_is_explicit)
+    sub_swarms = load_local_subswarms_summary(app_data_roots=app_data_roots, home_dir=home_dir, home_dir_is_explicit=home_dir_is_explicit)
     ring4a = _resolve_ring4a(snap.get("embedded_4a"), watchtower_state_dir, ring4a_probe_result)
-    nodes: list[dict[str, Any]] = list(snap.get("nodes") or ())
-    vtargets: list[dict[str, Any]] = list(snap.get("virtual_targets") or ())
+    nodes, vtargets = list(snap.get("nodes") or ()), list(snap.get("virtual_targets") or ())
     quota = snap.get("quota") or _normalize_quota(None)
     cache_ttl = build_cache_ttl_summary(parsed_by_cid if isinstance(parsed_by_cid, Mapping) else {}, now_ts=now_ts)
     anchor_ledger = scan_anchor_ledgers(jobs, workspace_root=workspace_root, home_dir=home_dir)
-
     reachable_nodes = sum(1 for n in nodes if n.get("reachable"))
-    active_jobs = sum(1 for j in jobs if not j.get("terminal"))
-    ring3_jobs = sum(1 for j in jobs if j.get("ring") == "ring3")
-    ring4b_jobs = sum(1 for j in jobs if j.get("ring") == "ring4b")
-    tokens_total = sum(int(j.get("tokens_used") or 0) for j in jobs)
     ring4a_sessions = len(ring4a.get("sessions") or ())
-    configured = bool(nodes or vtargets or jobs or ring4a_sessions)
-
     return {
         "schema_version": FLEET_CLOUD_SCHEMA_VERSION,
-        "configured": configured,
-        "generated_at": snap.get("generated_at"),
-        "snapshot_age_s": snap.get("snapshot_age_s"),
-        "snapshot_stale": bool(snap.get("snapshot_stale", False)),
-        "anchor": str(snap.get("anchor") or ""),
+        "configured": bool(nodes or vtargets or jobs or ring4a_sessions),
+        "generated_at": snap.get("generated_at"), "snapshot_age_s": snap.get("snapshot_age_s"),
+        "snapshot_stale": bool(snap.get("snapshot_stale", False)), "anchor": str(snap.get("anchor") or ""),
         "sources": {
-            "fleet_nodes_present": nodes_present,
-            "jobs_db_present": jobs_present,
-            "ring4a_available": bool(ring4a.get("available")),
-            "ring4a_source": str(ring4a.get("source") or "none"),
+            "fleet_nodes_present": nodes_present, "jobs_db_present": jobs_present,
+            "board_db_present": bool(board_summary.get("available")), "subswarms_present": bool(sub_swarms.get("available")),
+            "ring4a_available": bool(ring4a.get("available")), "ring4a_source": str(ring4a.get("source") or "none"),
         },
         "summary": {
-            "total_nodes": len(nodes),
-            "reachable_nodes": reachable_nodes,
-            "unreachable_nodes": len(nodes) - reachable_nodes,
+            "total_nodes": len(nodes), "reachable_nodes": reachable_nodes, "unreachable_nodes": len(nodes) - reachable_nodes,
             "virtual_targets_enabled": sum(1 for vt in vtargets if vt.get("enabled", True)),
-            "total_jobs": len(jobs),
-            "active_jobs": active_jobs,
-            "ring3_jobs": ring3_jobs,
-            "ring4a_sessions": ring4a_sessions,
-            "ring4b_jobs": ring4b_jobs,
-            "tokens_used_total": tokens_total,
-            "gate2_passed": anchor_ledger["gate2_passed"],
-            "gate2_failed": anchor_ledger["gate2_failed"],
+            "total_jobs": len(jobs), "active_jobs": sum(1 for j in jobs if not j.get("terminal")),
+            "ring3_jobs": sum(1 for j in jobs if j.get("ring") == "ring3"), "ring4a_sessions": ring4a_sessions,
+            "ring4b_jobs": sum(1 for j in jobs if j.get("ring") == "ring4b"),
+            "tokens_used_total": sum(int(j.get("tokens_used") or 0) for j in jobs),
+            "gate2_passed": anchor_ledger["gate2_passed"], "gate2_failed": anchor_ledger["gate2_failed"],
+            "active_fleets": board_summary["active_fleets"], "active_subswarms": sub_swarms["active_subswarms"],
+            "active_subworkers": sub_swarms["active_subworkers"],
         },
-        "nodes": nodes,
-        "virtual_targets": vtargets,
-        "jobs": jobs,
-        "ring4a": ring4a,
-        "quota": quota,
-        "cache_ttl": cache_ttl,
-        "anchor_ledger": anchor_ledger,
-        "empty_guidance": FLEET_EMPTY_GUIDANCE,
+        "board_summary": board_summary, "sub_swarms": sub_swarms, "nodes": nodes, "virtual_targets": vtargets,
+        "jobs": jobs, "ring4a": ring4a, "quota": quota, "cache_ttl": cache_ttl,
+        "anchor_ledger": anchor_ledger, "empty_guidance": FLEET_EMPTY_GUIDANCE,
     }
 
 
 __all__ = [
-    "FLEET_CLOUD_SCHEMA_VERSION",
-    "FLEET_EMPTY_GUIDANCE",
-    "MAX_ANCHOR_LEDGERS",
-    "MAX_FLEET_JOBS",
-    "MAX_FLEET_NODES",
-    "MAX_RING4A_SESSIONS",
-    "Ring4ARunner",
-    "build_cache_ttl_summary",
-    "collect_watchtower_fleet_cloud",
-    "load_fleet_jobs_readonly",
-    "load_fleet_nodes_snapshot",
-    "probe_ring4a_sessions",
-    "resolve_fleet_nodes_path",
-    "resolve_watchtower_jobs_db_path",
-    "scan_anchor_ledgers",
+    "FLEET_CLOUD_SCHEMA_VERSION", "FLEET_EMPTY_GUIDANCE", "MAX_ANCHOR_LEDGERS", "MAX_FLEET_JOBS",
+    "MAX_FLEET_NODES", "MAX_RING4A_SESSIONS", "MAX_SUBSWARMS", "Ring4ARunner",
+    "build_cache_ttl_summary", "collect_watchtower_fleet_cloud", "load_fleet_board_summary",
+    "load_fleet_jobs_readonly", "load_fleet_nodes_snapshot", "load_local_subswarms_summary",
+    "probe_ring4a_sessions", "resolve_fleet_nodes_path", "resolve_watchtower_board_db_path",
+    "resolve_watchtower_jobs_db_path", "scan_anchor_ledgers",
 ]

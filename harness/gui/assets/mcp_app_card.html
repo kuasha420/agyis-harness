@@ -1,8 +1,9 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-agyis-palette="crimson" data-agyis-version="__AGYIS_VERSION__">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="color-scheme" content="dark light" />
 <title>Agyis Regent Card</title>
 <style>
   :root {
@@ -18,11 +19,32 @@
     --accent-pass: #2ad089;
     --accent-warn: #f5b74f;
     --accent-fail: #ff6b6b;
+    --tint-pass: color-mix(in srgb, var(--accent-pass) 14%, var(--color-background-tertiary));
+    --tint-warn: color-mix(in srgb, var(--accent-warn) 14%, var(--color-background-tertiary));
+    --tint-fail: color-mix(in srgb, var(--accent-fail) 15%, var(--color-background-tertiary));
     --font-sans: "Instrument Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    color-scheme: dark;
+  }
+
+  :root[data-theme="light"] {
+    --color-background-primary: #faf6f7;
+    --color-background-secondary: #ffffff;
+    --color-background-tertiary: #f5ecee;
+    --color-text-primary: #1e1217;
+    --color-text-secondary: #684c56;
+    --color-border-primary: #e5d2d8;
+    --color-ring-primary: #c21235;
+    --accent-rose: #be123c;
+    --accent-quartz: #9f1239;
+    --accent-pass: #168053;
+    --accent-warn: #a16207;
+    --accent-fail: #c81e32;
+    color-scheme: light;
   }
 
   * { box-sizing: border-box; }
+  :focus-visible { outline: 2px solid var(--color-ring-primary); outline-offset: 1px; }
 
   html, body {
     margin: 0;
@@ -70,9 +92,9 @@
     background: var(--color-background-tertiary);
     color: var(--accent-quartz);
   }
-  .badge.pass { border-color: var(--accent-pass); color: var(--accent-pass); }
-  .badge.warn { border-color: var(--accent-warn); color: var(--accent-warn); }
-  .badge.fail { border-color: var(--accent-fail); color: var(--accent-fail); }
+  .badge.pass { border-color: color-mix(in srgb, var(--accent-pass) 55%, var(--color-border-primary)); background: var(--tint-pass); color: var(--accent-pass); }
+  .badge.warn { border-color: color-mix(in srgb, var(--accent-warn) 55%, var(--color-border-primary)); background: var(--tint-warn); color: var(--accent-warn); }
+  .badge.fail { border-color: color-mix(in srgb, var(--accent-fail) 58%, var(--color-border-primary)); background: var(--tint-fail); color: var(--accent-fail); }
 
   .kpi-row {
     display: grid;
@@ -124,13 +146,17 @@
     font-size: 11px;
     color: var(--color-text-secondary);
   }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; }
+  }
 </style>
 </head>
 <body>
 <div id="card-root" class="card">
   <div class="card-head">
     <span id="card-title" class="card-title">Agyis Regent</span>
-    <span id="card-badge" class="badge">v2.1.0</span>
+    <span id="card-badge" class="badge">v2.2</span>
   </div>
   <div id="card-kpis" class="kpi-row"></div>
   <div id="card-chips" class="chip-row"></div>
@@ -141,6 +167,11 @@
 (function () {
   "use strict";
 
+  var APP_VERSION = (function () {
+    var v = document.documentElement && document.documentElement.dataset && document.documentElement.dataset.agyisVersion;
+    return (v && v !== "__AGYIS_VERSION__") ? String(v) : "2.2";
+  })();
+
   var nextRpcId = 1;
   var initReqId = null;
   var elTitle = document.getElementById("card-title");
@@ -148,11 +179,29 @@
   var elKpis = document.getElementById("card-kpis");
   var elChips = document.getElementById("card-chips");
   var elEmpty = document.getElementById("card-empty");
+  if (elBadge) elBadge.textContent = "v" + APP_VERSION;
 
   function postToHost(payload) {
     if (window.parent && window.parent !== window) {
       window.parent.postMessage(payload, "*");
     }
+  }
+
+  function bgLum(raw) {
+    if (typeof raw !== "string") return null;
+    var s = raw.trim().toLowerCase();
+    if (!s) return null;
+    if (s.indexOf("#") === 0) {
+      var h = s.length === 4 ? (s[1] + s[1] + s[2] + s[2] + s[3] + s[3]) : s.slice(1);
+      if (h.length !== 6) return null;
+      var r = parseInt(h.slice(0, 2), 16) / 255, g = parseInt(h.slice(2, 4), 16) / 255, b = parseInt(h.slice(4, 6), 16) / 255;
+      return isFinite(r + g + b) ? 0.2126 * r + 0.7152 * g + 0.0722 * b : null;
+    }
+    var m = s.match(/[\d.]+/g);
+    if (!m || m.length < 3) return null;
+    var sc = s.indexOf("color(") === 0 ? 1 : 255;
+    var lum = 0.2126 * (Number(m[0]) / sc) + 0.7152 * (Number(m[1]) / sc) + 0.0722 * (Number(m[2]) / sc);
+    return isFinite(lum) ? lum : null;
   }
 
   function applyHostContext(ctx) {
@@ -167,11 +216,22 @@
           document.documentElement.style.setProperty(k, vars[k]);
         }
       });
+      if (!ctx.theme) {
+        var lum = bgLum(vars["--background"] || vars["--color-background-primary"]);
+        if (lum !== null) document.documentElement.dataset.theme = lum < 0.5 ? "dark" : "light";
+      }
     }
   }
 
   function clearEl(node) {
-    if (node) node.innerHTML = "";
+    if (!node) return;
+    if (typeof node.replaceChildren === "function") {
+      node.replaceChildren();
+      return;
+    }
+    while (node.firstChild && typeof node.removeChild === "function") node.removeChild(node.firstChild);
+    node.textContent = "";
+    if (Array.isArray(node.children)) node.children.length = 0;
   }
 
   function addKpi(label, value) {
@@ -292,7 +352,7 @@
     method: "ui/initialize",
     params: {
       protocolVersion: "2026-01-26",
-      appInfo: { name: "agyis-regent-card", version: "2.1.0" },
+      appInfo: { name: "agyis-regent-card", version: APP_VERSION },
       appCapabilities: {}
     }
   });

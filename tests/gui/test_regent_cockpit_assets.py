@@ -37,7 +37,9 @@ class TestRegentCockpitAssets(unittest.TestCase):
         self.assertIsNone(_BANNED_MCP_ASSET_RE.search(html))
         self.assertNotIn('<script src=', html.lower())
         self.assertNotIn('<link ', html.lower())
-        self.assertIn('version: "2.1.0"', html)
+        self.assertNotIn("2.1.0", html)
+        self.assertIn('data-agyis-version="__AGYIS_VERSION__"', html)
+        self.assertIn('version: APP_VERSION', html)
         self.assertIn("var MAX_IN_FLIGHT = 4;", html)
         self.assertIn("var MAX_QUEUE_SIZE = 16;", html)
         self.assertIn("#0b0709", html.lower())
@@ -47,13 +49,27 @@ class TestRegentCockpitAssets(unittest.TestCase):
         self.assertIn("::picker(select)", html)
         self.assertIn(".hud-select option", html)
         self.assertIn(':root[data-theme="light"]', html)
+        self.assertIn("#faf6f7", html.lower())
+        self.assertIn("color-mix(in srgb", html)
+        self.assertIn("prefers-reduced-motion: reduce", html)
+        self.assertIn(":focus-visible", html)
+        self.assertIn("function bgLum(", html)
+        self.assertIn("MutationObserver", html)
+        self.assertIn("Pulse &amp; DAG", html)
+        self.assertNotIn("Fleet &amp; DAG", html)
+        self.assertIn('data-testid="header-fleet-board-pill"', html)
+        self.assertIn(".wt-live-dot.is-live::after", html)
         hud_css = _read_asset("hud_styles.css")
         self.assertIn(".agyis-hud-select option", hud_css)
         self.assertIn(".agyis-hud-select::picker(select)", hud_css)
 
-        for tab in ("trajectory", "re", "mcp", "fleet", "obligations", "policy"):
+        for tab in ("trajectory", "re", "mcp", "fleet", "fleet_cloud", "obligations", "policy"):
             self.assertIn(f'data-tab="{tab}"', html)
+            self.assertIn(f'data-testid="tab-{tab}"', html)
         self.assertIn("re_artifact", html)
+        # Only Trajectory Step Inspector retains innerHTML (zero innerHTML in clearNode / Watchtower panels)
+        inner_lines = [ln for ln in html.splitlines() if "innerHTML" in ln]
+        self.assertTrue(all("inspectorHuman" in ln or "inspectorDetail" in ln for ln in inner_lines), inner_lines)
 
         for method in (
             "ui/initialize",
@@ -75,7 +91,13 @@ class TestRegentCockpitAssets(unittest.TestCase):
         self.assertIsNone(_BANNED_MCP_ASSET_RE.search(html))
         self.assertNotIn('<script src=', html.lower())
         self.assertNotIn('<link ', html.lower())
-        self.assertIn('version: "2.1.0"', html)
+        self.assertNotIn("2.1.0", html)
+        self.assertNotIn("innerHTML", html)
+        self.assertIn('data-agyis-version="__AGYIS_VERSION__"', html)
+        self.assertIn('version: APP_VERSION', html)
+        self.assertIn(':root[data-theme="light"]', html)
+        self.assertIn("color-mix(in srgb", html)
+        self.assertIn("prefers-reduced-motion: reduce", html)
         self.assertIn("mcp_savings", html)
         self.assertIn("obligation_verdict", html)
         self.assertIn("ui/initialize", html)
@@ -161,8 +183,21 @@ console.log("CARD_SEP1865_OK");
         self.assertIn("/assets/watchtower_v2.css", shell)
         self.assertIn("/assets/watchtower_v2.js", shell)
         self.assertIn('href="/"', shell)
+        self.assertNotIn("2.1.0", shell)
+        self.assertIn("Pulse &amp; DAG", shell)
+        self.assertNotIn("Fleet &amp; DAG", shell)
+        self.assertIn("Active Sessions", shell)
+        self.assertNotIn("Active Fleet", shell)
+        self.assertIn('data-testid="wt-mode-switch"', shell)
+        self.assertIn('data-testid="header-fleet-board-pill"', shell)
         self.assertIn("#0b0709", css.lower())
         self.assertIn("#dc143c", css.lower())
+        self.assertIn(':root[data-theme="light"]', css)
+        self.assertIn("color-mix(in srgb", css)
+        self.assertIn("prefers-reduced-motion: reduce", css)
+        self.assertIn(":focus-visible", css)
+        self.assertIn(".wt-live-dot.is-live::after", css)
+        self.assertNotIn("innerHTML", js)
         self.assertIn("MAX_CACHE_ENTRIES", js)
         self.assertIn("responseCache.delete(oldest)", js)
 
@@ -244,8 +279,8 @@ global.document = {
 (async () => {
   const onMsg = listeners["win:message"][0];
   const initMsg = posted.find((m) => m.method === "ui/initialize");
-  if (!initMsg || initMsg.params.appInfo.version !== "2.1.0") {
-    throw new Error("Bad appInfo version");
+  if (!initMsg || initMsg.params.appInfo.version !== "2.2") {
+    throw new Error("Bad appInfo version: " + JSON.stringify(initMsg));
   }
   if (initMsg.params.protocolVersion !== "2026-01-26") {
     throw new Error("Bad protocolVersion: " + initMsg.params.protocolVersion);
@@ -576,11 +611,31 @@ global.document = {
     }
   } } });
 
-  if (elements["gauge-fill-tools"].style.width !== "20.0%") {
-    throw new Error("Expected tools gauge 20.0%, got " + elements["gauge-fill-tools"].style.width);
+  if (elements["gauge-fill-tools"].style.transform !== "scaleX(0.200)") {
+    throw new Error("Expected tools gauge scaleX(0.200), got " + elements["gauge-fill-tools"].style.transform);
   }
-  if (elements["gauge-fill-cache"].style.width !== "20.0%") {
-    throw new Error("Expected cache gauge 20.0%, got " + elements["gauge-fill-cache"].style.width);
+  if (elements["gauge-fill-cache"].style.transform !== "scaleX(0.200)") {
+    throw new Error("Expected cache gauge scaleX(0.200), got " + elements["gauge-fill-cache"].style.transform);
+  }
+  // Light theme detection via bgLum when host sends light --background variable without explicit theme
+  onMsg({ data: { jsonrpc: "2.0", method: "ui/notifications/host-context-changed", params: {
+    styles: { variables: { "--background": "#faf6f7" } }
+  } } });
+  if (global.document.documentElement.dataset.theme !== "light") {
+    throw new Error("bgLum did not detect light theme from --background #faf6f7: " + global.document.documentElement.dataset.theme);
+  }
+  // Persisting fleet_cloud pref via Alt+5 must NOT coerce to 'fleet'
+  const keyListeners = listeners["win:keydown"] || [];
+  if (keyListeners.length) {
+    keyListeners[0]({ key: "5", altKey: true, ctrlKey: false, metaKey: false, target: null, preventDefault() {} });
+    await new Promise((r) => setTimeout(r, 300));
+    const savePrefMsg = posted.filter((m) => m.method === "tools/call" && m.params && m.params.name === "app_save_cockpit_prefs").slice(-1)[0];
+    if (!savePrefMsg || savePrefMsg.params.arguments.active_tab !== "fleet_cloud") {
+      throw new Error("Expected fleet_cloud pref save without coercion, got " + JSON.stringify(savePrefMsg));
+    }
+    if (elements["hud-title"].textContent !== "Watchtower") {
+      throw new Error("Expected surface-aware Watchtower title on fleet_cloud tab, got " + elements["hud-title"].textContent);
+    }
   }
   if (!elements["quota-pill"].textContent.includes("gemini-4-carbon") || !elements["quota-pill"].textContent.includes("3x")) {
     throw new Error("Bad quota-pill: " + elements["quota-pill"].textContent);

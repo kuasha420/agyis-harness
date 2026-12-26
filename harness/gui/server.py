@@ -47,7 +47,14 @@ from harness.gui.watchtower_data import (
 from harness.runtime.feature_flags import is_feature_enabled
 from harness.trajectory.transcript_reader import find_transcript_path
 from harness.utils.context import get_active_brain_dir
+from harness.utils.state import get_state_dir
 from harness.watchtower.engine import get_default_engine
+from harness.watchtower.fleet_cloud import (
+    load_fleet_board_summary,
+    load_fleet_nodes_snapshot,
+    load_local_subswarms_summary,
+    resolve_fleet_nodes_path,
+)
 
 DEFAULT_TRAJECTORY_PORT = 40624
 DEFAULT_HOST = "127.0.0.1"
@@ -287,8 +294,13 @@ class TrajectoryRequestHandler(http.server.BaseHTTPRequestHandler):
 
         if path in ("/watchtower", "/watchtower/"):
             try:
-                body = _load_playback_asset_bytes("watchtower_shell.html")
-                self._write_bytes(200, _ASSET_MIME_TYPES[".html"], body)
+                html_text = _load_playback_asset_bytes("watchtower_shell.html").decode("utf-8")
+                rendered = html_text.replace("__AGYIS_VERSION__", __version__).replace(
+                    'id="wt-version" class="wt-badge wt-badge-dim">v2.2</span>',
+                    f'id="wt-version" class="wt-badge wt-badge-dim">v{__version__}</span>',
+                    1,
+                )
+                self._write_bytes(200, _ASSET_MIME_TYPES[".html"], rendered.encode("utf-8"))
             except (FileNotFoundError, OSError) as exc:
                 self._write_json(404, {"error": str(exc), "path": path})
             return True
@@ -301,6 +313,19 @@ class TrajectoryRequestHandler(http.server.BaseHTTPRequestHandler):
             mcp_snap = load_mcp_pruning_telemetry(self.state_dir, cid=cid)
             ob_snap = load_obligation_coverage(ws_root)
             fleet_snap = load_fleet_and_dag_snapshot(ws_root, brain_dir=base_brain, cid=cid)
+            eff_state = self.state_dir if self.state_dir is not None else get_state_dir()
+            home_override = self.state_dir.parent if self.state_dir is not None else None
+            board_sum = load_fleet_board_summary(home_dir=home_override, home_dir_is_explicit=self.state_dir is not None)
+            sub_roots = [base_brain.parent] if self.brain_dir is not None else None
+            sub_sum = load_local_subswarms_summary(
+                app_data_roots=sub_roots,
+                home_dir=home_override,
+                home_dir_is_explicit=self.state_dir is not None,
+            )
+            nodes_path = resolve_fleet_nodes_path(eff_state, state_dir_is_explicit=self.state_dir is not None)
+            nodes_ok, nodes_snap = load_fleet_nodes_snapshot(nodes_path, now_ts=time.time(), home_dir=home_override)
+            nodes_list = nodes_snap.get("nodes") or [] if nodes_ok else []
+            reach_nodes = sum(1 for n in nodes_list if isinstance(n, dict) and n.get("reachable"))
             self._write_json(200, {
                 "status": "ok",
                 "version": __version__,
@@ -322,6 +347,19 @@ class TrajectoryRequestHandler(http.server.BaseHTTPRequestHandler):
                     "coverage_pct": ob_snap["coverage_pct"],
                 },
                 "fleet_active_count": fleet_snap["active_count"],
+                "fleet_board_summary": {
+                    "available": bool(board_sum["available"] or sub_sum["available"] or nodes_ok),
+                    "active_fleets": board_sum["active_fleets"],
+                    "total_fleets": board_sum["total_fleets"],
+                    "working_members": board_sum["working_members"],
+                    "total_members": board_sum["total_members"],
+                    "latest_fleet_title": board_sum["latest_fleet_title"],
+                    "active_subswarms": sub_sum["active_subswarms"],
+                    "total_subswarms": sub_sum["total_subswarms"],
+                    "active_subworkers": sub_sum["active_subworkers"],
+                    "reachable_nodes": reach_nodes,
+                    "total_nodes": len(nodes_list),
+                },
             })
             return True
         if path == "/api/watchtower/re-overlay":

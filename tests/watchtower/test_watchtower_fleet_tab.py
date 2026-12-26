@@ -19,6 +19,7 @@ import tempfile
 import time
 import unittest
 
+from harness.fleet.board_db import FleetBoardDB
 from harness.fleet.jobs_db import FleetJobsDB
 from harness.fleet.status import write_fleet_nodes_snapshot
 from harness.gui.mcp_app import MCPAppServer
@@ -29,6 +30,7 @@ from harness.watchtower import (
     WatchtowerEngine,
     probe_ring4a_sessions,
 )
+from harness.watchtower.fleet_cloud import load_fleet_board_summary, load_local_subswarms_summary
 
 _BANNED_MCP_RE = re.compile(
     r"#(?:18181b|121214|141416|202023|27272a|3f3f46|71717a|a1a1aa|f4f4f5|fbbf24|eab308|f59e0b|ef4444|38bdf8|22c55e)\b"
@@ -206,6 +208,7 @@ class TestWatchtowerFleetCloudTab(unittest.TestCase):
 
             with _EnvSandbox({
                 "AGYIS_FLEET_JOBS_DB": None,
+                "AGYIS_FLEET_BOARD_DB": None,
                 "AGYIS_HARNESS_STATE_DIR": str(state_dir),
                 "AGYIS_RELEASE_CHANNEL": "stable",
                 "AGYIS_FEATURE_INTERACTIVE_COCKPIT_MCP": "1",
@@ -232,10 +235,15 @@ class TestWatchtowerFleetCloudTab(unittest.TestCase):
                 self.assertEqual(fc["ring4a"]["sessions"], [])
                 self.assertFalse(fc["sources"]["fleet_nodes_present"])
                 self.assertFalse(fc["sources"]["jobs_db_present"])
+                self.assertFalse(fc["sources"]["board_db_present"])
+                self.assertFalse(fc["sources"]["subswarms_present"])
+                self.assertEqual(fc["board_summary"]["active_fleets"], 0)
+                self.assertEqual(fc["sub_swarms"]["total_subswarms"], 0)
                 self.assertIsNone(fc["cache_ttl"]["third_party_ttl"])
                 self.assertEqual(fc["empty_guidance"], FLEET_EMPTY_GUIDANCE)
-                # Strictly read-only: missing jobs.db must NEVER be created on disk
+                # Strictly read-only: missing jobs.db and board.db must NEVER be created on disk
                 self.assertFalse(missing_db.exists())
+                self.assertFalse((root / ".local" / "share" / "agyis" / "fleet" / "board.db").exists())
 
                 srv = MCPAppServer(
                     brain_dir=brain_dir,
@@ -343,7 +351,29 @@ class TestWatchtowerFleetCloudTab(unittest.TestCase):
                 payload = [{"id": "r4a-01", "title": "Cloud Fix", "status": "running", "branch_or_pr": "PR #88"}]
                 return subprocess.CompletedProcess(args=["agy"], returncode=0, stdout=json.dumps(payload), stderr="")
 
-            with _EnvSandbox({"AGYIS_FLEET_JOBS_DB": str(jobs_a)}):
+            # Seed real WAL board.db + local nested sub-swarm hermetically inside root_a
+            board_db_a = root_a / ".local" / "share" / "agyis" / "fleet" / "board.db"
+            bdb_a = FleetBoardDB(db_path=board_db_a)
+            f_live = bdb_a.create_fleet("Wave 10 Hive Mesh", fleet_id="flt_hive_a")
+            bdb_a.upsert_member(f_live["fleet_id"], "lead-1", node_alias="node-anchor-1", state="working")
+            bdb_a.upsert_member(f_live["fleet_id"], "worker-2", node_alias="node-worker-2", state="waiting")
+            bdb_a.create_fleet("Old Fleet", fleet_id="flt_done_a", status="done")
+
+            sub_dir_a = brain_a / "sub-cid-a" / ".system_generated" / "swarm"
+            sub_dir_a.mkdir(parents=True, exist_ok=True)
+            (sub_dir_a / "members.json").write_text(json.dumps({
+                "title": "Desktop Sub-Swarm Alpha",
+                "members": {
+                    "coordinator": {"role": "coordinator", "state": "waiting"},
+                    "w-ui": {"role": "worker", "state": "working"},
+                },
+            }), encoding="utf-8")
+            (sub_dir_a / "board.jsonl").write_text(
+                json.dumps({"seq": 7, "agent": "w-ui", "text": "building refresh"}) + "\n",
+                encoding="utf-8",
+            )
+
+            with _EnvSandbox({"AGYIS_FLEET_JOBS_DB": str(jobs_a), "AGYIS_FLEET_BOARD_DB": None}):
                 eng_a = WatchtowerEngine(
                     brain_dir=brain_a,
                     state_dir=state_a,
@@ -359,6 +389,29 @@ class TestWatchtowerFleetCloudTab(unittest.TestCase):
                 fc_a = eng_a.get_state(force_slow=True)["fleet_cloud"]
 
             self.assertTrue(fc_a["configured"])
+            self.assertTrue(fc_a["sources"]["board_db_present"])
+            self.assertTrue(fc_a["sources"]["subswarms_present"])
+            self.assertEqual(fc_a["board_summary"]["active_fleets"], 1)
+            self.assertEqual(fc_a["board_summary"]["total_fleets"], 2)
+            self.assertEqual(fc_a["board_summary"]["working_members"], 1)
+            self.assertEqual(fc_a["board_summary"]["total_members"], 2)
+            self.assertEqual(fc_a["board_summary"]["latest_fleet_title"], "Wave 10 Hive Mesh")
+            self.assertEqual(fc_a["sub_swarms"]["active_subswarms"], 1)
+            self.assertEqual(fc_a["sub_swarms"]["total_subswarms"], 1)
+            self.assertEqual(fc_a["sub_swarms"]["active_subworkers"], 2)
+            self.assertEqual(fc_a["sub_swarms"]["swarms"][0]["title"], "Desktop Sub-Swarm Alpha")
+            self.assertEqual(fc_a["sub_swarms"]["swarms"][0]["head"], 7)
+
+            # Hermetic isolation sanity check: explicit home_dir with no DB/swarms never leaks host state
+            with tempfile.TemporaryDirectory() as iso_tmp:
+                iso_root = Path(iso_tmp)
+                with _EnvSandbox({"AGYIS_FLEET_BOARD_DB": None}):
+                    iso_bs = load_fleet_board_summary(home_dir=iso_root, home_dir_is_explicit=True)
+                    iso_sw = load_local_subswarms_summary(home_dir=iso_root, home_dir_is_explicit=True)
+                self.assertFalse(iso_bs["available"])
+                self.assertEqual(iso_bs["active_fleets"], 0)
+                self.assertFalse(iso_sw["available"])
+                self.assertEqual(iso_sw["total_subswarms"], 0)
             self.assertEqual(fc_a["anchor"], "node-anchor-1")
             self.assertEqual(fc_a["summary"]["total_nodes"], 2)
             self.assertEqual(fc_a["summary"]["reachable_nodes"], 1)
@@ -535,8 +588,21 @@ class TestWatchtowerFleetCloudTab(unittest.TestCase):
                     stderr="",
                 )
 
+            # Seed board.db + local sub-swarm to verify Fleet-of-Swarms line in Mobile/CLI Markdown
+            mob_bdb = FleetBoardDB(db_path=root / ".local" / "share" / "agyis" / "fleet" / "board.db")
+            mob_f = mob_bdb.create_fleet("Mobile Swarm Ops", fleet_id="flt_mob_1")
+            mob_bdb.upsert_member(mob_f["fleet_id"], "w-mob", node_alias="anchor-desk", state="working")
+            mob_sw = brain_dir / "mob-swarm-1" / ".system_generated" / "swarm"
+            mob_sw.mkdir(parents=True, exist_ok=True)
+            (mob_sw / "members.json").write_text(json.dumps({
+                "title": "CLI Sub-Swarm",
+                "members": {"worker-1": {"role": "worker", "state": "working"}},
+            }), encoding="utf-8")
+            (mob_sw / "board.jsonl").write_text(json.dumps({"seq": 4, "agent": "worker-1", "text": "ok"}) + "\n", encoding="utf-8")
+
             with _EnvSandbox({
                 "AGYIS_FLEET_JOBS_DB": str(jobs_path),
+                "AGYIS_FLEET_BOARD_DB": None,
                 "AGYIS_HARNESS_STATE_DIR": str(state_dir),
                 "AGYIS_RELEASE_CHANNEL": "stable",
                 "AGYIS_FEATURE_INTERACTIVE_COCKPIT_MCP": "1",
@@ -574,6 +640,8 @@ class TestWatchtowerFleetCloudTab(unittest.TestCase):
                 st_txt = st_res["result"]["content"][0]["text"]
                 for expected in (
                     "### Fleet & Cloud",
+                    "**Fleet-of-Swarms**: 1 active/1 fleets (1/1 working) · 1 active/1 sub-swarms (1 active workers) | latest: Mobile Swarm Ops",
+                    "CLI Sub-Swarm (1/1 active, #4)",
                     "**Ring 3 Fleet**: 1/2 reachable",
                     "`anchor-desk` [ONLINE]",
                     "rc:active",
@@ -658,8 +726,12 @@ class TestWatchtowerFleetCloudTab(unittest.TestCase):
 
         self.assertIn('data-tab="fleet_cloud"', mcp_html)
         self.assertIn("Fleet &amp; Cloud", mcp_html)
+        self.assertIn("Pulse &amp; DAG", mcp_html)
+        self.assertNotIn("Fleet &amp; DAG", mcp_html)
         self.assertIn('id="panel-fleet-cloud"', mcp_html)
         self.assertIn('data-tab="fleet_cloud"', wt_shell)
+        self.assertIn("Pulse &amp; DAG", wt_shell)
+        self.assertNotIn("Fleet &amp; DAG", wt_shell)
         self.assertIn('id="panel-fleet-cloud"', wt_shell)
 
         node_bin = shutil.which("node")
@@ -704,6 +776,11 @@ class TestWatchtowerFleetCloudTab(unittest.TestCase):
                 "generated_at": "2026-12-25T20:00:00Z",
                 "snapshot_stale": False,
                 "anchor": "node-anchor-1",
+                "board_summary": {"available": True, "active_fleets": 1, "total_fleets": 2, "working_members": 2, "total_members": 3, "latest_fleet_title": "Hive Alpha"},
+                "sub_swarms": {
+                    "available": True, "active_subswarms": 1, "total_subswarms": 1, "active_subworkers": 2,
+                    "swarms": [{"swarm_id": "sw-1111", "surface": "desktop", "title": "Nested UI Swarm", "active_count": 2, "total_count": 3, "head": 19}],
+                },
                 "summary": {"total_nodes": 2, "reachable_nodes": 1, "total_jobs": 1, "active_jobs": 1, "ring4a_sessions": 1},
                 "nodes": [
                     {
@@ -824,12 +901,14 @@ function walk(n, out) { out.push(n); for (const c of n.children || []) walk(c, o
 
   const emptyNodes = walk(elements["fleet-cloud-content"], []);
   const emptyText = emptyNodes.map((n) => n.textContent || "").join(" ");
-  for (const tok of ["UNCONFIGURED", "agyis fleet init && agyis fleet status", "Fleet & Cloud Not Configured"]) {
+  for (const tok of ["UNCONFIGURED", "/fleet", "agyis fleet init && agyis fleet status", "agyis onboard --remote-agent", "Fleet & Cloud Not Configured"]) {
     if (!emptyText.includes(tok)) throw new Error("Missing empty-state token " + tok + " in: " + emptyText);
   }
+  const copyBtns = emptyNodes.filter((n) => n.tagName === "BUTTON" && n.getAttribute("data-testid") === "wt-copy-cmd");
+  if (copyBtns.length < 3) throw new Error("Expected >=3 Copy quickstart buttons in empty state, got " + copyBtns.length);
   if (emptyText.includes("ONLINE")) throw new Error("Empty state fabricated fake online node: " + emptyText);
 
-  // 2) Click Refresh button -> receive populated multi-node + cloud jobs + quota + 3P TTL + XSS test
+  // 2) Click Refresh button -> receive populated multi-node + cloud jobs + quota + 3P TTL + Hive summary + HW micro-bars + XSS test
   const refBtn = emptyNodes.find((n) => n.tagName === "BUTTON" && n.getAttribute("data-fc-refresh") === "1");
   if (!refBtn) throw new Error("Missing Fleet & Cloud refresh button");
   refBtn.dispatch("click", {});
@@ -841,6 +920,7 @@ function walk(n, out) { out.push(n); for (const c of n.children || []) walk(c, o
   const popNodes = walk(elements["fleet-cloud-content"], []);
   const popText = popNodes.map((n) => n.textContent || "").join(" ");
   for (const tok of [
+    "Fleet-of-Swarms Hive Summary", "1/2 Active Fleets", "2/3 working", "1/1 Sub-Swarms", "Nested UI Swarm", "Latest Fleet: Hive Alpha",
     "CONFIGURED", "Anchor: node-anchor-1", "Shared Quota: 18.0% · SOFT_WARN", "Effort -> medium",
     "3P CACHE 03:45", "FORK COLD: 120,000 tok", "ONLINE · 9ms", "OFFLINE", "16c · 1.20 / 16.0/64.0G",
     "RTX-GPU · 100G/1T (10%)", "rc:active", "LS:3", "develop@1b0694b", "2 dirty",
@@ -850,7 +930,14 @@ function walk(n, out) { out.push(n); for (const c of n.children || []) walk(c, o
     if (!popText.includes(tok)) throw new Error("Missing populated token " + tok + " in: " + popText);
   }
   const qFill = popNodes.find((n) => n.id === "fc-quota-bar-fill");
-  if (!qFill || qFill.style.width !== "18.0%") throw new Error("Quota bar width mismatch: " + (qFill && qFill.style.width));
+  if (!qFill || qFill.style.transform !== "scaleX(0.180)") throw new Error("Quota bar scaleX mismatch: " + (qFill && qFill.style.transform));
+  const hwBars = popNodes.filter((n) => n.classList && n.classList.contains("wt-hw-fill"));
+  if (hwBars.length < 3 || !hwBars.every((b) => String(b.style.transform || "").startsWith("scaleX("))) {
+    throw new Error("Expected >=3 GPU scaleX() hardware micro-bars on Ring 3 node, got " + hwBars.length);
+  }
+  if (elements["hdr-fleet-board-badge"].textContent !== "1F · 1S · 1/2") {
+    throw new Error("Header Hive badge mismatch: " + elements["hdr-fleet-board-badge"].textContent);
+  }
   // Ensure untrusted XSS payload stayed strictly textContent (never injected as innerHTML IMG tag)
   if (popNodes.some((n) => n.tagName === "IMG" || (n.innerHTML && n.innerHTML.includes("<img")))) {
     throw new Error("XSS payload injected into DOM");
