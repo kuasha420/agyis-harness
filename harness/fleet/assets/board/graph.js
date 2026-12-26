@@ -9,45 +9,10 @@
 })(typeof globalThis !== "undefined" ? globalThis : this, function (domMod) {
   "use strict";
 
-  const SVG_NS = domMod?.SVG_NS || "http://www.w3.org/2000/svg";
   const MAX_GRAPH_NODES = 64, MAX_GRAPH_EDGES = 256, MAX_LAYOUT_CACHE = 16, MAX_SEEN_SEQS = 512, REPLAY_MS = 750;
-  const RING_META = [
-    { id: "ring1", label: "Ring 1 · Anchor Hub", accent: "var(--fb-pri)" },
-    { id: "ring3", label: "Ring 3 · LAN Fleet", accent: "var(--fb-info)" },
-    { id: "ring4", label: "Ring 4 · Cloud Burst", accent: "var(--fb-warn)" },
-  ];
+  const { RING_META, stateFill, classifyRing, indexNodes, resolveHost, nodeRingId, edgeCurve, peerEdgeLabel, svgEl, normState, isDirectPeerEdge, parseMentions } = domMod;
   const layoutCache = new Map();
-
   const clearNode = (n) => { while (n?.firstChild) n.removeChild(n.firstChild); };
-  const svgEl = domMod?.svgEl || ((doc, tag, attrs, text) => {
-    const n = doc.createElementNS ? doc.createElementNS(SVG_NS, tag) : doc.createElement(tag);
-    if (attrs) for (const [k, v] of Object.entries(attrs)) if (v != null && v !== false) n.setAttribute(k, String(v));
-    if (text != null) n.textContent = String(text);
-    return n;
-  });
-  const normState = domMod?.normState || ((m) => {
-    const r = String(m?.state || m?.status || m?.phase || "waiting").toLowerCase();
-    if (m?.killed || r === "killed" || r === "failed" || r === "error") return "killed";
-    if (r === "running" || r === "working" || r === "active" || r === "starting") return "working";
-    return r === "stalled" ? "stalled" : (r === "stopped" || r === "done" || r === "completed") ? "stopped" : "waiting";
-  });
-  const parseMentions = domMod?.parseMentions || ((msg) => {
-    if (!msg || typeof msg !== "object") return { names: [], all: false };
-    let raw = msg.mentions;
-    if (raw === undefined && typeof msg.mentions_json === "string") { try { raw = JSON.parse(msg.mentions_json); } catch { raw = []; } }
-    const hasAll = Boolean(msg.all || msg.broadcast) || /(^|\W)@all\b/i.test(String(msg.text || ""));
-    if (Array.isArray(raw)) { const ns = raw.filter((x) => typeof x === "string"); return { names: ns.filter((n) => n !== "all"), all: hasAll || ns.includes("all") }; }
-    if (raw && typeof raw === "object") { const ls = Array.isArray(raw.names) ? raw.names : (Array.isArray(raw.mentions) ? raw.mentions : []); return { names: ls.filter((x) => typeof x === "string"), all: Boolean(raw.all || raw.broadcast || hasAll) }; }
-    return { names: [], all: hasAll };
-  });
-  const stateFill = (st) => (st === "working" ? "var(--fb-ok)" : st === "waiting" ? "var(--fb-info)" : st === "stalled" ? "var(--fb-warn)" : st === "killed" ? "var(--fb-err)" : "var(--fb-mfg)");
-
-  function classifyRing(m, n) {
-    const ring = String(m?.ring || n?.ring || "").toLowerCase(), tr = String(m?.transport || m?.mode || "").toLowerCase(), role = String(m?.role || n?.role || "").toLowerCase();
-    if (ring.startsWith("ring4") || tr.startsWith("cloud")) return "ring4";
-    if (ring === "ring3" || tr === "headless_stream" || tr === "visible") return "ring3";
-    return (ring === "ring1" || role === "anchor" || m?.local === 1 || m?.local === true || tr === "local") ? "ring1" : "ring3";
-  }
 
   function subSwarmCounts(m) {
     const sub = m?.sub_swarm || m?.metadata?.sub_swarm;
@@ -58,20 +23,18 @@
 
   function computeTopologyModel(snapshot, opts = {}) {
     const hideKilled = Boolean(opts.hideKilled), expandAll = Boolean(opts.expandAll);
-    const nodesArr = Array.isArray(snapshot?.nodes) ? snapshot.nodes.slice(0, MAX_GRAPH_NODES) : [];
-    const nodeMap = new Map(nodesArr.filter((n) => n?.alias).map((n) => [String(n.alias), n]));
+    const { nodesArr, nodeMap, localAnchor } = indexNodes(snapshot?.nodes, MAX_GRAPH_NODES);
     const members = (Array.isArray(snapshot?.members) ? snapshot.members : []).filter((m) => m?.name && (!hideKilled || normState(m) !== "killed")).slice(0, MAX_GRAPH_NODES);
     const rings = new Map(RING_META.map((r) => [r.id, new Map()]));
 
     for (const m of members) {
-      const host = String(m.node_alias || m.host_label || (m.local ? "anchor" : "remote")), node = nodeMap.get(host) || null, hm = rings.get(classifyRing(m, node));
+      const host = resolveHost(m, nodeMap, localAnchor), node = nodeMap.get(host) || m.hw || null, hm = rings.get(classifyRing(m, node));
       if (!hm.has(host)) hm.set(host, { host, node, members: [] });
       hm.get(host).members.push(m);
     }
     for (const n of nodesArr) {
       if (!n?.alias) continue;
-      const rId = String(n.ring || (n.role === "anchor" ? "ring1" : "ring3")).toLowerCase().startsWith("ring4") ? "ring4" : (n.role === "anchor" || n.ring === "ring1" ? "ring1" : "ring3");
-      const hm = rings.get(rId); if (hm && !hm.has(n.alias)) hm.set(n.alias, { host: n.alias, node: n, members: [] });
+      const al = String(n.alias), hm = rings.get(nodeRingId(n)); if (hm && !hm.has(al)) hm.set(al, { host: al, node: n, members: [] });
     }
 
     const activeRings = RING_META.filter((r) => (rings.get(r.id)?.size || 0) > 0);
@@ -107,7 +70,7 @@
       while (layoutCache.size > MAX_LAYOUT_CACHE) layoutCache.delete(layoutCache.keys().next().value);
     }
 
-    const width = Math.max(320, padX * 2 + Math.max(1, activeRings.length) * colW + Math.max(0, activeRings.length - 1) * colGap);
+    let width = Math.max(320, padX * 2 + Math.max(1, activeRings.length) * colW + Math.max(0, activeRings.length - 1) * colGap);
     const allMsgs = Array.isArray(snapshot?.messages) ? snapshot.messages : [];
     const limit = Number.isInteger(opts.replayIdx) ? Math.max(0, Math.min(allMsgs.length, opts.replayIdx)) : allMsgs.length;
     const slice = allMsgs.slice(0, limit), edgeMap = new Map(), allNames = [...nodePos.keys()];
@@ -116,22 +79,29 @@
     for (let i = 0; i < slice.length; i++) {
       const msg = slice[i], from = String(msg?.agent || "");
       if (!nodePos.has(from)) continue;
-      const parsed = parseMentions(msg), targets = new Set(parsed.names.filter((t) => t !== from && nodePos.has(t)));
-      const viaAll = Boolean(parsed.all && expandAll);
+      const parsed = parseMentions(msg), peerTgts = Array.isArray(msg?.peer_targets) ? msg.peer_targets.map((x) => String(x || "")) : [];
+      const explicit = new Set([...parsed.names, ...peerTgts].filter((t) => t && t !== from && nodePos.has(t)));
+      const targets = new Set(explicit), viaAll = Boolean(parsed.all && expandAll);
       if (viaAll) for (const n of allNames) if (n !== from) targets.add(n);
       const isLatest = i === slice.length - 1, seqNum = Number(msg?.seq || i + 1);
+      const latMs = msg?.relay_latency_ms != null && Number.isFinite(Number(msg.relay_latency_ms)) ? Number(msg.relay_latency_ms) : null;
       for (const to of targets) {
         const key = `${from}->${to}`;
         if (!edgeMap.has(key) && edgeMap.size >= MAX_GRAPH_EDGES) continue;
-        const cur = edgeMap.get(key) || { key, from, to, count: 0, viaAll: false, active: false, lastSeq: 0 };
-        cur.count += 1; if (viaAll) cur.viaAll = true; cur.lastSeq = seqNum;
-        if (isLatest) { cur.active = true; latestEdgeKey = key; latestSeq = seqNum; }
+        const fromAll = Boolean(viaAll && !explicit.has(to));
+        const pulseKind = fromAll ? "broadcast" : (isDirectPeerEdge(msg, from, to) ? "direct_peer" : "mention");
+        const cur = edgeMap.get(key) || { key, from, to, count: 0, viaAll: false, active: false, pulseKind, lastSeq: 0, relayLatencyMs: null };
+        cur.count += 1; if (fromAll) cur.viaAll = true; cur.pulseKind = pulseKind; cur.lastSeq = seqNum;
+        if (latMs != null && pulseKind === "direct_peer") cur.relayLatencyMs = latMs;
+        if (isLatest) { cur.active = true; if (!latestEdgeKey || pulseKind === "direct_peer" || edgeMap.get(latestEdgeKey)?.pulseKind !== "direct_peer") latestEdgeKey = key; latestSeq = seqNum; }
         edgeMap.set(key, cur);
       }
     }
+    const edges = [...edgeMap.values()];
+    if (edges.some((e) => e.pulseKind === "direct_peer" && nodePos.get(e.from)?.cx === nodePos.get(e.to)?.cx)) width += 78;
     return {
       width, height: maxH, rings: activeRings.map((r, i) => ({ ...r, x: padX + i * (colW + colGap), w: colW })),
-      clusters, nodePos, edges: [...edgeMap.values()], latestEdgeKey, latestSeq, layoutKey,
+      clusters, nodePos, edges, latestEdgeKey, latestSeq, layoutKey,
       activeMsg: limit > 0 ? slice[limit - 1] : null, totalMessages: allMsgs.length, shownMessages: limit,
     };
   }
@@ -142,7 +112,7 @@
     clearNode(svgNode);
     svgNode.setAttribute("viewBox", `0 0 ${model.width} ${model.height}`);
     const defs = svgEl(doc, "defs");
-    for (const [id, fill] of [["fb-arrow", "var(--fb-mfg)"], ["fb-arrow-active", "var(--fb-pri)"]]) {
+    for (const [id, fill] of [["fb-arrow", "var(--fb-mfg)"], ["fb-arrow-active", "var(--fb-pri)"], ["arr-peer", "var(--fb-peer)"]]) {
       const mk = svgEl(doc, "marker", { id, viewBox: "0 0 10 10", refX: "8", refY: "5", markerWidth: "6", markerHeight: "6", orient: "auto-start-reverse" });
       mk.appendChild(svgEl(doc, "path", { d: "M 0 1 L 10 5 L 0 9 z", fill }));
       defs.appendChild(mk);
@@ -170,30 +140,40 @@
       svgNode.appendChild(g);
     }
 
-    const edgesG = svgEl(doc, "g", { "data-layer": "edges" });
+    const edgesG = svgEl(doc, "g", { "data-layer": "edges" }), peerPills = [];
     let latestGeom = null;
     for (const e of model.edges) {
       const a = model.nodePos.get(e.from), b = model.nodePos.get(e.to);
       if (!a || !b) continue;
-      const x1 = a.cx < b.cx ? a.x + a.w : a.cx > b.cx ? a.x : a.x + a.w, x2 = a.cx < b.cx ? b.x : a.cx > b.cx ? b.x + b.w : b.x + b.w;
-      const off = a.cx === b.cx ? 30 : Math.min(54, Math.abs(x2 - x1) * 0.45);
-      const cx1 = a.cx === b.cx ? x1 + off : x1 + (x2 > x1 ? off : -off), cx2 = a.cx === b.cx ? x2 + off : x2 + (x2 > x1 ? -off : off);
-      const d = `M ${x1} ${a.cy} C ${cx1} ${a.cy}, ${cx2} ${b.cy}, ${x2} ${b.cy}`;
+      const isPeer = e.pulseKind === "direct_peer", gm = edgeCurve(a, b, isPeer, isPeer ? 48 : 30, 54, 16);
       edgesG.appendChild(svgEl(doc, "path", {
-        d, fill: "none", stroke: e.active ? "var(--fb-pri)" : "var(--fb-mfg)", "stroke-width": Math.min(4.2, 1.3 + e.count * 0.5).toFixed(1),
-        "stroke-opacity": e.active ? "0.95" : "0.62", "stroke-dasharray": e.viaAll ? "4 3" : null,
-        "marker-end": e.active ? "url(#fb-arrow-active)" : "url(#fb-arrow)", "data-edge": `${e.from}->${e.to}`,
+        class: isPeer ? "graph-edge-peer" : (e.active ? "hive-edge is-active" : null),
+        d: gm.d, fill: "none", stroke: isPeer ? "var(--fb-peer)" : (e.active ? "var(--fb-pri)" : "var(--fb-mfg)"),
+        "stroke-width": Math.min(4.2, (isPeer ? 2.0 : 1.3) + e.count * 0.5).toFixed(1),
+        "stroke-opacity": (e.active || isPeer) ? "0.95" : "0.62", "stroke-dasharray": (isPeer || e.active) ? "6 4" : (e.viaAll ? "4 3" : null),
+        "marker-end": isPeer ? "url(#arr-peer)" : (e.active ? "url(#fb-arrow-active)" : "url(#fb-arrow)"),
+        "data-edge": `${e.from}->${e.to}`, "data-pulse-kind": e.pulseKind || "mention",
       }));
-      if (e.key === model.latestEdgeKey) latestGeom = { d, x2, y2: b.cy };
+      if (isPeer) peerPills.push({ edge: `${e.from}->${e.to}`, mx: gm.mx, my: gm.my, text: peerEdgeLabel(e) });
+      if (e.key === model.latestEdgeKey) latestGeom = { d: gm.d, x2: gm.x2, y2: gm.y2, isPeer };
+    }
+    for (const pl of peerPills) {
+      const w = Math.max(58, Math.round(pl.text.length * 6.2 + 12)), pg = svgEl(doc, "g", { class: "graph-peer-pill", "data-peer-edge": pl.edge });
+      pg.appendChild(svgEl(doc, "rect", { class: "graph-peer-pill-bg", x: (pl.mx - w / 2).toFixed(1), y: (pl.my - 8.5).toFixed(1), width: w, height: "17", rx: "8.5" }));
+      pg.appendChild(svgEl(doc, "text", { class: "graph-peer-pill-txt", x: pl.mx.toFixed(1), y: (pl.my + 3).toFixed(1), "font-size": "9.5", "text-anchor": "middle" }, pl.text));
+      edgesG.appendChild(pg);
     }
     if (latestGeom && model.latestSeq > 0) {
-      const pkt = svgEl(doc, "circle", { class: "graph-packet", r: "3.6", fill: "var(--fb-pri)", "data-packet-seq": String(model.latestSeq) });
-      if (opts.animateLatest === true) {
-        const anim = svgEl(doc, "animateMotion", { dur: "0.7s", begin: "indefinite", fill: "freeze", path: latestGeom.d });
-        pkt.appendChild(anim); edgesG.appendChild(pkt);
-        try { anim.beginElement?.(); } catch {}
-      } else {
-        pkt.setAttribute("cx", String(latestGeom.x2)); pkt.setAttribute("cy", String(latestGeom.y2)); edgesG.appendChild(pkt);
+      const fill = latestGeom.isPeer ? "var(--fb-peer)" : "var(--fb-pri)", pulses = latestGeom.isPeer ? [{ r: "4.2", dur: "0.7s", cls: "graph-packet" }, { r: "3.1", dur: "0.98s", cls: "graph-packet graph-packet-echo" }] : [{ r: "3.6", dur: "0.7s", cls: "graph-packet" }];
+      for (const pu of pulses) {
+        const pkt = svgEl(doc, "circle", { class: pu.cls, r: pu.r, fill, "data-packet-seq": String(model.latestSeq) });
+        if (opts.animateLatest === true) {
+          const anim = svgEl(doc, "animateMotion", { dur: pu.dur, begin: "indefinite", fill: "freeze", path: latestGeom.d });
+          pkt.appendChild(anim); edgesG.appendChild(pkt);
+          try { anim.beginElement?.(); } catch {}
+        } else {
+          pkt.setAttribute("cx", String(latestGeom.x2)); pkt.setAttribute("cy", String(latestGeom.y2)); edgesG.appendChild(pkt);
+        }
       }
     }
     svgNode.appendChild(edgesG);
