@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import json
+import math
 from pathlib import Path
 import shlex
 import subprocess
@@ -316,17 +317,19 @@ def _safe_float(val: Any) -> Optional[float]:
     if val is None or isinstance(val, bool):
         return None
     try:
-        return float(str(val).strip())
-    except ValueError:
+        out = float(str(val).strip())
+    except (ValueError, OverflowError):
         return None
+    return out if math.isfinite(out) else None
 
 
 def _safe_int(val: Any) -> Optional[int]:
-    if val is None or isinstance(val, bool):
+    num = _safe_float(val)
+    if num is None:
         return None
     try:
-        return int(float(str(val).strip()))
-    except ValueError:
+        return int(num)
+    except (ValueError, OverflowError):
         return None
 
 
@@ -473,6 +476,9 @@ def _score_physical_node(
             score += 5.0
             reasons.append("offload_worker")
 
+    if norm_type in _VIRTUAL_ONLY_TASKS and score <= 0:
+        return None, False
+
     telemetry: Optional[Dict[str, Any]] = None
     if live is not None:
         t_delta, t_reasons, telemetry = _score_live_node_telemetry(live, norm_type)
@@ -540,7 +546,7 @@ def route_task(
     workspace_root: Optional[Union[str, Path]] = None,
     nodes_snapshot: Optional[Dict[str, Any]] = None,
     snapshot_path: Optional[Union[str, Path]] = None,
-    exclude_nodes: Sequence[str] = (),
+    exclude_nodes: Union[str, Sequence[str]] = (),
     include_offline: bool = False,
     offload: bool = False,
 ) -> Dict[str, Any]:
@@ -550,14 +556,22 @@ def route_task(
     )
     norm_type = (task_type or "").strip().lower()
     req_tags = {t.strip().lower() for t in required_tags if t and t.strip()}
-    exclude_set = {e.strip().lower() for e in exclude_nodes if e and str(e).strip()}
+    raw_excludes = [exclude_nodes] if isinstance(exclude_nodes, str) else list(exclude_nodes or ())
+    exclude_set = {
+        tok.strip().lower()
+        for item in raw_excludes
+        if item is not None
+        for tok in str(item).split(",")
+        if tok.strip()
+    }
     profile_tags, profile_roles = _TASK_ROUTING_PROFILES.get(norm_type, ((norm_type,), ()))
     desired_tags = set(profile_tags) | req_tags
 
     snapshot, _explicit_snap = _load_nodes_snapshot(nodes_snapshot, snapshot_path)
+    raw_nodes = snapshot.get("nodes") if isinstance(snapshot, dict) else None
     live_by_alias = {
         str(entry["alias"]).strip().lower(): entry
-        for entry in (snapshot.get("nodes") or () if isinstance(snapshot, dict) else ())
+        for entry in (raw_nodes if isinstance(raw_nodes, list) else ())
         if isinstance(entry, dict) and str(entry.get("alias") or "").strip()
     }
 

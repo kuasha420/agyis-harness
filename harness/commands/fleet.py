@@ -547,7 +547,11 @@ def _handle_offload_command(args: argparse.Namespace, as_json: bool) -> int:
         snapshot_path=getattr(args, "snapshot", None),
     )
     cands = routing.get("candidates") or []
-    chosen = next((c for c in cands if c.get("kind") == "physical"), None) or routing.get("recommended")
+    rec = routing.get("recommended")
+    if isinstance(rec, dict) and str(rec.get("kind") or "").startswith("virtual:cloud"):
+        chosen = rec
+    else:
+        chosen = next((c for c in cands if c.get("kind") == "physical"), None) or rec
     if not chosen:
         return _emit_result(
             {"ok": False, "dry_run": effective_dry_run, "task_type": args.task_type, "routing": routing, "error": f"No online target available to offload task '{args.task_type}'."},

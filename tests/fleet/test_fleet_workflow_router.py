@@ -261,6 +261,70 @@ class TestLiveTelemetryRouting(unittest.TestCase):
         self.assertTrue(res_disk["live_telemetry_used"])
         self.assertEqual(res_disk["recommended"]["target"], "gpu-worker")
 
+    def test_corrupt_nodes_nan_inf_bare_exclude_and_virtual_only_isolation(self) -> None:
+        mf = _sample_manifest()
+
+        # 1. Corrupt non-list `nodes` in fleet_nodes.json never crashes
+        for bad_snap in ({"nodes": 123}, {"nodes": "not-a-list"}, {"nodes": {"gpu-worker": True}}):
+            res_bad = route_task("build", manifest=mf, nodes_snapshot=bad_snap)  # type: ignore[arg-type]
+            self.assertTrue(res_bad["ok"])
+            self.assertFalse(res_bad["live_telemetry_used"])
+
+        # 2. NaN / Inf / overflow strings never crash or leak non-JSON NaN/Infinity
+        nan_snap = {
+            "generated_at": "not-a-date",
+            "nodes": [
+                {
+                    "alias": "gpu-worker",
+                    "reachable": True,
+                    "cpu_cores": "nan",
+                    "cpu_load": "inf",
+                    "ram_used_mb": "nan",
+                    "ram_total_mb": "inf",
+                    "ram_free_gb": "-inf",
+                    "latency_ms": "1e500",
+                    "gpu": "NVIDIA RTX 4090",
+                },
+                {
+                    "alias": "anchor-box",
+                    "reachable": True,
+                    "cpu_cores": float("inf"),
+                    "cpu_load": float("nan"),
+                    "ram_used_mb": float("nan"),
+                    "ram_total_mb": float("inf"),
+                    "latency_ms": float("nan"),
+                    "gpu": "none",
+                },
+            ],
+        }
+        res_nan = route_task("cuda", manifest=mf, nodes_snapshot=nan_snap)
+        self.assertTrue(res_nan["ok"])
+        strict_json = json.dumps(res_nan, allow_nan=False)
+        self.assertIn("gpu-worker", strict_json)
+        gpu_tel = next(c["telemetry"] for c in res_nan["candidates"] if c["target"] == "gpu-worker")
+        self.assertIsNone(gpu_tel["cpu_cores"])
+        self.assertIsNone(gpu_tel["cpu_load"])
+        self.assertIsNone(gpu_tel["ram_used_mb"])
+        self.assertIsNone(gpu_tel["ram_total_mb"])
+        self.assertIsNone(gpu_tel["ram_free_gb"])
+        self.assertIsNone(gpu_tel["latency_ms"])
+
+        # 3. Bare string exclude_nodes excludes full aliases (not individual characters)
+        res_str_exc = route_task("build", manifest=mf, nodes_snapshot=_sample_snapshot(), exclude_nodes="gpu-worker, handheld-box")
+        self.assertEqual(res_str_exc["exclude_nodes"], ["gpu-worker", "handheld-box"])
+        self.assertEqual(res_str_exc["recommended"]["target"], "anchor-box")
+        self.assertEqual([c["target"] for c in res_str_exc["candidates"] if c["kind"] == "physical"], ["anchor-box"])
+
+        # 4. Virtual-only tasks with live snapshot do NOT get polluted by unrelated physical nodes
+        live_snap = _sample_snapshot()
+        for v_task, expected_target in (("cloud", "cloud:remote-agent"), ("pr-triage", "cloud:remote-agent"), ("storage", "storage:rclone")):
+            v_res = route_task(v_task, manifest=mf, nodes_snapshot=live_snap, offload=True)
+            self.assertEqual(v_res["recommended"]["target"], expected_target, f"task={v_task}")
+            self.assertTrue(
+                all(c["kind"] != "physical" for c in v_res["candidates"]),
+                f"Unrelated physical node polluted {v_task}: {v_res['candidates']}",
+            )
+
 
 class TestUnifiedWorkflowRouter(unittest.TestCase):
     """Verify all 12 workflows (A-L), aliases, cross-node Author!=Verifier, anchor pins, and fallback."""
@@ -524,6 +588,31 @@ class TestAutoNodeMcpAndCliOffload(unittest.TestCase):
             self.assertEqual(rc_nodry, 0)
             self.assertEqual(len(dispatched), 2)
             self.assertEqual(dispatched[1]["a"][0], "handheld-box")
+
+            # `agyis fleet offload cloud` with live snapshot routes to virtual:cloud (not physical gpu-worker!)
+            buf_cdry = io.StringIO()
+            with contextlib.redirect_stdout(buf_cdry):
+                rc_cdry = cli_main([
+                    "fleet", "offload", "cloud", "--prompt", "Triage overnight PRs",
+                    "--manifest", str(self.mf_path), "--snapshot", str(self.snap_path), "--json",
+                ])
+            self.assertEqual(rc_cdry, 0)
+            cdry_out = json.loads(buf_cdry.getvalue())
+            self.assertTrue(cdry_out["dry_run"])
+            self.assertEqual(cdry_out["target"], "cloud:remote-agent")
+            self.assertEqual(cdry_out["kind"], "virtual:cloud")
+            self.assertEqual(len(dispatched), 2)
+
+            buf_cexec = io.StringIO()
+            with contextlib.redirect_stdout(buf_cexec):
+                rc_cexec = cli_main([
+                    "fleet", "offload", "cloud", "--prompt", "Triage overnight PRs", "--execute",
+                    "--manifest", str(self.mf_path), "--snapshot", str(self.snap_path), "--json",
+                ])
+            self.assertEqual(rc_cexec, 0)
+            self.assertEqual(len(dispatched), 3)
+            self.assertIsNone(dispatched[2]["a"][0])
+            self.assertTrue(dispatched[2]["kw"]["cloud"])
 
         # 5. CLI `agyis fleet add --node auto --task-type cuda --no-launch --json`
         buf_st = io.StringIO()
