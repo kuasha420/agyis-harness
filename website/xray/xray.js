@@ -386,7 +386,7 @@ const RINGS_DATA = {
     color: "#f59e0b",
     radius: 158,
     summary: "Bridges 3 paired physical workstations in a 3-node LAN mesh beyond Antigravity's <=2 active WebRTC cap using multiplexed OpenSSH ControlMaster (<500 ms $0-token status), Fleet-of-Swarms nested /swarm, and direct PeerWakeupRelay (~42ms).",
-    cli: "agyis fleet status [--cloud] [--json]\nagyis fleet dispatch <node> --mode auto --prompt \"<task>\"\nagyis fleet fanout --nodes <n1,n2> --tasks \"<task>\" && agyis fleet wait <group-id>\nagyis fleet offload --node auto --prompt \"<task>\" && agyis fleet send <peer> \"<msg>\"",
+    cli: "agyis fleet status [--cloud] [--json]\nagyis fleet dispatch <node> --mode auto --prompt \"<task>\"\nagyis fleet fanout --nodes <n1,n2> --tasks \"<task>\" && agyis fleet wait <group-id>\nagyis fleet offload <task-type> --prompt \"<task>\" [--execute|--dry-run]\nagyis fleet send <node> <cid> \"<msg>\" [--dry-run]",
     specs: [
       { label: "Fleet-of-Swarms & PeerWakeupRelay", text: "Nested /swarm Hive workers communicate directly via PeerWakeupRelay (~42ms zero-coordinator peer wakeups), live mid-turn CLI token streaming, bounded zero-post waiting auto-resume, and [blocker]/[need-human] escalation." },
       { label: "Smart Transport Split (--mode auto)", text: "Interactive dispatch & handoff default to visible (remote agentapi/ConversationService) so runs appear in Antigravity Mobile 'All devices' + push alerts; multi-node fanout/wait uses headless agy -p stream-json tracked in local WAL jobs.db." },
@@ -467,7 +467,7 @@ const RING_SCENARIOS = {
     ring: "ring3",
     status: "PASS · Ring 3 Fleet-of-Swarms & Peer Relay",
     tone: "is-pass",
-    command: "fleet_add(node=\"auto\", nested_swarm=True, workspace=\"share\") && fleet_land(diff_aware_aff=True)",
+    command: "fleet_add(name=\"w1\", brief=\"<task>\", node=\"auto\", nested_swarm=True, workspace=\"share\") && fleet_land(worker=\"w1\")",
     transport: "Nested /swarm Hive + PeerWakeupRelay (~42ms zero-coordinator direct peer comms) + live mid-turn CLI token streaming",
     gate: "Bounded zero-post waiting auto-resume · [blocker] escalation · diff-aware Gate 2 AFF (100.0/100)",
   },
