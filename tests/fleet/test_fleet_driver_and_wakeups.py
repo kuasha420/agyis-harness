@@ -14,21 +14,32 @@ Hermetic tests for `harness.fleet.board_driver` (Wave 6 Phase 2 F2 + F4):
 
 from __future__ import annotations
 
+import contextlib
 import io
 import json
+import os
 from pathlib import Path
+import stat
 import subprocess
 import tempfile
+import time
 from typing import Any, Dict, List, Optional
 import unittest
+from unittest.mock import patch
 
+from harness.cli import main as cli_main
+
+from harness.fleet.board_client import remote_board_post, remote_board_read
 from harness.fleet.board_db import FleetBoardDB, wait_for_board_event
 from harness.fleet.board_driver import (
     FleetBoardDriver,
     MAX_ACTIVE_WORKERS,
+    REMOTE_PATH_EXPORT,
     WakeupCoalescer,
     WorkerHandle,
     WorkerRegistry,
+    _REMOTE_STDIN_ENV_EXEC,
+    _read_allocated_remote_port,
     apply_stream_event,
     build_bootstrap_stdin_payload,
     build_reverse_tunnel_args,
@@ -39,6 +50,7 @@ from harness.fleet.board_driver import (
     parse_stream_json_event,
     send_turn_to_worker,
 )
+from harness.fleet.board_server import FleetBoardServer
 from harness.fleet.jobs_db import FleetJobsDB
 from harness.fleet.manifest import FleetManifest, FleetNode
 from harness.remote.runner import RemoteRunner
@@ -47,11 +59,16 @@ from harness.remote.runner import RemoteRunner
 class _FakePipeProc:
     """Hermetic duck-typed subprocess.Popen replacement with in-memory stdin/stdout pipes."""
 
-    def __init__(self, argv: List[str], stdout_lines: Optional[List[str]] = None) -> None:
+    def __init__(
+        self,
+        argv: List[str],
+        stdout_lines: Optional[List[str]] = None,
+        stderr_lines: Optional[List[str]] = None,
+    ) -> None:
         self.argv = list(argv)
         self.stdin = io.StringIO()
         self.stdout = io.StringIO("".join(stdout_lines or []))
-        self.stderr = io.StringIO()
+        self.stderr = io.StringIO("".join(stderr_lines or []))
         self._rc: Optional[int] = None
         self.terminated = False
         self.killed = False
@@ -116,7 +133,14 @@ class TestStreamSSHCommandAndTokenSecurity(unittest.TestCase):
                 launched.append(proc)
                 return proc
 
-            driver = FleetBoardDriver(db, anchor_port=40912, popen_factory=_fake_popen, ssh_runner=runner)
+            driver = FleetBoardDriver(
+                db,
+                anchor_port=40912,
+                popen_factory=_fake_popen,
+                ssh_runner=runner,
+                broker_file=root / "broker.json",
+                token_file=root / "tokens.json",
+            )
             token = driver.get_or_create_token("flt_stream")
             self.assertGreaterEqual(len(token), 40)
             self.assertEqual(token, driver.get_or_create_token("flt_stream"))
@@ -136,10 +160,15 @@ class TestStreamSSHCommandAndTokenSecurity(unittest.TestCase):
             self.assertEqual(len(launched), 1)
             argv = launched[0].argv
             joined = " ".join(argv)
-            # Tunnel & stream-json flags present
+            # Tunnel & stream-json flags present, with ControlMaster explicitly disabled so -R works!
             self.assertIn("-T", argv)
             self.assertIn("-R", argv)
             self.assertIn("127.0.0.1:0:127.0.0.1:40912", argv)
+            self.assertIn("ControlMaster=no", argv)
+            self.assertIn("ControlPath=none", argv)
+            self.assertIn("ControlPersist=no", argv)
+            self.assertFalse(any("ControlMaster=auto" in a for a in argv))
+            self.assertFalse(any("cm_%C" in a for a in argv))
             self.assertIn("-p", argv)
             self.assertIn("2222", argv)
             self.assertIn("worker@gpu-node.example.test", argv)
@@ -207,6 +236,354 @@ class TestStreamSSHCommandAndTokenSecurity(unittest.TestCase):
             local_argv = build_stream_ssh_command(local_node, anchor_port=40625)
             self.assertNotIn("-R", local_argv)
             self.assertIn("stream-json", local_argv)
+
+            # Verify remote PATH export precedes cd/exec, tilde ~/ expands via "$HOME"/..., and stdin bootstrapper
+            self.assertIn(f"{REMOTE_PATH_EXPORT}; cd ", joined)
+            no_ws_argv = build_stream_ssh_command(node, anchor_port=40912, runner=runner)
+            self.assertIn(f"{REMOTE_PATH_EXPORT}; exec ", " ".join(no_ws_argv))
+            tilde_argv = build_stream_ssh_command(
+                node, anchor_port=40912, workspace_path="~/repos/proj/.worktrees/w1", runner=runner
+            )
+            tilde_joined = " ".join(tilde_argv)
+            self.assertIn('cd "$HOME"/repos/proj/.worktrees/w1 && exec ', tilde_joined)
+            self.assertNotIn("'~/repos/proj/.worktrees/w1'", tilde_joined)
+            self.assertIn(".local", _REMOTE_STDIN_ENV_EXEC)
+            self.assertIn("antigravity", _REMOTE_STDIN_ENV_EXEC)
+
+            # Verify immediate SSH exit and BrokenPipeError on bootstrap never leak dead handles
+            class _DeadExitProc(_FakePipeProc):
+                def __init__(self, argv: List[str]) -> None:
+                    super().__init__(argv, stderr_lines=["ssh: connect to host gpu port 22: Connection refused\n"])
+                    self._rc = 255
+
+            dead_driver = FleetBoardDriver(
+                db, anchor_port=40912, token_file=root / "tokens.json",
+                popen_factory=lambda a, **_kw: _DeadExitProc(a), ssh_runner=runner,
+            )
+            with self.assertRaises(RuntimeError) as ctx_dead:
+                dead_driver.spawn_headless_stream_worker("flt_stream", "dead-w", node, brief="fail fast")
+            self.assertIn("Connection refused", str(ctx_dead.exception))
+            self.assertIsNone(dead_driver.registry.get("flt_stream", "dead-w"))
+
+            class _BrokenPipeStdin:
+                def write(self, _s: str) -> int:
+                    raise BrokenPipeError("broken stdin pipe")
+
+                def flush(self) -> None:
+                    pass
+
+            class _BrokenPipeProc(_FakePipeProc):
+                def __init__(self, argv: List[str]) -> None:
+                    super().__init__(argv, stderr_lines=["Permission denied (publickey)\n"])
+                    self.stdin = _BrokenPipeStdin()  # type: ignore[assignment]
+
+            bp_driver = FleetBoardDriver(
+                db, anchor_port=40912, token_file=root / "tokens.json",
+                popen_factory=lambda a, **_kw: _BrokenPipeProc(a), ssh_runner=runner,
+            )
+            with self.assertRaises(RuntimeError) as ctx_bp:
+                bp_driver.spawn_headless_stream_worker("flt_stream", "bp-w", node, brief="broken pipe")
+            self.assertIn("Permission denied", str(ctx_bp.exception))
+            self.assertIsNone(bp_driver.registry.get("flt_stream", "bp-w"))
+
+    def test_broker_discovery_persisted_token_ephemeral_fallback_and_allocated_port(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            db = FleetBoardDB(root / "board.db")
+            db.create_fleet("Broker Test", fleet_id="flt_brk", coordinator_cid="cid-root", repo_root=str(root))
+            db.upsert_member("flt_brk", "gpu-w1", node_alias="gpu-node", transport="headless_stream")
+            broker_file = root / "broker.json"
+            token_file = root / "broker_tokens.json"
+            node = FleetNode(alias="gpu-node", ssh_host="dev@gpu.example.test", role="worker")
+            runner = RemoteRunner(socket_dir=root / "ssh")
+            launched: List[_FakePipeProc] = []
+
+            def _fake_popen_alloc(argv: List[str], **_kwargs: Any) -> _FakePipeProc:
+                proc = _FakePipeProc(
+                    argv,
+                    stderr_lines=[
+                        "Warning: Permanently added 'gpu.example.test'\n",
+                        "Allocated port 54321 for remote forward to 127.0.0.1:0\n",
+                    ],
+                )
+                launched.append(proc)
+                return proc
+
+            # 1) Active loopback FleetBoardServer discovered + persisted token immediately authorized
+            with FleetBoardServer(
+                board_db=db, broker_file=broker_file, token_file=token_file, mode="sidecar"
+            ) as srv:
+                driver = FleetBoardDriver(
+                    db,
+                    anchor_port=None,
+                    broker_file=broker_file,
+                    token_file=token_file,
+                    popen_factory=_fake_popen_alloc,
+                    ssh_runner=runner,
+                )
+                handle = driver.spawn_headless_stream_worker("flt_brk", "gpu-w1", node, brief="Run checks")
+                self.assertEqual(driver.anchor_port, srv.port)
+                self.assertIn(f"127.0.0.1:0:127.0.0.1:{srv.port}", launched[0].argv)
+                self.assertEqual(handle.remote_bind_port, 54321)
+                self.assertIn("Warning: Permanently added 'gpu.example.test'", list(handle.stderr_tail))
+                boot = json.loads(launched[0].stdin.getvalue().splitlines()[0])
+                self.assertEqual(boot["env"]["AGYIS_FLEET_BOARD_URL"], "http://127.0.0.1:54321/api/board")
+                tok = boot["env"]["AGYIS_FLEET_TOKEN"]
+
+                # Persisted token is immediately accepted by the live sidecar FleetBoardServer
+                post_res = remote_board_post(srv.url, tok, fleet_id="flt_brk", agent="gpu-w1", text="@coordinator ready")
+                self.assertTrue(post_res["ok"])
+                read_res = remote_board_read(srv.url, tok, fleet_id="flt_brk", since=0)
+                self.assertTrue(read_res["ok"])
+                self.assertEqual(len(read_res["messages"]), 1)
+
+                # Second driver instance reuses persisted token without invalidating existing workers
+                driver2 = FleetBoardDriver(db, anchor_port=None, broker_file=broker_file, token_file=token_file)
+                self.assertEqual(driver2.get_or_create_token("flt_brk"), tok)
+                driver.stop_worker("flt_brk", "gpu-w1")
+
+            # 2) When no broker is active and auto_start_broker=True, ephemeral broker auto-starts & closes cleanly
+            eph_broker_file = root / "eph_broker.json"
+            eph_token_file = root / "eph_tokens.json"
+            eph_driver = FleetBoardDriver(
+                db,
+                anchor_port=None,
+                broker_file=eph_broker_file,
+                token_file=eph_token_file,
+                auto_start_broker=True,
+                popen_factory=_fake_popen_alloc,
+                ssh_runner=runner,
+            )
+            try:
+                info = eph_driver.ensure_broker()
+                self.assertEqual(info["mode"], "ephemeral")
+                self.assertGreater(info["port"], 0)
+                self.assertEqual(eph_driver.anchor_port, info["port"])
+                self.assertTrue(eph_broker_file.is_file())
+                eph_tok = eph_driver.get_or_create_token("flt_brk")
+                r_post = remote_board_post(info["url"], eph_tok, fleet_id="flt_brk", agent="gpu-w1", text="via ephemeral")
+                self.assertTrue(r_post["ok"])
+            finally:
+                eph_driver.close()
+            self.assertFalse(eph_broker_file.exists())
+
+    def test_background_reader_threads_with_os_pipes_and_live_nested_result_schema(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            db = FleetBoardDB(root / "board.db")
+            db.create_fleet("Pipe Reader Test", fleet_id="flt_pipe")
+            db.upsert_member("flt_pipe", "live-w1", node_alias="gpu-node", state="starting")
+            db.upsert_member("flt_pipe", "eof-w2", node_alias="gpu-node", state="starting")
+            node = FleetNode(alias="gpu-node", ssh_host="dev@gpu.example.test", role="worker")
+            runner = RemoteRunner(socket_dir=root / "ssh")
+
+            # Real OS pipes for stdout + stderr to verify select()-based port parsing & live daemon drain
+            out_r, out_w = os.pipe()
+            err_r, err_w = os.pipe()
+            out_rf, out_wf = os.fdopen(out_r, "r", encoding="utf-8"), os.fdopen(out_w, "w", encoding="utf-8")
+            err_rf, err_wf = os.fdopen(err_r, "r", encoding="utf-8"), os.fdopen(err_w, "w", encoding="utf-8")
+
+            class _RealPipeMockProc:
+                def __init__(self) -> None:
+                    self.stdin = io.StringIO()
+                    self.stdout = out_rf
+                    self.stderr = err_rf
+                    self._rc: Optional[int] = None
+
+                def poll(self) -> Optional[int]:
+                    return self._rc
+
+                def terminate(self) -> None:
+                    self._rc = 0
+
+                def wait(self, timeout: Optional[float] = None) -> int:
+                    self._rc = 0
+                    return 0
+
+            # Pre-write SSH tunnel allocation onto real OS pipe BEFORE spawn
+            err_wf.write("SSH mux ready\nAllocated port 55123 for remote forward to 127.0.0.1:40912\n")
+            err_wf.flush()
+
+            driver = FleetBoardDriver(
+                db,
+                anchor_port=40912,
+                token_file=root / "tokens.json",
+                popen_factory=lambda _argv, **_kw: _RealPipeMockProc(),
+                ssh_runner=runner,
+                start_reader_threads=True,
+            )
+            handle = driver.spawn_headless_stream_worker("flt_pipe", "live-w1", node, brief="Run live task")
+            self.assertEqual(handle.remote_bind_port, 55123)
+            boot = json.loads(handle.stdin.getvalue().splitlines()[0])  # type: ignore[union-attr]
+            self.assertEqual(boot["env"]["AGYIS_FLEET_BOARD_URL"], "http://127.0.0.1:55123/api/board")
+
+            # Stream trailing stderr + live `agy` nested result JSON through real OS pipes
+            err_wf.write("stderr trailing line after alloc\n")
+            err_wf.close()
+            out_wf.write(
+                json.dumps({
+                    "event": "result",
+                    "result": {
+                        "conversation_id": "cid-live-nested-1",
+                        "status": "success",
+                        "response": "Completed live task cleanly.",
+                        "model": "gemini-4-neon",
+                        "usage": {"total_tokens": 3456},
+                    },
+                })
+                + "\n"
+            )
+            out_wf.close()
+
+            assert handle._stdout_thread is not None and handle._stderr_thread is not None
+            handle._stdout_thread.join(timeout=2.0)
+            handle._stderr_thread.join(timeout=2.0)
+            out_rf.close()
+            err_rf.close()
+
+            # Clean `result` preserves "waiting" on EOF, increments single-turn steps to 1, and drains stderr tail
+            self.assertEqual(handle.state, "waiting")
+            self.assertEqual(handle.steps, 1)
+            self.assertIn("SSH mux ready", list(handle.stderr_tail))
+            self.assertIn("stderr trailing line after alloc", list(handle.stderr_tail))
+            m1 = db.get_member("flt_pipe", "live-w1")
+            assert m1 is not None
+            self.assertEqual(m1["state"], "waiting")
+            self.assertEqual(m1["conversation_id"], "cid-live-nested-1")
+            self.assertEqual(m1["model"], "gemini-4-neon")
+            self.assertEqual(m1["steps"], 1)
+            self.assertEqual(m1["tokens_used"], 3456)
+            self.assertEqual(m1["activity"], "Completed live task cleanly.")
+
+            # Unexpected EOF while working marks handle & board_db stopped
+            eof_proc = _FakePipeProc(["agy"], stdout_lines=[json.dumps({"event": "init", "session_id": "cid-eof"}) + "\n"])
+            driver_eof = FleetBoardDriver(
+                db,
+                anchor_port=40912,
+                token_file=root / "tokens.json",
+                popen_factory=lambda _argv, **_kw: eof_proc,
+                ssh_runner=runner,
+                start_reader_threads=True,
+            )
+            h_eof = driver_eof.spawn_headless_stream_worker("flt_pipe", "eof-w2", node, brief="Crash mid-turn")
+            assert h_eof._stdout_thread is not None and h_eof._stderr_thread is not None
+            h_eof._stdout_thread.join(timeout=2.0)
+            h_eof._stderr_thread.join(timeout=2.0)
+            self.assertEqual(h_eof.state, "stopped")
+            m2 = db.get_member("flt_pipe", "eof-w2")
+            assert m2 is not None
+            self.assertEqual(m2["state"], "stopped")
+
+            # Verify nested error result & empty-dict result never stringify dicts
+            err_ev = parse_stream_json_event(
+                json.dumps({
+                    "event": "result",
+                    "result": {
+                        "conversation_id": "cid-err-9",
+                        "status": "error",
+                        "error": "Model quota exhausted",
+                        "usage": {"input_tokens": 120, "output_tokens": 30},
+                    },
+                })
+            )
+            assert err_ev is not None
+            self.assertEqual(err_ev["kind"], "result")
+            self.assertEqual(err_ev["state"], "stopped")
+            self.assertTrue(err_ev["is_error"])
+            self.assertEqual(err_ev["error"], "Model quota exhausted")
+            self.assertEqual(err_ev["tokens_used"], 150)
+
+            empty_nested = parse_stream_json_event(json.dumps({"event": "result", "result": {"status": "success"}}))
+            assert empty_nested is not None
+            self.assertEqual(empty_nested["activity"], "turn complete; waiting")
+            self.assertNotIn("{", empty_nested["activity"])
+
+            # Direct EOF check on _read_allocated_remote_port with closed OS pipe (stops immediately, no timeout wait)
+            p_r, p_w = os.pipe()
+            os.write(p_w, b"no port here\n")
+            os.close(p_w)
+            with os.fdopen(p_r, "r", encoding="utf-8") as rf:
+                port_none, cap = _read_allocated_remote_port(rf, timeout=5.0)
+            self.assertIsNone(port_none)
+            self.assertEqual(cap, ["no port here"])
+
+    def test_cli_detached_supervisor_real_subprocess_no_sigpipe_and_broker_cleanup(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            db_file = root / "sup_board.db"
+            db = FleetBoardDB(db_file)
+            db.create_fleet("Detached CLI", fleet_id="flt_sup", repo_root=str(root))
+            fake_bin = root / "fake_bin"
+            fake_bin.mkdir(parents=True, exist_ok=True)
+            fake_agy = fake_bin / "agy"
+            fake_agy.write_text(
+                "#!/bin/sh\n"
+                "IFS= read -r _turn1 || exit 1\n"
+                'printf \'%s\\n\' \'{"event":"result","result":{"conversation_id":"cid-cli-sup","status":"success","response":"turn 1 ok","usage":{"total_tokens":500}}}\'\n'
+                "IFS= read -r _turn2 || exit 1\n"
+                "case \"$_turn2\" in\n"
+                "  *follow-up-turn-2*)\n"
+                '    printf \'%s\\n\' \'{"event":"result","result":{"conversation_id":"cid-cli-sup","status":"success","response":"turn 2 ok","usage":{"total_tokens":777}}}\'\n'
+                "    ;;\n"
+                "esac\n",
+                encoding="utf-8",
+            )
+            fake_agy.chmod(fake_agy.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+            sup_broker = root / "sup_broker.json"
+            sup_tokens = root / "sup_tokens.json"
+
+            buf = io.StringIO()
+            with patch.dict(
+                os.environ,
+                {
+                    "PATH": f"{fake_bin}{os.pathsep}{os.environ.get('PATH', '')}",
+                    "AGYIS_FLEET_BROKER_FILE": str(sup_broker),
+                    "AGYIS_FLEET_TOKEN_FILE": str(sup_tokens),
+                    "AGYIS_HARNESS_STATE_DIR": str(root / "sup_state"),
+                    "AGYIS_DATA_DIR": str(root / "sup_data"),
+                },
+            ), contextlib.redirect_stdout(buf):
+                rc = cli_main([
+                    "fleet", "add", "w-detached", "--fleet", "flt_sup", "--node", "local",
+                    "--brief", "run detached fake agy", "--db", str(db_file), "--json",
+                ])
+            self.assertEqual(rc, 0)
+            det_data = json.loads(buf.getvalue())
+            self.assertTrue(det_data["launch"]["ok"])
+            sup_pid = int(det_data["launch"].get("supervisor_pid") or 0)
+            self.assertGreater(sup_pid, 0)
+
+            # Wait for turn 1 result, then post @w-detached follow-up turn 2 to prove live mention forwarding!
+            deadline = time.monotonic() + 3.0
+            mem_t1: Dict[str, Any] = {}
+            while time.monotonic() < deadline:
+                mem_t1 = db.get_member("flt_sup", "w-detached") or {}
+                if mem_t1.get("state") == "waiting" and mem_t1.get("tokens_used") == 500:
+                    break
+                time.sleep(0.02)
+            self.assertEqual(mem_t1.get("tokens_used"), 500)
+            self.assertEqual(mem_t1.get("activity"), "turn 1 ok")
+            db.post_message("flt_sup", "coordinator", "@w-detached follow-up-turn-2")
+
+            mem_det: Dict[str, Any] = {}
+            sup_gone = False
+            while time.monotonic() < deadline:
+                mem_det = db.get_member("flt_sup", "w-detached") or {}
+                try:
+                    os.kill(sup_pid, 0)
+                    sup_gone = False
+                except OSError:
+                    sup_gone = True
+                if mem_det.get("state") == "waiting" and mem_det.get("tokens_used") == 777 and not sup_broker.exists() and sup_gone:
+                    break
+                time.sleep(0.02)
+            self.assertTrue(sup_gone)
+            self.assertEqual(mem_det.get("state"), "waiting")
+            self.assertEqual(mem_det.get("steps"), 1)
+            self.assertEqual(mem_det.get("tokens_used"), 777)
+            self.assertEqual(mem_det.get("activity"), "turn 2 ok")
+            self.assertEqual(mem_det.get("conversation_id"), "cid-cli-sup")
+            self.assertFalse(sup_broker.exists())
 
 
 class TestStreamEventIngestionAndBridges(unittest.TestCase):
@@ -442,9 +819,7 @@ class TestWakeupCoalescerAndBoundedRegistry(unittest.TestCase):
                 captured_steer.update({"target_cid": target_cid, "message": message, **kwargs})
                 return {"success": True, "transport_used": "ls_rpc"}
 
-            from unittest.mock import patch
-
-            with patch("harness.fleet.board_driver.steer_conversation", side_effect=_fake_steer):
+            with patch("harness.fleet.board_wakeups.steer_conversation", side_effect=_fake_steer):
                 default_coalescer = WakeupCoalescer(window_seconds=0.0, clock=lambda: now[0], board_db=db)
                 m4 = db.post_message("flt_wk", "worker-1", "@coordinator [done] default steer check")
                 d_res = default_coalescer.enqueue("flt_wk", m4, force_flush=True)

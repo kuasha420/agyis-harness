@@ -15,6 +15,7 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 from typing import Any, Dict, List, Optional
@@ -23,6 +24,7 @@ from unittest.mock import patch
 
 from harness.fleet.board_db import FleetBoardDB
 from harness.fleet.board_driver import FleetBoardDriver, WakeupCoalescer, WorkerHandle
+from harness.fleet.board_server import FleetBoardServer
 from harness.fleet.jobs_db import FleetJobsDB
 from harness.fleet.manifest import FleetManifest, FleetNode
 from harness.fleet.mcp_tools import (
@@ -30,9 +32,11 @@ from harness.fleet.mcp_tools import (
     FLEET_MCP_TOOL_NAMES,
     FleetToolsContext,
     OPEN_BOARD_PILL,
+    build_fleet_tool_definitions,
     is_fleet_board_enabled,
 )
-from harness.gui.mcp_app import MCPAppServer
+from harness.fleet.status import write_fleet_nodes_snapshot
+from harness.gui.mcp_app import MCPAppServer, _mk_tool
 from harness.hooks.pre_invocation_hook import evaluate_pre_invocation
 from harness.runtime.feature_flags import set_feature_flag
 
@@ -77,12 +81,25 @@ class _FakeAliveProc:
 class TestFleetMcpToolsAndKillSwitch(unittest.TestCase):
     """End-to-end JSON-RPC tests for all 8 `fleet_*` tools via `MCPAppServer`."""
 
+    _template_tmp: tempfile.TemporaryDirectory[str]
+    _template_ws: Path
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls._template_tmp = tempfile.TemporaryDirectory()
+        cls._template_ws = Path(cls._template_tmp.name) / "repo"
+        _init_git_repo(cls._template_ws)
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls._template_tmp.cleanup()
+
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.root = Path(self._tmp.name)
         self.ws = self.root / "repo"
-        _init_git_repo(self.ws)
+        shutil.copytree(self._template_ws, self.ws)
         self.state_dir = self.root / "state"
         self.cfg_dir = self.root / "cfg"
         self.brain_dir = self.root / "brain"
@@ -96,7 +113,15 @@ class TestFleetMcpToolsAndKillSwitch(unittest.TestCase):
             {
                 "AGYIS_CONFIG_DIR": str(self.cfg_dir),
                 "AGYIS_HARNESS_STATE_DIR": str(self.state_dir),
+                "AGYIS_DATA_DIR": str(self.root / "data"),
                 "AGYIS_FLEET_BOARD_DB": str(self.board_db.db_path),
+                "AGYIS_FLEET_BOARD_URL": "",
+                "AGYIS_FLEET_TOKEN": "",
+                "AGYIS_FLEET_ID": "",
+                "AGYIS_FLEET_WORKER": "",
+                "AGYIS_FLEET_BROKER_FILE": "",
+                "AGYIS_FLEET_TOKEN_FILE": "",
+                "AGYIS_FLEET_NODES_FILE": "",
                 "AGYIS_RELEASE_CHANNEL": "stable",
                 "AGYIS_FEATURES": "",
                 "AGYIS_FLEET_BOARD_V1": "",
@@ -384,6 +409,193 @@ class TestFleetMcpToolsAndKillSwitch(unittest.TestCase):
         )
         self.assertTrue(vis_err["isError"])
         self.assertIn("LS unreachable", vis_err["content"][0]["text"])
+
+    def test_auto_launch_default_share_provision_remote_http_sidecar_wake_unified_nodes_and_preview(self) -> None:
+        # 1) Provision schema omits default=False; workspace='share' defaults provision=True and allows explicit False
+        defs = {t["name"]: t for t in build_fleet_tool_definitions(_mk_tool)}
+        self.assertNotIn("default", defs["fleet_add"]["inputSchema"]["properties"]["provision"])
+
+        srv_prov = self._make_server()
+        init_p = self._call(srv_prov, "fleet_init_session", {"title": "Prov Default", "workspace_root": str(self.ws)})
+        fid_p = init_p["structuredContent"]["fleet_id"]
+
+        add_default_prov = self._call(
+            srv_prov,
+            "fleet_add",
+            {"fleet_id": fid_p, "name": "sh-auto", "brief": "work", "node": "anchor", "workspace": "share"},
+        )
+        self.assertNotIn("isError", add_default_prov)
+        wt_auto = add_default_prov["structuredContent"]["members"][0]["workspace_path"]
+        self.assertTrue(wt_auto and Path(wt_auto).is_dir())
+
+        add_opt_out = self._call(
+            srv_prov,
+            "fleet_add",
+            {"fleet_id": fid_p, "name": "sh-no", "brief": "work", "node": "anchor", "workspace": "share", "provision": False},
+        )
+        self.assertNotIn("isError", add_opt_out)
+        self.assertEqual(add_opt_out["structuredContent"]["members"][0]["workspace_path"], "")
+
+        # 2) Live MCPAppServer() defaults fleet_auto_launch=True, launches worker, and serve() EOF closes ephemeral broker
+        launched_argv: List[List[str]] = []
+
+        def _fake_popen(argv: List[str], **_kw: Any) -> _FakeAliveProc:
+            launched_argv.append(list(argv))
+            return _FakeAliveProc()
+
+        eph_broker_file = self.root / "mcp_eof_broker.json"
+        with patch.dict(os.environ, {"AGYIS_FLEET_BROKER_FILE": str(eph_broker_file)}):
+            live_srv = MCPAppServer(brain_dir=self.brain_dir, workspace_root=self.ws, state_dir=self.state_dir)
+            self.assertTrue(live_srv._fleet_auto_launch)
+            init_live = self._call(live_srv, "fleet_init_session", {"title": "Live Launch", "workspace_root": str(self.ws)})
+            self.assertNotIn("isError", init_live)
+            live_ctx: FleetToolsContext = live_srv._fleet_context
+            self.assertTrue(live_ctx.auto_launch)
+            assert live_ctx.driver is not None
+            self.assertTrue(live_ctx.driver._auto_start_broker)
+            live_ctx.usage_runner = _fake_usage_ok(90.0)
+            live_ctx.driver._popen = _fake_popen
+            add_live = self._call(
+                live_srv,
+                "fleet_add",
+                {"fleet_id": init_live["structuredContent"]["fleet_id"], "name": "live-w", "brief": "run now", "node": "local"},
+            )
+            self.assertNotIn("isError", add_live)
+            self.assertEqual(len(launched_argv), 1)
+            self.assertIn("stream-json", launched_argv[0])
+            self.assertTrue(eph_broker_file.is_file())
+
+            # Failed SSH spawn (BrokenPipeError) returns clean isError=True and marks member failed (no crash/leak)
+            class _FailPipeProc:
+                def __init__(self) -> None:
+                    self.stderr = io.StringIO("ssh: Host unreachable\n")
+                    self.stdin = self
+
+                def poll(self) -> Optional[int]:
+                    return None
+
+                def write(self, _s: str) -> int:
+                    raise BrokenPipeError("broken pipe")
+
+                def flush(self) -> None:
+                    pass
+
+                def terminate(self) -> None:
+                    pass
+
+                def wait(self, timeout: Optional[float] = None) -> int:
+                    return 255
+
+            live_ctx.driver._popen = lambda _a, **_kw: _FailPipeProc()
+            bad_add = self._call(
+                live_srv,
+                "fleet_add",
+                {"fleet_id": init_live["structuredContent"]["fleet_id"], "name": "bad-w", "brief": "boom", "node": "local"},
+            )
+            self.assertTrue(bad_add["isError"])
+            self.assertIn("broken pipe", bad_add["content"][0]["text"])
+            self.assertIsNone(live_ctx.driver.registry.get(init_live["structuredContent"]["fleet_id"], "bad-w"))
+            bad_mem = self.board_db.get_member(init_live["structuredContent"]["fleet_id"], "bad-w")
+            assert bad_mem is not None
+            self.assertEqual(bad_mem["state"], "failed")
+
+            # Clean serve() EOF automatically stops ephemeral broker and deletes broker.json
+            self.assertEqual(live_srv.serve(stdin=io.StringIO(""), stdout=io.StringIO()), 0)
+            self.assertFalse(eph_broker_file.exists())
+
+        # 3 & 4) Shared FleetBoardServer verifies BOTH remote HTTP forwarding (never creating remote local DB)
+        #        AND local Anchor sidecar `/api/board/wake` delegation when local MCP process lacks LS env
+        sidecar_wakes: List[Dict[str, Any]] = []
+        sidecar_coalescer = WakeupCoalescer(
+            window_seconds=0.0,
+            ls_sender=lambda cid, msg, _c: (sidecar_wakes.append({"cid": cid, "msg": msg}) or {"success": True, "transport_used": "agentapi"}),
+            board_db=self.board_db,
+        )
+        self.board_db.create_fleet("Shared Sidecar", fleet_id="flt_rem", coordinator_cid="cid-desktop-9", repo_root=str(self.ws))
+        self.board_db.upsert_member("flt_rem", "coordinator", role="coordinator", state="waiting", local=True, channels=["*"])
+        self.board_db.upsert_member("flt_rem", "gpu-w1", node_alias="gpu-node", state="working")
+        sc_broker_file = self.root / "sc_broker.json"
+        sc_token_file = self.root / "sc_tokens.json"
+        remote_local_db = self.root / "remote_should_never_exist.db"
+
+        with FleetBoardServer(
+            board_db=self.board_db, broker_file=sc_broker_file, token_file=sc_token_file, wakeup_coalescer=sidecar_coalescer
+        ) as srv_http:
+            tok = srv_http.register_token("flt_rem")
+            long_body = ("A" * 240) + " TAIL_VISIBLE_240"
+            very_long_body = "B" * 2150
+            with patch.dict(
+                os.environ,
+                {
+                    "AGYIS_FLEET_BOARD_DB": str(remote_local_db),
+                    "AGYIS_FLEET_BOARD_URL": f"{srv_http.url}/api/board",
+                    "AGYIS_FLEET_TOKEN": tok,
+                    "AGYIS_FLEET_ID": "flt_rem",
+                    "AGYIS_FLEET_WORKER": "gpu-w1",
+                },
+            ):
+                rem_mcp = MCPAppServer(brain_dir=self.brain_dir, workspace_root=self.ws, state_dir=self.state_dir)
+                p1 = self._call(rem_mcp, "fleet_post", {"text": f"@coordinator {long_body}"})
+                self.assertNotIn("isError", p1)
+                self.assertTrue(p1["structuredContent"]["remote"])
+                self.assertFalse(remote_local_db.exists())
+                p2 = self._call(rem_mcp, "fleet_post", {"text": very_long_body})
+                self.assertNotIn("isError", p2)
+
+                r_msgs = self._call(rem_mcp, "fleet_read", {"since": 0})
+                self.assertNotIn("isError", r_msgs)
+                self.assertTrue(r_msgs["structuredContent"]["remote"])
+                self.assertEqual(r_msgs["structuredContent"]["count"], 2)
+                preview_txt = r_msgs["content"][0]["text"]
+                self.assertIn("TAIL_VISIBLE_240", preview_txt)
+                self.assertIn(("B" * 2000) + "...", preview_txt)
+
+                r_stat = self._call(rem_mcp, "fleet_read", {"status": True})
+                self.assertNotIn("isError", r_stat)
+                self.assertIn("| `gpu-w1` |", r_stat["content"][0]["text"])
+                self.assertFalse(remote_local_db.exists())
+
+            anchor_msgs = self.board_db.read_messages("flt_rem", since=0)
+            self.assertEqual([m["agent"] for m in anchor_msgs], ["gpu-w1", "gpu-w1"])
+            sidecar_wakes.clear()
+
+            # Local Anchor fleet_post delegates coordinator wakeup to active sidecar /api/board/wake when local process lacks LS env
+            no_ls_driver = FleetBoardDriver(self.board_db, broker_file=sc_broker_file, token_file=sc_token_file)
+            no_ls_ctx = FleetToolsContext(
+                board_db=self.board_db, jobs_db=self.jobs_db, driver=no_ls_driver, state_dir=self.state_dir
+            )
+            no_ls_srv = self._make_server(ctx=no_ls_ctx)
+            with patch.dict(
+                os.environ,
+                {"ANTIGRAVITY_AGENTAPI_EXE": "", "ANTIGRAVITY_LS_ADDRESS": "", "ANTIGRAVITY_CSRF_TOKEN": ""},
+            ):
+                w_post = self._call(
+                    no_ls_srv,
+                    "fleet_post",
+                    {"fleet_id": "flt_rem", "agent": "gpu-w1", "text": "@coordinator [done] sidecar wake test"},
+                )
+            self.assertNotIn("isError", w_post)
+            self.assertEqual(len(sidecar_wakes), 1)
+            self.assertEqual(sidecar_wakes[0]["cid"], "cid-desktop-9")
+            dispatches = w_post["structuredContent"]["wakeup_dispatches"]
+            self.assertEqual(dispatches[0]["mode"], "desktop_ls")
+            self.assertEqual(dispatches[0]["delegated_via"], "sidecar_broker")
+
+        # 5) Unified fleet_nodes.json under divergent PLUGIN_DATA state_dir
+        plugin_state_dir = self.root / "plugin_data_split" / "state"
+        plugin_state_dir.mkdir(parents=True, exist_ok=True)
+        write_fleet_nodes_snapshot({
+            "nodes": [{"alias": "split-gpu", "reachable": True, "cpu_load": "0.10", "ram_used_mb": 2048, "ram_total_mb": 65536, "gpu": "NVIDIA RTX 5090"}],
+            "quota": {"decision": "allow", "remaining_pct": 91.5},
+        })
+        split_ctx = FleetToolsContext(
+            board_db=self.board_db, jobs_db=self.jobs_db, state_dir=plugin_state_dir, usage_runner=_fake_usage_ok(91.5)
+        )
+        split_srv = MCPAppServer(brain_dir=self.brain_dir, workspace_root=self.ws, state_dir=plugin_state_dir, fleet_context=split_ctx)
+        split_stat = self._call(split_srv, "fleet_status", {"fleet_id": "flt_rem"})
+        self.assertNotIn("isError", split_stat)
+        self.assertIn("NVIDIA RTX 5090", split_stat["content"][0]["text"])
+        self.assertIn("91.5%", split_stat["content"][0]["text"])
 
 
 class TestPreInvocationZeroTokenFleetStrip(unittest.TestCase):

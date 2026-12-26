@@ -248,6 +248,7 @@ class MCPAppServer:
         state_dir: Optional[Union[str, Path]] = None,
         watchtower_engine: Any = None,
         fleet_context: Any = None,
+        fleet_auto_launch: bool = True,
     ) -> None:
         self.brain_dir = Path(brain_dir) if brain_dir is not None else None
         self.dev_html_path = Path(dev_html_path) if dev_html_path is not None else None
@@ -255,6 +256,7 @@ class MCPAppServer:
         self.state_dir = _normalize_optional_path(state_dir)
         self._watchtower_engine = watchtower_engine
         self._fleet_context = fleet_context
+        self._fleet_auto_launch = bool(fleet_auto_launch)
         self._client_supports_ui: Optional[bool] = None
         self._client_info: Dict[str, Any] = {}
 
@@ -623,21 +625,27 @@ class MCPAppServer:
         """Runs the newline-delimited JSON-RPC 2.0 stdio loop until EOF."""
         in_stream = stdin if stdin is not None else sys.stdin
         out_stream = stdout if stdout is not None else sys.stdout
-        for raw_line in in_stream:
-            line = raw_line.strip()
-            if not line:
-                continue
-            try:
-                msg = json.loads(line)
-            except json.JSONDecodeError:
-                out_stream.write(json.dumps(_jsonrpc_error(None, -32700, "Parse error")) + "\n")
-                out_stream.flush()
-                continue
-            resp = self.handle_message(msg)
-            if resp is not None:
-                out_stream.write(json.dumps(resp) + "\n")
-                out_stream.flush()
-        return 0
+        try:
+            for raw_line in in_stream:
+                line = raw_line.strip()
+                if not line:
+                    continue
+                try:
+                    msg = json.loads(line)
+                except json.JSONDecodeError:
+                    out_stream.write(json.dumps(_jsonrpc_error(None, -32700, "Parse error")) + "\n")
+                    out_stream.flush()
+                    continue
+                resp = self.handle_message(msg)
+                if resp is not None:
+                    out_stream.write(json.dumps(resp) + "\n")
+                    out_stream.flush()
+            return 0
+        finally:
+            fleet_ctx = self._fleet_context
+            driver = getattr(fleet_ctx, "driver", None) if fleet_ctx is not None else None
+            if driver is not None and hasattr(driver, "close"):
+                driver.close()
 
 
 def run_mcp_app_server(
@@ -646,11 +654,13 @@ def run_mcp_app_server(
     stdin: Optional[TextIO] = None,
     stdout: Optional[TextIO] = None,
     workspace_root: Optional[Union[str, Path]] = None,
+    fleet_auto_launch: bool = True,
 ) -> int:
     """Entrypoint for `agyis gui --mcp` stdio MCP App server."""
     server = MCPAppServer(
         brain_dir=brain_dir,
         dev_html_path=dev_html_path,
         workspace_root=workspace_root,
+        fleet_auto_launch=fleet_auto_launch,
     )
     return server.serve(stdin=stdin, stdout=stdout)

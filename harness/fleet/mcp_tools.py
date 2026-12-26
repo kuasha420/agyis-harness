@@ -20,8 +20,13 @@ from pathlib import Path
 import re
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
+from harness.fleet.board_client import (
+    discover_active_broker, notify_broker_wake, remote_board_post, remote_board_read,
+    resolve_nodes_snapshot_path, resolve_remote_board_env,
+)
 from harness.fleet.board_db import FleetBoardDB, MAX_LIMIT
 from harness.fleet.board_driver import FleetBoardDriver, dispatch_visible_worker, send_turn_to_worker
+from harness.fleet.board_wakeups import has_desktop_ls_env, should_wake_coordinator
 from harness.fleet.cloud import CliRunner, check_cloud_cleanroom, dispatch_cloud_4b
 from harness.fleet.dispatch import LocalExecRunner
 from harness.fleet.harvest import GateRunner, land_fleet_worker
@@ -35,7 +40,6 @@ from harness.policy.models import AgyisPolicy
 from harness.remote.runner import RemoteRunner
 from harness.runtime.feature_flags import is_feature_enabled
 from harness.utils.git import find_git_root
-from harness.utils.state import get_state_dir
 
 FLEET_BOARD_FEATURE_FLAG = "fleet_board_v1"
 FLEET_BOARD_KILL_SWITCH_ENV = "AGYIS_FLEET_BOARD_V1"
@@ -101,6 +105,7 @@ class FleetToolsContext:
     gate_runner: Optional[GateRunner] = None
     unlanded_checker: Optional[UnlandedCheckFn] = None
     auto_launch: bool = False
+    allow_remote_http: bool = True
 
 
 def build_fleet_tool_definitions(mk_tool: MkToolFn) -> List[Dict[str, Any]]:
@@ -143,7 +148,11 @@ def build_fleet_tool_definitions(mk_tool: MkToolFn) -> List[Dict[str, Any]]:
                 "channels": {"type": "array", "items": {"type": "string"}},
                 "model": {"type": "string"}, "effort": {"type": "string", "enum": ["xhigh", "high", "medium", "low"]},
                 "cloud": {"type": "boolean", "default": False}, "max_tokens": {"type": "integer", "minimum": 1000},
-                "force": {"type": "boolean", "default": False}, "provision": {"type": "boolean", "default": False},
+                "force": {"type": "boolean", "default": False},
+                "provision": {
+                    "type": "boolean",
+                    "description": "Provision remote git worktree (defaults to true when workspace='share', false otherwise)",
+                },
             },
             model_meta, required=["name", "brief"], read_only=False,
         ),
@@ -202,12 +211,17 @@ def build_fleet_tool_definitions(mk_tool: MkToolFn) -> List[Dict[str, Any]]:
 def _resolve_context(server: Any) -> Tuple[FleetToolsContext, FleetBoardDB, FleetBoardDriver, Path]:
     ctx = getattr(server, "_fleet_context", None)
     if not isinstance(ctx, FleetToolsContext):
-        ctx = FleetToolsContext(state_dir=getattr(server, "state_dir", None))
+        ctx = FleetToolsContext(
+            state_dir=getattr(server, "state_dir", None),
+            auto_launch=bool(getattr(server, "_fleet_auto_launch", True)),
+        )
         setattr(server, "_fleet_context", ctx)
     if ctx.board_db is None:
         ctx.board_db = FleetBoardDB()
     if ctx.driver is None:
-        ctx.driver = FleetBoardDriver(ctx.board_db, ssh_runner=ctx.ssh_runner)
+        ctx.driver = FleetBoardDriver(
+            ctx.board_db, anchor_port=None, auto_start_broker=ctx.auto_launch, ssh_runner=ctx.ssh_runner
+        )
     ws = getattr(server, "workspace_root", None)
     eff_ws = Path(ws).resolve() if ws is not None else (find_git_root(Path.cwd()) or Path.cwd())
     return ctx, ctx.board_db, ctx.driver, eff_ws
@@ -237,7 +251,7 @@ def _refresh_ledger_safe(board_db: FleetBoardDB, fleet_id: str, fleet: Mapping[s
 
 
 def _read_cached_fleet_nodes(state_dir: Optional[Path]) -> Optional[Dict[str, Any]]:
-    snap_path = (state_dir if state_dir is not None else get_state_dir()) / "fleet_nodes.json"
+    snap_path = resolve_nodes_snapshot_path(fallback_state_dir=state_dir, for_write=False)
     if not snap_path.is_file():
         return None
     try:
@@ -305,54 +319,39 @@ def _expand_worker_shards(
 
 
 def _launch_worker_transport(
-    ctx: FleetToolsContext,
-    board_db: FleetBoardDB,
-    driver: FleetBoardDriver,
-    fid: str,
-    w_name: str,
-    node_alias: str,
-    transport: str,
-    post_body: str,
-    *,
-    repo_root: Path,
-    wt_path: str,
-    branch_name: str,
-    model: str,
-    eff_effort: str,
-    eff_policy: AgyisPolicy,
-    max_tokens: Optional[int],
+    ctx: FleetToolsContext, board_db: FleetBoardDB, driver: FleetBoardDriver, fid: str, w_name: str,
+    node_alias: str, transport: str, post_body: str, *, repo_root: Path, wt_path: str, branch_name: str,
+    model: str, eff_effort: str, eff_policy: AgyisPolicy, max_tokens: Optional[int],
 ) -> Optional[str]:
     """Launch worker transport when ctx.auto_launch=True; returns error string on failure or None."""
-    if transport == "visible":
-        v_res = dispatch_visible_worker(
-            board_db, fid, w_name, node_alias, post_body, model=model or None, effort=eff_effort or None,
-            workspace_path=wt_path, branch_name=branch_name, force=True, manifest=ctx.manifest,
-            manifest_path=ctx.manifest_path, policy=eff_policy, jobs_db=ctx.jobs_db,
-            runner=ctx.ssh_runner, local_runner=ctx.local_runner, usage_runner=ctx.usage_runner, registry=driver.registry,
-        )
-        return None if v_res.get("ok") else str(v_res.get("error") or "Visible dispatch failed")
-    if transport == "cloud_4b":
-        c_res = dispatch_cloud_4b(
-            post_body, repo_root=repo_root, policy=eff_policy, db=ctx.jobs_db, model=model or None,
-            max_total_tokens=max_tokens, cli_runner=ctx.cloud_runner, git_runner=ctx.git_runner,
-        )
-        return None if c_res.get("ok") else str(c_res.get("error") or c_res.get("reason") or "Cloud dispatch failed")
-    if transport == "headless_stream":
-        driver.spawn_headless_stream_worker(
-            fid, w_name, node_alias, brief=post_body, workspace_path=wt_path, branch_name=branch_name,
-            model=model, effort=eff_effort, manifest=ctx.manifest, manifest_path=ctx.manifest_path,
-        )
-    return None
+    try:
+        if transport == "visible":
+            v_res = dispatch_visible_worker(
+                board_db, fid, w_name, node_alias, post_body, model=model or None, effort=eff_effort or None,
+                workspace_path=wt_path, branch_name=branch_name, force=True, manifest=ctx.manifest,
+                manifest_path=ctx.manifest_path, policy=eff_policy, jobs_db=ctx.jobs_db,
+                runner=ctx.ssh_runner, local_runner=ctx.local_runner, usage_runner=ctx.usage_runner, registry=driver.registry,
+            )
+            return None if v_res.get("ok") else str(v_res.get("error") or "Visible dispatch failed")
+        if transport == "cloud_4b":
+            c_res = dispatch_cloud_4b(
+                post_body, repo_root=repo_root, policy=eff_policy, db=ctx.jobs_db, model=model or None,
+                max_total_tokens=max_tokens, cli_runner=ctx.cloud_runner, git_runner=ctx.git_runner,
+            )
+            return None if c_res.get("ok") else str(c_res.get("error") or c_res.get("reason") or "Cloud dispatch failed")
+        if transport == "headless_stream":
+            driver.spawn_headless_stream_worker(
+                fid, w_name, node_alias, brief=post_body, workspace_path=wt_path, branch_name=branch_name,
+                model=model, effort=eff_effort, manifest=ctx.manifest, manifest_path=ctx.manifest_path,
+            )
+        return None
+    except (OSError, RuntimeError, ValueError) as exc:
+        return str(exc)
 
 
 def _check_add_gates(
-    ctx: FleetToolsContext,
-    repo_root: Path,
-    eff_policy: AgyisPolicy,
-    *,
-    effort: Optional[str],
-    force: bool,
-    is_cloud: bool,
+    ctx: FleetToolsContext, repo_root: Path, eff_policy: AgyisPolicy, *,
+    effort: Optional[str], force: bool, is_cloud: bool,
 ) -> Tuple[Any, Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
     """Enforce D8 shared quota gate and D11 cleanroom quarantine gate before worker spawn."""
     quota_gate = evaluate_quota_gate(
@@ -378,26 +377,9 @@ def _check_add_gates(
 
 
 def _register_shard_worker(
-    ctx: FleetToolsContext,
-    board_db: FleetBoardDB,
-    driver: FleetBoardDriver,
-    fid: str,
-    w_name: str,
-    w_brief: str,
-    *,
-    node_alias: str,
-    role: str,
-    transport: str,
-    ws_mode: str,
-    from_origin: bool,
-    provision: bool,
-    model: str,
-    eff_effort: str,
-    ch_list: List[str],
-    post_channel: str,
-    repo_root: Path,
-    eff_policy: AgyisPolicy,
-    max_tokens: Optional[int],
+    ctx: FleetToolsContext, board_db: FleetBoardDB, driver: FleetBoardDriver, fid: str, w_name: str, w_brief: str, *,
+    node_alias: str, role: str, transport: str, ws_mode: str, from_origin: bool, provision: bool, model: str,
+    eff_effort: str, ch_list: List[str], post_channel: str, repo_root: Path, eff_policy: AgyisPolicy, max_tokens: Optional[int],
 ) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]], Optional[str]]:
     """Provision optional share worktree, register worker on board, post brief, and launch if enabled."""
     branch_name = f"fleet/{fid}/{w_name}" if ws_mode == "share" else ""
@@ -428,6 +410,10 @@ def _register_shard_worker(
             eff_effort=eff_effort, eff_policy=eff_policy, max_tokens=max_tokens,
         )
         if launch_err:
+            board_db.update_member_activity(
+                fid, w_name, state="failed", activity=f"launch failed: {launch_err[:200]}",
+                metadata_patch={"last_error": launch_err[:300]},
+            )
             return None, None, launch_err
         member = board_db.get_member(fid, w_name) or member
     return member, brief_post, None
@@ -475,13 +461,14 @@ def _handle_add(server: Any, args: Dict[str, Any], tool_error: ToolErrorFn) -> D
 
     post_channel = ch_list[0] if ch_list else "main"
     eff_effort = quota_gate.recommended_effort or effort or ""
+    provision = bool(args["provision"]) if ("provision" in args and args["provision"] is not None) else (ws_mode == "share")
     added_members: List[Dict[str, Any]] = []
     brief_posts: List[Dict[str, Any]] = []
     for w_name, w_brief in shards:
         member, brief_post, reg_err = _register_shard_worker(
             ctx, board_db, driver, fid, w_name, w_brief,
             node_alias=node_alias, role=role, transport=transport, ws_mode=ws_mode,
-            from_origin=bool(args.get("from_origin", False)), provision=bool(args.get("provision", False)),
+            from_origin=bool(args.get("from_origin", False)), provision=provision,
             model=model, eff_effort=eff_effort, ch_list=ch_list, post_channel=post_channel,
             repo_root=repo_root, eff_policy=eff_policy, max_tokens=args.get("max_tokens"),
         )
@@ -499,24 +486,66 @@ def _handle_add(server: Any, args: Dict[str, Any], tool_error: ToolErrorFn) -> D
     )
 
 
+def _allow_remote_http(server: Any) -> bool:
+    ctx = getattr(server, "_fleet_context", None)
+    return bool(ctx.allow_remote_http) if isinstance(ctx, FleetToolsContext) else True
+
+
+def _format_read_preview(fid: str, messages: Sequence[Mapping[str, Any]]) -> str:
+    lines = [f"Fleet `{fid}` — {len(messages)} message(s):"]
+    for m in messages:
+        body = str(m.get("text") or "").replace("\n", " ").strip()
+        preview = f"{body[:2000]}..." if len(body) > 2000 else body
+        lines.append(f"- #{m['seq']} {m['agent']} [#{m.get('channel', 'main')}]: {preview}")
+    return "\n".join(lines)
+
+
+def _wake_coordinator(
+    driver: FleetBoardDriver, board_db: FleetBoardDB, fid: str, fleet: Mapping[str, Any], msg: Mapping[str, Any]
+) -> Dict[str, Any]:
+    if driver.wakeup._ls_sender is None and not has_desktop_ls_env():
+        broker = discover_active_broker(driver._broker_file, verify_health=False)
+        if broker and broker.get("url"):
+            resp = notify_broker_wake(str(broker["url"]), driver.get_or_create_token(fid), fleet_id=fid, message=msg)
+            inner = resp.get("wakeup") if isinstance(resp.get("wakeup"), dict) else resp
+            if resp.get("ok") and isinstance(inner, dict) and inner.get("mode") == "desktop_ls":
+                return {**inner, "delegated_via": "sidecar_broker"}
+    return driver.wakeup.enqueue(fid, msg, coordinator_cid=str(fleet.get("coordinator_cid") or ""), force_flush=True, board_db=board_db)
+
+
 def _handle_post(server: Any, args: Dict[str, Any], tool_error: ToolErrorFn) -> Dict[str, Any]:
+    text_body = str(args.get("text") or "").strip()
+    if not text_body:
+        return tool_error("Message 'text' must not be empty.")
+    channel = str(args.get("channel") or "main").strip().lower().lstrip("#") or "main"
+    kind = str(args.get("kind") or "").strip() or None
+    remote_env = resolve_remote_board_env() if _allow_remote_http(server) else None
+    if remote_env is not None:
+        fid = str(args.get("fleet_id") or remote_env["fleet_id"]).strip()
+        agent = str(args.get("agent") or remote_env["worker"] or "worker").strip() or "worker"
+        res = remote_board_post(
+            remote_env["board_url"], remote_env["token"], fleet_id=fid, agent=agent, text=text_body, channel=channel, kind=kind
+        )
+        if not res.get("ok"):
+            return tool_error(str(res.get("error") or "Remote Fleet Board post failed."))
+        eff_fid, wake_targets = str(res.get("fleet_id") or fid), list(res.get("wake_targets") or [])
+        seq = res.get("seq") or (res.get("message") or {}).get("seq", 0)
+        return server._build_result(
+            f"Posted #{seq} to `{eff_fid}` (#{channel}) as `{agent}` via remote board; woke {len(wake_targets)} target(s).",
+            {"ok": True, "remote": True, "fleet_id": eff_fid, "seq": seq, "message": res.get("message") or res, "wake_targets": wake_targets},
+        )
+
     _ctx, board_db, driver, default_ws = _resolve_context(server)
     fid, fleet, err = _resolve_fleet_or_error(board_db, args.get("fleet_id"), tool_error)
     if err or not fid or fleet is None:
         return err or tool_error("Fleet not found")
-
-    text_body = str(args.get("text") or "").strip()
-    if not text_body:
-        return tool_error("Message 'text' must not be empty.")
     agent = str(args.get("agent") or "coordinator").strip() or "coordinator"
-    channel = str(args.get("channel") or "main").strip().lower().lstrip("#") or "main"
-    msg = board_db.post_message(fid, agent, text_body, channel=channel, kind=str(args.get("kind") or "").strip() or None)
+    msg = board_db.post_message(fid, agent, text_body, channel=channel, kind=kind)
     wake_targets: List[str] = list(msg.get("wake_targets") or [])
     dispatches: List[Dict[str, Any]] = []
 
-    if any(t.lower() == "coordinator" for t in wake_targets) or (agent.lower() != "coordinator" and (msg.get("is_done") or msg.get("is_stall"))):
-        w_res = driver.wakeup.enqueue(fid, msg, coordinator_cid=str(fleet.get("coordinator_cid") or ""), force_flush=True, board_db=board_db)
-        dispatches.append({"target": "coordinator", **w_res})
+    if should_wake_coordinator(msg):
+        dispatches.append({"target": "coordinator", **_wake_coordinator(driver, board_db, fid, fleet, msg)})
     for target in wake_targets:
         if target.lower() == "coordinator":
             continue
@@ -534,28 +563,41 @@ def _handle_post(server: Any, args: Dict[str, Any], tool_error: ToolErrorFn) -> 
 
 
 def _handle_read(server: Any, args: Dict[str, Any], tool_error: ToolErrorFn) -> Dict[str, Any]:
+    raw_since, raw_seqs, status_flag = args.get("since"), args.get("seqs"), bool(args.get("status", False))
+    if not status_flag:
+        if raw_since is not None and (isinstance(raw_since, bool) or not isinstance(raw_since, int) or raw_since < 0):
+            return tool_error(f"Invalid since: {raw_since!r}")
+        if raw_seqs is not None and (not isinstance(raw_seqs, list) or any(isinstance(s, bool) or not isinstance(s, int) for s in raw_seqs)):
+            return tool_error("seqs must be a list of positive integers.")
+
+    remote_env = resolve_remote_board_env() if _allow_remote_http(server) else None
+    if remote_env is not None:
+        req_fid = str(args.get("fleet_id") or remote_env["fleet_id"]).strip()
+        res = remote_board_read(
+            remote_env["board_url"], remote_env["token"], fleet_id=req_fid,
+            since=raw_since, seqs=list(raw_seqs) if raw_seqs is not None else None,
+            channel=str(args.get("channel") or "").strip() or None, limit=int(args.get("limit", 50)), status=status_flag,
+        )
+        if not res.get("ok"):
+            return tool_error(str(res.get("error") or "Remote Fleet Board read failed."))
+        if status_flag:
+            return server._build_result(str(res.get("markdown") or ""), {"ok": True, "remote": True, **res})
+        eff_fid, messages = str(res.get("fleet_id") or req_fid), list(res.get("messages") or [])
+        return server._build_result(_format_read_preview(eff_fid, messages), {"ok": True, "remote": True, "fleet_id": eff_fid, "count": len(messages), "messages": messages})
+
     _ctx, board_db, _driver, _default_ws = _resolve_context(server)
     fid, _fleet, err = _resolve_fleet_or_error(board_db, args.get("fleet_id"), tool_error)
     if err or not fid:
         return err or tool_error("Fleet not found")
-    if bool(args.get("status", False)):
+    if status_flag:
         table = board_db.read_status_table(fid)
         return server._build_result(table["markdown"], {"ok": True, **table})
 
-    raw_since, raw_seqs = args.get("since"), args.get("seqs")
-    if raw_since is not None and (isinstance(raw_since, bool) or not isinstance(raw_since, int) or raw_since < 0):
-        return tool_error(f"Invalid since: {raw_since!r}")
-    if raw_seqs is not None and (not isinstance(raw_seqs, list) or any(isinstance(s, bool) or not isinstance(s, int) for s in raw_seqs)):
-        return tool_error("seqs must be a list of positive integers.")
     messages = board_db.read_messages(
         fid, since=raw_since, seqs=list(raw_seqs) if raw_seqs is not None else None,
         channel=str(args.get("channel") or "").strip() or None, limit=int(args.get("limit", 50)),
     )
-    lines = [f"Fleet `{fid}` — {len(messages)} message(s):"] + [
-        f"- #{m['seq']} {m['agent']} [#{m.get('channel', 'main')}]: {str(m.get('text') or '').replace(chr(10), ' ').strip()[:180]}"
-        for m in messages
-    ]
-    return server._build_result("\n".join(lines), {"ok": True, "fleet_id": fid, "count": len(messages), "messages": messages})
+    return server._build_result(_format_read_preview(fid, messages), {"ok": True, "fleet_id": fid, "count": len(messages), "messages": messages})
 
 
 def _handle_status(server: Any, args: Dict[str, Any], _tool_error: ToolErrorFn) -> Dict[str, Any]:
@@ -706,7 +748,7 @@ def dispatch_fleet_tool(server: Any, name: str, args: Dict[str, Any], *, tool_er
         return tool_error(f"Unknown fleet tool: {name!r}")
     try:
         return handler(server, args, tool_error)
-    except (ValueError, KeyError, FileNotFoundError, RuntimeError) as exc:
+    except (ValueError, KeyError, FileNotFoundError, RuntimeError, OSError) as exc:
         return tool_error(str(exc))
 
 
