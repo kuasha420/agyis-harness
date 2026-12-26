@@ -341,7 +341,8 @@ class TestSurface4BAndGate2Harvest(unittest.TestCase):
         self.assertTrue(report["gate2_passed"])
         self.assertTrue(report["main_worktree_untouched"])
         self.assertFalse(report["auto_merged"])
-        self.assertEqual(len(report["gates"]), 3)
+        self.assertEqual(len(report["gates"]), 4)
+        self.assertIn("cleanroom", [g["gate"] for g in report["gates"]])
         self.assertFalse(Path(report["worktree_path"]).exists())  # Cleaned up automatically
         self.assertEqual(len(gate_cwds), 3)
         self.assertNotEqual(gate_cwds[0].resolve(), anchor.resolve())
