@@ -1,8 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
-// Native Fleet Board Frontend (zero-dep vanilla ESM, textContent-only XSS-safe DOM).
+// Native Fleet Board Frontend (zero-dep vanilla JS, textContent-only XSS-safe DOM).
 
-import { getFleetBridge } from "./bridge.js";
-import { createGraphController } from "./graph.js";
+(function (root, factory) {
+  const bridgeMod = root.FleetBoardBridge || (typeof require === "function" ? require("./bridge.js") : null);
+  const graphMod = root.FleetBoardGraph || (typeof require === "function" ? require("./graph.js") : null);
+  const api = factory(bridgeMod, graphMod);
+  root.FleetBoardApp = api;
+  if (typeof module === "object" && module.exports) module.exports = api;
+  if (typeof root.document !== "undefined" && root.document.getElementById?.("board")) api.createFleetBoardApp();
+})(typeof globalThis !== "undefined" ? globalThis : this, function (bridgeMod, graphMod) {
+  "use strict";
+
+  const getFleetBridge = bridgeMod?.getFleetBridge;
+  const createGraphController = graphMod?.createGraphController;
 
 const POLL_ACTIVE_MS = 1500, POLL_IDLE_MS = 5000, POLL_HIDDEN_MS = 60000;
 const MAX_MESSAGES = 200, MAX_SCREENSHOTS = 24, MAX_ALERTS = 32, MAX_HARVESTS = 64, MAX_NODES = 64;
@@ -66,9 +76,9 @@ function deriveAlerts(snap) {
   return out;
 }
 
-export function createFleetBoardApp(options = {}) {
+function createFleetBoardApp(options = {}) {
   const doc = options.doc || globalThis.document, win = options.win || globalThis.window;
-  const bridge = options.bridge || getFleetBridge(), autoPoll = options.autoPoll !== false;
+  const bridge = options.bridge || (typeof getFleetBridge === "function" ? getFleetBridge() : null), autoPoll = options.autoPoll !== false;
   const $ = (id) => doc.getElementById(id);
 
   const el = {
@@ -146,7 +156,11 @@ export function createFleetBoardApp(options = {}) {
         el.fleetSelect.appendChild(opt);
       }
     }
-    if (active) bridge?.setTabTitle?.(`Fleet · ${active.title || active.fleet_id}`);
+    if (active) {
+      const title = `Fleet · ${active.title || active.fleet_id}`;
+      if (doc) doc.title = title;
+      bridge?.setTabTitle?.(title);
+    }
     const q = snap?.quota || null;
     if (el.quotaPill) {
       const dec = String(q?.decision || "unknown").toLowerCase(), pct = q?.remaining_pct != null ? `${Number(q.remaining_pct).toFixed(0)}%` : "--";
@@ -488,4 +502,5 @@ export function createFleetBoardApp(options = {}) {
   };
 }
 
-if (typeof globalThis.document !== "undefined" && globalThis.document.getElementById?.("board")) createFleetBoardApp();
+return { createFleetBoardApp };
+});
