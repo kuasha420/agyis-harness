@@ -94,6 +94,7 @@ class TestReaDoctorFastPath(unittest.TestCase):
              patch("harness.runtime.doctor.check_cli_binary", return_value=mock_cli), \
              patch("harness.runtime.doctor.check_stale_psl_shims", return_value={"status": "OK", "stale_shims": [], "count": 0}), \
              patch("harness.runtime.doctor.check_telemetry_daemon", return_value={"status": "OK"}), \
+             patch("harness.runtime.doctor.check_telemetry_db_split_brain", return_value={"status": "OK"}), \
              patch("harness.runtime.doctor.check_database_port_conflicts", return_value={"status": "PASS"}), \
              patch("subprocess.run") as mock_run:
             wall_t0 = time.perf_counter()
@@ -158,6 +159,7 @@ class TestReaDoctorFastPath(unittest.TestCase):
              patch("harness.runtime.doctor.check_cli_binary", return_value=mock_cli), \
              patch("harness.runtime.doctor.check_stale_psl_shims", return_value={"status": "OK", "stale_shims": [], "count": 0}), \
              patch("harness.runtime.doctor.check_telemetry_daemon", return_value={"status": "OK"}), \
+             patch("harness.runtime.doctor.check_telemetry_db_split_brain", return_value={"status": "OK"}), \
              patch("harness.runtime.doctor.check_database_port_conflicts", return_value={"status": "PASS"}), \
              patch("subprocess.run") as mock_run:
             wall_t0 = time.perf_counter()

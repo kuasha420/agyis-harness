@@ -587,8 +587,13 @@ def check_telemetry_db_split_brain(workspace_root: Optional[Path] = None) -> Dic
 def check_telemetry_hub_capabilities(
     endpoint: Optional[str] = None,
     timeout: float = 2.0,
+    *,
+    allow_network: bool = True,
 ) -> Dict[str, Any]:
     """Optional fast check that configured remote telemetry hub exposes schema_version >= 2 and server_seq_cursor."""
+    if not allow_network and endpoint is None:
+        return {"status": "SKIPPED", "details": "Skipped network probe in doctor fast path"}
+
     import urllib.error
     import urllib.request
 

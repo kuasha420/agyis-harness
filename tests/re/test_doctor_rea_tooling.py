@@ -411,6 +411,7 @@ class TestReaToolingDiagnostics(unittest.TestCase):
              patch("harness.runtime.doctor.check_stale_psl_shims", return_value={"status": "OK", "stale_shims": [], "count": 0}), \
              patch("harness.runtime.doctor.check_rea_tooling", return_value=mock_rea), \
              patch("harness.runtime.doctor.check_telemetry_daemon", return_value={"status": "OK"}), \
+             patch("harness.runtime.doctor.check_telemetry_db_split_brain", return_value={"status": "OK"}), \
              patch("harness.runtime.doctor.check_database_port_conflicts", return_value={"status": "PASS"}):
             audit = run_doctor(DEFAULT_MATRIX, workspace_root=Path(clean_ws), rea=True)
             self.assertIn("Update REA", audit["rea_tooling"]["remediation"])

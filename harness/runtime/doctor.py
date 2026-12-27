@@ -550,7 +550,10 @@ def run_doctor(
         fut_pkg_eng = pool.submit(check_package_engines, effective_workspace or Path.cwd())
         fut_daemon = pool.submit(check_telemetry_daemon)
         fut_split_brain = pool.submit(check_telemetry_db_split_brain, workspace_root=effective_workspace)
-        fut_hub_caps = pool.submit(check_telemetry_hub_capabilities)
+        fut_hub_caps = pool.submit(
+            check_telemetry_hub_capabilities,
+            allow_network=(os.environ.get("AGYIS_DOCTOR_PROBE_HUB") == "1"),
+        )
         fut_plugins = pool.submit(check_cloned_plugins, config_dir=config_dir)
         fut_rea = pool.submit(
             check_rea_tooling,
