@@ -670,7 +670,7 @@ class TestFleetSidecarBoard(unittest.TestCase):
             delivered.append((cid, text, ctx))
             return {"success": True, "transport_used": "agentapi"}
 
-        coalescer = WakeupCoalescer(ls_sender=_fake_ls, board_db=self.db)
+        coalescer = WakeupCoalescer(window_seconds=0.0, ls_sender=_fake_ls, board_db=self.db)
         with self._start_server(wakeup_coalescer=coalescer) as srv:
             tok = register_fleet_token(fleet["fleet_id"], "wake_bearer_secret", token_file=self.token_file)
 
@@ -741,7 +741,7 @@ class TestFleetSidecarBoard(unittest.TestCase):
             delivered.append((cid, text, ctx))
             return {"success": True, "transport_used": "agentapi"}
 
-        coalescer = WakeupCoalescer(ls_sender=_fake_ls, board_db=self.db)
+        coalescer = WakeupCoalescer(window_seconds=0.0, ls_sender=_fake_ls, board_db=self.db)
         with self._start_server(wakeup_coalescer=coalescer) as srv:
             tok_bound = register_fleet_token(bound_fleet["fleet_id"], "bound_bearer_secret", token_file=self.token_file)
             tok_unbound = register_fleet_token(unbound_fleet["fleet_id"], "unbound_bearer_secret", token_file=self.token_file)

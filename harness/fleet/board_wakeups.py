@@ -44,7 +44,7 @@ def has_desktop_ls_env(env: Optional[Mapping[str, str]] = None) -> bool:
 
 
 def should_wake_coordinator(msg: Mapping[str, Any]) -> bool:
-    """Return True if a board post targets `coordinator` or signals worker `[done]`/`[stall]`."""
+    """Return True if a board post targets `coordinator` or signals worker `[done]`/`[stall]`/`[blocker]`."""
     if not isinstance(msg, Mapping):
         return False
     raw_targets = msg.get("wake_targets")
@@ -52,11 +52,11 @@ def should_wake_coordinator(msg: Mapping[str, Any]) -> bool:
         if any(str(t).strip().lower() == "coordinator" for t in raw_targets):
             return True
     sender = str(msg.get("agent") or "").strip().lower()
-    return sender != "coordinator" and bool(msg.get("is_done") or msg.get("is_stall"))
+    return sender != "coordinator" and bool(msg.get("is_done") or msg.get("is_stall") or msg.get("is_blocker"))
 
 
 class WakeupCoalescer:
-    """Dual-mode zero-token Anchor coordinator wakeup coalescer (Desktop LS push + CLI fallback)."""
+    """Dual-mode zero-token Anchor coordinator wakeup coalescer (waiter-lease gated + SendAgentMessage fallback)."""
 
     def __init__(
         self,
@@ -70,11 +70,13 @@ class WakeupCoalescer:
         ls_address: Optional[str] = None,
         csrf_token: Optional[str] = None,
         board_db: Optional[FleetBoardDB] = None,
+        enable_timer: Optional[bool] = None,
     ) -> None:
         self.window_seconds = max(0.0, float(window_seconds))
         self.fast_window_seconds = min(self.window_seconds, max(0.0, float(fast_window_seconds)))
         self.max_batch = max(1, min(int(max_batch), MAX_PENDING_WAKE_EVENTS))
         self._clock: ClockFn = clock or time.monotonic
+        self._enable_timer: bool = (clock is None) if enable_timer is None else bool(enable_timer)
         self._ls_sender = ls_sender
         self._agentapi_exe = agentapi_exe
         self._ls_address = ls_address
@@ -82,14 +84,68 @@ class WakeupCoalescer:
         self._board_db = board_db
         self._pending: OrderedDict[str, List[Dict[str, Any]]] = OrderedDict()
         self._window_deadline: Dict[str, float] = {}
+        self._fleet_cids: Dict[str, str] = {}
         self._last_nudged_seq: Dict[str, int] = {}
+        self._timer: Optional[threading.Timer] = None
+        self._inflight_timer: Optional[threading.Thread] = None
+        self._timer_deadline: Optional[float] = None
+        self._closed: bool = False
         self._lock = threading.RLock()
 
     def _evict_oldest_fleet_if_needed(self) -> None:
         while len(self._pending) > MAX_FLEET_TOKENS:
             old_fid, _ = self._pending.popitem(last=False)
             self._window_deadline.pop(old_fid, None)
+            self._fleet_cids.pop(old_fid, None)
             self._last_nudged_seq.pop(old_fid, None)
+
+    def _schedule_timer_locked(self, now: float) -> None:
+        if not self._enable_timer or self._closed or not self._window_deadline:
+            return
+        earliest = min(self._window_deadline.values())
+        if self._timer is not None and self._timer_deadline is not None and self._timer_deadline <= earliest + 1e-6:
+            return
+        if self._timer is not None:
+            self._timer.cancel()
+        delay = max(0.005, earliest - now)
+        timer = threading.Timer(delay, self._on_timer_fire)
+        timer.daemon = True
+        timer.name = "agyis-wakeup-coalescer"
+        self._timer = timer
+        self._timer_deadline = earliest
+        timer.start()
+
+    def _on_timer_fire(self) -> None:
+        cur = threading.current_thread()
+        with self._lock:
+            self._inflight_timer = cur
+            if self._timer is cur:
+                self._timer = None
+                self._timer_deadline = None
+            if self._closed:
+                self._inflight_timer = None
+                return
+        try:
+            self.flush_due()
+        finally:
+            with self._lock:
+                if self._inflight_timer is cur:
+                    self._inflight_timer = None
+                if not self._closed and self._window_deadline:
+                    self._schedule_timer_locked(self._clock())
+
+    def close(self) -> None:
+        """Cancel any pending daemon coalescing timer and await any in-flight flush cleanly."""
+        with self._lock:
+            self._closed = True
+            timer, self._timer, self._timer_deadline = self._timer, None, None
+            inflight = self._inflight_timer
+        if timer is not None:
+            timer.cancel()
+        cur = threading.current_thread()
+        for t in (timer, inflight):
+            if t is not None and t is not cur and t.is_alive():
+                t.join(timeout=1.0)
 
     def pending_count(self, fleet_id: str) -> int:
         with self._lock:
@@ -110,21 +166,24 @@ class WakeupCoalescer:
         kind = str(message.get("kind") or "post").strip().lower()
         is_done = bool(message.get("is_done", False))
         is_stall = bool(message.get("is_stall", False))
+        is_blocker = bool(message.get("is_blocker", False))
         is_direct_peer = bool(message.get("direct_peer", False))
-        is_urgent = bool(urgent) or is_done or is_stall or kind in {"done", "stall"} or is_direct_peer
+        is_urgent = bool(urgent) or is_done or is_stall or is_blocker or kind in {"done", "stall", "blocker"} or is_direct_peer
         eff_window = self.fast_window_seconds if is_urgent else self.window_seconds
         with self._lock:
             if seq > 0 and seq <= self._last_nudged_seq.get(fleet_id, 0):
                 return {"ok": True, "skipped": True, "reason": "already_nudged", "fleet_id": fleet_id, "seq": seq}
             bucket = self._pending.setdefault(fleet_id, [])
             self._pending.move_to_end(fleet_id)
+            if coordinator_cid.strip():
+                self._fleet_cids[fleet_id] = coordinator_cid.strip()
             self._evict_oldest_fleet_if_needed()
             if seq <= 0 or not any(int(ev.get("seq") or 0) == seq for ev in bucket):
                 bucket.append({
                     "seq": seq, "agent": str(message.get("agent") or ""),
                     "channel": str(message.get("channel") or "main"), "kind": kind or "post",
                     "text": str(message.get("text") or ""),
-                    "is_done": is_done, "is_stall": is_stall, "direct_peer": is_direct_peer,
+                    "is_done": is_done, "is_stall": is_stall, "is_blocker": is_blocker, "direct_peer": is_direct_peer,
                 })
                 if len(bucket) > self.max_batch:
                     del bucket[: len(bucket) - self.max_batch]
@@ -134,6 +193,8 @@ class WakeupCoalescer:
             self._window_deadline[fleet_id] = deadline
             should_flush = force_flush or (now + 1e-9) >= deadline or len(bucket) >= self.max_batch
             pending_len = len(bucket)
+            if not should_flush:
+                self._schedule_timer_locked(now)
 
         if should_flush:
             return self.flush(fleet_id, coordinator_cid=coordinator_cid, board_db=board_db)
@@ -159,7 +220,7 @@ class WakeupCoalescer:
         lines = [f"[FLEET-WAKE fleet={fleet_id} seqs={seq_str}]"]
         for ev in events[:12]:
             snippet = str(ev.get("text") or "").replace("\n", " ").strip()[:140]
-            tag = " [done]" if ev.get("is_done") else (" [stall]" if ev.get("is_stall") else "")
+            tag = " [done]" if ev.get("is_done") else (" [stall]" if ev.get("is_stall") else (" [blocker]" if ev.get("is_blocker") else ""))
             lines.append(f"- #{ev.get('seq', 0)} {ev.get('agent', '?')}{tag}: {snippet}")
         if len(events) > 12:
             lines.append(f"- (+{len(events) - 12} more coalesced events)")
@@ -169,32 +230,51 @@ class WakeupCoalescer:
         if self._ls_sender is not None:
             return self._ls_sender(
                 coordinator_cid, wake_text,
-                {"fleet_id": fleet_id, "ls_address": self._ls_address, "csrf_token": self._csrf_token, "agentapi_exe": self._agentapi_exe},
+                {
+                    "fleet_id": fleet_id, "title": "Fleet update",
+                    "ls_address": self._ls_address, "csrf_token": self._csrf_token, "agentapi_exe": self._agentapi_exe,
+                },
             )
         return steer_conversation(
-            coordinator_cid, wake_text, caller_cid=f"fleet:{fleet_id}", intent="fleet_wake", transport="auto",
+            coordinator_cid, wake_text, title="Fleet update", caller_cid=f"fleet:{fleet_id}",
+            intent="fleet_wake", transport="auto",
             agentapi_exe=self._agentapi_exe, ls_address=self._ls_address, csrf_token=self._csrf_token,
         )
 
     def flush(self, fleet_id: str, *, coordinator_cid: str = "", board_db: Optional[FleetBoardDB] = None) -> Dict[str, Any]:
-        """Flush buffered events for `fleet_id` via Desktop LS push or CLI wait-event fallback."""
+        """Flush buffered events with waiter-lease suppression, atomic wake cursor CAS, and LS fallback."""
         with self._lock:
             events = list(self._pending.pop(fleet_id, ()))
             self._window_deadline.pop(fleet_id, None)
+            queued_cid = self._fleet_cids.pop(fleet_id, "")
         if not events:
             return {"ok": True, "flushed": False, "fleet_id": fleet_id, "coalesced_count": 0, "seqs": []}
 
         eff_db = board_db or self._board_db
-        eff_cid = coordinator_cid.strip()
+        seqs, wake_text = self._format_wake_text(fleet_id, events)
+        max_seq = max(seqs) if seqs else 0
+
+        if eff_db is not None and eff_db.has_active_waiter(fleet_id):
+            return {
+                "ok": True, "flushed": False, "suppressed": True, "mode": "background_wait_event",
+                "fallback": False, "fleet_id": fleet_id, "seqs": seqs, "coalesced_count": len(events),
+            }
+
+        eff_cid = (coordinator_cid or queued_cid).strip()
         if not eff_cid and eff_db is not None:
             fleet_row = eff_db.get_fleet(fleet_id)
             eff_cid = str(fleet_row.get("coordinator_cid") or "").strip() if fleet_row else ""
 
-        seqs, wake_text = self._format_wake_text(fleet_id, events)
-        max_seq = max(seqs) if seqs else 0
         fallback_reason = "missing_coordinator_cid"
-
         if eff_cid:
+            if eff_db is not None and max_seq > 0 and not eff_db.claim_wake_cursor(fleet_id, max_seq):
+                with self._lock:
+                    self._last_nudged_seq[fleet_id] = max(self._last_nudged_seq.get(fleet_id, 0), max_seq)
+                return {
+                    "ok": True, "flushed": False, "skipped": True, "suppressed": True,
+                    "reason": "already_claimed", "mode": "already_claimed",
+                    "fleet_id": fleet_id, "coordinator_cid": eff_cid, "seqs": seqs, "coalesced_count": len(events),
+                }
             try:
                 ls_res = self._deliver_desktop_ls(eff_cid, wake_text, fleet_id)
             except Exception as exc:  # noqa: BLE001 — fail open to CLI wait-event fallback

@@ -26,6 +26,7 @@ from harness.fleet.board_client import (
 )
 from harness.fleet.board_db import FleetBoardDB, MAX_LIMIT
 from harness.fleet.board_driver import FleetBoardDriver, dispatch_visible_worker
+from harness.fleet.board_server import _touch_board_wake_sentinel
 from harness.fleet.board_wakeups import has_desktop_ls_env, should_wake_coordinator
 from harness.fleet.cloud import CliRunner, check_cloud_cleanroom, dispatch_cloud_4b
 from harness.fleet.dispatch import LocalExecRunner
@@ -273,7 +274,7 @@ def _handle_init_session(server: Any, args: Dict[str, Any], _tool_error: ToolErr
     _ctx, board_db, driver, default_ws = _resolve_context(server)
     title = str(args.get("title") or "").strip()
     explicit_fid = str(args.get("fleet_id") or "").strip() or None
-    coord_cid = str(args.get("coordinator_cid") or "").strip()
+    coord_cid = (str(args.get("coordinator_cid") or "") or os.environ.get("AGYIS_CONVERSATION_ID") or os.environ.get("ANTIGRAVITY_CONVERSATION_ID") or "").strip()
     ws_raw = str(args.get("workspace_root") or args.get("repo_root") or "").strip()
     resume = bool(args.get("resume", True))
     repo_root = Path(ws_raw).expanduser().resolve() if ws_raw else default_ws
@@ -525,17 +526,14 @@ def _format_read_preview(fid: str, messages: Sequence[Mapping[str, Any]]) -> str
     return "\n".join(lines)
 
 
-def _wake_coordinator(
-    driver: FleetBoardDriver, board_db: FleetBoardDB, fid: str, fleet: Mapping[str, Any], msg: Mapping[str, Any]
-) -> Dict[str, Any]:
+def _wake_coordinator(driver: FleetBoardDriver, board_db: FleetBoardDB, fid: str, fleet: Mapping[str, Any], msg: Mapping[str, Any]) -> Dict[str, Any]:
     if driver.wakeup._ls_sender is None and not has_desktop_ls_env():
-        broker = discover_active_broker(driver._broker_file, verify_health=False)
-        if broker and broker.get("url"):
+        if (broker := discover_active_broker(driver._broker_file, verify_health=False)) and broker.get("url"):
             resp = notify_broker_wake(str(broker["url"]), driver.get_or_create_token(fid), fleet_id=fid, message=msg)
             inner = resp.get("wakeup") if isinstance(resp.get("wakeup"), dict) else resp
-            if resp.get("ok") and isinstance(inner, dict) and inner.get("mode") == "desktop_ls":
+            if resp.get("ok") and isinstance(inner, dict) and (inner.get("mode") in {"desktop_ls", "background_wait_event", "already_claimed"} or inner.get("queued") or inner.get("suppressed")):
                 return {**inner, "delegated_via": "sidecar_broker"}
-    return driver.wakeup.enqueue(fid, msg, coordinator_cid=str(fleet.get("coordinator_cid") or ""), force_flush=True, board_db=board_db)
+    return driver.wakeup.enqueue(fid, msg, coordinator_cid=str(fleet.get("coordinator_cid") or ""), board_db=board_db)
 
 
 def _handle_post(server: Any, args: Dict[str, Any], tool_error: ToolErrorFn) -> Dict[str, Any]:
@@ -566,6 +564,7 @@ def _handle_post(server: Any, args: Dict[str, Any], tool_error: ToolErrorFn) -> 
         return err or tool_error("Fleet not found")
     agent = str(args.get("agent") or "coordinator").strip() or "coordinator"
     msg = board_db.post_message(fid, agent, text_body, channel=channel, kind=kind)
+    _touch_board_wake_sentinel(getattr(board_db, "db_path", None), fid, int(msg.get("seq") or 0))
     wake_targets: List[str] = list(msg.get("wake_targets") or [])
     dispatches: List[Dict[str, Any]] = []
     fleet_after = board_db.get_fleet(fid)

@@ -62,15 +62,18 @@ def _call_connect_rpc(
     if not addr or not token:
         return {**base, "missing_env": True, "error": "ANTIGRAVITY_LS_ADDRESS and ANTIGRAVITY_CSRF_TOKEN are required."}
 
+    headers = {
+        "Content-Type": "application/json",
+        "Connect-Protocol-Version": "1",
+        "x-antigravity-csrf-token": token,
+    }
+    if service_fqn == "exa.language_server_pb.LanguageServerService":
+        headers["x-codeium-csrf-token"] = token
     req = urllib.request.Request(
         f"http://{addr}/{service_fqn}/{method}",
         data=json.dumps(payload if payload is not None else {}).encode("utf-8"),
         method="POST",
-        headers={
-            "Content-Type": "application/json",
-            "Connect-Protocol-Version": "1",
-            "x-antigravity-csrf-token": token,
-        },
+        headers=headers,
     )
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
