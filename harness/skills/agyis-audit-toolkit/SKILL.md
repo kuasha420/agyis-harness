@@ -43,54 +43,24 @@ for Antigravity developer sessions across workstations and multi-node fleets.
 Registered stages on `agyis audit` (`aff` default): `aff`, `macro`, `fitness`, `certify`, `verdict`, `prune`, `db-integrity`, `deduplicate`, `sync-check`, `extract`, `fleet-tokens`, `inventory`, `prefix`, `score`.
 
 ```bash
-# Default architectural fitness gate (include AST/JS Mock Density Index with --tests)
-agyis audit aff --tests
-
-# Run macro / fitness aliases
-agyis audit macro
-agyis audit fitness
-
-# Ingest local developer sessions into data/telemetry.db
-agyis audit extract
-
-# Scan active plugins, skills, MCP servers, and hooks
-agyis audit inventory
-
-# Audit Turn-0 rule prefix and fleet token ROI
-agyis audit prefix
-agyis audit fleet-tokens
-
-# Score a transcript or conversation ID (local or opt-in hosted Gemma)
-agyis audit score --target <conversation-id>
-
-# Gate 2 certification, verdict readout, and SSOT sync checks
-agyis audit certify
-agyis audit verdict
-agyis audit sync-check --include-site
-
-# Database maintenance (SQLite integrity, deduplication, historical pruning)
-agyis audit db-integrity
-agyis audit deduplicate
-agyis audit prune --days 90
-
-# Check active subagents for safety retry streaks vs liveness
-agyis subagents --liveness
+agyis audit aff --tests                 # Architectural fitness + MDI (aliases: macro, fitness)
+agyis audit extract                     # Ingest local sessions into data/telemetry.db
+agyis audit inventory                   # Scan active plugins, skills, MCP servers, and hooks
+agyis audit prefix && agyis audit fleet-tokens   # Turn-0 rule prefix & fleet token ROI
+agyis audit score --target <cid>        # Score a transcript/CID (local or opt-in Gemma)
+agyis audit certify && agyis audit verdict       # Gate 2 certification & verdict readout
+agyis audit sync-check --include-site   # SSOT & static site sync verification
+agyis audit db-integrity && agyis audit deduplicate && agyis audit prune --days 90
+agyis subagents --liveness              # Subagent safety retry streaks vs liveness
 ```
 
 ### Repository Laboratory Scripts (`pipeline/`)
-Deep empirical telemetry scripts live under `pipeline/` in this repository (they are **not** portable `agyis audit` subcommands):
+Deep empirical scripts live under `pipeline/` (not portable `agyis audit` subcommands):
 ```bash
-# Classify failure taxonomy and generate metrics
-python3 -m pipeline.classify_failures
-
-# Analyze token cliff and context dynamics
-python3 -m pipeline.analyze_context_dynamics
-
-# Summarize operator interventions and drift halts
-python3 -m pipeline.summarize_interventions
-
-# Inspect live session error & safety classifier breakdown
-python3 -m pipeline.analyze_live_session
+python3 -m pipeline.classify_failures        # Failure taxonomy & metrics
+python3 -m pipeline.analyze_context_dynamics # Token cliff & context dynamics
+python3 -m pipeline.summarize_interventions  # Operator interventions & drift halts
+python3 -m pipeline.analyze_live_session     # Live session error & safety breakdown
 ```
 
 ### Error & Output Safety Classifier Taxonomy
