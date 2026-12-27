@@ -27,7 +27,7 @@ from harness.utils import theme
 from harness.watchtower.metrics import compute_3p_cache_ttl, estimate_fork_cold_prefill
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
-DEFAULT_DB = REPO_ROOT / "data" / "telemetry.db"
+DEFAULT_DB: Optional[Path] = None
 _logger = logging.getLogger(__name__)
 
 _HOOK_DESCRIPTIONS: Dict[str, str] = {
@@ -203,7 +203,7 @@ def _collect_status_report(args: argparse.Namespace) -> tuple[Dict[str, Any], Li
     from harness.telemetry.config import resolve_db_path
     from harness.telemetry.sync.daemon import compute_telemetry_lag, read_sync_status
 
-    db_target = DEFAULT_DB if DEFAULT_DB.exists() else resolve_db_path(must_exist=False)
+    db_target = DEFAULT_DB if (DEFAULT_DB is not None and DEFAULT_DB.exists()) else resolve_db_path(must_exist=False)
     sync_payload: Dict[str, Any] = {
         "status": "not_initialized",
         "db_present": db_target.exists(),

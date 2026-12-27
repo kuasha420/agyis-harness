@@ -383,5 +383,142 @@ class TestDoctorSplitBrainAndHubChecks(unittest.TestCase):
             self.assertTrue(ok_list["server_seq_cursor"])
 
 
+class TestSplitBrainDefaultsEliminated(unittest.TestCase):
+    """Ensure audit, status, cli, and token_proximity_guard never default to REPO_ROOT/data/telemetry.db."""
+
+    def test_module_default_db_constants_do_not_point_to_repo_data(self) -> None:
+        from harness import cli
+        from harness.commands import audit, status
+
+        self.assertIsNone(audit.DEFAULT_DB)
+        self.assertIsNone(status.DEFAULT_DB)
+        self.assertIsNone(cli.DEFAULT_DB)
+
+    def test_audit_subcommands_resolve_to_canonical_xdg_or_env_db(self) -> None:
+        import argparse
+        from harness.commands.audit import cmd_audit
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fake_home = root / "home"
+            canonical_db = (fake_home / ".local" / "share" / "agyis" / "telemetry.db").resolve()
+            env_db = (root / "override" / "env_telemetry.db").resolve()
+            repo_data_db = root / "repo" / "data" / "telemetry.db"
+            repo_data_db.parent.mkdir(parents=True, exist_ok=True)
+
+            # 1. audit extract uses canonical ~/.local/share/agyis/telemetry.db when overrides are unset
+            env_clean = {
+                k: v for k, v in os.environ.items()
+                if k not in ("AGYIS_TELEMETRY_DB", "AGYIS_DATA_DIR", "AGYIS_HARNESS_STATE_DIR")
+            }
+            env_clean["HOME"] = str(fake_home)
+            with patch.dict(os.environ, env_clean, clear=True), \
+                 patch("harness.telemetry.extract_runner.run_jsonl_extract", return_value=0) as mock_ext:
+                rc = cmd_audit(argparse.Namespace(stage="extract", db=None, limit=None, reset=False, backfill=False))
+            self.assertEqual(rc, 0)
+            self.assertEqual(mock_ext.call_args.args[0].resolve(), canonical_db)
+            self.assertFalse(repo_data_db.exists())
+
+            # 2. audit db-integrity / deduplicate / prune honor AGYIS_TELEMETRY_DB when present
+            conn = _create_db(env_db)
+            init_db(conn)
+            conn.close()
+
+            with patch.dict(os.environ, {"AGYIS_TELEMETRY_DB": str(env_db), "HOME": str(fake_home)}, clear=False):
+                with patch("harness.telemetry.integrity.audit_database_integrity", return_value={"ok": True, "db_path": str(env_db)}) as mock_int, \
+                     patch("sys.stdout", new_callable=io.StringIO):
+                    rc = cmd_audit(argparse.Namespace(stage="db-integrity", db=None, repair=False, dry_run=False, json=True))
+                self.assertEqual(rc, 0)
+                self.assertEqual(mock_int.call_args.args[0].resolve(), env_db)
+
+                with patch("harness.telemetry.integrity.deduplicate_telemetry_db", return_value={"ok": True}) as mock_dedup, \
+                     patch("sys.stdout", new_callable=io.StringIO):
+                    rc = cmd_audit(argparse.Namespace(stage="deduplicate", db=None, dry_run=True, json=True))
+                self.assertEqual(rc, 0)
+                self.assertEqual(mock_dedup.call_args.args[0].resolve(), env_db)
+
+                with patch("harness.telemetry.db.prune_historical_tool_arguments", return_value={"ok": True}) as mock_prune, \
+                     patch("sys.stdout", new_callable=io.StringIO):
+                    rc = cmd_audit(argparse.Namespace(stage="prune", db=None, days=90, dry_run=True, json=True))
+                self.assertEqual(rc, 0)
+                self.assertEqual(mock_prune.call_args.args[0].resolve(), env_db)
+
+            # 3. Missing canonical DB fails closed with that path (never touches repo_data_db)
+            with patch.dict(os.environ, env_clean, clear=True), \
+                 patch("sys.stderr", new_callable=io.StringIO) as mock_err:
+                rc = cmd_audit(argparse.Namespace(stage="prune", db=None, days=90, dry_run=True, json=True))
+            self.assertEqual(rc, 1)
+            self.assertIn(str(canonical_db), mock_err.getvalue())
+
+    def test_status_uses_canonical_env_db_not_repo_data(self) -> None:
+        import argparse
+        from harness.commands.status import cmd_status
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            env_db = (root / "canonical" / "telemetry.db").resolve()
+            conn = _create_db(env_db)
+            init_db(conn)
+            conn.close()
+
+            state_dir = root / "state"
+            brain_dir = root / "brain"
+            conv_dir = root / "convs"
+            state_dir.mkdir()
+            brain_dir.mkdir()
+            conv_dir.mkdir()
+
+            env_patch = {
+                "AGYIS_TELEMETRY_DB": str(env_db),
+                "AGYIS_HARNESS_STATE_DIR": str(state_dir),
+                "ANTIGRAVITY_BRAIN_DIR": str(brain_dir),
+                "AGYIS_CONVERSATIONS_DIR": str(conv_dir),
+                "NO_COLOR": "1",
+            }
+            with patch.dict(os.environ, env_patch, clear=False), \
+                 patch("harness.subagents.list_active_subagent_statuses", return_value=[]), \
+                 patch("sys.stdout", new_callable=io.StringIO) as mock_out:
+                rc = cmd_status(argparse.Namespace(json=True, widget=False, workspace_dir=root))
+            self.assertEqual(rc, 0)
+            payload = json.loads(mock_out.getvalue())
+            ts = payload["telemetry_sync"]
+            self.assertTrue(ts["db_present"])
+            self.assertEqual(Path(ts["db_path"]).resolve(), env_db)
+
+    def test_token_proximity_guard_fallback_never_uses_repo_data(self) -> None:
+        from harness.hooks.token_proximity_guard import _resolve_telemetry_db_fallback
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            conv_dir = root / "convs"
+            conv_dir.mkdir()
+            fake_home = root / "home"
+            canonical_db = (fake_home / ".local" / "share" / "agyis" / "telemetry.db").resolve()
+            env_db = (root / "override" / "telemetry.db").resolve()
+
+            # Absent canonical DB -> returns None (does not fall back to REPO_ROOT/data/telemetry.db)
+            env_clean = {
+                k: v for k, v in os.environ.items()
+                if k not in ("AGYIS_TELEMETRY_DB", "AGYIS_DATA_DIR", "AGYIS_HARNESS_STATE_DIR")
+            }
+            env_clean["HOME"] = str(fake_home)
+            with patch.dict(os.environ, env_clean, clear=True):
+                self.assertIsNone(_resolve_telemetry_db_fallback("00000000-0000-4000-8000-000000000001", conv_dir))
+
+            # Present canonical DB -> returns it
+            canonical_db.parent.mkdir(parents=True, exist_ok=True)
+            canonical_db.write_bytes(b"")
+            with patch.dict(os.environ, env_clean, clear=True):
+                resolved = _resolve_telemetry_db_fallback("00000000-0000-4000-8000-000000000001", conv_dir)
+                self.assertEqual(resolved, canonical_db)
+
+            # AGYIS_TELEMETRY_DB takes precedence
+            env_db.parent.mkdir(parents=True, exist_ok=True)
+            env_db.write_bytes(b"")
+            with patch.dict(os.environ, {**env_clean, "AGYIS_TELEMETRY_DB": str(env_db)}, clear=True):
+                resolved = _resolve_telemetry_db_fallback("00000000-0000-4000-8000-000000000001", conv_dir)
+                self.assertEqual(resolved, env_db)
+
+
 if __name__ == "__main__":
     unittest.main()

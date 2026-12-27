@@ -111,14 +111,13 @@ def _resolve_telemetry_db_fallback(conversation_id: str, db_dir: Optional[Path])
     if (base_dir / f"{norm}.db").is_file() or Path(conversation_id).is_file():
         return None
     try:
-        from harness.telemetry.config import get_data_dir
-        cand = get_data_dir() / "telemetry.db"
-        if cand.is_file():
-            return cand
+        from harness.telemetry.config import resolve_db_path
+
+        cand = resolve_db_path(must_exist=False)
+        return cand if cand.is_file() else None
     except Exception as exc:
         sys.stderr.write(f"[AGYIS TOKEN GUARD] Failed resolving telemetry DB path: {exc}\n")
-    repo_telem = Path(__file__).resolve().parent.parent.parent / "data" / "telemetry.db"
-    return repo_telem if repo_telem.is_file() else None
+        return None
 
 
 def get_active_conversation_context_window(

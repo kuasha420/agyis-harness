@@ -761,7 +761,7 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
 
         live_tests = int(report["tests"]["live_tests"])
         live_modules = int(report["tests"]["live_modules"])
-        self.assertEqual(live_tests, 3728)
+        self.assertEqual(live_tests, 3732)
         self.assertEqual(live_modules, 279)
 
         index_text = self._read_cached(WEBSITE_DIR / "index.html")

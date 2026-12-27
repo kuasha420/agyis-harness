@@ -22,7 +22,7 @@ from typing import Any, Optional, Tuple
 from harness.utils import theme
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
-DEFAULT_DB = REPO_ROOT / "data" / "telemetry.db"
+DEFAULT_DB: Optional[Path] = None
 
 
 _ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
@@ -350,6 +350,13 @@ def _run_audit_prefix(args: argparse.Namespace) -> int:
     )
 
 
+def _resolve_audit_db(args: argparse.Namespace) -> Path:
+    """Resolve the canonical telemetry DB path for audit subcommands."""
+    from harness.telemetry.config import resolve_db_path
+
+    return resolve_db_path(getattr(args, "db", None), must_exist=False)
+
+
 def cmd_audit(args: argparse.Namespace) -> int:
     """Dispatches portable audit subcommands."""
     sub = getattr(args, "stage", None) or "aff"
@@ -357,8 +364,7 @@ def cmd_audit(args: argparse.Namespace) -> int:
     if sub == "extract":
         from harness.telemetry.extract_runner import run_jsonl_extract
 
-        raw_db = getattr(args, "db", None)
-        db_path = Path(raw_db) if raw_db else DEFAULT_DB
+        db_path = _resolve_audit_db(args)
         limit = getattr(args, "limit", None)
         reset = bool(getattr(args, "reset", False))
         backfill = bool(getattr(args, "backfill", False))
@@ -370,8 +376,8 @@ def cmd_audit(args: argparse.Namespace) -> int:
         )
     elif sub == "prune":
         from harness.telemetry.db import prune_historical_tool_arguments
-        raw_db = getattr(args, "db", None)
-        db_path = Path(raw_db) if raw_db else DEFAULT_DB
+
+        db_path = _resolve_audit_db(args)
         days = getattr(args, "days", 90)
         dry_run = getattr(args, "dry_run", False)
         as_json = getattr(args, "json", False)
@@ -389,8 +395,7 @@ def cmd_audit(args: argparse.Namespace) -> int:
     elif sub == "db-integrity":
         from harness.telemetry.integrity import audit_database_integrity, repair_database_integrity
 
-        raw_db = getattr(args, "db", None)
-        db_path = Path(raw_db) if raw_db else DEFAULT_DB
+        db_path = _resolve_audit_db(args)
         if not db_path.exists():
             sys.stderr.write(theme.badge("FAIL", f"Database file not found at {db_path}", stream=sys.stderr) + "\n")
             return 1
@@ -408,8 +413,7 @@ def cmd_audit(args: argparse.Namespace) -> int:
     elif sub == "deduplicate":
         from harness.telemetry.integrity import deduplicate_telemetry_db
 
-        raw_db = getattr(args, "db", None)
-        db_path = Path(raw_db) if raw_db else DEFAULT_DB
+        db_path = _resolve_audit_db(args)
         if not db_path.exists():
             sys.stderr.write(theme.badge("FAIL", f"Database file not found at {db_path}", stream=sys.stderr) + "\n")
             return 1

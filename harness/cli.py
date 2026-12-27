@@ -130,7 +130,7 @@ def _resolve_export(name: str) -> Any:
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_MATRIX = Path(__file__).resolve().parent / "runtime" / "matrix.json"
-DEFAULT_DB = REPO_ROOT / "data" / "telemetry.db"
+DEFAULT_DB: Optional[Path] = None
 _TEST_WORKSPACE_ROOT: Optional[Path] = None
 
 
