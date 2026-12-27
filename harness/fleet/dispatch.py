@@ -45,6 +45,7 @@ from harness.policy.loader import load_policy_safe
 from harness.policy.models import AgyisPolicy
 from harness.remote.runner import RemoteRunner
 from harness.telemetry.redaction import sanitize_crosstalk_payload
+from harness.utils.paths import safe_cwd
 from harness.utils.state import atomic_write_text, utc_now_iso
 
 MAX_FANOUT_WORKERS = 8
@@ -304,7 +305,7 @@ def dispatch_task(
     """Dispatch a single task to Ring 3 (auto visible->headless fallback) or Ring 4B (--cloud)."""
     eff_policy = policy if policy is not None else load_policy_safe(workspace_root=workspace_root)
     if cloud:
-        ws = Path(repo_root or workspace_root or Path.cwd()).resolve()
+        ws = Path(repo_root or workspace_root or safe_cwd()).resolve()
         return dispatch_cloud_4b(
             prompt, repo_root=ws, policy=eff_policy, db=db, model=model,
             max_total_tokens=max_total_tokens, environment_id=environment_id,
@@ -674,7 +675,7 @@ def handoff_to_node(
     usage_runner: Optional[UsageRunner] = None,
 ) -> Dict[str, Any]:
     """Package a D6-sanitized `[CROSSTALK-V1]` baton, stream over SSH stdin, and dispatch or steer."""
-    src_ws = Path(workspace_root).resolve() if workspace_root is not None else Path.cwd().resolve()
+    src_ws = Path(workspace_root).resolve() if workspace_root is not None else safe_cwd().resolve()
     if to_cid and str(to_cid).strip():
         from harness.fleet.remote_steer import send_to_remote_conversation
 

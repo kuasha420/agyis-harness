@@ -47,6 +47,7 @@ from harness.fleet.manifest import FleetManifest, FleetNode, load_manifest
 from harness.remote.runner import RemoteRunner
 from harness.telemetry.redaction import sanitize_crosstalk_payload
 from harness.utils.git import find_git_root
+from harness.utils.paths import safe_cwd
 from harness.utils.state import atomic_write_text, utc_now_iso
 
 SIDECAR_NOT_RUNNING_CODE = "SIDECAR_NOT_RUNNING"
@@ -338,7 +339,7 @@ def create_remote_visible_conversation(
     clean_prompt = str(prompt or "").strip()
     if not clean_prompt:
         return {"ok": False, "node": (node_alias or "").strip(), "code": "EMPTY_PROMPT", "error": "prompt must not be empty."}
-    src_ws = Path(workspace_root).resolve() if workspace_root is not None else Path.cwd().resolve()
+    src_ws = Path(workspace_root).resolve() if workspace_root is not None else safe_cwd().resolve()
     node, node_err = _resolve_node(node_alias, manifest=manifest, manifest_path=manifest_path, workspace_root=src_ws)
     if node_err is not None or node is None:
         return node_err or {"ok": False, "node": node_alias, "code": "UNKNOWN_NODE", "error": "Unknown node"}
@@ -637,7 +638,7 @@ def send_to_remote_conversation(
     timeout: float = 20.0,
 ) -> Dict[str, Any]:
     """Sanitize, wrap in `[CROSSTALK-V1]`, and deliver a steering message to a node's conversation."""
-    src_ws = Path(workspace_root).resolve() if workspace_root is not None else Path.cwd().resolve()
+    src_ws = Path(workspace_root).resolve() if workspace_root is not None else safe_cwd().resolve()
     prepared, prep_err = _prepare_steer_payload(
         node_alias=node_alias, target_cid=target_cid, message=message, caller_cid=caller_cid,
         from_project=from_project, to_project=to_project, role_hint=role_hint, intent=intent,

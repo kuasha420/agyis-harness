@@ -19,6 +19,7 @@ from harness.gui.trajectory_hud import get_active_brain_dir, get_recent_conversa
 from harness.re.knowledge import VALID_CONFIDENCES, VALID_UNKNOWN_STATUSES, add_unknown, resolve_unknown, upsert_annotation
 from harness.re.scaffold import discover_dirtyroom_dbs, get_dirtyroom_root
 from harness.trajectory.quota_pricing import build_pricing_reference
+from harness.utils.paths import safe_cwd
 from harness.utils.sqlite import get_db_connection, open_readonly_sqlite
 from harness.utils.state import atomic_write_json, get_state_dir
 from harness.workflows.ledger import MANIFEST_REL_PATH, evaluate_barrier
@@ -242,7 +243,7 @@ def mutate_re_overlay(workspace_root: Optional[Union[str, Path]], action: str, p
         raise ValueError(f"Unsupported mutation action {action!r}. Expected one of: {sorted(_ALLOWED_MUTATIONS)}")
     if not isinstance(payload, dict):
         raise ValueError("Mutation payload must be an object.")
-    ws_base = Path(workspace_root).resolve() if (workspace_root is not None and str(workspace_root).strip()) else Path.cwd().resolve()
+    ws_base = Path(workspace_root).resolve() if (workspace_root is not None and str(workspace_root).strip()) else safe_cwd().resolve()
     dr_root = ws_base / ".dirtyroom"
     if dr_root.is_symlink():
         raise ValueError("Refusing to mutate symlinked .dirtyroom directory.")
@@ -396,7 +397,7 @@ def load_fleet_and_dag_snapshot(
     cid: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Loads Wave 5 `.agents/teamwork/manifest.json` barrier DAG plus recent conversations/subagents."""
-    ws_base = Path(workspace_root) if (workspace_root is not None and str(workspace_root).strip()) else Path.cwd()
+    ws_base = Path(workspace_root) if (workspace_root is not None and str(workspace_root).strip()) else safe_cwd()
     m_path = ws_base / MANIFEST_REL_PATH
     dag: Dict[str, Any] = {"available": False, "workflow_id": "", "template": "", "status": "idle", "phases": [], "nodes": [], "edges": [], "barriers": []}
     if m_path.is_file() and not m_path.is_symlink():
@@ -457,7 +458,7 @@ def load_fleet_and_dag_snapshot(
 
 def load_obligation_coverage(workspace_root: Optional[Union[str, Path]] = None) -> Dict[str, Any]:
     """Reads `.agents/ledger/obligation_ledger.json` (REA 6.9.0 schema) and computes 4-vector coverage."""
-    ws_base = Path(workspace_root) if (workspace_root is not None and str(workspace_root).strip()) else Path.cwd()
+    ws_base = Path(workspace_root) if (workspace_root is not None and str(workspace_root).strip()) else safe_cwd()
     ledger_path = ws_base / ".agents" / "ledger" / "obligation_ledger.json"
     empty: Dict[str, Any] = {
         "available": False, "ledger_path": str(ledger_path), "total_obligations": 0, "verified": 0, "partial": 0, "open": 0,
@@ -505,7 +506,7 @@ def load_policy_and_automations(
     plugin_root: Optional[Union[str, Path]] = None,
 ) -> Dict[str, Any]:
     """Parses `.agyis/policy.toml` via tomllib and enumerates `sidecars/*/sidecar.json` templates."""
-    ws_base = Path(workspace_root) if (workspace_root is not None and str(workspace_root).strip()) else Path.cwd()
+    ws_base = Path(workspace_root) if (workspace_root is not None and str(workspace_root).strip()) else safe_cwd()
     policy_path = ws_base / ".agyis" / "policy.toml"
     policy_available, policy_data = False, {}
     if policy_path.is_file() and not policy_path.is_symlink():

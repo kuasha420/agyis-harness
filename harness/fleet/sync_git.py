@@ -20,7 +20,7 @@ import shlex
 import subprocess
 from typing import Any, Callable, Dict, List, Optional, Sequence, Union
 
-from harness.fleet.manifest import FleetManifest, FleetNode, load_manifest
+from harness.fleet.manifest import LOCAL_NODE_ALIASES, FleetManifest, FleetNode, load_manifest
 from harness.remote.runner import RemoteRunner
 
 _SAFE_WT_RE = re.compile(r"[^a-zA-Z0-9._-]+")
@@ -243,7 +243,14 @@ def _resolve_fleet_node(
     if isinstance(node, FleetNode):
         return node
     eff_manifest = manifest or load_manifest(manifest_path)
-    found = eff_manifest.get_node(str(node))
+    raw = str(node).strip()
+    found = eff_manifest.get_node(raw)
+    if found is None and raw.lower() in LOCAL_NODE_ALIASES:
+        found = next((n for n in eff_manifest.nodes if n.is_local), None)
+        if found is None and eff_manifest.anchor:
+            found = next((n for n in eff_manifest.nodes if n.alias == eff_manifest.anchor), None)
+        if found is None:
+            found = next((n for n in eff_manifest.nodes if n.role == "anchor"), None)
     if found is None:
         raise ValueError(f"Unknown fleet node: {node!r}")
     return found

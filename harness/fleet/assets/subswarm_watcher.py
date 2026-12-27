@@ -466,7 +466,11 @@ def main() -> int:
     pinned_cid = (os.environ.get("AGYIS_FLEET_SWARM_CID") or os.environ.get("AGYIS_FLEET_CONV_ID") or "").strip()
     watch_subswarm, watch_tokens = (os.environ.get("AGYIS_FLEET_WATCH_SUBSWARM") or "").strip() == "1", (os.environ.get("AGYIS_FLEET_WATCH_TOKENS") or "1").strip() != "0"
     min_mt, roots, stop_ev, last_sig, claimed_cids = time.time_ns() - FRESH_GRACE_NS, _watched_roots(), threading.Event(), None, set()
-    conv, lookup_q = _ConvWatcher(roots, _ConvWatcher.norm_ws(os.environ.get("AGYIS_FLEET_WORKSPACE") or os.getcwd()), min_mt), f"{path}?fleet_id={quote(fid, safe='')}&member={quote(member, safe='')}"
+    try:
+        eff_ws = os.environ.get("AGYIS_FLEET_WORKSPACE") or os.getcwd()
+    except OSError:
+        eff_ws = os.path.expanduser("~")
+    conv, lookup_q = _ConvWatcher(roots, _ConvWatcher.norm_ws(eff_ws), min_mt), f"{path}?fleet_id={quote(fid, safe='')}&member={quote(member, safe='')}"
     for sig in (signal.SIGINT, signal.SIGTERM):
         try:
             signal.signal(sig, lambda _s, _f: stop_ev.set())

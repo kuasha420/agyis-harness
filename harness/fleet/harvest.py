@@ -46,6 +46,7 @@ from harness.fleet.sync_git import LocalShellRunner, _safe_fleet_slug, fetch_rem
 from harness.policy.loader import load_policy_safe
 from harness.policy.models import AgyisPolicy
 from harness.utils.git import find_git_root, run_git, run_git_stdout
+from harness.utils.paths import safe_cwd
 from harness.utils.state import atomic_write_text, get_state_dir, sanitize_conv_id, utc_now_iso
 
 _PR_NUM_RE = re.compile(r"^#?(\d+)$")
@@ -435,7 +436,7 @@ def harvest_cloud_artifact(
     gate_runner: Optional[GateRunner] = None,
 ) -> Dict[str, Any]:
     """Fetch cloud PR/branch/tarball into an isolated Anchor worktree and run local Gate 2 verification."""
-    ws = find_git_root(workspace_root or Path.cwd())
+    ws = find_git_root(workspace_root or safe_cwd())
     if ws is None:
         err = "Harvest requires a local git repository workspace."
         return {"ok": False, "target": target, "error": err, "failure_summary": err}
@@ -587,7 +588,7 @@ def land_fleet_worker(
     if member is None:
         err = f"Unknown fleet worker {worker_name!r} in fleet {fleet_id!r}"
         return {"ok": False, "fleet_id": fleet_id, "worker_name": worker_name, "error": err, "failure_summary": err}
-    ws = find_git_root(repo_root or fleet.get("repo_root") or Path.cwd())
+    ws = find_git_root(repo_root or fleet.get("repo_root") or safe_cwd())
     if ws is None:
         err = "Landing requires a local git repository workspace."
         return {"ok": False, "fleet_id": fleet_id, "worker_name": worker_name, "error": err, "failure_summary": err}

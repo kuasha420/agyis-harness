@@ -14,6 +14,7 @@ import sys
 from typing import Any, Callable, Dict, Optional
 
 from harness.utils import theme
+from harness.utils.paths import safe_cwd
 
 BOARD_WRITE_CMDS = frozenset({"start", "add", "post", "plan", "kill"})
 BOARD_READ_LAND_CMDS = frozenset({"read", "board-status", "land", "wait-event"})
@@ -205,7 +206,7 @@ def _cmd_board_add_or_kill(
     *, spawn_supervisor: Optional[SupervisorSpawner] = None,
 ) -> int:
     as_json = bool(getattr(args, "json", False))
-    anchor_repo = args.repo or (Path(fleet["repo_root"]) if fleet.get("repo_root") else Path.cwd())
+    anchor_repo = args.repo or (Path(fleet["repo_root"]) if fleet.get("repo_root") else safe_cwd())
     if sub == "add":
         role = str(args.role or "worker").strip().lower() or "worker"
         route_info: Optional[Dict[str, Any]] = None
@@ -245,7 +246,7 @@ def _cmd_board_add_or_kill(
         member = db.upsert_member(
             fid, args.name, node_alias=args.node, host_label=args.host_label or args.node, role=role,
             transport=args.transport, workspace_mode=args.workspace, workspace_path=wt_path, branch_name=branch,
-            model=args.model, state="waiting", local=args.transport == "local" or args.node in {"local", "localhost"},
+            model=args.model, state="waiting", local=args.transport == "local" or str(args.node or "").strip().lower() in {"local", "localhost", "anchor", "coordinator"},
             channels=args.channel or None, metadata=({"nested_swarm": True} if is_nested else None),
         )
         brief_post = None
@@ -311,7 +312,7 @@ def handle_board_write_commands(
 
     db = FleetBoardDB(args.db)
     if sub == "start":
-        ws = find_git_root(args.repo) if args.repo else find_git_root(Path.cwd())
+        ws = find_git_root(args.repo) if args.repo else find_git_root(safe_cwd())
         repo_str = str(args.repo.resolve()) if args.repo else (str(ws) if ws else "")
         fleet = db.create_fleet(title=args.title, fleet_id=args.fleet_id, coordinator_cid=args.cid, repo_root=repo_str)
         db.upsert_member(

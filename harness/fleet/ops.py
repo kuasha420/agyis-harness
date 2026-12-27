@@ -27,6 +27,7 @@ from harness.fleet.manifest import FleetManifest, FleetNode, VirtualTarget, load
 from harness.policy.loader import load_policy_safe
 from harness.policy.models import AgyisPolicy
 from harness.remote.runner import RemoteRunner
+from harness.utils.paths import safe_cwd
 from harness.utils.state import atomic_write_json
 
 LocalShellRunner = Callable[[str, float], subprocess.CompletedProcess[str]]
@@ -632,7 +633,7 @@ def build_fleet_sidecar_config(
     """Build a disabled-by-default Desktop schedule `sidecar.json` for fleet health sweeps."""
     eff_tz = (tz or "").strip() or detect_local_iana_timezone()
     eff_cron = (cron or "").strip() or FLEET_SIDECAR_CRON
-    ws = Path(workspace_root).resolve() if workspace_root is not None else Path.cwd().resolve()
+    ws = Path(workspace_root).resolve() if workspace_root is not None else safe_cwd().resolve()
     config: Dict[str, Any] = {
         "builtin": "schedule",
         "args": [

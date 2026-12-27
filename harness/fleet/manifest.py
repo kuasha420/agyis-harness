@@ -26,6 +26,7 @@ from harness.telemetry.config import resolve_machine_id
 from harness.utils.state import atomic_write_json, utc_now_iso
 
 MANIFEST_SCHEMA_VERSION = 1
+LOCAL_NODE_ALIASES = frozenset({"local", "localhost", "anchor", "coordinator"})
 VALID_NODE_ROLES = frozenset({"anchor", "worker", "compute", "handheld", "mobile_companion"})
 VALID_VIRTUAL_KINDS = frozenset({"cloud", "storage", "compute"})
 _ALIAS_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$")
@@ -95,6 +96,17 @@ class FleetManifest:
         for node in self.nodes:
             if node.alias == needle:
                 return node
+        if needle.lower() in LOCAL_NODE_ALIASES:
+            for node in self.nodes:
+                if node.is_local:
+                    return node
+            if self.anchor:
+                for node in self.nodes:
+                    if node.alias == self.anchor:
+                        return node
+            for node in self.nodes:
+                if node.role == "anchor":
+                    return node
         return None
 
     def enabled_nodes(self) -> List[FleetNode]:
@@ -432,6 +444,7 @@ __all__ = [
     "FleetManifest",
     "FleetManifestError",
     "FleetNode",
+    "LOCAL_NODE_ALIASES",
     "MANIFEST_SCHEMA_VERSION",
     "VALID_NODE_ROLES",
     "VALID_VIRTUAL_KINDS",

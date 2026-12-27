@@ -41,6 +41,7 @@ from harness.policy.models import AgyisPolicy
 from harness.remote.runner import RemoteRunner
 from harness.runtime.feature_flags import is_feature_enabled
 from harness.utils.git import find_git_root
+from harness.utils.paths import safe_cwd
 
 FLEET_BOARD_FEATURE_FLAG = "fleet_board_v1"
 FLEET_BOARD_KILL_SWITCH_ENV = "AGYIS_FLEET_BOARD_V1"
@@ -226,7 +227,11 @@ def _resolve_context(server: Any) -> Tuple[FleetToolsContext, FleetBoardDB, Flee
             ctx.board_db, anchor_port=None, auto_start_broker=ctx.auto_launch, ssh_runner=ctx.ssh_runner
         )
     ws = getattr(server, "workspace_root", None)
-    eff_ws = Path(ws).resolve() if ws is not None else (find_git_root(Path.cwd()) or Path.cwd())
+    if ws is not None:
+        eff_ws = Path(ws).resolve()
+    else:
+        cwd = safe_cwd()
+        eff_ws = find_git_root(cwd) or cwd
     return ctx, ctx.board_db, ctx.driver, eff_ws
 
 
@@ -621,11 +626,13 @@ def _handle_read(server: Any, args: Dict[str, Any], tool_error: ToolErrorFn) -> 
 def _handle_status(server: Any, args: Dict[str, Any], _tool_error: ToolErrorFn) -> Dict[str, Any]:
     ctx, board_db, driver, default_ws = _resolve_context(server)
     fid = board_db.resolve_active_fleet_id(args.get("fleet_id"))
-    roster = board_db.read_status_table(fid) if (fid and board_db.get_fleet(fid)) else None
-    eff_policy = ctx.policy if ctx.policy is not None else load_policy_safe(workspace_root=default_ws)
+    fleet = board_db.get_fleet(fid) if fid else None
+    roster = board_db.read_status_table(fid) if (fid and fleet) else None
+    eff_ws = Path(str(fleet.get("repo_root"))).resolve() if (fleet and fleet.get("repo_root")) else default_ws
+    eff_policy = ctx.policy if ctx.policy is not None else load_policy_safe(workspace_root=eff_ws)
     nodes_snap = (
         collect_fleet_status(
-            manifest=ctx.manifest, manifest_path=ctx.manifest_path, policy=eff_policy, workspace_root=default_ws,
+            manifest=ctx.manifest, manifest_path=ctx.manifest_path, policy=eff_policy, workspace_root=eff_ws,
             runner=ctx.ssh_runner, local_runner=ctx.shell_runner, usage_runner=ctx.usage_runner,
             include_cloud=bool(args.get("include_cloud", False)), write_snapshot=False,
         )
@@ -634,7 +641,7 @@ def _handle_status(server: Any, args: Dict[str, Any], _tool_error: ToolErrorFn) 
     )
     quota_dict = (
         nodes_snap["quota"] if isinstance(nodes_snap, dict) and isinstance(nodes_snap.get("quota"), dict)
-        else evaluate_quota_gate(policy=eff_policy, workspace_root=default_ws, runner=ctx.usage_runner).to_dict()
+        else evaluate_quota_gate(policy=eff_policy, workspace_root=eff_ws, runner=ctx.usage_runner).to_dict()
     )
     nodes = [n for n in (nodes_snap.get("nodes") or ()) if isinstance(n, dict)] if isinstance(nodes_snap, dict) else []
     md_lines = [roster["markdown"]] if roster is not None else ["No active Fleet Board session. Call `fleet_init_session` to start one."]
