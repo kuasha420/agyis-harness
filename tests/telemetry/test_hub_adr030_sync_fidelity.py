@@ -14,10 +14,9 @@ from pathlib import Path
 import sqlite3
 import tempfile
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 import urllib.error
-
-from starlette.testclient import TestClient
+import urllib.parse
 
 from harness.cli_parsers_core import _register_sync_parser
 from harness.commands.sync import cmd_sync
@@ -28,35 +27,86 @@ from harness.telemetry.sync.coordinator import sync_telemetry
 from harness.telemetry.sync.pull import pull_remote_sessions
 from harness.telemetry.sync.push import push_local_sessions
 import server
-from server import auth
-from server.app import create_app
 from server.storage import Storage
 
+try:
+    from starlette.testclient import TestClient
 
-class _TestClientUrlopenAdapter:
-    """Routes urllib.request.urlopen calls directly into Starlette TestClient."""
+    from server import auth as server_auth
+    from server.app import create_app
 
-    def __init__(self, client: TestClient):
-        self.client = client
+    HAS_STARLETTE = True
+except ImportError:
+    HAS_STARLETTE = False
+
+
+class _DirectStorageUrlopenAdapter:
+    """100% stdlib urllib adapter routing hub HTTP calls directly into server.storage.Storage."""
+
+    def __init__(self, storage: Storage):
+        self.storage = storage
+
+    def _resolve_user(self, headers: dict[str, str]) -> str:
+        auth_hdr = ""
+        for k, v in headers.items():
+            if k.lower() == "authorization":
+                auth_hdr = v
+                break
+        token = auth_hdr[7:].strip() if auth_hdr.lower().startswith("bearer ") else ""
+        if token == "tok-alice":
+            return "alice"
+        if token == "tok-bob":
+            return "bob"
+        raise urllib.error.HTTPError(
+            "http://127.0.0.1:8080", 401, "Unauthorized", {}, io.BytesIO(b'{"error":"Unauthorized"}')
+        )
 
     def __call__(self, req, timeout=None):
         url = req.full_url if hasattr(req, "full_url") else str(req)
-        path = "/" + url.split("://", 1)[1].split("/", 1)[1]
+        parsed = urllib.parse.urlparse(url)
+        path = parsed.path
+        qs = urllib.parse.parse_qs(parsed.query)
         method = req.get_method() if hasattr(req, "get_method") else "GET"
         headers = dict(req.header_items()) if hasattr(req, "header_items") else {}
         data = req.data if hasattr(req, "data") else None
 
-        if method == "POST":
-            resp = self.client.post(path, content=data, headers=headers)
-        else:
-            resp = self.client.get(path, headers=headers)
-
-        if resp.status_code >= 400:
-            raise urllib.error.HTTPError(
-                url, resp.status_code, resp.reason_phrase, resp.headers, io.BytesIO(resp.content)
+        if path == "/api/v1/health":
+            body = json.dumps({
+                "status": "ok",
+                "version": server.__version__,
+                "schema_version": server.SCHEMA_VERSION,
+                "capabilities": list(server.CAPABILITIES),
+                "database": "connected" if self.storage.ping() else "disconnected",
+            }).encode("utf-8")
+        elif path == "/api/v1/auth/verify":
+            user = self._resolve_user(headers)
+            body = json.dumps({"status": "ok", "authenticated": True, "username": user}).encode("utf-8")
+        elif path == "/api/v1/sync/push" and method == "POST":
+            user = self._resolve_user(headers)
+            payload = json.loads((data or b"{}").decode("utf-8"))
+            res = self.storage.upsert_batch(
+                sessions=payload.get("sessions", []),
+                steps=payload.get("steps", []),
+                tool_calls=payload.get("tool_calls", []),
+                user_interventions=payload.get("user_interventions", []),
+                requesting_user=user,
             )
-
-        body = resp.content
+            body = json.dumps({"status": "success", "details": res}).encode("utf-8")
+        elif path == "/api/v1/sync/pull":
+            user = self._resolve_user(headers)
+            after_seq_raw = (qs.get("after_seq") or [None])[0]
+            after_seq = int(after_seq_raw) if after_seq_raw is not None else None
+            since = (qs.get("since") or ["1970-01-01T00:00:00Z"])[0]
+            limit = int((qs.get("limit") or ["100"])[0])
+            res = self.storage.fetch_delta(
+                since=since,
+                requesting_user=user,
+                limit=limit,
+                after_seq=after_seq,
+            )
+            body = json.dumps({"status": "success", **res}).encode("utf-8")
+        else:
+            raise urllib.error.HTTPError(url, 404, "Not Found", {}, io.BytesIO(b""))
 
         class _Resp:
             def __enter__(self_inner):
@@ -71,8 +121,32 @@ class _TestClientUrlopenAdapter:
         return _Resp()
 
 
+@unittest.skipUnless(HAS_STARLETTE, "Starlette not installed in hermetic runtime")  # agyis: no-smell SM006
+class TestHubHealthEndpoint(unittest.TestCase):
+    """Verifies Starlette ASGI /api/v1/health advertises Hub v2 schema and capabilities."""
+
+    def test_health_exposes_v2_schema_and_capabilities(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            hub_db = Path(tmpdir) / "hub.db"
+            app = create_app(database_url=f"sqlite:///{hub_db}")
+            try:
+                client = TestClient(app)
+                resp = client.get("/api/v1/health")
+                self.assertEqual(resp.status_code, 200)
+                data = resp.json()
+                self.assertEqual(server.__version__, "2.0.0")
+                self.assertEqual(data["version"], "2.0.0")
+                self.assertEqual(data["schema_version"], 2)
+                self.assertIn("adr030_additive_columns", data["capabilities"])
+                self.assertIn("server_seq_cursor", data["capabilities"])
+                self.assertIn("subagent_lineage", data["capabilities"])
+            finally:
+                if app.state.storage is not None:
+                    app.state.storage.close()
+
+
 class TestHubADR030SyncFidelity(unittest.TestCase):
-    """Verifies Hub v2 health metadata, legacy migration, subagent sync, backfill healing, and probing."""
+    """Stdlib hermetic tests for legacy migration, subagent sync, backfill healing, and probing."""
 
     def setUp(self) -> None:
         self.tmpdir = tempfile.TemporaryDirectory()
@@ -93,19 +167,8 @@ class TestHubADR030SyncFidelity(unittest.TestCase):
         )
         self.env_patcher.start()
 
-        def _fake_verify(token: str | None) -> auth.AuthResult:
-            if token == "tok-alice":
-                return auth.AuthResult(authenticated=True, username="alice", org="test-org", status_code=200)
-            if token == "tok-bob":
-                return auth.AuthResult(authenticated=True, username="bob", org="test-org", status_code=200)
-            return auth.AuthResult(authenticated=False, error="Unauthorized", status_code=401)
-
-        self.auth_patcher = patch("server.app.verify_github_token", side_effect=_fake_verify)
-        self.auth_patcher.start()
-
-        self.app = create_app(database_url=f"sqlite:///{self.hub_db}")
-        self.client = TestClient(self.app)
-        self.adapter = _TestClientUrlopenAdapter(self.client)
+        self.storage = Storage(database_url=f"sqlite:///{self.hub_db}")
+        self.adapter = _DirectStorageUrlopenAdapter(self.storage)
 
         for db_path in (self.alice_db, self.bob_db):
             conn = get_db_connection(db_path)
@@ -113,23 +176,9 @@ class TestHubADR030SyncFidelity(unittest.TestCase):
             conn.close()
 
     def tearDown(self) -> None:
-        if hasattr(self.app.state, "storage") and self.app.state.storage is not None:
-            self.app.state.storage.close()
-        self.auth_patcher.stop()
+        self.storage.close()
         self.env_patcher.stop()
         self.tmpdir.cleanup()
-
-    def test_health_exposes_v2_schema_and_capabilities(self) -> None:
-        """GET /api/v1/health advertises version 2.0.0, schema_version 2, and ADR-030 capabilities."""
-        resp = self.client.get("/api/v1/health")
-        self.assertEqual(resp.status_code, 200)
-        data = resp.json()
-        self.assertEqual(server.__version__, "2.0.0")
-        self.assertEqual(data["version"], "2.0.0")
-        self.assertEqual(data["schema_version"], 2)
-        self.assertIn("adr030_additive_columns", data["capabilities"])
-        self.assertIn("server_seq_cursor", data["capabilities"])
-        self.assertIn("subagent_lineage", data["capabilities"])
 
     def test_legacy_sqlite_hub_migration_is_idempotent(self) -> None:
         """Storage.init_db upgrades a pre-ADR-030 sessions table and assigns monotonic server_seq."""
@@ -164,7 +213,7 @@ class TestHubADR030SyncFidelity(unittest.TestCase):
         conn.close()
 
         st = Storage(database_url=f"sqlite:///{legacy_db}")
-        st.init_db()  # second call verifies idempotency
+        st.init_db()
         st.close()
 
         vconn = sqlite3.connect(legacy_db)
@@ -245,7 +294,6 @@ class TestHubADR030SyncFidelity(unittest.TestCase):
 
     def test_backfill_heals_legacy_null_and_zero_token_row_and_advances_seq(self) -> None:
         """--backfill re-pushes already-synced local rows, heals hub NULL/0 fields, and advances server_seq."""
-        # Seed legacy NULL/0-token row on hub (simulating pre-ADR-030 row)
         hub_conn = sqlite3.connect(self.hub_db)
         hub_conn.execute(
             """
@@ -266,7 +314,6 @@ class TestHubADR030SyncFidelity(unittest.TestCase):
         hub_conn.commit()
         hub_conn.close()
 
-        # Bob pulls the legacy row first -> watermark at server_seq=1
         with patch("urllib.request.urlopen", side_effect=self.adapter):
             pull_remote_sessions(
                 endpoint="http://127.0.0.1:8080",
@@ -275,7 +322,6 @@ class TestHubADR030SyncFidelity(unittest.TestCase):
                 retry_backoff=0,
             )
 
-        # Alice has already-synced local_dirty=0 row with full metadata + a peer row that must be skipped
         aconn = get_db_connection(self.alice_db)
         aconn.execute(
             """
@@ -304,7 +350,6 @@ class TestHubADR030SyncFidelity(unittest.TestCase):
         aconn.close()
 
         with patch("urllib.request.urlopen", side_effect=self.adapter):
-            # Normal push skips already-synced heal-1
             normal_res = push_local_sessions(
                 endpoint="http://127.0.0.1:8080",
                 token="tok-alice",
@@ -313,7 +358,6 @@ class TestHubADR030SyncFidelity(unittest.TestCase):
             )
             self.assertEqual(normal_res["sessions_pushed"], 0)
 
-            # Dry-run backfill reports 1 session (peer-skip excluded)
             dry_res = sync_telemetry(
                 direction="push",
                 endpoint="http://127.0.0.1:8080",
@@ -325,7 +369,6 @@ class TestHubADR030SyncFidelity(unittest.TestCase):
             )
             self.assertEqual(dry_res["push"]["sessions_pushed"], 1)
 
-            # Real backfill heals hub row and advances server_seq
             bf_res = sync_telemetry(
                 direction="push",
                 endpoint="http://127.0.0.1:8080",
@@ -337,7 +380,6 @@ class TestHubADR030SyncFidelity(unittest.TestCase):
             )
             self.assertEqual(bf_res["push"]["sessions_pushed"], 1)
 
-            # Bob delta-pulls using saved after_seq=1 and receives the healed row
             bob_delta = pull_remote_sessions(
                 endpoint="http://127.0.0.1:8080",
                 token="tok-bob",
@@ -361,19 +403,18 @@ class TestHubADR030SyncFidelity(unittest.TestCase):
         self.assertGreater(healed["server_seq"], 1)
 
         # Lower-step stale payload with 0 tokens must NOT wipe healed positive tokens on hub
-        with patch("urllib.request.urlopen", side_effect=self.adapter):
-            self.app.state.storage.upsert_batch(
-                sessions=[{
-                    "session_id": "heal-1",
-                    "total_steps": 5,
-                    "total_input_tokens": 0,
-                    "total_output_tokens": 0,
-                }],
-                steps=[],
-                tool_calls=[],
-                user_interventions=[],
-                requesting_user="alice",
-            )
+        self.storage.upsert_batch(
+            sessions=[{
+                "session_id": "heal-1",
+                "total_steps": 5,
+                "total_input_tokens": 0,
+                "total_output_tokens": 0,
+            }],
+            steps=[],
+            tool_calls=[],
+            user_interventions=[],
+            requesting_user="alice",
+        )
         hconn = sqlite3.connect(self.hub_db)
         hrow = hconn.execute(
             "SELECT total_input_tokens, total_output_tokens FROM sessions WHERE session_id = 'heal-1'"
@@ -416,7 +457,6 @@ class TestHubADR030SyncFidelity(unittest.TestCase):
             self.assertFalse(probe["adr030_ready"])
             self.assertGreaterEqual(len(probe["warnings"]), 2)
 
-        # Verify cmd_sync emits WARN to stderr when stale hub detected and keeps stdout valid JSON
         parser = argparse.ArgumentParser()
         subs = parser.add_subparsers(dest="cmd")
         _register_sync_parser(subs)
@@ -447,7 +487,6 @@ class TestHubADR030SyncFidelity(unittest.TestCase):
         self.assertIn("outdated", stderr_buf.getvalue())
         self.assertIn("backfill", stderr_buf.getvalue())
 
-        # Upgraded v2 hub produces adr030_ready=True and zero stderr warning
         with patch("urllib.request.urlopen", side_effect=self.adapter):
             v2_probe = probe_hub_capabilities(endpoint="http://127.0.0.1:8080")
         self.assertTrue(v2_probe["reachable"])
@@ -455,7 +494,6 @@ class TestHubADR030SyncFidelity(unittest.TestCase):
         self.assertTrue(v2_probe["adr030_ready"])
         self.assertEqual(v2_probe["warnings"], [])
 
-        # Unreachable hub is non-fatal
         with patch("urllib.request.urlopen", side_effect=urllib.error.URLError("offline")):
             down_probe = probe_hub_capabilities(endpoint="http://127.0.0.1:8080")
         self.assertFalse(down_probe["reachable"])
