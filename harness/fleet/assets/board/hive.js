@@ -253,7 +253,8 @@ function createHiveController(elements, callbacks = {}) {
   pa(r.halo, { cx, cy }); pc(r.halo, `hive-halo hive-halo-${lead.state}`); pa(r.sweep, { cx, cy }); pc(r.sweep, `hive-sweep${lead.state === "working" ? " is-working" : ""}`); pa(r.rBg, { cx, cy });
   pa(r.rFg, { cx, cy, stroke: fill, "stroke-dasharray": `${lead.progress.toFixed(2)} 1` }); pa(r.core, { cx, cy, fill });
   pa(r.nm, { x: lead.x + 42, y: lead.y + 19 }); pt(r.nm, trunc(lead.name, 22));
-  const rawMeta = `${lead.role} · ${lead.steps} st · ${tok.text}`;
+  const tokPart = tok.live ? ` · ${tok.text}` : (Number(lead.tokens_used || 0) > 0 ? ` · ${tok.text} tok` : "");
+  const rawMeta = `${lead.role} · ${lead.steps} st${tokPart}`;
   pa(r.mt, { x: lead.x + 42, y: lead.y + 34, "data-tok-live": tok.live ? "1" : null }); pt(r.mt, lead.sub_swarm && !lead.subExpanded ? trunc(rawMeta, 24) : trunc(rawMeta, 38)); pt(r.mtTip, tok.title || rawMeta);
   pa(r.act, { x: lead.x + 42, y: lead.y + 49 }); pt(r.act, trunc(stripMdInline(lead.activity || lead.state), lead.sub_swarm && !lead.subExpanded ? 22 : 36));
   const ac = (bCounts && bCounts.get(lead.name)) || 0; r.allB.classList?.toggle("hidden", ac <= 0);
