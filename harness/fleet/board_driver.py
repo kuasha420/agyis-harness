@@ -28,12 +28,12 @@ from harness.fleet.auto_resume import (
     AutoResumeTracker, DEFAULT_AUTO_NUDGE_COOLDOWN_S, DEFAULT_MAX_AUTO_NUDGES,
     note_handle_stream_state, prepare_turn_dispatch, read_board_head_seq, resolve_auto_resume_config,
 )
-from harness.fleet.board_client import discover_active_broker, read_token_map, register_fleet_token, resolve_token_file_path
+from harness.fleet.board_client import discover_active_broker, notify_broker_wake, read_token_map, register_fleet_token, resolve_token_file_path
 from harness.fleet.board_db import FleetBoardDB
 from harness.fleet.board_mentions import resolve_wake_targets
 from harness.fleet.board_server import start_ephemeral_broker
 from harness.fleet.board_stream import GENERIC_ACTIVITIES, MAX_INT64_SAFE, _ACTIVITY_LOCK, _read_allocated_remote_port, parse_stream_json_event
-from harness.fleet.board_wakeups import ClockFn, DEFAULT_WAKEUP_WINDOW_SECONDS, LsSenderFn, MAX_FLEET_TOKENS, MAX_PENDING_WAKE_EVENTS, WakeupCoalescer
+from harness.fleet.board_wakeups import ClockFn, DEFAULT_WAKEUP_WINDOW_SECONDS, LsSenderFn, MAX_FLEET_TOKENS, MAX_PENDING_WAKE_EVENTS, WakeupCoalescer, has_desktop_ls_env
 from harness.fleet.cloud import CliRunner, poll_cloud_4b_job
 from harness.fleet.dispatch import LocalExecRunner, dispatch_task
 from harness.fleet.jobs_db import FleetJobsDB
@@ -45,6 +45,7 @@ from harness.remote.runner import RemoteRunner
 from harness.utils.state import utc_now_iso
 
 MAX_ACTIVE_WORKERS, MAX_STDERR_TAIL, DEFAULT_ANCHOR_BROKER_PORT = 64, 64, 40625
+_REAL_POPEN = subprocess.Popen
 REMOTE_PATH_EXPORT = 'export PATH="$PATH:$HOME/.local/bin:$HOME/.gemini/antigravity/bin"'
 PopenFactory = Callable[..., Any]
 _SWARM_PREFIX_RE = re.compile(r"^/swarm(?:\s|$)", re.IGNORECASE)
@@ -500,7 +501,7 @@ class FleetBoardDriver:
         if self._auto_start_broker:
             with self._lock:
                 if self._ephemeral_broker is None or getattr(self._ephemeral_broker, "_stopped", False):
-                    self._ephemeral_broker = start_ephemeral_broker(board_db=self.board_db, broker_file=self._broker_file, token_file=self._token_file, on_post=lambda _f, _m: self.notify_peer_relay())
+                    self._ephemeral_broker = start_ephemeral_broker(board_db=self.board_db, broker_file=self._broker_file, token_file=self._token_file, driver=self, on_post=lambda _f, _m: self.notify_peer_relay())
                 self.anchor_port, url = int(self._ephemeral_broker.port), self._ephemeral_broker.url
             return {"port": self.anchor_port, "mode": "ephemeral", "url": url}
         return {"port": self.anchor_port, "mode": "default"}
@@ -532,21 +533,30 @@ class FleetBoardDriver:
             register_fleet_token(fid, tok, token_file=self._token_file)
         return tok
 
+    def _wake_coordinator_on_post(self, fleet_id: str, msg: Mapping[str, Any]) -> None:
+        with contextlib.suppress(Exception):
+            if self.wakeup._ls_sender is not None or has_desktop_ls_env():
+                self.wakeup.enqueue(fleet_id, msg, force_flush=True, urgent=True, board_db=self.board_db)
+            elif (broker := discover_active_broker(self._broker_file, verify_health=False)) and broker.get("url"):
+                notify_broker_wake(str(broker["url"]), self.get_or_create_token(fleet_id), fleet_id=fleet_id, message=msg)
+
     def _drain_lines(self, handle: WorkerHandle) -> None:
         try:
             for raw in handle.stdout or ():
-                try:
+                with contextlib.suppress(Exception):
                     apply_stream_event(self.board_db, handle.fleet_id, handle.worker_name, raw, handle=handle, clock=self._clock)
-                except Exception:  # noqa: BLE001 — keep draining pipe to avoid deadlock
-                    pass
         except (OSError, ValueError):
             pass
-        if handle.state in {"starting", "working"}:
+        pre_state = str(handle.state or "").strip().lower()
+        rc = handle.proc.poll() if (handle.proc is not None and hasattr(handle.proc, "poll")) else None
+        with contextlib.suppress(Exception):
+            esc = self.auto_resume.escalate_stream_eof(handle, prev_state=pre_state, exit_code=rc if isinstance(rc, int) else None)
+            if esc.get("action") == "escalate_eof" and isinstance(esc.get("message"), Mapping):
+                self._wake_coordinator_on_post(handle.fleet_id, esc["message"])
+        if pre_state in {"starting", "working"}:
             handle.state, handle.last_event_at = "stopped", utc_now_iso(strip_microseconds=True)
-            try:
+            with contextlib.suppress(Exception):
                 self.board_db.update_member_activity(handle.fleet_id, handle.worker_name, state="stopped", activity="stream closed")
-            except Exception:  # noqa: BLE001
-                pass
 
     def _start_handle_reader_threads(self, handle: WorkerHandle) -> None:
         """Start daemon threads draining worker stdout (live DB updates) and stderr (bounded tail)."""
@@ -568,16 +578,26 @@ class FleetBoardDriver:
     def _terminate_proc(proc: Any) -> None:
         if proc is None:
             return
+        pgid: Optional[int] = None
+        if os.name == "posix" and isinstance(proc, _REAL_POPEN) and hasattr(os, "killpg") and hasattr(os, "getpgid"):
+            pid = getattr(proc, "pid", None)
+            if isinstance(pid, int) and pid > 0:
+                with contextlib.suppress(OSError):
+                    cand = os.getpgid(pid)
+                    pgid = cand if (cand == pid and cand != os.getpgid(0)) else None
         with contextlib.suppress(OSError):
-            if hasattr(proc, "terminate"):
-                proc.terminate()
+            os.killpg(pgid, signal.SIGTERM) if pgid is not None else (proc.terminate() if hasattr(proc, "terminate") else None)
         if hasattr(proc, "wait"):
             try:
                 proc.wait(timeout=2)
+                return
             except Exception:  # noqa: BLE001
-                with contextlib.suppress(OSError):
-                    if hasattr(proc, "kill"):
-                        proc.kill()
+                pass
+        with contextlib.suppress(OSError):
+            os.killpg(pgid, signal.SIGKILL) if pgid is not None else (proc.kill() if hasattr(proc, "kill") else None)
+        if hasattr(proc, "wait"):
+            with contextlib.suppress(Exception):
+                proc.wait(timeout=2)
 
     def spawn_headless_stream_worker(
         self, fleet_id: str, worker_name: str, node: Union[FleetNode, str], *,
@@ -601,7 +621,10 @@ class FleetBoardDriver:
             raise RuntimeError("Security invariant violated: AGYIS_FLEET_TOKEN must never appear on argv.")
         ws_exp = Path(workspace_path).expanduser() if workspace_path.strip() else None
         cwd = str(ws_exp) if (fleet_node.is_local and ws_exp is not None and ws_exp.is_dir()) else None
-        proc = self._popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1, cwd=cwd)
+        popen_kw: Dict[str, Any] = {"stdin": subprocess.PIPE, "stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "text": True, "bufsize": 1, "cwd": cwd}
+        if self._popen is _REAL_POPEN and os.name == "posix":
+            popen_kw["start_new_session"] = True
+        proc = self._popen(argv, **popen_kw)
         proc_stderr = getattr(proc, "stderr", None)
         allocated_port, captured_stderr = _read_allocated_remote_port(proc_stderr) if (not fleet_node.is_local and remote_bind_port == 0 and self.anchor_port > 0 and not board_url) else (None, [])
         if (rc := proc.poll() if hasattr(proc, "poll") else None) is not None:
@@ -619,11 +642,7 @@ class FleetBoardDriver:
         if is_nested:
             self.board_db.update_member_activity(fleet_id, worker_name, metadata_patch={"nested_swarm": True})
         if handle.stdin is not None:
-            watch_env: Dict[str, str] = {"AGYIS_FLEET_WATCH_TOKENS": "1"}
-            if is_nested:
-                watch_env["AGYIS_FLEET_WATCH_SUBSWARM"] = "1"
-            if workspace_path.strip():
-                watch_env["AGYIS_FLEET_WORKSPACE"] = workspace_path.strip()
+            watch_env: Dict[str, str] = {"AGYIS_FLEET_WATCH_TOKENS": "1", **({"AGYIS_FLEET_WATCH_SUBSWARM": "1"} if is_nested else {}), **({"AGYIS_FLEET_WORKSPACE": workspace_path.strip()} if workspace_path.strip() else {})}
             bootstrap = build_bootstrap_stdin_payload(
                 fleet_id=fleet_id, worker_name=worker_name, fleet_token=token, board_url=board_url or f"http://127.0.0.1:{eff_board_port}/api/board",
                 extra_env=watch_env, watcher_src=load_subswarm_watcher_script(),
@@ -667,6 +686,23 @@ class FleetBoardDriver:
             if t is not None and t.is_alive() and threading.current_thread() is not t:
                 t.join(timeout=1.0)
         return {"ok": True, "stopped": True, "worker_name": worker_name, "fleet_id": fleet_id}
+
+    def stop_fleet(self, fleet_id: str) -> Dict[str, Any]:
+        """Stop all registered active worker handles for `fleet_id` without removing worktrees/branches."""
+        fid = (fleet_id or "").strip()
+        if not fid:
+            return {"ok": True, "fleet_id": "", "stopped_count": 0, "stopped_workers": [], "results": []}
+        stopped_workers, results = [], []
+        for h in self.registry.list_handles(fid):
+            res = self.stop_worker(fid, h.worker_name)
+            results.append(res)
+            if res.get("stopped"):
+                stopped_workers.append(h.worker_name)
+        return {"ok": True, "fleet_id": fid, "stopped_count": len(stopped_workers), "stopped_workers": stopped_workers, "results": results}
+
+    def close_fleet(self, fleet_id: str, reason: str = "", *, post_done: bool = True, agent: str = "coordinator") -> Dict[str, Any]:
+        """Close `fleet_id` in board_db and tear down all registered live handles for that fleet."""
+        return self.board_db.close_fleet(fleet_id, reason=reason, post_done=post_done, agent=agent, driver=self)
 
 
 def _redirect_fd_devnull(fd: int, flags: int) -> None:

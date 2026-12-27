@@ -396,6 +396,7 @@ class FleetBoardServer:
         operator_token: Optional[str] = None,
         app_data_roots: Optional[Sequence[Union[str, Path]]] = None,
         on_post: Optional[PostCallback] = None, wakeup_coalescer: Optional[WakeupCoalescer] = None,
+        driver: Optional[Any] = None,
         kill_handler: Optional[KillHandler] = None, land_handler: Optional[LandHandler] = None,
         recover_handler: Optional[RecoverHandler] = None,
         threads_handler: Optional[ThreadsHandler] = None, steer_handler: Optional[SteerHandler] = None,
@@ -422,6 +423,7 @@ class FleetBoardServer:
         self.operator_token = (operator_token or "").strip() or secrets.token_urlsafe(32)
         self._app_data_roots = tuple(app_data_roots) if app_data_roots is not None else None
         self._wakeup: Optional[WakeupCoalescer] = wakeup_coalescer
+        self._driver: Optional[Any] = driver
         self._on_post = on_post
         if self.mode == "sidecar" and self._on_post is None and (self._wakeup is not None or has_desktop_ls_env()):
             self._wakeup = self._wakeup or WakeupCoalescer(board_db=self.board_db)
@@ -643,10 +645,24 @@ class FleetBoardServer:
         if not text:
             return 400, {"ok": False, "error": "Field 'text' must not be empty"}
         agent = str(body.get("agent") or ("operator" if auth_kind == "ui" else "worker")).strip() or "operator"
+        prev_fleet = self.board_db.get_fleet(eff_id)
         try:
             msg = self.board_db.post_message(eff_id, agent, text, channel=str(body.get("channel") or "main").strip() or "main", kind=str(body["kind"]).strip() if body.get("kind") is not None else None)
         except ValueError as exc:
             return 400, {"ok": False, "error": str(exc)}
+        after_fleet = self.board_db.get_fleet(eff_id)
+        fleet_closed = (
+            after_fleet is not None
+            and str(after_fleet.get("status") or "").strip().lower() == "done"
+            and (str((prev_fleet or {}).get("status") or "").strip().lower() != "done" or (agent.lower() == "coordinator" and bool(msg.get("is_done"))))
+        )
+        stopped_count, stopped_workers = 0, []
+        if fleet_closed and self._driver is not None and callable(getattr(self._driver, "stop_fleet", None)):
+            try:
+                stop_res = self._driver.stop_fleet(eff_id)
+                stopped_count, stopped_workers = int(stop_res.get("stopped_count") or 0), list(stop_res.get("stopped_workers") or [])
+            except Exception as exc:  # noqa: BLE001 — handle teardown must never break append
+                sys.stderr.write(f"[fleet-board] stop_fleet error: {exc}\n")
         tick_kind = "board:peer" if msg.get("direct_peer") else "post"
         _touch_board_wake_sentinel(getattr(self.board_db, "db_path", None), eff_id, int(msg.get("seq") or 0))
         self.publish_tick(eff_id, head_seq=int(msg.get("seq") or 0), kind=tick_kind)
@@ -655,7 +671,7 @@ class FleetBoardServer:
                 self._on_post(eff_id, msg)
             except Exception as exc:  # noqa: BLE001 — wakeup callback must never break append
                 sys.stderr.write(f"[fleet-board] on_post callback error: {exc}\n")
-        return 201, {"ok": True, "fleet_id": eff_id, **{k: msg[k] for k in ("seq", "channel", "agent", "kind", "mentions", "channel_mentions", "broadcast", "wake_targets", "direct_peer", "peer_targets")}, "message": msg}
+        return 201, {"ok": True, "fleet_id": eff_id, **{k: msg[k] for k in ("seq", "channel", "agent", "kind", "mentions", "channel_mentions", "broadcast", "wake_targets", "direct_peer", "peer_targets")}, "message": msg, "fleet_closed": fleet_closed, "stopped_count": stopped_count, "stopped_workers": stopped_workers}
 
     def handle_board_wake(self, body: Dict[str, Any], *, fallback_fleet_id: str = "") -> Tuple[int, Dict[str, Any]]:
         req_fleet = str(body.get("fleet_id") or "").strip() or fallback_fleet_id or None

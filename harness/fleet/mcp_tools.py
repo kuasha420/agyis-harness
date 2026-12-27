@@ -568,7 +568,13 @@ def _handle_post(server: Any, args: Dict[str, Any], tool_error: ToolErrorFn) -> 
     msg = board_db.post_message(fid, agent, text_body, channel=channel, kind=kind)
     wake_targets: List[str] = list(msg.get("wake_targets") or [])
     dispatches: List[Dict[str, Any]] = []
-
+    fleet_after = board_db.get_fleet(fid)
+    fleet_closed = (
+        fleet_after is not None
+        and str(fleet_after.get("status") or "").strip().lower() == "done"
+        and (str(fleet.get("status") or "").strip().lower() != "done" or (agent.lower() == "coordinator" and bool(msg.get("is_done"))))
+    )
+    stop_res = driver.stop_fleet(fid) if fleet_closed else {"stopped_count": 0, "stopped_workers": []}
     if should_wake_coordinator(msg):
         dispatches.append({"target": "coordinator", **_wake_coordinator(driver, board_db, fid, fleet, msg)})
     for target in wake_targets:
@@ -580,11 +586,14 @@ def _handle_post(server: Any, args: Dict[str, Any], tool_error: ToolErrorFn) -> 
             dispatches.append({"target": target, "transport": "headless_stream", **t_res})
 
     ledger_path = _refresh_ledger_safe(board_db, fid, fleet, default_ws) if (msg.get("is_done") or msg.get("is_stall")) else ""
-    summary = f"Posted #{msg['seq']} to `{fid}` (#{channel}) as `{agent}`; woke {len(wake_targets)} target(s)."
-    return server._build_result(
-        summary,
-        {"ok": True, "fleet_id": fid, "seq": msg["seq"], "message": msg, "wake_targets": wake_targets, "wakeup_dispatches": dispatches, "fleet_ledger_path": ledger_path},
-    )
+    stopped_count = int(stop_res.get("stopped_count") or 0)
+    summary = f"Posted #{msg['seq']} to `{fid}` (#{channel}) as `{agent}`; woke {len(wake_targets)} target(s)" + (f"; stopped {stopped_count} worker(s)." if fleet_closed else ".")
+    payload = {
+        "ok": True, "fleet_id": fid, "seq": msg["seq"], "message": msg, "wake_targets": wake_targets,
+        "wakeup_dispatches": dispatches, "fleet_ledger_path": ledger_path, "fleet_closed": fleet_closed,
+        "stopped_count": stopped_count, "stopped_workers": list(stop_res.get("stopped_workers") or []),
+    }
+    return server._build_result(summary, payload)
 
 
 def _handle_read(server: Any, args: Dict[str, Any], tool_error: ToolErrorFn) -> Dict[str, Any]:
@@ -652,20 +661,10 @@ def _handle_status(server: Any, args: Dict[str, Any], _tool_error: ToolErrorFn) 
         for n in nodes[:8]:
             ram = f"{n.get('ram_used_mb')}/{n.get('ram_total_mb')}MB" if n.get("ram_total_mb") else "n/a"
             md_lines.append(f"- `{n.get('alias', '?')}` [{'ONLINE' if n.get('reachable') else 'OFFLINE'}] load={n.get('cpu_load') or '-'} RAM={ram} GPU={n.get('gpu') or 'none'}")
-    rem = quota_dict.get("remaining_pct")
-    gem_rem = quota_dict.get("gemini_remaining_pct")
-    tp_rem = quota_dict.get("third_party_remaining_pct")
-    pool_parts: List[str] = []
-    if isinstance(gem_rem, (int, float)):
-        pool_parts.append(f"Gemini {gem_rem:.1f}%")
-    if isinstance(tp_rem, (int, float)):
-        pool_parts.append(f"3P {tp_rem:.1f}%")
+    rem, gem_rem, tp_rem = quota_dict.get("remaining_pct"), quota_dict.get("gemini_remaining_pct"), quota_dict.get("third_party_remaining_pct")
+    pool_parts = [p for p in (f"Gemini {gem_rem:.1f}%" if isinstance(gem_rem, (int, float)) else "", f"3P {tp_rem:.1f}%" if isinstance(tp_rem, (int, float)) else "") if p]
     pool_suffix = f" [{' | '.join(pool_parts)}]" if pool_parts else ""
-    q_line = (
-        f"{rem:.1f}% remaining ({quota_dict.get('decision', 'allow')}){pool_suffix}"
-        if isinstance(rem, (int, float))
-        else f"{quota_dict.get('decision', 'allow')}{pool_suffix}"
-    )
+    q_line = f"{rem:.1f}% remaining ({quota_dict.get('decision', 'allow')}){pool_suffix}" if isinstance(rem, (int, float)) else f"{quota_dict.get('decision', 'allow')}{pool_suffix}"
     md_lines.extend(["", f"**Quota**: {q_line}", "", OPEN_BOARD_PILL])
     return server._build_result(
         "\n".join(md_lines),

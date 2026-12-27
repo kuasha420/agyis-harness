@@ -185,6 +185,19 @@ def format_stall_escalation(worker_name: str, max_nudges: int, *, steps: int, ac
     )
 
 
+def format_eof_stall_escalation(
+    worker_name: str, *, steps: int, activity: str, exit_code: Optional[int] = None
+) -> str:
+    """Format a single bounded `[stall]` escalation when a worker stream hits EOF without `[done]`."""
+    raw_act = " ".join(str(activity or "").split()).replace("`", "'")[:160]
+    clean_act = _TERMINAL_POST_TAG_RE.sub(r"`\g<0>`", raw_act) if raw_act else "none"
+    rc_part = f", rc={exit_code}" if isinstance(exit_code, int) else ""
+    return (
+        f"@coordinator [stall] Worker '{worker_name}' stream exited before posting `[done]` or `[blocker]` "
+        f"(steps={max(0, int(steps))}{rc_part}; last activity: {clean_act})."
+    )
+
+
 def note_handle_stream_state(
     handle: Any, state: str, *, prev_state: str, clock: Optional[ClockFn] = None
 ) -> None:
@@ -380,6 +393,59 @@ class AutoResumeTracker:
                 return self._trigger_nudge(handle, fid, w_name, sent)
             return self._trigger_escalation(handle, fid, w_name, sent, member)
 
+    def escalate_stream_eof(
+        self, handle: Any, *, prev_state: str = "", exit_code: Optional[int] = None
+    ) -> Dict[str, Any]:
+        """Post ONE bounded `@coordinator [stall]` when a live non-exempt worker exits without `[done]`."""
+        with self._lock:
+            if str(getattr(handle, "transport", "") or "").strip().lower() != "headless_stream":
+                return {"action": "noop", "reason": "unsupported_transport"}
+            if bool(getattr(handle, "auto_resume_escalated", False)):
+                return {"action": "noop", "reason": "already_escalated"}
+            eff_prev = (prev_state or str(getattr(handle, "state", "") or "")).strip().lower()
+            if eff_prev in {"killed", "stopped", "done", "stalled"}:
+                return {"action": "noop", "reason": "handle_terminal"}
+            fid = str(getattr(handle, "fleet_id", "") or "")
+            w_name = str(getattr(handle, "worker_name", "") or "")
+            if is_exempt_worker(str(getattr(handle, "role", "") or ""), w_name):
+                return {"action": "noop", "reason": "exempt_role"}
+            fleet = self.board_db.get_fleet(fid)
+            if fleet is None or str(fleet.get("status") or "").strip().lower() != "active":
+                return {"action": "noop", "reason": "fleet_inactive"}
+            member = self.board_db.get_member(fid, w_name)
+            if member is None:
+                return {"action": "noop", "reason": "member_missing"}
+            db_role = str(member.get("role") or "").strip().lower()
+            if is_exempt_worker(db_role, w_name):
+                return {"action": "noop", "reason": "exempt_role"}
+            db_state = str(member.get("state") or "").strip().lower()
+            if db_state in {"killed", "stopped", "done", "stalled"}:
+                return {"action": "noop", "reason": "member_terminal"}
+            meta = member.get("metadata") if isinstance(member.get("metadata"), Mapping) else {}
+            if bool(meta.get("auto_resume_escalated")):
+                handle.auto_resume_escalated = True
+                return {"action": "noop", "reason": "already_escalated"}
+            dispatch_seq = max(0, int(getattr(handle, "last_dispatch_seq", 0) or 0))
+            sat_token = (dispatch_seq, int(getattr(handle, "turns_sent", 0) or 0))
+            if self._satisfied.get((fid, w_name)) == sat_token or has_terminal_post_since(
+                self.board_db, fid, w_name, dispatch_seq
+            ):
+                self._cache_satisfied((fid, w_name), sat_token)
+                return {"action": "noop", "reason": "terminal_post_present"}
+
+            handle.auto_resume_escalated = True
+            handle.waiting_since_mono = None
+            steps = max(int(getattr(handle, "steps", 0) or 0), int(member.get("steps") or 0))
+            last_activity = str(member.get("activity") or "").strip() or "none"
+            stall_text = format_eof_stall_escalation(
+                w_name, steps=steps, activity=last_activity, exit_code=exit_code
+            )
+            self.board_db.update_member_activity(
+                fid, w_name, metadata_patch={"auto_resume_escalated": True, "eof_without_terminal_post": True}
+            )
+            posted = self.board_db.post_message(fid, STALL_ESCALATION_AGENT, stall_text, kind="stall")
+            return {"action": "escalate_eof", "fleet_id": fid, "worker": w_name, "message": posted}
+
     def check_handles(self, handles: Iterable[Any], *, fleet_id: Optional[str] = None) -> List[Dict[str, Any]]:
         """Evaluate handles and return only non-noop actions (nudges, escalations, errors)."""
         actions: List[Dict[str, Any]] = []
@@ -411,6 +477,7 @@ __all__ = [
     "clamp_auto_nudge_cooldown_s",
     "clamp_max_auto_nudges",
     "format_auto_resume_nudge",
+    "format_eof_stall_escalation",
     "format_stall_escalation",
     "has_terminal_post_since",
     "is_exempt_worker",
