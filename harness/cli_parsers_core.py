@@ -468,6 +468,9 @@ def _register_sync_parser(subparsers: argparse._SubParsersAction) -> None:
     p_sync.add_argument("--review", action="store_true", help="Interactively review and select candidate sessions to push")
     p_sync.add_argument("--watch", action="store_true", help="Continuously watch and sync telemetry in the background")
     p_sync.add_argument("--interval", type=float, default=5.0, help="Poll interval in seconds for watch mode (default: 5.0)")
+    p_sync.add_argument("--pull-self", action="store_true", help="Enable periodic cross-device self-pull in watch mode (shorthand for --pull --include-self)")
+    p_sync.add_argument("--pull-interval", type=float, default=60.0, help="Cross-device pull cadence in seconds for watch mode (default: 60.0)")
+    p_sync.add_argument("--no-pull", action="store_true", help="Disable periodic cross-device pull in watch mode and generated systemd units")
     p_sync.add_argument("--systemd", action="store_true", help="Output systemd user service unit definition")
     p_sync.add_argument(
         "--service",
