@@ -22,16 +22,13 @@ import sys
 import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
-import urllib.error
 
 from harness.telemetry import config
 from harness.telemetry.db import (
-    clear_ignored_empty_transcript,
     compute_telemetry_lag,
     get_db_connection,
     iter_brain_transcripts,
     load_ignored_empty_transcripts,
-    record_ignored_empty_transcript,
     record_ignored_empty_transcripts_batch,
 )
 from harness.telemetry.extractor import ensure_telemetry_schema, extract_session, upsert_session_telemetry
@@ -44,6 +41,7 @@ _SYNC_STATUS_FILENAME = "telemetry_sync_status.json"
 _MAX_MTIME_CACHE = 10_000
 _MAX_RECENT_ERRORS = 5
 _MAX_SESSION_ERRORS = 20
+DEFAULT_PULL_INTERVAL_SEC = 60.0
 
 
 def _utc_now_iso() -> str:
@@ -324,6 +322,15 @@ def _resolve_iteration_config(
     return iter_pull, iter_endpoint, iter_token
 
 
+def _compute_pull_every_n(interval_sec: float, pull_interval_sec: float) -> int:
+    """Computes watch tick cadence between periodic pulls (at least 1)."""
+    base_iv = max(0.0, float(interval_sec))
+    pull_iv = max(0.0, float(pull_interval_sec))
+    if base_iv <= 0.0 or pull_iv <= 0.0:
+        return 1
+    return max(1, round(pull_iv / base_iv))
+
+
 def watch_and_sync(
     interval_sec: float = 5.0, db_path: Optional[Union[str, Path]] = None,
     endpoint: Optional[str] = None, token: Optional[str] = None,
@@ -333,9 +340,12 @@ def watch_and_sync(
     brain_dir: Optional[Path] = None, max_backoff_sec: float = 300.0, state_dir: Optional[Path] = None,
     pull_in_watch: bool = False, include_self: bool = False,
     developer: Optional[str] = None, machine: Optional[str] = None,
+    pull_interval_sec: float = DEFAULT_PULL_INTERVAL_SEC,
 ) -> Dict[str, Any]:
     """Continuously harvests local transcripts and pushes (and optionally pulls) deltas with backoff."""
     target_db = config.resolve_db_path(db_path, must_exist=False)
+    pull_every_n = _compute_pull_every_n(interval_sec, pull_interval_sec)
+    last_pull_iteration: Optional[int] = None
 
     mtime_cache: Dict[str, Tuple[float, int]] = {}
     errors: List[str] = []
@@ -386,7 +396,12 @@ def watch_and_sync(
                 sys.stderr.write(f"[agyis-sync] {msg}\n")
                 iter_errors.append(msg)
 
-            if effective_pull:
+            should_pull = effective_pull and (
+                last_pull_iteration is None
+                or (iterations - last_pull_iteration) >= pull_every_n
+            )
+            if should_pull:
+                last_pull_iteration = iterations
                 try:
                     sync_pkg = sys.modules.get("harness.telemetry.sync")
                     pull_fn = getattr(sync_pkg, "pull_remote_sessions", _pull_remote_sessions)

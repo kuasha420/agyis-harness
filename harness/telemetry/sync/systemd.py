@@ -28,6 +28,7 @@ from harness.utils.systemd import (
 )
 
 SERVICE_NAME = "agyis-sync.service"
+DEFAULT_PULL_INTERVAL_SEC = 60.0
 
 
 def get_default_service_path() -> Path:
@@ -65,22 +66,29 @@ def generate_systemd_service(
     interval_sec: float = 5.0,
     working_dir: Optional[Union[str, Path]] = None,
     agyis_bin: Optional[str] = None,
+    pull_self: bool = True,
+    pull_interval_sec: float = DEFAULT_PULL_INTERVAL_SEC,
 ) -> str:
     """Generates the systemd user service unit definition for agyis-sync.service."""
+    pull_flags = (
+        f" --pull-self --pull-interval {pull_interval_sec}"
+        if pull_self
+        else " --no-pull"
+    )
     using_agyis_bin = False
     if python_bin:
-        exec_cmd = f"{_quote_systemd_token(python_bin)} -m harness.cli sync --watch --interval {interval_sec}"
+        exec_cmd = f"{_quote_systemd_token(python_bin)} -m harness.cli sync --watch --interval {interval_sec}{pull_flags}"
     elif agyis_bin:
         using_agyis_bin = True
-        exec_cmd = f"{_quote_systemd_token(agyis_bin)} sync --watch --interval {interval_sec}"
+        exec_cmd = f"{_quote_systemd_token(agyis_bin)} sync --watch --interval {interval_sec}{pull_flags}"
     else:
         discovered_agyis = shutil.which("agyis")
         if discovered_agyis:
             using_agyis_bin = True
-            exec_cmd = f"{_quote_systemd_token(discovered_agyis)} sync --watch --interval {interval_sec}"
+            exec_cmd = f"{_quote_systemd_token(discovered_agyis)} sync --watch --interval {interval_sec}{pull_flags}"
         else:
             py_path = sys.executable or "/usr/bin/python3"
-            exec_cmd = f"{_quote_systemd_token(py_path)} -m harness.cli sync --watch --interval {interval_sec}"
+            exec_cmd = f"{_quote_systemd_token(py_path)} -m harness.cli sync --watch --interval {interval_sec}{pull_flags}"
 
     resolved_work_dir: Path
     if working_dir:
@@ -201,6 +209,8 @@ def install_service(
     unit_path: Optional[Union[str, Path]] = None,
     json_output: bool = False,
     service_path: Optional[Union[str, Path]] = None,
+    pull_self: bool = True,
+    pull_interval: float = DEFAULT_PULL_INTERVAL_SEC,
 ) -> int:
     """Installs and enables the systemd user service."""
     if not shutil.which("systemctl"):
@@ -215,7 +225,11 @@ def install_service(
     target = get_service_unit_path(unit_path or service_path)
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
-        content = generate_systemd_service(interval_sec=interval)
+        content = generate_systemd_service(
+            interval_sec=interval,
+            pull_self=pull_self,
+            pull_interval_sec=pull_interval,
+        )
         target.write_text(content, encoding="utf-8")
         res_reload = _run_systemctl(["daemon-reload"])
         if res_reload.returncode != 0:
@@ -446,11 +460,19 @@ def manage_service(
     unit_path: Optional[Union[str, Path]] = None,
     json_output: bool = False,
     service_path: Optional[Union[str, Path]] = None,
+    pull_self: bool = True,
+    pull_interval: float = DEFAULT_PULL_INTERVAL_SEC,
 ) -> int:
     """Central dispatcher for systemd user service management."""
     target_path = unit_path or service_path
     dispatch = {
-        "install": lambda: install_service(interval=interval, unit_path=target_path, json_output=json_output),
+        "install": lambda: install_service(
+            interval=interval,
+            unit_path=target_path,
+            json_output=json_output,
+            pull_self=pull_self,
+            pull_interval=pull_interval,
+        ),
         "status": lambda: service_status(unit_path=target_path, json_output=json_output),
         "start": lambda: start_service(unit_path=target_path, json_output=json_output),
         "stop": lambda: stop_service(unit_path=target_path, json_output=json_output),

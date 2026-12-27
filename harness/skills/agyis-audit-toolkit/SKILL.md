@@ -27,7 +27,7 @@ for Antigravity developer sessions across workstations and multi-node fleets.
 ## 1. Quick Capabilities
 
 - **Customization Inventory**: Scans active plugins, skills, MCP servers, hooks, and rules.
-- **Transcript Harvester**: Parses `~/.gemini/antigravity/brain/*/transcript.jsonl` into SQLite (`data/telemetry.db`).
+- **Transcript Harvester**: Parses `~/.gemini/antigravity/brain/*/transcript.jsonl` into SQLite (`~/.local/share/agyis/telemetry.db`).
 - **Failure Taxonomy Classifier**: Categorizes trajectories into:
   - 🟢 `WHAT_WORKED`
   - 🔴 `WHAT_FAILED`
@@ -44,7 +44,7 @@ Registered stages on `agyis audit` (`aff` default): `aff`, `macro`, `fitness`, `
 
 ```bash
 agyis audit aff --tests                 # Architectural fitness + MDI (aliases: macro, fitness)
-agyis audit extract                     # Ingest local sessions into data/telemetry.db
+agyis audit extract                     # Ingest local sessions into ~/.local/share/agyis/telemetry.db
 agyis audit inventory                   # Scan active plugins, skills, MCP servers, and hooks
 agyis audit prefix && agyis audit fleet-tokens   # Turn-0 rule prefix & fleet token ROI
 agyis audit score --target <cid>        # Score a transcript/CID (local or opt-in Gemma)
@@ -70,11 +70,11 @@ python3 -m pipeline.analyze_live_session     # Live session error & safety break
 - **Pre-Tool Hook Denials**: `pre_tool_hook_denials` (excluding benign argument rewrites).
 
 ### Inspect Specific Session Telemetry
-To examine a specific session ID from `data/telemetry.db`:
+To examine a specific session ID from `~/.local/share/agyis/telemetry.db`:
 ```bash
 python3 -c "
-import sqlite3
-conn = sqlite3.connect('data/telemetry.db')
+import os, sqlite3
+conn = sqlite3.connect(os.path.expanduser('~/.local/share/agyis/telemetry.db'))
 c = conn.cursor()
 c.execute('SELECT step_index, tool_name, status, exit_code FROM tool_calls WHERE session_id = ?', ('<session-id>',))
 for row in c.fetchall():
@@ -85,8 +85,8 @@ for row in c.fetchall():
 ### Query Top Failing Commands
 ```bash
 python3 -c "
-import sqlite3
-conn = sqlite3.connect('data/telemetry.db')
+import os, sqlite3
+conn = sqlite3.connect(os.path.expanduser('~/.local/share/agyis/telemetry.db'))
 c = conn.cursor()
 c.execute('''
     SELECT command_line, COUNT(*) as cnt
