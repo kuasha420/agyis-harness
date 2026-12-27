@@ -289,8 +289,11 @@ class TestLiveMidTurnTokenStreaming(unittest.TestCase):
                 w_c = sw_mod._ConvWatcher(roots, sw_mod._ConvWatcher.norm_ws(str(wt_c)), min_mt)
                 w_shared = sw_mod._ConvWatcher(roots, sw_mod._ConvWatcher.norm_ws(str(shared_ws)), min_mt)
 
-                # Local ws:inherit worker MUST skip Desktop coordinator DB at ~/.gemini/antigravity/conversations/!
-                self.assertIsNone(w_shared.find_db(""))
+                # Tier-2 Desktop fallback activates when CLI has no match, while respecting claimed_cids (e.g. coordinator_cid).
+                desk_found = w_shared.find_db("")
+                assert desk_found is not None
+                self.assertEqual(desk_found[1], "cid-coord-desk")
+                self.assertIsNone(w_shared.find_db("", claimed_cids={"cid-coord-desk"}))
 
                 found_a, found_b, found_c = w_a.find_db(""), w_b.find_db(""), w_c.find_db("")
                 assert found_a is not None and found_b is not None
@@ -321,12 +324,17 @@ class TestLiveMidTurnTokenStreaming(unittest.TestCase):
                 tel_a2 = w_a.poll(*found_a2)
                 self.assertEqual(tel_a2, (61300, 4, "thinking", "gemini-4-neon"))
 
-                # Staggered ws:inherit isolation: pod-a DB already claimed -> pod-b excludes claimed_cids and returns None!
+                # Staggered ws:inherit isolation: CLI roots take precedence over Desktop; claimed sibling DBs are skipped!
                 _create_conv_db(conv_dir / "cid-inh-1.db", cid="cid-inh-1", workspace=shared_ws, generations=[(500, 50, 0, "gemini-4-neon")], steps=[(14, 3, b"")])
-                self.assertIsNone(w_shared.find_db("", claimed_cids={"cid-inh-1"}))
-                # Concurrent ws:inherit ambiguity: 2 unclaimed DBs in same dir -> refuses to guess without pinned_cid!
+                self.assertIsNone(w_shared.find_db("", claimed_cids={"cid-inh-1", "cid-coord-desk"}))
+                # Concurrent ws:inherit multi-worker discovery: selects freshest unclaimed DB rather than permanently returning None!
                 _create_conv_db(conv_dir / "cid-inh-2.db", cid="cid-inh-2", workspace=shared_ws, generations=[(900, 90, 0, "gemini-4-neon")], steps=[(14, 3, b"")])
-                self.assertIsNone(w_shared.find_db(""))
+                f_inh_fresh = w_shared.find_db("", claimed_cids={"cid-coord-desk"})
+                assert f_inh_fresh is not None
+                self.assertEqual(f_inh_fresh[1], "cid-inh-2")
+                f_inh_sib = w_shared.find_db("", claimed_cids={"cid-coord-desk", "cid-inh-2"})
+                assert f_inh_sib is not None
+                self.assertEqual(f_inh_sib[1], "cid-inh-1")
                 f_inh1 = w_shared.find_db("cid-inh-1")
                 assert f_inh1 is not None
                 self.assertEqual(w_shared.poll(*f_inh1), (550, 1, "processing prompt", "gemini-4-neon"))

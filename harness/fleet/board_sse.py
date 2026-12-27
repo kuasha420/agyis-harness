@@ -23,6 +23,12 @@ DEFAULT_MAX_CLIENTS = 32
 DEFAULT_HISTORY_SIZE = 64
 DEFAULT_KEEPALIVE_SECONDS = 25.0
 SSE_KEEPALIVE_BYTES = b": keepalive\n\n"
+_HEARTBEAT_KINDS = frozenset({"tick", "activity", "sub_swarm", "nodes:refresh"})
+
+
+def _is_urgent_sse_kind(kind: str) -> bool:
+    low = str(kind or "").strip().lower()
+    return low == "done" or low.startswith("action:")
 
 
 def format_sse_event(
@@ -107,7 +113,7 @@ class BoardEventHub:
                 "version": self._version,
                 "fleet_id": str(fleet_id or "").strip(),
                 "etag": str(etag or "").strip(),
-                "head_seq": int(head_seq or 0),
+                "head_seq": max(0, int(head_seq or 0)),
                 "kind": str(kind or "tick").strip() or "tick",
                 "ts": round(time.time(), 3),
             }
@@ -134,6 +140,14 @@ class BoardEventHub:
             if self._closed:
                 return self._version, None, True
             latest = dict(self._events[-1]) if self._events else None
+            if latest and str(latest.get("kind") or "").lower() in _HEARTBEAT_KINDS:
+                for ev in reversed(self._events):
+                    if int(ev.get("version") or 0) <= last_version:
+                        break
+                    ev_kind = str(ev.get("kind") or "")
+                    if _is_urgent_sse_kind(ev_kind):
+                        latest["kind"] = ev_kind
+                        break
             return self._version, latest, False
 
     def close(self) -> None:

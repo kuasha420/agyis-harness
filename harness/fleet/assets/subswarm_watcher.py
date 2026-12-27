@@ -219,26 +219,42 @@ class _ConvWatcher:
         finally:
             conn.close()
 
-    def find_db(self, pinned_cid: str, claimed_cids: set[str] | frozenset[str] = frozenset()) -> tuple[Path, str, tuple[int, int, int, int]] | None:
-        if pinned_cid:
-            return next(((cand, pinned_cid, sig) for root in self.roots if _is_safe_cid(pinned_cid) and _is_real_dir(cdir := root / "conversations") and (sig := self.db_sig(cand := cdir / f"{pinned_cid}.db")) is not None), None)
-        if not self.ws_norm:
-            return None
-        # Tier-2 unpinned discovery strictly skips Desktop/IDE roots so local workers never hijack coordinator DBs.
-        fresh: list[tuple[int, Path, str, tuple[int, int, int, int]]] = []
-        for root in self.roots:
-            if root.name.lower() in {"antigravity", "antigravity-ide"} or not _is_real_dir(cdir := root / "conversations"):
+    def _scan_tier2(
+        self,
+        candidate_roots: list[Path],
+        claimed_cids: set[str] | frozenset[str],
+    ) -> tuple[Path, str, tuple[int, int, int, int]] | None:
+        fresh: list[tuple[int, str, Path, tuple[int, int, int, int]]] = []
+        for root in candidate_roots:
+            if not _is_real_dir(cdir := root / "conversations"):
                 continue
             try:
                 with os.scandir(cdir) as it:
                     for ent in it:
                         if ent.name.endswith(".db") and not ent.is_symlink() and _is_safe_cid(cid := ent.name[:-3]) and cid not in claimed_cids and (sig := self.db_sig(p := cdir / ent.name)) is not None and (mt := max(sig[0], sig[2])) >= self.min_mt:
-                            fresh.append((mt, p, cid, sig))
+                            fresh.append((mt, cid, p, sig))
             except OSError:
                 continue
-        fresh.sort(key=lambda item: item[0], reverse=True)
-        matches = [(p, cid, sig) for _, p, cid, sig in fresh[:MAX_CONV_SCAN] if self.ws_norm in self.read_workspaces(p)]
-        return matches[0] if len(matches) == 1 else None
+        fresh.sort(key=lambda item: (item[0], item[1]), reverse=True)
+        matches = [(p, cid, sig) for _, cid, p, sig in fresh[:MAX_CONV_SCAN] if self.ws_norm in self.read_workspaces(p)]
+        if not matches:
+            return None
+        if self.cid:
+            for item in matches:
+                if item[1] == self.cid:
+                    return item
+        return matches[0]
+
+    def find_db(self, pinned_cid: str, claimed_cids: set[str] | frozenset[str] = frozenset()) -> tuple[Path, str, tuple[int, int, int, int]] | None:
+        if pinned_cid:
+            return next(((cand, pinned_cid, sig) for root in self.roots if _is_safe_cid(pinned_cid) and _is_real_dir(cdir := root / "conversations") and (sig := self.db_sig(cand := cdir / f"{pinned_cid}.db")) is not None), None)
+        if not self.ws_norm:
+            return None
+        cli_roots = [r for r in self.roots if r.name.lower() not in {"antigravity", "antigravity-ide"}]
+        desktop_roots = [r for r in self.roots if r.name.lower() in {"antigravity", "antigravity-ide"}]
+        if (found := self._scan_tier2(cli_roots, claimed_cids)) is not None:
+            return found
+        return self._scan_tier2(desktop_roots, claimed_cids)
 
     def mark_sent(self, cid: str, sig: tuple[int, int, int, int], tokens: int, steps: int, activity: str, model: str) -> None:
         self.sig, self.last_sent = sig, (cid, tokens, steps, activity, model)
