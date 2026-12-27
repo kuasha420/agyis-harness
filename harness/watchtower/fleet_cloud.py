@@ -24,6 +24,7 @@ import re
 import shutil
 import sqlite3
 import subprocess
+import time
 from typing import Any, Callable, Mapping, Optional, Sequence
 
 from harness.fleet.board_client import (
@@ -33,7 +34,7 @@ from harness.fleet.board_client import (
     resolve_nodes_snapshot_path,
 )
 from harness.fleet.jobs_db import is_terminal_status, resolve_jobs_db_path
-from harness.fleet.subswarm_reader import list_local_subswarms
+from harness.fleet.subswarm_reader import IDLE_COORDINATOR_MONITOR_SECONDS, list_local_subswarms
 from harness.telemetry.redaction import anonymize_paths, strip_secrets
 from harness.utils.sqlite import open_readonly_sqlite
 from harness.utils.state import get_state_dir
@@ -46,6 +47,8 @@ from harness.watchtower.metrics import (
 FLEET_CLOUD_SCHEMA_VERSION = "watchtower.fleet_cloud.v1"
 FLEET_EMPTY_GUIDANCE = "agyis fleet init && agyis fleet status"
 SNAPSHOT_STALE_S = 900
+DEFAULT_MAX_3P_IDLE_SECONDS = 1800.0
+STALE_EMPTY_FLEET_SECONDS = 7200.0
 MAX_FLEET_NODES = 32
 MAX_FLEET_JOBS = 50
 MAX_VIRTUAL_TARGETS = 16
@@ -163,10 +166,11 @@ def load_live_board_http_url(
 
 def load_fleet_board_summary(
     board_db_path: str | Path | None = None, *, home_dir: Path | None = None, home_dir_is_explicit: bool = False,
+    now_ts: float | None = None, stale_empty_seconds: float = STALE_EMPTY_FLEET_SECONDS,
 ) -> dict[str, Any]:
     """Read-only fail-open summary of persistent WAL `board.db` fleets and active members."""
     empty: dict[str, Any] = {
-        "available": False, "active_fleets": 0, "total_fleets": 0,
+        "available": False, "active_fleets": 0, "total_fleets": 0, "stale_empty_fleets": 0,
         "working_members": 0, "total_members": 0, "latest_fleet_id": "", "latest_fleet_title": "",
     }
     if (board_db_path is None or not str(board_db_path).strip()) and not (os.environ.get("AGYIS_FLEET_BOARD_DB") or "").strip():
@@ -177,27 +181,48 @@ def load_fleet_board_summary(
     )
     if not db_path.is_file():
         return empty
+    eff_now = time.time() if now_ts is None else float(now_ts)
+    eff_stale_s = max(0.0, float(stale_empty_seconds))
     conn: sqlite3.Connection | None = None
     try:
         conn = open_readonly_sqlite(db_path, timeout=0.5, row_factory=True)
-        frow = conn.execute(
-            "SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN LOWER(status) = 'active' THEN 1 ELSE 0 END), 0) AS active FROM fleets"
-        ).fetchone()
-        latest = conn.execute(
-            "SELECT fleet_id, title FROM fleets ORDER BY CASE WHEN LOWER(status) = 'active' THEN 0 ELSE 1 END ASC, updated_at DESC LIMIT 1"
-        ).fetchone()
-        mrow = conn.execute(
-            "SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN LOWER(m.state) IN ('working', 'starting') THEN 1 ELSE 0 END), 0) AS working "
-            "FROM fleet_members m JOIN fleets f ON f.fleet_id = m.fleet_id WHERE LOWER(f.status) = 'active' AND LOWER(m.state) != 'killed'"
-        ).fetchone()
+        rows = conn.execute(
+            "SELECT f.fleet_id, f.title, f.status, f.updated_at, "
+            "(SELECT COUNT(*) FROM fleet_messages msg WHERE msg.fleet_id = f.fleet_id) AS msg_count, "
+            "(SELECT COUNT(*) FROM fleet_members m WHERE m.fleet_id = f.fleet_id "
+            "AND LOWER(COALESCE(m.role, 'worker')) != 'coordinator' AND LOWER(COALESCE(m.name, '')) != 'coordinator') AS non_coord, "
+            "(SELECT COUNT(*) FROM fleet_members m WHERE m.fleet_id = f.fleet_id AND LOWER(COALESCE(m.state, '')) != 'killed') AS live_m, "
+            "(SELECT COALESCE(SUM(CASE WHEN LOWER(COALESCE(m.state, '')) IN ('working', 'starting') THEN 1 ELSE 0 END), 0) "
+            "FROM fleet_members m WHERE m.fleet_id = f.fleet_id AND LOWER(COALESCE(m.state, '')) != 'killed') AS work_m "
+            "FROM fleets f"
+        ).fetchall()
+        active_fleets = stale_empty_fleets = working_members = total_members = 0
+        latest_key: tuple[int, float, str] | None = None
+        latest_id = latest_title = ""
+        for row in rows:
+            is_raw_active = str(row["status"] or "").strip().lower() == "active"
+            upd_str = str(row["updated_at"] or "")
+            upd_ts = parse_iso(upd_str)
+            is_stale_empty = (
+                is_raw_active and int(row["msg_count"] or 0) == 0 and int(row["non_coord"] or 0) == 0
+                and upd_ts is not None and (eff_now - upd_ts) > eff_stale_s
+            )
+            is_eff_active = is_raw_active and not is_stale_empty
+            if is_stale_empty:
+                stale_empty_fleets += 1
+            elif is_eff_active:
+                active_fleets += 1
+                working_members += int(row["work_m"] or 0)
+                total_members += int(row["live_m"] or 0)
+            cand_key = (1 if is_eff_active else 0, upd_ts if upd_ts is not None else -1.0, upd_str)
+            if latest_key is None or cand_key > latest_key:
+                latest_key = cand_key
+                latest_id = str(row["fleet_id"] or "").strip()[:64]
+                latest_title = _scrub(row["title"], home_dir=home_dir, max_len=120)
         return {
-            "available": True,
-            "active_fleets": int(frow["active"] or 0) if frow is not None else 0,
-            "total_fleets": int(frow["total"] or 0) if frow is not None else 0,
-            "working_members": int(mrow["working"] or 0) if mrow is not None else 0,
-            "total_members": int(mrow["total"] or 0) if mrow is not None else 0,
-            "latest_fleet_id": str(latest["fleet_id"] or "").strip()[:64] if latest is not None else "",
-            "latest_fleet_title": _scrub(latest["title"], home_dir=home_dir, max_len=120) if latest is not None else "",
+            "available": True, "active_fleets": active_fleets, "total_fleets": len(rows),
+            "stale_empty_fleets": stale_empty_fleets, "working_members": working_members, "total_members": total_members,
+            "latest_fleet_id": latest_id, "latest_fleet_title": latest_title,
         }
     except (sqlite3.Error, OSError):
         return empty
@@ -210,11 +235,9 @@ def load_fleet_board_summary(
 
 
 def load_local_subswarms_summary(
-    *,
-    app_data_roots: Sequence[str | Path] | None = None,
-    home_dir: Path | None = None,
-    home_dir_is_explicit: bool = False,
-    limit: int = MAX_SUBSWARMS,
+    *, app_data_roots: Sequence[str | Path] | None = None, home_dir: Path | None = None,
+    home_dir_is_explicit: bool = False, limit: int = MAX_SUBSWARMS,
+    now_ts: float | None = None, idle_threshold_s: float = IDLE_COORDINATOR_MONITOR_SECONDS,
 ) -> dict[str, Any]:
     """Read-only fail-open summary of local Desktop + CLI `.system_generated/swarm/` rollups."""
     empty: dict[str, Any] = {"available": False, "active_subswarms": 0, "total_subswarms": 0, "active_subworkers": 0, "swarms": []}
@@ -226,7 +249,10 @@ def load_local_subswarms_summary(
         if not eff_roots:
             return empty
     try:
-        raw_swarms = list_local_subswarms(app_data_roots=eff_roots, limit=max(1, min(MAX_SUBSWARMS, int(limit))))
+        raw_swarms = list_local_subswarms(
+            app_data_roots=eff_roots, limit=max(1, min(MAX_SUBSWARMS, int(limit))),
+            now_ts=now_ts, idle_threshold_s=idle_threshold_s,
+        )
     except (OSError, ValueError):
         return empty
 
@@ -235,14 +261,15 @@ def load_local_subswarms_summary(
     for sw in raw_swarms[:MAX_SUBSWARMS]:
         if not isinstance(sw, Mapping):
             continue
-        act, tot = max(0, int(sw.get("active_count") or 0)), max(0, int(sw.get("total_count") or 0))
+        sw_status = str(sw.get("status", "")).strip().lower()
+        act = 0 if sw_status in {"done", "idle", "stopped", "completed"} else max(0, int(sw.get("active_count") or 0))
+        tot = max(0, int(sw.get("total_count") or 0))
         if act > 0:
             active_subswarms += 1
             active_subworkers += act
         compact.append({
-            "swarm_id": str(sw.get("swarm_id") or "").strip()[:64],
-            "surface": str(sw.get("surface") or "desktop").strip()[:16],
-            "title": _scrub(sw.get("title"), home_dir=home_dir, max_len=96),
+            "swarm_id": str(sw.get("swarm_id") or "").strip()[:64], "surface": str(sw.get("surface") or "desktop").strip()[:16],
+            "title": _scrub(sw.get("title"), home_dir=home_dir, max_len=96), "status": sw_status[:16],
             "active_count": act, "total_count": tot, "head": max(0, int(sw.get("head") or 0)),
         })
     return {
@@ -293,18 +320,9 @@ def _normalize_node(raw: Mapping[str, Any], *, home_dir: Path | None = None) -> 
 def _normalize_quota(raw: Any) -> dict[str, Any]:
     if not isinstance(raw, Mapping) or not raw:
         return {
-            "available": False,
-            "decision": "unknown",
-            "allowed": True,
-            "remaining_pct": None,
-            "soft_warn_pct": 20.0,
-            "hard_floor_pct": 5.0,
-            "downgraded": False,
-            "recommended_effort": None,
-            "fail_open": True,
-            "pools": [],
-            "warnings": [],
-            "reason": "",
+            "available": False, "decision": "unknown", "allowed": True, "remaining_pct": None,
+            "soft_warn_pct": 20.0, "hard_floor_pct": 5.0, "downgraded": False, "recommended_effort": None,
+            "fail_open": True, "pools": [], "warnings": [], "reason": "",
         }
     rem_raw = raw.get("remaining_pct")
     rem_pct = round(float(rem_raw), 2) if isinstance(rem_raw, (int, float)) and not isinstance(rem_raw, bool) else None
@@ -324,15 +342,12 @@ def _normalize_quota(raw: Any) -> dict[str, Any]:
     return {
         "available": rem_pct is not None and not fail_open,
         "decision": str(raw.get("decision") or ("unknown" if rem_pct is None else "allow"))[:24],
-        "allowed": bool(raw.get("allowed", True)),
-        "remaining_pct": rem_pct,
+        "allowed": bool(raw.get("allowed", True)), "remaining_pct": rem_pct,
         "soft_warn_pct": float(raw.get("soft_warn_pct") if raw.get("soft_warn_pct") is not None else 20.0),
         "hard_floor_pct": float(raw.get("hard_floor_pct") if raw.get("hard_floor_pct") is not None else 5.0),
         "downgraded": bool(raw.get("downgraded", False)),
         "recommended_effort": str(raw.get("recommended_effort") or "")[:24] or None,
-        "fail_open": fail_open,
-        "pools": pools,
-        "warnings": warnings,
+        "fail_open": fail_open, "pools": pools, "warnings": warnings,
         "reason": str(raw.get("reason") or "").strip()[:200],
     }
 
@@ -587,15 +602,13 @@ def _resolve_ring4a(
 
 
 def build_cache_ttl_summary(
-    parsed_by_cid: Mapping[str, Mapping[str, Any]],
-    *,
-    now_ts: float,
+    parsed_by_cid: Mapping[str, Mapping[str, Any]], *, now_ts: float,
+    max_3p_idle_seconds: float = DEFAULT_MAX_3P_IDLE_SECONDS,
 ) -> dict[str, Any]:
     """Compute live 3P `300s`-TTL countdown and `fork` cold-prefill cost estimate from active transcripts."""
-    cutoff_24h = now_ts - 86400.0
+    cutoff_24h, eff_max_3p_idle = now_ts - 86400.0, max(0.0, float(max_3p_idle_seconds))
     tp_sessions: list[dict[str, Any]] = []
     fork_candidates: list[tuple[float, str, str, str, int]] = []
-
     for cid, info in parsed_by_cid.items():
         if not isinstance(info, Mapping):
             continue
@@ -605,17 +618,20 @@ def build_cache_ttl_summary(
         if step_ts < cutoff_24h:
             continue
         title = str(info.get("first_title") or cid[:12]).strip()[:64]
+        is_stale_3p = False
         if model:
             ttl = compute_3p_cache_ttl(model, step_ts, now_ts, ctx_tokens)
             if ttl is not None:
-                tp_sessions.append({**ttl, "cid": cid, "title": title})
-        if ctx_tokens > 0 and model:
+                if float(ttl.get("elapsed_seconds") or 0.0) <= eff_max_3p_idle:
+                    tp_sessions.append({**ttl, "cid": cid, "title": title})
+                else:
+                    is_stale_3p = True
+        if ctx_tokens > 0 and model and not is_stale_3p:
             fork_candidates.append((step_ts, cid, title, model, ctx_tokens))
 
     tp_sessions.sort(key=lambda item: float(item.get("elapsed_seconds") or 0.0))
     tp_sessions = tp_sessions[:MAX_THIRD_PARTY_SESSIONS]
     primary_tp = tp_sessions[0] if tp_sessions else None
-
     fork_cold: dict[str, Any] | None = None
     if primary_tp is not None and int(primary_tp.get("context_tokens") or 0) > 0:
         est = estimate_fork_cold_prefill(str(primary_tp.get("model") or ""), int(primary_tp["context_tokens"]))
@@ -623,14 +639,8 @@ def build_cache_ttl_summary(
     elif fork_candidates:
         fork_candidates.sort(key=lambda tup: tup[0], reverse=True)
         _, f_cid, f_title, f_model, f_tok = fork_candidates[0]
-        est = estimate_fork_cold_prefill(f_model, f_tok)
-        fork_cold = {**est, "cid": f_cid, "title": f_title}
-
-    return {
-        "third_party_ttl": primary_tp,
-        "third_party_sessions": tp_sessions,
-        "fork_cold_prefill": fork_cold,
-    }
+        fork_cold = {**estimate_fork_cold_prefill(f_model, f_tok), "cid": f_cid, "title": f_title}
+    return {"third_party_ttl": primary_tp, "third_party_sessions": tp_sessions, "fork_cold_prefill": fork_cold}
 
 
 def scan_anchor_ledgers(
@@ -726,9 +736,13 @@ def collect_watchtower_fleet_cloud(
         explicit_path=explicit_jobs_db_path, home_dir=home_dir, home_dir_is_explicit=home_dir_is_explicit,
     )
     jobs_present, jobs = load_fleet_jobs_readonly(jobs_path, home_dir=home_dir)
-    board_summary = load_fleet_board_summary(explicit_board_db_path, home_dir=home_dir, home_dir_is_explicit=home_dir_is_explicit)
+    board_summary = load_fleet_board_summary(
+        explicit_board_db_path, home_dir=home_dir, home_dir_is_explicit=home_dir_is_explicit, now_ts=now_ts,
+    )
     board_http_url = load_live_board_http_url(explicit_broker_file_path, home_dir=home_dir, home_dir_is_explicit=home_dir_is_explicit)
-    sub_swarms = load_local_subswarms_summary(app_data_roots=app_data_roots, home_dir=home_dir, home_dir_is_explicit=home_dir_is_explicit)
+    sub_swarms = load_local_subswarms_summary(
+        app_data_roots=app_data_roots, home_dir=home_dir, home_dir_is_explicit=home_dir_is_explicit, now_ts=now_ts,
+    )
     ring4a = _resolve_ring4a(snap.get("embedded_4a"), watchtower_state_dir, ring4a_probe_result)
     nodes, vtargets = list(snap.get("nodes") or ()), list(snap.get("virtual_targets") or ())
     quota = snap.get("quota") or _normalize_quota(None)
@@ -765,8 +779,8 @@ def collect_watchtower_fleet_cloud(
 
 
 __all__ = [
-    "FLEET_CLOUD_SCHEMA_VERSION", "FLEET_EMPTY_GUIDANCE", "MAX_ANCHOR_LEDGERS", "MAX_FLEET_JOBS",
-    "MAX_FLEET_NODES", "MAX_RING4A_SESSIONS", "MAX_SUBSWARMS", "Ring4ARunner",
+    "DEFAULT_MAX_3P_IDLE_SECONDS", "FLEET_CLOUD_SCHEMA_VERSION", "FLEET_EMPTY_GUIDANCE", "MAX_ANCHOR_LEDGERS", "MAX_FLEET_JOBS",
+    "MAX_FLEET_NODES", "MAX_RING4A_SESSIONS", "MAX_SUBSWARMS", "Ring4ARunner", "STALE_EMPTY_FLEET_SECONDS",
     "build_cache_ttl_summary", "collect_watchtower_fleet_cloud", "load_fleet_board_summary",
     "load_fleet_jobs_readonly", "load_fleet_nodes_snapshot", "load_live_board_http_url", "load_local_subswarms_summary",
     "probe_ring4a_sessions", "resolve_fleet_nodes_path", "resolve_watchtower_board_db_path",
