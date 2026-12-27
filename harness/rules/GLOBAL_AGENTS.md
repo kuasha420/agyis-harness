@@ -40,6 +40,7 @@ Operational invariants for cognitive discipline, epistemic honesty, and architec
 - **Author != Verifier**: Authors never certify their own diffs; multi-phase changes undergo independent diff review and QA verification.
 - **Zero Coordinator Code Thrash**: Coordinators decompose milestones, govern artifacts, and route defect ledgers without editing product code.
 - **Role-Pinned Dispatch & Tool Ceiling**: Run specialist roles on built-in `research`/`self` (`[AGYIS-ROLE: <role>]`, `agyis agents prompt <role>`); legacy custom specs must declare `<=20` canonical `v2.34+` tools (`inheritMcp`/`mcpServers` for MCP).
+- **Gemini-First Quota Discipline**: Plans grant Gemini **12x–48x** more quota than 3P/Claude (with `$0` vs `$2.50–$5/M` cache writes); default to Gemini (`Neon`/`Helium`/`Hydrogen`/`Carbon`). Reserve Claude/3P strictly for explicit operator request or narrow surgical single-agent tasks when 3P headroom `>=35%` — never routine workers, monitors, or bulk fan-outs.
 - **Truthful Liveness**: Confirm heartbeats and on-disk artifacts (`agyis subagents --liveness`) before reporting delegate progress.
 
 ## 7. Live Reality Over Static Fakes (PSL-INV-007)

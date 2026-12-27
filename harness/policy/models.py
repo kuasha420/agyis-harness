@@ -106,6 +106,8 @@ class FleetPolicy:
     default_dispatch_mode: str = "auto"
     quota_soft_warn_pct: float = 20.0
     quota_hard_floor_pct: float = 5.0
+    third_party_soft_warn_pct: float = 35.0
+    third_party_hard_floor_pct: float = 15.0
     keepawake_default_minutes: int = 120
 
 

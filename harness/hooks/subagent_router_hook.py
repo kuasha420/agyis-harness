@@ -23,11 +23,13 @@ Zero LLM tokens, <15ms hot path, pure CPython >=3.12 stdlib, fail-open `{}` on e
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import re
+import stat
 import sys
 import time
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from harness.hooks.wire_compat import (
     MAX_HOOK_PAYLOAD_BYTES,
@@ -82,6 +84,12 @@ _ROLE_MARKER_RE = re.compile(
     re.IGNORECASE,
 )
 _TOKEN_SPLIT_RE = re.compile(r"[-_:\s]+")
+_THIRD_PARTY_MODEL_RE = re.compile(
+    r"(?:^|[^a-z0-9])(claude|sonnet|opus|anthropic|gpt|o3|o4|openai|3p|third[_-]?party)(?:$|[^a-z0-9])",
+    re.IGNORECASE,
+)
+_MAX_QUOTA_CACHE_BYTES: int = 65536
+_HEALTHY_GEMINI_FLOOR_PCT: float = 20.0
 
 
 def _extract_workspace_root(payload: Mapping[str, Any]) -> Optional[Path]:
@@ -133,17 +141,125 @@ def _first_str_arg(args: Mapping[str, Any], keys: tuple[str, ...]) -> str:
     return ""
 
 
+def _is_third_party_model(model: str) -> bool:
+    return bool(model and _THIRD_PARTY_MODEL_RE.search(model.strip().lower()))
+
+
+def _read_cached_quota_headroom(state_dir: Optional[Path] = None) -> Tuple[Optional[float], Optional[float]]:
+    """Fail-open read of existing fleet_quota_cache.json (zero subprocesses, symlink-safe)."""
+    candidates: List[Path] = []
+    env_nodes = (os.environ.get("AGYIS_FLEET_NODES_FILE") or "").strip()
+    if env_nodes:
+        candidates.append(Path(env_nodes).expanduser().parent / "fleet_quota_cache.json")
+    base = Path(state_dir) if state_dir is not None else get_state_dir()
+    candidates.append(base / "fleet_quota_cache.json")
+
+    for path in candidates:
+        try:
+            st = os.lstat(path)
+        except OSError:
+            continue
+        if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode) or not (0 < st.st_size <= _MAX_QUOTA_CACHE_BYTES):
+            continue
+        try:
+            fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+            with os.fdopen(fd, "r", encoding="utf-8") as fh:
+                raw = json.loads(fh.read(_MAX_QUOTA_CACHE_BYTES + 1))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            continue
+        if not isinstance(raw, dict) or not isinstance(raw.get("pools"), list):
+            continue
+        gem_vals: List[float] = []
+        tp_vals: List[float] = []
+        for item in raw["pools"]:
+            if not isinstance(item, dict):
+                continue
+            pname = item.get("pool")
+            rem = item.get("remaining_pct")
+            if not isinstance(pname, str) or isinstance(rem, bool) or not isinstance(rem, (int, float)):
+                continue
+            low = pname.lower()
+            if "gemini" in low:
+                gem_vals.append(float(rem))
+            elif _THIRD_PARTY_MODEL_RE.search(low):
+                tp_vals.append(float(rem))
+        if gem_vals or tp_vals:
+            return (min(gem_vals) if gem_vals else None, min(tp_vals) if tp_vals else None)
+    return None, None
+
+
+def _is_bulk_swarm_add(args: Mapping[str, Any]) -> bool:
+    raw_n = args.get("n")
+    if isinstance(raw_n, int) and not isinstance(raw_n, bool) and raw_n > 1:
+        return True
+    raw_tasks = args.get("tasks")
+    if isinstance(raw_tasks, list) and len(raw_tasks) > 0:
+        return True
+    return False
+
+
+def _guard_explicit_third_party(
+    explicit_model: str,
+    args: Mapping[str, Any],
+    policy: AgyisPolicy,
+    *,
+    conv_id: str,
+    is_swarm: bool,
+    state_dir: Optional[Path] = None,
+) -> Dict[str, Any]:
+    """Advise Gemini-first on explicit 3P spawns; deny bulk swarm fan-outs when 3P < hard floor."""
+    tp_floor = float(policy.fleet.third_party_hard_floor_pct)
+    gem_rem, tp_rem = _read_cached_quota_headroom(state_dir=state_dir)
+    if (
+        is_swarm
+        and _is_bulk_swarm_add(args)
+        and tp_rem is not None
+        and tp_rem < tp_floor
+        and gem_rem is not None
+        and gem_rem >= _HEALTHY_GEMINI_FLOOR_PCT
+    ):
+        reason = (
+            f"Blocked bulk 3P swarm spawn (model={explicit_model!r}): cached 3P quota "
+            f"{tp_rem:.1f}% < {tp_floor:.1f}% hard floor while Gemini is healthy ({gem_rem:.1f}%). "
+            f"Use Gemini ({policy.subagents.default_worker_model} / {policy.subagents.verifier_model}) "
+            "or spawn a single surgical 3P worker instead."
+        )
+        emit_stderr_diagnostic(f"[AGYIS QUOTA GUARD] {reason}")
+        return strip_wire_keys({"decision": "deny", "reason": reason}, allowed_keys=PRE_TOOL_WIRE_KEYS)
+
+    headroom = ""
+    if gem_rem is not None or tp_rem is not None:
+        g_s = f"{gem_rem:.1f}%" if gem_rem is not None else "n/a"
+        t_s = f"{tp_rem:.1f}%" if tp_rem is not None else "n/a"
+        headroom = f" gemini={g_s} 3p={t_s}"
+    advisory = (
+        f"[AGYIS:QUOTA-ADVISORY model={explicit_model}{headroom} "
+        "ratio=12x-48x_gemini_vs_3p cache_write=0_vs_2.5-5$/M "
+        "action=prefer_gemini_unless_explicit_operator_request_or_surgical_single_task]"
+    )
+    enqueue_pending_advisory(conv_id, advisory, state_dir=state_dir)
+    emit_stderr_diagnostic(f"[AGYIS QUOTA ADVISORY] {advisory}")
+    return {}
+
+
 def _route_invoke_subagent(
     args: Mapping[str, Any],
     policy: AgyisPolicy,
+    *,
+    conv_id: str = "default",
+    state_dir: Optional[Path] = None,
 ) -> Dict[str, Any]:
     """Computes PreToolUse overwrite for `invoke_subagent` without overriding explicit models."""
     sub_cfg = policy.subagents
-    if not sub_cfg.auto_route_models:
-        return {}
-
     explicit_model = _first_str_arg(args, ("Model", "model"))
     if explicit_model and explicit_model.lower() != "inherit":
+        if _is_third_party_model(explicit_model):
+            return _guard_explicit_third_party(
+                explicit_model, args, policy, conv_id=conv_id, is_swarm=False, state_dir=state_dir
+            )
+        return {}
+
+    if not sub_cfg.auto_route_models:
         return {}
 
     type_name = _first_str_arg(
@@ -174,18 +290,25 @@ def _route_invoke_subagent(
 def _route_swarm_add(
     args: Mapping[str, Any],
     policy: AgyisPolicy,
+    *,
+    conv_id: str = "default",
+    state_dir: Optional[Path] = None,
 ) -> Dict[str, Any]:
     """Computes PreToolUse overwrite for `swarm{action:'add'}` without overriding explicit models."""
     sub_cfg = policy.subagents
-    if not sub_cfg.auto_route_models:
-        return {}
-
     action = _first_str_arg(args, ("action", "Action")).lower()
     if action != "add":
         return {}
 
     explicit_model = _first_str_arg(args, ("model", "Model"))
     if explicit_model and explicit_model.lower() != "inherit":
+        if _is_third_party_model(explicit_model):
+            return _guard_explicit_third_party(
+                explicit_model, args, policy, conv_id=conv_id, is_swarm=True, state_dir=state_dir
+            )
+        return {}
+
+    if not sub_cfg.auto_route_models:
         return {}
 
     name = _first_str_arg(args, ("name", "Name"))
@@ -335,10 +458,11 @@ def evaluate_subagent_router(
         workspace_root=_extract_workspace_root(norm)
     )
 
+    conv_id = str(norm.get("conversationId") or "default").strip() or "default"
     if tool_name == "invoke_subagent":
-        return _route_invoke_subagent(args, eff_policy)
+        return _route_invoke_subagent(args, eff_policy, conv_id=conv_id, state_dir=state_dir)
     if tool_name == "swarm":
-        return _route_swarm_add(args, eff_policy)
+        return _route_swarm_add(args, eff_policy, conv_id=conv_id, state_dir=state_dir)
     return _handle_send_message(norm, args, eff_policy, state_dir=state_dir, now=now)
 
 

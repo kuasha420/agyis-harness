@@ -216,6 +216,7 @@ def _register_ops_fleet_subparsers(fleet_sub: argparse._SubParsersAction) -> Non
     """Register quota, sync-git, keepawake, recover, route, harvest, sidecar subcommands."""
     p_q = fleet_sub.add_parser("quota", help="Poll $0-token agy usage --json and evaluate tiered quota gate")
     p_q.add_argument("--pool", type=str, default=None, help="Optional pool substring filter (e.g. gemini, 3p)")
+    p_q.add_argument("--model", type=str, default=None, help="Optional model name to infer target pool (gemini vs 3p)")
     p_q.add_argument("--effort", type=str, default=None, help="Requested effort to evaluate for soft-warn downgrade")
     p_q.add_argument("--force", action="store_true", help="Simulate --force hard-floor bypass")
 
@@ -442,7 +443,14 @@ def _handle_core_commands(sub: str, args: argparse.Namespace) -> int:
         if as_json:
             return _emit_result(snap, as_json=True, ok=True)
         summary = snap["summary"]
-        print(theme.badge("BRAND", f"Fleet Status: {summary['reachable_nodes']}/{summary['total_nodes']} physical reachable | quota={snap['quota']['decision']}"))
+        q_info = snap.get("quota") if isinstance(snap.get("quota"), dict) else {}
+        q_parts: List[str] = []
+        if isinstance(q_info.get("gemini_remaining_pct"), (int, float)):
+            q_parts.append(f"gemini={q_info['gemini_remaining_pct']:.1f}%")
+        if isinstance(q_info.get("third_party_remaining_pct"), (int, float)):
+            q_parts.append(f"3p={q_info['third_party_remaining_pct']:.1f}%")
+        q_suffix = f" [{' '.join(q_parts)}]" if q_parts else ""
+        print(theme.badge("BRAND", f"Fleet Status: {summary['reachable_nodes']}/{summary['total_nodes']} physical reachable | quota={q_info.get('decision', 'unknown')}{q_suffix}"))
         for n in snap["nodes"]:
             badge = "PASS" if n.get("reachable") else "FAIL"
             detail = (
@@ -658,7 +666,12 @@ def _handle_ops_commands(sub: str, args: argparse.Namespace) -> int:
     if sub == "quota":
         from harness.fleet.quota import evaluate_quota_gate
 
-        gate = evaluate_quota_gate(pool_filter=args.pool, requested_effort=args.effort, force=bool(args.force))
+        gate = evaluate_quota_gate(
+            pool_filter=args.pool,
+            model=getattr(args, "model", None),
+            requested_effort=args.effort,
+            force=bool(args.force),
+        )
         return _emit_result(gate.to_dict(), as_json=as_json, ok=gate.allowed)
     if sub == "sync-git":
         from harness.fleet.sync_git import sync_node_git

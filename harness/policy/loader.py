@@ -96,6 +96,8 @@ _SECTION_SPECS: Dict[str, Dict[str, _FieldSpec]] = {
         "default_dispatch_mode": ("str", None, None, VALID_FLEET_DISPATCH_MODES),
         "quota_soft_warn_pct": ("float", 0.0, 100.0, None),
         "quota_hard_floor_pct": ("float", 0.0, 100.0, None),
+        "third_party_soft_warn_pct": ("float", 0.0, 100.0, None),
+        "third_party_hard_floor_pct": ("float", 0.0, 100.0, None),
         "keepawake_default_minutes": ("int", 1, 10080, None),
     },
     "cloud": {
@@ -263,6 +265,13 @@ def _validate_cross_field_invariants(
             raise PolicyValidationError(
                 f"{source}: [fleet].quota_hard_floor_pct ({hard}) must be < "
                 f"[fleet].quota_soft_warn_pct ({soft})"
+            )
+        tp_hard = fleet.get("third_party_hard_floor_pct")
+        tp_soft = fleet.get("third_party_soft_warn_pct")
+        if tp_hard is not None and tp_soft is not None and tp_hard >= tp_soft:
+            raise PolicyValidationError(
+                f"{source}: [fleet].third_party_hard_floor_pct ({tp_hard}) must be < "
+                f"[fleet].third_party_soft_warn_pct ({tp_soft})"
             )
 
 

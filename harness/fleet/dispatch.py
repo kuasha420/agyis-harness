@@ -325,7 +325,7 @@ def dispatch_task(
         return {"ok": False, "node": node_alias, "error": f"Fleet node {node_alias!r} is disabled."}
 
     # Tiered Shared Quota Pre-Dispatch Gate (D8)
-    quota_gate = evaluate_quota_gate(policy=eff_policy, requested_effort=effort, force=force, runner=usage_runner)
+    quota_gate = evaluate_quota_gate(policy=eff_policy, requested_effort=effort, model=model, force=force, runner=usage_runner)
     if not quota_gate.allowed:
         return {"ok": False, "status": "blocked", "blocked": True, "node": node.alias, "quota": quota_gate.to_dict(), "error": quota_gate.reason}
 
@@ -474,6 +474,7 @@ def fanout_tasks(
     quota_gate = evaluate_quota_gate(
         policy=eff_policy,
         requested_effort=effort,
+        model=model,
         force=force,
         runner=usage_runner,
     )

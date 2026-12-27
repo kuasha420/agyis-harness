@@ -36,6 +36,7 @@ The Root Cockpit is an Air Traffic Control Tower, not a construction site: prese
 | **Ring 4 — Cloud Burst** | Dual-Surface Remote Agents + `/ultra` offload | **4A** App/Mobile/Web (frontmatter-based 24 KiB `onboard --remote-agent`, headless `cloud-status`) · **4B** `gemini-api agent run --body` (`max_total_tokens`) · hardened local Gate 2 `harvest` (cleanroom smuggling gate, tarball/patch security, diff-aware AFF) | `agyis cockpit route cloud\|remote-agent\|harvest` · `agyis onboard --remote-agent` · `agyis fleet cloud-status [--repo .] [--json]` · `agyis fleet dispatch --cloud` · `agyis fleet harvest` |
 
 - **Attention Runway**: Healthy (`<70%`, `<80` steps) -> normal routing; Amber (`70%–89%` or `>=80` steps) -> converge cleanly; Red (`>=90%` or `>=16` spawns) -> `agyis checkpoint prep` + `/compact` or Ring 2 `/crosstalk`.
+- **Gemini-First Quota Economics**: Every plan allocates Gemini **12x–48x** more quota than 3P/Claude (`$0` vs `$2.50–$5/M` cache writes). Default all rings to Gemini (`Neon`/`Helium`/`Hydrogen`/`Carbon`); reserve Claude/3P for explicit operator requests or narrow single-agent tasks when 3P headroom `>=35%`.
 - **Ring 3 & Ring 4 Runbooks**: Use `/fleet` (`fleet_*` MCP) for interactive multi-host teams on the shared Fleet Board. Use `fleet-ops` for single-shot deterministic infra CLI ops (`init`, `exec`, `sync-git`, `keepawake`, `recover`), quota gates, cleanroom quarantine, and local Gate 2 cloud harvest.
 
 ## 2. Pillar 1: Zero-Code-Thrash Invariant

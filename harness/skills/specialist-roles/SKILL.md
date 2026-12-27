@@ -64,6 +64,7 @@ Built-in `self` inherits full parent tools on the platform surface, so **determi
    - All child subagents report deliverables explicitly via `send_message(Recipient="<parent_cid>")`; orchestrators stop calling tools after dispatch and never poll `manage_task` status or `.system_generated/tasks/*.log` in loops.
    - **Cache-TTL Delta Re-Review**: Reuse warm `[AGYIS-ROLE: reviewer]` when idle `< 4 min` (or mid-sweep recovery); when prior reviewer context `> 150k` and idle `>= 4–5 min`, dispatch a fresh delta-only `reviewer` (`~55k`) seeded with the defect checklist + `git diff -U3`, and avoid mid-session model toggles.
    - **Pre-Orchestration Slimming (`> 120k`)**: Dispatch upfront `builder` while root `< 65k` or `/compact` / `/crosstalk` before orchestrating above `120k`; audit fleet ROI with `agyis audit fleet-tokens`.
+   - **Gemini-First Quota Discipline**: Default all specialist roles to Gemini (`Helium`/`Neon`/`Hydrogen`/`Carbon`, **12x–48x** larger pool, `$0` vs `$2.50–$5/M` cache writes); reserve Claude/3P strictly for explicit operator request or narrow surgical single-agent tasks with 3P headroom `>=35%`.
 
 ---
 

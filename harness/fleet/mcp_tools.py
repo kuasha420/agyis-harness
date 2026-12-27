@@ -361,11 +361,12 @@ def _launch_worker_transport(
 
 def _check_add_gates(
     ctx: FleetToolsContext, repo_root: Path, eff_policy: AgyisPolicy, *,
-    effort: Optional[str], force: bool, is_cloud: bool,
+    effort: Optional[str], force: bool, is_cloud: bool, model: Optional[str] = None,
 ) -> Tuple[Any, Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
     """Enforce D8 shared quota gate and D11 cleanroom quarantine gate before worker spawn."""
     quota_gate = evaluate_quota_gate(
-        policy=eff_policy, workspace_root=repo_root, requested_effort=effort, force=force, runner=ctx.usage_runner
+        policy=eff_policy, workspace_root=repo_root, requested_effort=effort,
+        model=model, force=force, runner=ctx.usage_runner,
     )
     if not quota_gate.allowed:
         return quota_gate, None, {
@@ -469,7 +470,8 @@ def _handle_add(server: Any, args: Dict[str, Any], tool_error: ToolErrorFn) -> D
         return tool_error(route_err or "Failed to resolve target node.")
 
     quota_gate, cleanroom_dict, gate_err = _check_add_gates(
-        ctx, repo_root, eff_policy, effort=effort, force=bool(args.get("force", False)), is_cloud=is_cloud
+        ctx, repo_root, eff_policy, effort=effort, force=bool(args.get("force", False)),
+        is_cloud=is_cloud, model=model or None,
     )
     if gate_err is not None:
         return gate_err
@@ -651,7 +653,19 @@ def _handle_status(server: Any, args: Dict[str, Any], _tool_error: ToolErrorFn) 
             ram = f"{n.get('ram_used_mb')}/{n.get('ram_total_mb')}MB" if n.get("ram_total_mb") else "n/a"
             md_lines.append(f"- `{n.get('alias', '?')}` [{'ONLINE' if n.get('reachable') else 'OFFLINE'}] load={n.get('cpu_load') or '-'} RAM={ram} GPU={n.get('gpu') or 'none'}")
     rem = quota_dict.get("remaining_pct")
-    q_line = f"{rem:.1f}% remaining ({quota_dict.get('decision', 'allow')})" if isinstance(rem, (int, float)) else str(quota_dict.get("decision", "allow"))
+    gem_rem = quota_dict.get("gemini_remaining_pct")
+    tp_rem = quota_dict.get("third_party_remaining_pct")
+    pool_parts: List[str] = []
+    if isinstance(gem_rem, (int, float)):
+        pool_parts.append(f"Gemini {gem_rem:.1f}%")
+    if isinstance(tp_rem, (int, float)):
+        pool_parts.append(f"3P {tp_rem:.1f}%")
+    pool_suffix = f" [{' | '.join(pool_parts)}]" if pool_parts else ""
+    q_line = (
+        f"{rem:.1f}% remaining ({quota_dict.get('decision', 'allow')}){pool_suffix}"
+        if isinstance(rem, (int, float))
+        else f"{quota_dict.get('decision', 'allow')}{pool_suffix}"
+    )
     md_lines.extend(["", f"**Quota**: {q_line}", "", OPEN_BOARD_PILL])
     return server._build_result(
         "\n".join(md_lines),

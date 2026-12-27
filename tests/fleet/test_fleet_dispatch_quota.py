@@ -175,8 +175,10 @@ class TestQuotaGate(unittest.TestCase):
         self.assertEqual(g_gem.remaining_pct, 78.0)
 
         g_3p = evaluate_quota_gate(pool_filter="3p", requested_effort="xhigh", runner=_usage_runner_from_dict(real_schema))
-        self.assertEqual(g_3p.decision, "soft_warn")
+        self.assertEqual(g_3p.decision, "block")
+        self.assertFalse(g_3p.allowed)
         self.assertEqual(g_3p.remaining_pct, 12.0)
+        self.assertEqual(g_3p.target_pool, "3p")
         self.assertEqual(g_3p.recommended_effort, "medium")
 
 

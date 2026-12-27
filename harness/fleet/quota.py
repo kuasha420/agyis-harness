@@ -21,6 +21,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import shutil
 import stat
 import subprocess
@@ -48,6 +49,34 @@ _EFFORT_DOWNGRADE_MAP: Dict[str, str] = {
     "medium": "medium",
     "low": "low",
 }
+
+_THIRD_PARTY_MODEL_RE = re.compile(
+    r"(?:^|[^a-z0-9])(claude|sonnet|opus|anthropic|gpt|o3|o4|openai|3p|third[_-]?party)(?:$|[^a-z0-9])",
+    re.IGNORECASE,
+)
+
+
+def infer_quota_pool(model: Optional[str]) -> str:
+    """Infer target quota pool ('3p' for explicit 3P/Claude/OpenAI models, else 'gemini')."""
+    raw = (model or "").strip().lower()
+    if not raw or raw == "inherit":
+        return "gemini"
+    return "3p" if _THIRD_PARTY_MODEL_RE.search(raw) else "gemini"
+
+
+def _is_gemini_pool_name(pool_name: str) -> bool:
+    return "gemini" in pool_name.lower()
+
+
+def _is_3p_pool_name(pool_name: str) -> bool:
+    low = pool_name.lower()
+    return bool(_THIRD_PARTY_MODEL_RE.search(low))
+
+
+def _compute_pool_headroom(pools: Sequence["QuotaPoolSnapshot"]) -> Tuple[Optional[float], Optional[float]]:
+    gem_vals = [p.remaining_pct for p in pools if _is_gemini_pool_name(p.pool)]
+    tp_vals = [p.remaining_pct for p in pools if _is_3p_pool_name(p.pool)]
+    return (min(gem_vals) if gem_vals else None, min(tp_vals) if tp_vals else None)
 
 
 @dataclass(frozen=True)
@@ -79,6 +108,9 @@ class QuotaGateResult:
     pools: List[QuotaPoolSnapshot] = field(default_factory=list)
     warnings: List[str] = field(default_factory=list)
     reason: str = ""
+    target_pool: str = "gemini"
+    gemini_remaining_pct: Optional[float] = None
+    third_party_remaining_pct: Optional[float] = None
 
     def to_dict(self) -> Dict[str, Any]:
         data = asdict(self)
@@ -388,6 +420,7 @@ def evaluate_quota_gate(
     workspace_root: Optional[Any] = None,
     requested_effort: Optional[str] = None,
     pool_filter: Optional[str] = None,
+    model: Optional[str] = None,
     force: bool = False,
     runner: Optional[UsageRunner] = None,
     usage_snapshot: Optional[Dict[str, Any]] = None,
@@ -397,10 +430,19 @@ def evaluate_quota_gate(
     cache_path: Optional[Union[str, Path]] = None,
     now_fn: Optional[Callable[[], float]] = None,
 ) -> QuotaGateResult:
-    """Evaluate tiered soft-warn (<20%) and hard-floor (<5%) quota policy before dispatch."""
+    """Evaluate pool-aware tiered soft-warn and hard-floor quota policy before dispatch."""
     eff_policy = policy if policy is not None else load_policy_safe(workspace_root=workspace_root)
-    soft_pct = float(eff_policy.fleet.quota_soft_warn_pct)
-    hard_pct = float(eff_policy.fleet.quota_hard_floor_pct)
+    if pool_filter and pool_filter.strip():
+        target_pool = infer_quota_pool(pool_filter)
+    else:
+        target_pool = infer_quota_pool(model)
+
+    if target_pool == "3p":
+        soft_pct = float(eff_policy.fleet.third_party_soft_warn_pct)
+        hard_pct = float(eff_policy.fleet.third_party_hard_floor_pct)
+    else:
+        soft_pct = float(eff_policy.fleet.quota_soft_warn_pct)
+        hard_pct = float(eff_policy.fleet.quota_hard_floor_pct)
 
     snap = (
         usage_snapshot
@@ -414,6 +456,9 @@ def evaluate_quota_gate(
             now_fn=now_fn,
         )
     )
+    gemini_rem: Optional[float] = None
+    tp_rem: Optional[float] = None
+
     def _verdict(
         decision: str,
         allowed: bool,
@@ -427,6 +472,18 @@ def evaluate_quota_gate(
         warnings: Optional[List[str]] = None,
         reason: str = "",
     ) -> QuotaGateResult:
+        eff_warnings = list(warnings or [])
+        if (
+            target_pool == "3p"
+            and gemini_rem is not None
+            and tp_rem is not None
+            and gemini_rem >= tp_rem + 15.0
+        ):
+            adv = (
+                f"Gemini-first advisory: 3P model requested while Gemini has more headroom "
+                f"({gemini_rem:.1f}% vs {tp_rem:.1f}% 3P; 12x-48x larger pool, $0 cache writes)."
+            )
+            eff_warnings.append(adv)
         return QuotaGateResult(
             decision=decision,
             allowed=allowed,
@@ -439,8 +496,11 @@ def evaluate_quota_gate(
             forced=forced,
             fail_open=fail_open,
             pools=pools_val or [],
-            warnings=warnings or [],
+            warnings=eff_warnings,
             reason=reason,
+            target_pool=target_pool,
+            gemini_remaining_pct=gemini_rem,
+            third_party_remaining_pct=tp_rem,
         )
 
     if not snap.get("available"):
@@ -451,10 +511,19 @@ def evaluate_quota_gate(
         )
 
     pools: List[QuotaPoolSnapshot] = list(snap.get("pools") or [])
+    gemini_rem, tp_rem = _compute_pool_headroom(pools)
     filtered = pools
     if pool_filter and pool_filter.strip():
         needle = pool_filter.strip().lower()
         matched = [p for p in pools if needle in p.pool.lower()]
+        if matched:
+            filtered = matched
+    elif target_pool == "3p":
+        matched = [p for p in pools if _is_3p_pool_name(p.pool)]
+        if matched:
+            filtered = matched
+    else:
+        matched = [p for p in pools if _is_gemini_pool_name(p.pool)]
         if matched:
             filtered = matched
 
@@ -507,6 +576,7 @@ __all__ = [
     "clear_quota_cache",
     "downgrade_effort",
     "evaluate_quota_gate",
+    "infer_quota_pool",
     "parse_usage_payload",
     "poll_agy_usage",
     "resolve_quota_cache_path",

@@ -55,6 +55,7 @@ Full visual topology and decision matrix: [Workflow Routing Table](references/wo
 - **Zero Coordinator Remediation**: `[AGYIS-ROLE: coordinator]` and `[AGYIS-ROLE: custodian]` never mutate product code (`drift_guards.py` blocks direct writes).
 - **Swarm PR vs Multi-Host Fleet Landing**: For Ring 1 `/swarm` / contributor branch PRs (`gh pr list`, `gh pr diff`), use [Swarm PR Ingestion](references/swarm-pr-ingestion.md). For Ring 3 multi-host `/fleet` or Ring 4 cloud outputs, use `fleet_land` / `agyis fleet harvest` (local Gate 2 + GPG merge on the coordinator host).
 - **Cache-TTL, Routing Boundary & `v2.43+` Swarm Alignment**: Reuse warm reviewers `<4 min` idle, spawn delta-only reviewers if `>150k` & `>=4 min` idle, switch `waiting` models via `swarm{action:"model"}`, and see [Invariants & Modes Reference](references/invariants-and-modes.md).
+- **Gemini-First Quota Discipline**: Gemini provides **12x–48x** more quota than 3P/Claude (`$0` vs `$2.50–$5/M` cache writes). Keep default routing on Gemini (`Helium` workers, `Neon` verifiers); reserve Claude/3P strictly for explicit operator requests or surgical single-agent tasks when 3P headroom `>=35%` (never bulk fan-outs or monitors).
 
 ## 4. CLI Routing, Liveness, and Tiered Native UX
 
