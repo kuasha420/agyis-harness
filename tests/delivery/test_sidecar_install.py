@@ -13,6 +13,7 @@ import os
 from pathlib import Path
 import stat
 import tempfile
+import tomllib
 import unittest
 
 from harness.delivery import DISTRIBUTABLE_ITEMS, DeliveryMode, PluginInstaller, REPO_ROOT
@@ -174,9 +175,21 @@ class TestSidecarDeliveryStaging(unittest.TestCase):
         )
         res = installer.install(mode=DeliveryMode.COPY)
         self.assertTrue(res.success)
+        self.assertIn("sidecars", res.items_installed)
+        self.assertTrue((target / "sidecars" / "fleet_board" / "sidecar.json").is_file())
+        self.assertTrue((target / "sidecars" / "fleet_board" / "launcher.py").is_file())
         manifest = json.loads((target / "plugin.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest.get("logo"), "assets/logo.svg")
         self.assertTrue((target / manifest["logo"]).is_file())
+
+        pyproject = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+        hatch_targets = pyproject["tool"]["hatch"]["build"]["targets"]
+        sdist_include = hatch_targets["sdist"]["only-include"]
+        for req_entry in ("sidecars", "themes", "assets"):
+            self.assertIn(req_entry, sdist_include)
+        force_include = hatch_targets["wheel"]["force-include"]
+        self.assertEqual(force_include.get("sidecars"), "harness/sidecars")
+        self.assertEqual(force_include.get("themes"), "harness/themes")
 
 
 if __name__ == "__main__":

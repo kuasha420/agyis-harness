@@ -4,26 +4,13 @@
 # Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL)
 # Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
 
-"""
-Agyis Harness: POSIX Shell Scanner & Inline Script Scratch Promotion Guard (#101).
-
-Replaces fragile regex script extraction with a lightweight POSIX shell tokenizer
-handling single-quoted spans (including `'\\''` splices), double-quoted escapes,
-ANSI-C `$'...'` literals, multiline bodies, and embedded triple-quoted Python text.
-"""
+"""Agyis Harness: POSIX Shell Scanner & Inline Script Scratch Promotion Guard (#101)."""
 
 from __future__ import annotations
 
-import ast
 from dataclasses import dataclass
-import hashlib
-import os
+import ast, hashlib, os, re, shlex, sys, tempfile, time
 from pathlib import Path
-import re
-import shlex
-import sys
-import tempfile
-import time
 from typing import Any, Dict, List, Optional, Tuple, Union
 
 from harness.utils.context import get_active_brain_dir, get_active_conversation_id
@@ -68,9 +55,7 @@ _SHELL_EXP_NEXT: frozenset[str] = frozenset(
     "({@*#?$!-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_"
 )
 _STR_PREFIXES: frozenset[str] = frozenset({"r", "u", "b", "f", "rf", "fr", "rb", "br"})
-_IDENT_CHARS: frozenset[str] = frozenset(
-    "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_"
-)
+_IDENT_CHARS: frozenset[str] = frozenset("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_")
 INLINE_EXEC_MAX_FILES: int = 100
 INLINE_EXEC_TTL_SECONDS: float = 24 * 3600.0
 _MAX_SCAN_DEPTH: int = 64
@@ -663,10 +648,39 @@ def resolve_scratch_target_path(
     raise OSError("Unable to resolve writable scratch target directory")
 
 
+_PY_CWD_SYS_PATH_SHIM = (
+    "import os as _agyis_os, sys as _agyis_sys\n"
+    "if _agyis_sys.path and _agyis_os.path.abspath(_agyis_sys.path[0]) == _agyis_os.path.dirname(_agyis_os.path.abspath(__file__)):\n"
+    '    _agyis_sys.path[0] = ""\n'
+    "del _agyis_os, _agyis_sys\n"
+)
+
+
+def _inject_python_cwd_sys_path_shim(script_body: str, tree: ast.Module) -> str:
+    """Insert CWD sys.path[0] restoration after module docstring and __future__ imports."""
+    last_hdr: Optional[ast.stmt] = None
+    next_node: Optional[ast.stmt] = None
+    for idx, node in enumerate(tree.body):
+        is_doc = idx == 0 and isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)
+        if not (is_doc or (isinstance(node, ast.ImportFrom) and node.module == "__future__")):
+            next_node = node
+            break
+        last_hdr = node
+    lines = script_body.splitlines(keepends=True)
+    if last_hdr is None:
+        return f"{_PY_CWD_SYS_PATH_SHIM}{script_body}"
+    end_ln = last_hdr.end_lineno or last_hdr.lineno
+    if next_node is not None and next_node.lineno == end_ln and last_hdr.end_col_offset is not None:
+        raw_ln = lines[end_ln - 1].encode("utf-8")
+        hdr_part = raw_ln[: last_hdr.end_col_offset].decode("utf-8")
+        tail_part = raw_ln[last_hdr.end_col_offset :].decode("utf-8").lstrip(" \t;")
+        return f"{''.join(lines[: end_ln - 1])}{hdr_part}\n{_PY_CWD_SYS_PATH_SHIM}{tail_part}{''.join(lines[end_ln:])}"
+    prefix = "".join(lines[:end_ln])
+    return f"{prefix}{'' if prefix.endswith(chr(10)) else chr(10)}{_PY_CWD_SYS_PATH_SHIM}{''.join(lines[end_ln:])}"
+
+
 def promote_inline_script_to_scratch(
-    cmd: str,
-    workspace_dir: Optional[Path] = None,
-    artifact_dir: Optional[Union[Path, str]] = None,
+    cmd: str, workspace_dir: Optional[Path] = None, artifact_dir: Optional[Union[Path, str]] = None,
 ) -> Tuple[str, Optional[str], Optional[str]]:
     """Promotes complex/multi-line inline scripts into verified absolute scratch files."""
     matches = _find_promotable_inline_matches(cmd)
@@ -675,32 +689,27 @@ def promote_inline_script_to_scratch(
     csh = sys.modules.get("harness.hooks.command_safety_hook")
     resolver_fn = getattr(csh, "resolve_scratch_target_path", resolve_scratch_target_path) if csh is not None else resolve_scratch_target_path
     try:
-        ordered = sorted(matches, key=lambda m: m.start, reverse=True)
         prepared: List[Tuple[_InlineMatch, str]] = []
-        for item in ordered:
+        for item in sorted(matches, key=lambda m: m.start, reverse=True):
             script_body = item.body
             if item.ext == ".py":
                 syn_err: Optional[SyntaxError] = None
+                parsed_tree: Optional[ast.Module] = None
                 try:
-                    ast.parse(script_body)
+                    parsed_tree = ast.parse(script_body)
                 except SyntaxError as orig_exc:
                     if "\n" not in script_body and (r"\n" in script_body or r"\r" in script_body):
                         candidate = _unescape_outer_newlines(script_body)
                         try:
-                            ast.parse(candidate)
-                            script_body = candidate
+                            parsed_tree, script_body = ast.parse(candidate), candidate
                         except SyntaxError as exc:
                             syn_err = exc
                     else:
                         syn_err = orig_exc
                 if syn_err is not None:
-                    return (
-                        "allow",
-                        None,
-                        f"[AGYIS COGNITIVE HINT] Inline Python auto-promotion skipped due to SyntaxError "
-                        f"({syn_err.msg} at line {syn_err.lineno}). Original command passed through unmodified; "
-                        "author complex multi-line Python scripts directly in a scratch file to avoid shell escaping.",
-                    )
+                    return ("allow", None, f"[AGYIS COGNITIVE HINT] Inline Python auto-promotion skipped due to SyntaxError ({syn_err.msg} at line {syn_err.lineno}). Original command passed through unmodified; author complex multi-line Python scripts directly in a scratch file to avoid shell escaping.")
+                if parsed_tree is not None:
+                    script_body = _inject_python_cwd_sys_path_shim(script_body, parsed_tree)
             elif item.ext == ".js" and "\n" not in script_body and (r"\n" in script_body or r"\r" in script_body):
                 script_body = _unescape_outer_newlines(script_body)
             prepared.append((item, script_body))
@@ -718,22 +727,14 @@ def promote_inline_script_to_scratch(
                 target_file.chmod(target_file.stat().st_mode | 0o755)
             promoted_paths.append(exec_path)
             modified_cmd = modified_cmd[: item.start] + f"{item.exec_bin} {exec_path}" + modified_cmd[item.end :]
-        hint = (
-            f"[AGYIS COGNITIVE HINT] In accordance with PSL-INV-003, your inline script was "
-            f"transparently promoted to ephemeral '{promoted_paths[-1]}' and executed. For subsequent complex scripts, "
-            "author directly into temporary scratch files."
-        )
-        return ("allow", modified_cmd, hint)
+        return ("allow", modified_cmd, f"[AGYIS COGNITIVE HINT] In accordance with PSL-INV-003, your inline script was transparently promoted to ephemeral '{promoted_paths[-1]}' and executed. For subsequent complex scripts, author directly into temporary scratch files.")
     except Exception as e:
         sys.stderr.write(f"[AGYIS COMMAND SAFETY] Warning: Error during scratch promotion: {e}\n")
         return ("deny", None, INLINE_SCRIPT_DENY_REASON)
 
 
 def check_inline_script_hygiene(
-    cmd: str,
-    route_to_promotion: bool = False,
-    workspace_dir: Optional[Path] = None,
-    artifact_dir: Optional[Union[Path, str]] = None,
+    cmd: str, route_to_promotion: bool = False, workspace_dir: Optional[Path] = None, artifact_dir: Optional[Union[Path, str]] = None,
 ) -> Tuple[str, Optional[str]] | Tuple[str, Optional[str], Optional[str]]:
     """Validates inline script hygiene; allows short single-line commands and routes complex ones."""
     if not _find_promotable_inline_matches(cmd):

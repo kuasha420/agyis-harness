@@ -541,6 +541,8 @@ class TestWheelInstallModesAndManifest(unittest.TestCase):
         for expected in (
             "harness",
             "assets",
+            "themes",
+            "sidecars",
             "plugin.json",
             "pyproject.toml",
             "README.md",
@@ -568,6 +570,7 @@ class TestWheelInstallModesAndManifest(unittest.TestCase):
                 "assets/phosphor-xray-chat-col-dark.svg": "harness/assets/phosphor-xray-chat-col-dark.svg",
                 "assets/phosphor-xray-chat-col-light.svg": "harness/assets/phosphor-xray-chat-col-light.svg",
                 "themes": "harness/themes",
+                "sidecars": "harness/sidecars",
             },
         )
 

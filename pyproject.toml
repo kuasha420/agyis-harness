@@ -57,6 +57,7 @@ only-include = [
     "harness",
     "assets",
     "themes",
+    "sidecars",
     "plugin.json",
     "pyproject.toml",
     "README.md",
@@ -80,3 +81,4 @@ packages = ["harness"]
 "assets/phosphor-xray-chat-col-dark.svg" = "harness/assets/phosphor-xray-chat-col-dark.svg"
 "assets/phosphor-xray-chat-col-light.svg" = "harness/assets/phosphor-xray-chat-col-light.svg"
 "themes" = "harness/themes"
+"sidecars" = "harness/sidecars"

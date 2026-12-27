@@ -87,6 +87,84 @@ class TestInlineScriptGuardPolish(unittest.TestCase):
                 self.assertEqual(dec_s, "allow")
                 self.assertIsNone(rsn_s)
 
+                # Promoted multi-line python3 -c preserves CWD sys.path[0] == "" for local imports
+                import shlex
+                import subprocess
+                import sys as _sys
+
+                (ws / "local_mod.py").write_text("VAL = 'from-cwd-local-mod'\n", encoding="utf-8")
+                cwd_cmd = (
+                    "python3 -c 'import sys\n"
+                    "from local_mod import VAL\n"
+                    "print(VAL, repr(sys.path[0]))'"
+                )
+                dec_cwd, mod_cwd, rsn_cwd = promote_inline_script_to_scratch(cwd_cmd, workspace_dir=ws)
+                self.assertEqual(dec_cwd, "allow")
+                self.assertIsNotNone(mod_cwd, f"Expected promotion: {rsn_cwd}")
+                argv_cwd = shlex.split(mod_cwd or "")
+                proc_cwd = subprocess.run(
+                    [_sys.executable, argv_cwd[1]],
+                    cwd=ws,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(proc_cwd.returncode, 0, proc_cwd.stderr)
+                self.assertIn("from-cwd-local-mod ''", proc_cwd.stdout)
+                self.assertNotIn("inline_exec", proc_cwd.stdout)
+
+                # Docstring + from __future__ import annotations + local import parses & runs cleanly
+                future_cmd = (
+                    'python3 -c \'"""Module doc."""\n'
+                    "from __future__ import annotations\n"
+                    "from local_mod import VAL\n"
+                    "def fn(x: str) -> str:\n"
+                    "    return x\n"
+                    "print(fn(VAL), repr(__doc__))'"
+                )
+                dec_fut, mod_fut, rsn_fut = promote_inline_script_to_scratch(future_cmd, workspace_dir=ws)
+                self.assertEqual(dec_fut, "allow")
+                self.assertIsNotNone(mod_fut, f"Expected promotion: {rsn_fut}")
+                argv_fut = shlex.split(mod_fut or "")
+                proc_fut = subprocess.run(
+                    [_sys.executable, argv_fut[1]],
+                    cwd=ws,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(proc_fut.returncode, 0, proc_fut.stderr)
+                self.assertIn("from-cwd-local-mod 'Module doc.'", proc_fut.stdout)
+
+                # Trailing-newline-free docstring still gets separated from the injected shim
+                import ast as _ast
+                from harness.hooks.inline_script_guard import _inject_python_cwd_sys_path_shim
+
+                shimmed_doc = _inject_python_cwd_sys_path_shim('"doc"', _ast.parse('"doc"'))
+                self.assertTrue(shimmed_doc.startswith('"doc"\nimport os as _agyis_os'))
+
+                # Same-line semicolon statements after __future__ import or docstring still import local CWD modules
+                for semi_cmd in (
+                    "python3 -c 'from __future__ import annotations; import local_mod\nprint(local_mod.VAL)'",
+                    "python3 -c '\"doc\"; import local_mod\nprint(local_mod.VAL)'",
+                ):
+                    dec_sm, mod_sm, rsn_sm = promote_inline_script_to_scratch(semi_cmd, workspace_dir=ws)
+                    self.assertEqual(dec_sm, "allow")
+                    self.assertIsNotNone(mod_sm, f"Expected promotion: {rsn_sm}")
+                    argv_sm = shlex.split(mod_sm or "")
+                    proc_sm = subprocess.run([_sys.executable, argv_sm[1]], cwd=ws, capture_output=True, text=True, check=False)
+                    self.assertEqual(proc_sm.returncode, 0, f"{semi_cmd}\n{proc_sm.stderr}")
+                    self.assertIn("from-cwd-local-mod", proc_sm.stdout)
+
+                # Compound command with two inline scripts splices right-to-left (reverse=True) cleanly
+                two_cmd = "python3 -c 'print(1)\nprint(2)' && python3 -c 'print(3)\nprint(4)'"
+                dec_two, mod_two, rsn_two = promote_inline_script_to_scratch(two_cmd, workspace_dir=ws)
+                self.assertEqual(dec_two, "allow")
+                self.assertIsNotNone(mod_two, f"Expected promotion: {rsn_two}")
+                proc_two = subprocess.run(["bash", "-c", mod_two or ""], cwd=ws, capture_output=True, text=True, check=False)
+                self.assertEqual(proc_two.returncode, 0, f"{mod_two}\n{proc_two.stderr}")
+                self.assertEqual(proc_two.stdout.splitlines(), ["1", "2", "3", "4"])
+
     def test_nested_remote_ssh_and_non_local_wrappers_skipped_cleanly(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)

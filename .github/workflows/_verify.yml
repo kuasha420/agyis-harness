@@ -103,6 +103,10 @@ jobs:
           assert (ir.files("harness") / "plugin.json").is_file()
           assert (ir.files("harness") / "assets" / "logo.svg").is_file()
           assert (ir.files("harness.assets") / "logo.svg").is_file()
+          assert (ir.files("harness") / "sidecars" / "fleet_board" / "sidecar.json").is_file()
+          assert (ir.files("harness") / "sidecars" / "fleet_board" / "launcher.py").is_file()
+          assert (ir.files("harness") / "themes" / "phosphor-xray-dark.json").is_file()
+          assert (ir.files("harness") / "assets" / "phosphor-xray-home-dark.svg").is_file()
           assert (ir.files("harness.rules") / "GLOBAL_AGENTS.md").is_file()
           print("Isolated wheel importlib.resources verification passed.")
           PY
@@ -134,9 +138,14 @@ jobs:
           export HOME="$TMP_SMOKE/home"
           export AGYIS_CONFIG_DIR="$TMP_SMOKE/cfg"
           export AGYIS_HARNESS_STATE_DIR="$TMP_SMOKE/state"
-          mkdir -p "$HOME" "$AGYIS_CONFIG_DIR" "$AGYIS_HARNESS_STATE_DIR"
+          export AGYIS_BIN_DIR="$TMP_SMOKE/bin"
+          mkdir -p "$HOME" "$AGYIS_CONFIG_DIR" "$AGYIS_HARNESS_STATE_DIR" "$AGYIS_BIN_DIR"
           cd "$SAMPLE_REPO"
           "$TMP_SMOKE/venv/bin/agyis" --version
+          "$TMP_SMOKE/venv/bin/agyis" install --copy --target "$TMP_SMOKE/plugin-target" --bin-dir "$AGYIS_BIN_DIR" --no-restart
+          test -f "$TMP_SMOKE/plugin-target/sidecars/fleet_board/sidecar.json"
+          test -f "$TMP_SMOKE/plugin-target/sidecars/fleet_board/launcher.py"
+          test -f "$TMP_SMOKE/plugin-target/themes/phosphor-xray-dark.json"
           "$TMP_SMOKE/venv/bin/agyis" audit aff
           "$TMP_SMOKE/venv/bin/agyis" init --yes --stack python
           "$TMP_SMOKE/venv/bin/agyis" test

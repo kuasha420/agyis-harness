@@ -535,14 +535,16 @@ class TestIssue184PostInvocationScratchCrosstalkSwarmAndLitert(unittest.TestCase
             fake_llm.chat_completion.assert_not_called()
 
             # Missing LiteRT with attachments must NOT silently fall back to text-only local_openai/gemini_api
-            res_no_fb = run_local_gemma_json(
-                "Describe media",
-                home_dir=root / "empty_home",
-                prefer_backend="auto",
-                probe_http=False,
-                llm_client=fake_llm,
-                attachments=[img],
-            )
+            with mock.patch.dict(os.environ, {"AGYIS_LITERT_MODEL_PATH": ""}), \
+                 mock.patch("harness.llm.litert.shutil.which", return_value=None):
+                res_no_fb = run_local_gemma_json(
+                    "Describe media",
+                    home_dir=root / "empty_home",
+                    prefer_backend="auto",
+                    probe_http=False,
+                    llm_client=fake_llm,
+                    attachments=[img],
+                )
             self.assertFalse(res_no_fb.ok)
             self.assertEqual(res_no_fb.backend, "heuristic")
             self.assertIn("LiteRT runtime is not installed", res_no_fb.error)

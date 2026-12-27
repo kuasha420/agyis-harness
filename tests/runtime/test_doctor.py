@@ -1390,7 +1390,7 @@ class TestPslDoctor(unittest.TestCase):
             temp_path.unlink(missing_ok=True)
 
     def test_check_hooks_health_empty_hooks(self):
-        """hooks.json with no hook commands yields WARNING."""
+        """hooks.json with no hook commands yields WARNING, except empty standalone user config when active hooks exist."""
         with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as tf:
             tf.write("{}")
             tf.flush()
@@ -1404,6 +1404,115 @@ class TestPslDoctor(unittest.TestCase):
             self.assertIsNotNone(res["remediation"])
         finally:
             temp_path.unlink(missing_ok=True)
+
+        with tempfile.TemporaryDirectory() as td:
+            fake_home = Path(td)
+            user_cfg_hooks = fake_home / ".gemini" / "config" / "hooks.json"
+            plugin_hooks = fake_home / ".gemini" / "config" / "plugins" / "agyis-harness" / "hooks.json"
+            user_cfg_hooks.parent.mkdir(parents=True, exist_ok=True)
+            plugin_hooks.parent.mkdir(parents=True, exist_ok=True)
+
+            valid_plugin_payload = json.dumps({
+                "anti-drift": {
+                    "PreToolUse": [{
+                        "hooks": [{"command": "python3 -m harness.hooks.runner anti-drift"}]
+                    }]
+                }
+            })
+
+            # Case 2: empty standalone ~/.gemini/config/hooks.json + valid plugin hooks -> OK
+            user_cfg_hooks.write_text('{"hooks": {}}', encoding="utf-8")
+            plugin_hooks.write_text(valid_plugin_payload, encoding="utf-8")
+            with patch("harness.runtime.hygiene_checks.Path.home", return_value=fake_home), \
+                 patch("harness.runtime.hygiene_checks._collect_hooks_targets", return_value=[user_cfg_hooks, plugin_hooks]):
+                ok_res = check_hooks_health(hooks_path=None)
+            self.assertEqual(ok_res["status"], "OK")
+            self.assertEqual(ok_res["failures"], [])
+            self.assertIsNone(ok_res["remediation"])
+            self.assertIn("anti-drift", ok_res["checked_hooks"])
+
+            # Case 3: malformed standalone ~/.gemini/config/hooks.json + valid plugin hooks -> WARNING
+            user_cfg_hooks.write_text("{broken json", encoding="utf-8")
+            with patch("harness.runtime.hygiene_checks.Path.home", return_value=fake_home), \
+                 patch("harness.runtime.hygiene_checks._collect_hooks_targets", return_value=[user_cfg_hooks, plugin_hooks]):
+                bad_json_res = check_hooks_health(hooks_path=None)
+            self.assertEqual(bad_json_res["status"], "WARNING")
+            self.assertTrue(any("Malformed hooks.json" in f for f in bad_json_res["failures"]))
+
+            # Case 4: empty standalone ~/.gemini/config/hooks.json and NO other hooks -> WARNING
+            user_cfg_hooks.write_text('{"hooks": {}}', encoding="utf-8")
+            with patch("harness.runtime.hygiene_checks.Path.home", return_value=fake_home), \
+                 patch("harness.runtime.hygiene_checks._collect_hooks_targets", return_value=[user_cfg_hooks]):
+                only_empty_res = check_hooks_health(hooks_path=None)
+            self.assertEqual(only_empty_res["status"], "WARNING")
+            self.assertTrue(any("No hook commands found" in f for f in only_empty_res["failures"]))
+
+            # Case 5: empty plugin hooks.json (even when another target has valid hooks) -> WARNING
+            plugin_hooks.write_text('{"hooks": {}}', encoding="utf-8")
+            alt_hooks = fake_home / "workspace_hooks.json"
+            alt_hooks.write_text(valid_plugin_payload, encoding="utf-8")
+            with patch("harness.runtime.hygiene_checks.Path.home", return_value=fake_home), \
+                 patch("harness.runtime.hygiene_checks._collect_hooks_targets", return_value=[plugin_hooks, alt_hooks]):
+                empty_plugin_res = check_hooks_health(hooks_path=None)
+            self.assertEqual(empty_plugin_res["status"], "WARNING")
+            self.assertTrue(any("No hook commands found" in f and str(plugin_hooks) in f for f in empty_plugin_res["failures"]))
+
+            # Case 6: symlinked ~/.gemini/config/hooks.json -> empty plugin hooks.json (with valid alt hooks) -> WARNING
+            user_cfg_hooks.unlink()
+            user_cfg_hooks.symlink_to(plugin_hooks)
+            with patch("harness.runtime.hygiene_checks.Path.home", return_value=fake_home), \
+                 patch("harness.runtime.hygiene_checks._collect_hooks_targets", return_value=[user_cfg_hooks, alt_hooks]):
+                symlink_empty_res = check_hooks_health(hooks_path=None)
+            self.assertEqual(symlink_empty_res["status"], "WARNING")
+            self.assertTrue(any("No hook commands found" in f for f in symlink_empty_res["failures"]))
+            user_cfg_hooks.unlink()
+
+            # Case 7: explicit check_hooks_health(hooks_path=user_cfg_hooks) on empty user config -> WARNING
+            user_cfg_hooks.write_text('{"hooks": {}}', encoding="utf-8")
+            explicit_user_res = check_hooks_health(hooks_path=user_cfg_hooks)
+            self.assertEqual(explicit_user_res["status"], "WARNING")
+            self.assertTrue(any("No hook commands found" in f for f in explicit_user_res["failures"]))
+
+            # Case 8: empty user_cfg_hooks + broken -m module in plugin hooks -> WARNING with BOTH errors
+            plugin_hooks.write_text(
+                json.dumps({
+                    "broken": {
+                        "PreToolUse": [{
+                            "hooks": [{"command": "python3 -m totally_missing_mod_xyz"}]
+                        }]
+                    }
+                }),
+                encoding="utf-8",
+            )
+            with patch("harness.runtime.hygiene_checks.Path.home", return_value=fake_home), \
+                 patch("harness.runtime.hygiene_checks._collect_hooks_targets", return_value=[user_cfg_hooks, plugin_hooks]):
+                broken_mod_res = check_hooks_health(hooks_path=None)
+            self.assertEqual(broken_mod_res["status"], "WARNING")
+            self.assertTrue(any("Failed to load hook module" in f for f in broken_mod_res["failures"]))
+            self.assertTrue(any("No hook commands found" in f for f in broken_mod_res["failures"]))
+
+            # Case 9: cwd/hooks.json symlinks to real non-symlink empty user_cfg_hooks -> WARNING (non_user_resolved check)
+            fake_cwd = fake_home / "ws_cwd"
+            fake_cwd.mkdir(parents=True, exist_ok=True)
+            cwd_hooks_link = fake_cwd / "hooks.json"
+            cwd_hooks_link.symlink_to(user_cfg_hooks)
+            with patch("harness.runtime.hygiene_checks.Path.home", return_value=fake_home), \
+                 patch("harness.runtime.hygiene_checks.Path.cwd", return_value=fake_cwd), \
+                 patch("harness.runtime.hygiene_checks._collect_hooks_targets", return_value=[user_cfg_hooks, alt_hooks]):
+                cwd_alias_res = check_hooks_health(hooks_path=None)
+            self.assertEqual(cwd_alias_res["status"], "WARNING")
+            self.assertTrue(any("No hook commands found" in f for f in cwd_alias_res["failures"]))
+
+            # Case 10: user_cfg_hooks symlinks to unrelated empty file (outside non_user_resolved) -> WARNING
+            other_empty = fake_home / "other_empty.json"
+            other_empty.write_text('{"hooks": {}}', encoding="utf-8")
+            user_cfg_hooks.unlink()
+            user_cfg_hooks.symlink_to(other_empty)
+            with patch("harness.runtime.hygiene_checks.Path.home", return_value=fake_home), \
+                 patch("harness.runtime.hygiene_checks._collect_hooks_targets", return_value=[user_cfg_hooks, alt_hooks]):
+                sym_other_res = check_hooks_health(hooks_path=None)
+            self.assertEqual(sym_other_res["status"], "WARNING")
+            self.assertTrue(any("No hook commands found" in f for f in sym_other_res["failures"]))
 
     def test_check_hooks_health_unknown_hook(self):
         """hooks.json referencing unknown hook runner argument yields WARNING."""

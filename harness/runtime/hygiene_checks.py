@@ -440,6 +440,20 @@ def check_hooks_health(hooks_path: Optional[Path] = None) -> Dict[str, Any]:
     failures: List[str] = list(legacy_failures)
     hooks_to_verify: Dict[str, str] = {}
     scripts_to_verify: Dict[str, Path] = {}
+    empty_user_config_targets: List[Path] = []
+    user_hooks_cand = Path.home() / ".gemini" / "config" / "hooks.json" if hooks_path is None else None
+    non_user_resolved: Set[Path] = set()
+    if hooks_path is None:
+        for cand in (
+            Path.cwd() / "hooks.json",
+            Path.home() / ".gemini" / "config" / "plugins" / "agyis-harness" / "hooks.json",
+            REPO_ROOT / "hooks.json",
+            REPO_ROOT / "harness" / "hooks" / "hooks.json",
+        ):
+            try:
+                non_user_resolved.add(cand.resolve())
+            except OSError:
+                non_user_resolved.add(cand)
 
     for target_path in targets:
         try:
@@ -450,12 +464,23 @@ def check_hooks_health(hooks_path: Optional[Path] = None) -> Dict[str, Any]:
         file_commands: List[str] = []
         _extract_hook_commands(data, file_commands)
         if not file_commands:
+            if user_hooks_cand is not None and target_path == user_hooks_cand and not target_path.is_symlink():
+                try:
+                    resolved_target = target_path.resolve()
+                except OSError:
+                    resolved_target = target_path
+                if resolved_target not in non_user_resolved:
+                    empty_user_config_targets.append(target_path)
+                    continue
             failures.append(f"No hook commands found in hooks.json at {target_path}.")
             continue
         for cmd in file_commands:
             _classify_hook_command(cmd, target_path, resolve_hook_module, hooks_to_verify, scripts_to_verify, failures)
 
     checked_hooks = _verify_hooks_and_scripts(hooks_to_verify, scripts_to_verify, failures)
+    if empty_user_config_targets and not checked_hooks:
+        for empty_target in empty_user_config_targets:
+            failures.append(f"No hook commands found in hooks.json at {empty_target}.")
     remediation = (
         "Fix hook module entrypoints or definitions in hooks.json:\n  - " + "\n  - ".join(failures)
         if failures
