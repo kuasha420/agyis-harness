@@ -147,6 +147,16 @@ class TestLocalNodeAliases(unittest.TestCase):
                 self.assertTrue(member["worktree_path"] if "worktree_path" in member else member["workspace_path"])
                 self.assertTrue(calls)
 
+                for alias, wname in (("coordinator", "coord-w"), ("LOCAL", "local-w")):
+                    res = dispatch_fleet_tool(
+                        srv,
+                        "fleet_add",
+                        {"fleet_id": fid, "name": wname, "node": alias, "brief": "check local"},
+                        tool_error=_tool_error,
+                    )
+                    self.assertFalse(res["isError"], res)
+                    self.assertTrue(res["structuredContent"]["members"][0]["local"], f"Expected local=True for {alias!r}")
+
 
 class TestSafeCwdResilience(unittest.TestCase):
     """P0-2: Deleted CWD (FileNotFoundError/OSError) never crashes MCP tools, watchtower, or watcher."""

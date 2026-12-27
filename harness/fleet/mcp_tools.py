@@ -31,7 +31,7 @@ from harness.fleet.cloud import CliRunner, check_cloud_cleanroom, dispatch_cloud
 from harness.fleet.dispatch import LocalExecRunner
 from harness.fleet.harvest import GateRunner, land_fleet_worker
 from harness.fleet.jobs_db import FleetJobsDB
-from harness.fleet.manifest import FleetManifest
+from harness.fleet.manifest import LOCAL_NODE_ALIASES, FleetManifest
 from harness.fleet.quota import UsageRunner, evaluate_quota_gate
 from harness.fleet.status import collect_fleet_status
 from harness.fleet.sync_git import LocalShellRunner, cleanup_remote_worktree, provision_remote_worktree
@@ -409,7 +409,7 @@ def _register_shard_worker(
     meta: Dict[str, Any] = {"effective_effort": eff_effort, "from_origin": from_origin}
     if is_nested:
         meta["nested_swarm"] = True
-    is_local = transport == "local" or node_alias in {"local", "localhost", "anchor"}
+    is_local = transport == "local" or str(node_alias or "").strip().lower() in LOCAL_NODE_ALIASES
     member = board_db.upsert_member(
         fid, w_name, node_alias=node_alias, host_label=node_alias, role=role, transport=transport,
         workspace_mode=ws_mode, workspace_path=wt_path, branch_name=branch_name, model=model,
