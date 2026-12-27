@@ -17,6 +17,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.2.0-rc2] - 2026-12-27
+
+### Features & Architecture
+- feat(quota): enforce Gemini-first pool-aware quota gating and router advisories
+- feat(telemetry-hub): harden ADR-030 v2 schema, subagent lineage sync, --backfill, and hub capability probe
+- feat(telemetry): unify default telemetry.db on canonical XDG path (P1-2)
+
+### Bug Fixes & Hardening
+- fix(skills): tighten agyis-audit-toolkit SKILL.md under 120-line budget
+- fix(p1): anti-loop precision and state dir TTL/GC retention (P1-4, P1-7)
+- fix(telemetry): upgrade in-flight NULL tool_calls in place to prevent duplicates
+- fix(fleet,skills): stop live members on coordinator closeout (P1-3) and sync audit-toolkit CLI stages (P1-6)
+- fix(doctor): gate hub HTTP probe off in fast path and isolate REA doctor tests
+- fix(telemetry): support v2 capabilities list, preserve local origin_developer, stub doctor probes
+- fix(fleet): use LOCAL_NODE_ALIASES case-insensitively in mcp_tools is_local
+- fix(hooks): never emit wire reason on non-blocking PreToolUse decisions
+- fix(fleet): resolve local sentinel aliases, guard deleted CWD, add HTTP 400 guardrail
+
+### Maintenance & Release
+- chore(docs,tests): sync SSOT test counts to 3,728 across 279 modules
+- style(hive): omit bare trailing 0 when tokens_used is 0 and append tok unit
+- style(ui): AAA scrollbar, focus-ring, dual-pool quota, workspace, and hive polish
+- chore(docs,tests): sync SSOT test counts to 3,694 across 272 modules
+- test(telemetry-hub): make ADR-030 sync tests stdlib-hermetic and guard Starlette imports
+- test(crosstalk): align allow+reason wire assertion with P0-3 fix
+- test(telemetry-hub): exercise cmd_sync against in-process hub to eliminate SM004 echo assertion
+
+---
+
 ## [2.2.0-rc1] - 2026-12-27
 
 ### Bug Fixes & Hardening
@@ -1259,7 +1288,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial release candidate for Agyis Harness for Google Antigravity™.
 - Autonomous agent runtime harness, empirical audit telemetry pipeline, and lifecycle hooks immune system.
 
-[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc1...HEAD
+[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc2...HEAD
+[2.2.0-rc2]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc1...v2.2.0-rc2
 [2.2.0-rc1]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc0...v2.2.0-rc1
 [2.2.0-rc0]: https://github.com/kuasha420/agyis-harness/compare/v2.1.6...v2.2.0-rc0
 [2.1.6]: https://github.com/kuasha420/agyis-harness/compare/v2.1.5...v2.1.6
