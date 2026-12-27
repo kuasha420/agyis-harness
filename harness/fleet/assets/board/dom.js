@@ -298,6 +298,30 @@ function renderReplayCaption(cap, doc, act, live, total, replayIdx, onJumpSeq) {
  patchText(cap._r.btn, `#${act.seq ?? replayIdx}`);
  patchText(cap._r.txt, ` ${act.agent || "agent"}: ${trunc(stripMdInline(act.text || ""), 140)}`);
 }
+function fmtWorkspaceLabel(raw) {
+ const s = String(raw || "").trim();
+ if (!s) return { label: "", title: "" };
+ let clean = s.replace(/^file:\/\//i, "");
+ try { clean = decodeURIComponent(clean); } catch {}
+ const full = clean.replace(/\/+$/, "") || clean;
+ return { label: full.replace(/^\/(?:home|Users)\/[^/]+/, "~"), title: full };
+}
+function fmtQuotaSummary(q) {
+ if (!q || q.available === false) return { text: "Quota --", cls: "pill-muted", title: "Quota telemetry unavailable" };
+ const hasGem = q.gemini_remaining_pct != null && Number.isFinite(Number(q.gemini_remaining_pct));
+ const has3p = q.third_party_remaining_pct != null && Number.isFinite(Number(q.third_party_remaining_pct));
+ const dec = lo(q.decision || "unknown");
+ const sev = (dec === "block" || (hasGem && Number(q.gemini_remaining_pct) <= 10) || (has3p && Number(q.third_party_remaining_pct) <= 5)) ? "pill-danger"
+  : (dec === "soft_warn" || (hasGem && Number(q.gemini_remaining_pct) <= 25) || (has3p && Number(q.third_party_remaining_pct) <= 15)) ? "pill-warn"
+  : (dec === "allow" || hasGem || has3p || q.remaining_pct != null) ? "pill-ok" : "pill-muted";
+ if (hasGem && has3p) {
+  const g = Number(q.gemini_remaining_pct), p3 = Number(q.third_party_remaining_pct);
+  return { text: `Gemini ${g.toFixed(0)}% · 3P ${p3.toFixed(0)}%`, cls: sev, title: [`Gemini pool: ${g.toFixed(1)}% remaining`, `3P pool: ${p3.toFixed(1)}% remaining`, dec !== "unknown" ? `decision: ${dec}` : ""].filter(Boolean).join(" · ") };
+ }
+ if (hasGem) { const g = Number(q.gemini_remaining_pct); return { text: `Gemini ${g.toFixed(0)}%`, cls: sev, title: `Gemini pool: ${g.toFixed(1)}% remaining · decision: ${dec}` }; }
+ const pct = q.remaining_pct != null ? `${Number(q.remaining_pct).toFixed(0)}%` : "--";
+ return { text: `Quota ${pct} · ${dec}`, cls: sev, title: `Remaining quota: ${pct} · decision: ${dec}` };
+}
 const peerEdgeLabel = (e) => (e.relayLatencyMs != null ? `direct · ${fmtMs(e.relayLatencyMs)}ms` : `direct ×${e.count}`);
-return { SVG_NS, RING_META, LIVE_TOK_TIP, arr, lo, trunc, stateFill, classifyRing, indexNodes, resolveHost, fmtHostLabel, nodeRingId, edgeCurve, peerEdgeLabel, peerPillPos, findSubRaw, buildMentionEdges, renderReplayCaption, mk, add, svgEl, patchText, patchAttr, patchAttrs, patchClass, isSvgNode, normState, fmtTok, isLiveStreamingTok, fmtMemberTok, fmtGpuShort, stripMdInline, fmtMs, isDirectPeerEdge, isDirectPeerMsg, parseMentions, reconcileList, createShimmerText, updateShimmerText, appendFeedDelta };
+return { SVG_NS, RING_META, LIVE_TOK_TIP, arr, lo, trunc, stateFill, classifyRing, indexNodes, resolveHost, fmtHostLabel, fmtWorkspaceLabel, fmtQuotaSummary, nodeRingId, edgeCurve, peerEdgeLabel, peerPillPos, findSubRaw, buildMentionEdges, renderReplayCaption, mk, add, svgEl, patchText, patchAttr, patchAttrs, patchClass, isSvgNode, normState, fmtTok, isLiveStreamingTok, fmtMemberTok, fmtGpuShort, stripMdInline, fmtMs, isDirectPeerEdge, isDirectPeerMsg, parseMentions, reconcileList, createShimmerText, updateShimmerText, appendFeedDelta };
 });

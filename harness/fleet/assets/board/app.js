@@ -16,7 +16,7 @@ const POLL_ACTIVE_MS = 1500, POLL_IDLE_MS = 5000, POLL_HIDDEN_MS = 60000;
 const MAX_MESSAGES = 200, MAX_SCREENSHOTS = 24, MAX_ALERTS = 32, MAX_HARVESTS = 64, MAX_NODES = 64;
 const MD_INLINE_RE = /(?:^|(?<=\n))[ \t]*#{1,6}[ \t]+([^\n]+)|`([^`\n]+)`|\*\*((?:[^*\n]|\*(?!\*))+)\*\*|(@#[a-z][a-z0-9-]{0,23}|@[\w-]+|#[1-9]\d{0,7})/gi;
 const MD_INNER_RE = /`([^`\n]+)`|(@#[a-z][a-z0-9-]{0,23}|@[\w-]+|#[1-9]\d{0,7})/gi;
-const { arr, lo, trunc, resolveHost, fmtHostLabel, mk, add, svgEl, patchText: pt, patchAttr: pa, patchClass: pc, normState, fmtMemberTok, fmtGpuShort, stripMdInline, fmtMs, isDirectPeerMsg, parseMentions, reconcileList: rec, createShimmerText: mkShim, updateShimmerText: upShim, appendFeedDelta } = domMod;
+const { arr, lo, trunc, resolveHost, fmtHostLabel, fmtWorkspaceLabel, fmtQuotaSummary, mk, add, svgEl, patchText: pt, patchAttr: pa, patchClass: pc, normState, fmtMemberTok, fmtGpuShort, stripMdInline, fmtMs, isDirectPeerMsg, parseMentions, reconcileList: rec, createShimmerText: mkShim, updateShimmerText: upShim, appendFeedDelta } = domMod;
 const hid = (n, f) => n?.classList?.toggle("hidden", Boolean(f));
 const on = (n, ev, fn) => n?.addEventListener?.(ev, fn);
 const mkBtn = (doc, cls, text, fn) => { const b = mk(doc, "button", cls, text); b.type = "button"; if (fn) b.addEventListener("click", fn); return b; };
@@ -139,7 +139,10 @@ function deriveAlerts(snap) {
  for (const a of arr(snap?.alerts)) push(a);
  const q = snap?.quota;
  if (q && (q.decision === "block" || q.decision === "soft_warn")) {
-  const pct = q.remaining_pct != null ? `${Number(q.remaining_pct).toFixed(1)}%` : "low";
+  const hasDual = q.gemini_remaining_pct != null && q.third_party_remaining_pct != null;
+  const pct = hasDual
+   ? `Gemini ${Number(q.gemini_remaining_pct).toFixed(0)}% · 3P ${Number(q.third_party_remaining_pct).toFixed(0)}%`
+   : (q.remaining_pct != null ? `${Number(q.remaining_pct).toFixed(1)}%` : "low");
   push({ id: `quota:${q.decision}`, severity: q.decision === "block" ? "danger" : "warn", kind: "quota", title: q.decision === "block" ? "Quota Floor Reached" : "Quota Soft Warning", message: `Ultra 20x headroom ${pct}${q.recommended_effort ? ` · effort -> ${q.recommended_effort}` : ""}` });
  }
  for (const n of arr(snap?.nodes)) if (n?.reachable === false) push({ id: `node:${n.alias}`, severity: "danger", kind: "unreachable", title: `Node Unreachable: ${n.alias}`, message: n.error || "SSH probe failed", node_alias: n.alias });
@@ -299,9 +302,10 @@ function createFleetBoardApp(options = {}) {
   if (active) { const t = `Fleet · ${active.title || active.fleet_id}`; if (doc && doc.title !== t) doc.title = t; bridge?.setTabTitle?.(t); }
   const q = snap?.quota || null;
   if (el.quotaPill) {
-   const dec = lo(q?.decision || "unknown"), pct = q?.remaining_pct != null ? `${Number(q.remaining_pct).toFixed(0)}%` : "--";
-   pc(el.quotaPill, `pill ${dec === "block" ? "pill-danger" : dec === "soft_warn" ? "pill-warn" : dec === "allow" ? "pill-ok" : "pill-muted"}`);
-   pt(el.quotaPill, q && q.available !== false ? `Quota ${pct} · ${dec}` : "Quota --");
+   const qi = fmtQuotaSummary(q);
+   pc(el.quotaPill, `pill ${qi.cls}`);
+   pt(el.quotaPill, qi.text);
+   pa(el.quotaPill, "title", qi.title || null);
   }
   const nodes = arr(snap?.nodes), hosts = new Set(arr(snap?.members).map((m) => String(m?.node_alias || m?.host_label || "")).filter(Boolean));
   const tot = nodes.length || hosts.size, online = nodes.length ? nodes.filter((n) => n && n.reachable !== false).length : hosts.size;
@@ -751,7 +755,7 @@ function createFleetBoardApp(options = {}) {
  on($("empty-retry"), "click", () => pollOnce());
  on(el.wsClear, "click", () => { state.workspaceFilter = ""; hid(el.wsStrip, true); state.etag = ""; pollOnce(); });
  const unsubTheme = bridge?.onThemeChange ? bridge.onThemeChange(syncThemeBtn) : () => {};
- const unsubWs = bridge.onWorkspaceChange((uris) => { state.workspaceFilter = uris[0] || ""; if (el.wsStrip && el.wsLabel) { pt(el.wsLabel, state.workspaceFilter ? `Workspace: ${state.workspaceFilter}` : ""); hid(el.wsStrip, !state.workspaceFilter); } state.etag = ""; pollOnce(); });
+ const unsubWs = bridge.onWorkspaceChange((uris) => { state.workspaceFilter = uris[0] || ""; if (el.wsStrip && el.wsLabel) { const ws = fmtWorkspaceLabel(state.workspaceFilter); pt(el.wsLabel, ws.label ? `Workspace: ${ws.label}` : ""); pa(el.wsLabel, "title", ws.title || null); hid(el.wsStrip, !state.workspaceFilter); } state.etag = ""; pollOnce(); });
  const unsubFocus = bridge.onFocusFleet((p) => { if (p.fleetId && p.fleetId !== state.fleetId) { state.fleetId = String(p.fleetId); state.etag = ""; state.lastSeq = 0; state.expandedSeqs.clear(); pollOnce(); } if (p.tab) switchTab(String(p.tab)); if (p.seq) jumpToSeq(Number(p.seq)); });
  const onVis = () => { if (!doc.hidden) pollOnce().then(schedulePoll); };
  const onEsc = (ev) => { if (ev?.key !== "Escape") return; if (el.lb && !el.lb.classList.contains("hidden")) closeLightbox(); else if (state.inspectTarget) closeInspector(); };

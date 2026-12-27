@@ -3,15 +3,20 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark light">
   <title>Agyis Trajectory Playback</title>
   <link rel="stylesheet" href="/assets/hud_styles.css">
   <style>
-    :root { color-scheme: dark; accent-color: #DC143C; }
-    * { scrollbar-color: #4A2334 #0B0709; scrollbar-width: thin; }
-    ::-webkit-scrollbar { width: 8px; height: 8px; }
-    ::-webkit-scrollbar-track { background: #0B0709; }
-    ::-webkit-scrollbar-thumb { background: #4A2334; border-radius: 999px; border: 2px solid #0B0709; }
-    ::-webkit-scrollbar-thumb:hover { background: #DC143C; }
+    :root { --pb-sb-thumb: #805568; --pb-sb-track: #0B0709; color-scheme: dark; accent-color: #DC143C; scrollbar-color: var(--pb-sb-thumb) var(--pb-sb-track); scrollbar-width: thin; }
+    * { scrollbar-color: var(--pb-sb-thumb) var(--pb-sb-track); scrollbar-width: thin; }
+    @media (prefers-contrast: more) { :root { --pb-sb-thumb: #F6EEF0; --pb-sb-track: #0B0709; } }
+    @supports not (scrollbar-color: auto) {
+      :root, * { scrollbar-width: auto; }
+      ::-webkit-scrollbar { width: 8px; height: 8px; }
+      ::-webkit-scrollbar-track { background: var(--pb-sb-track); }
+      ::-webkit-scrollbar-thumb { background: var(--pb-sb-thumb); border-radius: 999px; border: 2px solid var(--pb-sb-track); }
+      ::-webkit-scrollbar-thumb:hover { background: #DC143C; }
+    }
     input[type="checkbox"] { accent-color: #DC143C; color-scheme: dark; cursor: pointer; }
     html, body { margin: 0; padding: 0; height: 100%; background: #0B0709; color: #F6EEF0; overflow: hidden; font-family: "Instrument Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color-scheme: dark; }
     body.agyis-playback-mode { display: flex; flex-direction: column; height: 100vh; }

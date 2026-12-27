@@ -87,7 +87,7 @@ function computeHiveModel(snapshot, opts = {}) {
  for (const ring of activeRings) {
   const podList = [...rings.get(ring.id).values()];
   const hasAutoSub = podList.some((p) => p.members.some((m) => shouldAutoSub(m, resolveSubSwarm(m, snapSubs))));
-  const colW = (hasAutoSub || podList.some((p) => zoomedIn || p.host === focusedPod || p.members.some((m) => String(m.name) === focusedLead))) ? 356 : 296;
+  const colW = (hasAutoSub || podList.some((p) => zoomedIn || p.host === focusedPod || p.members.some((m) => String(m.name) === focusedLead))) ? 364 : 320;
   let y = padY + 26;
   for (const cl of podList) {
    const podFocused = Boolean(cl.host === focusedPod || cl.members.some((m) => String(m.name) === focusedLead));
@@ -101,7 +101,7 @@ function computeHiveModel(snapshot, opts = {}) {
     const mx = curX + 10, mw = colW - 20;
     const progress = st === "stopped" ? 1 : (sub?.total_count ? sub.progress : (st === "working" ? 0.58 : st === "stalled" ? 0.42 : 0.16));
     const workers = [];
-    let leadH = 60;
+    let leadH = 64;
     if (sub && subExp) {
      const { shown, retired } = filterSubWorkers(sub.workers, podFocused && !hideKilled, sub.retired_count);
      const pills = retired > 0 ? [...shown, { name: "__retired__", retiredCount: retired, state: "killed", role: "worker", steps: 0, isRetiredBadge: true }] : shown;
@@ -252,9 +252,10 @@ function createHiveController(elements, callbacks = {}) {
   patchAttr(g, "data-member", lead.name); pa(r.rect, { x: lead.x, y: lead.y, width: lead.w, height: lead.h });
   pa(r.halo, { cx, cy }); pc(r.halo, `hive-halo hive-halo-${lead.state}`); pa(r.sweep, { cx, cy }); pc(r.sweep, `hive-sweep${lead.state === "working" ? " is-working" : ""}`); pa(r.rBg, { cx, cy });
   pa(r.rFg, { cx, cy, stroke: fill, "stroke-dasharray": `${lead.progress.toFixed(2)} 1` }); pa(r.core, { cx, cy, fill });
-  pa(r.nm, { x: lead.x + 42, y: lead.y + 20 }); pt(r.nm, trunc(lead.name, 22));
-  pa(r.mt, { x: lead.x + 42, y: lead.y + 34, "data-tok-live": tok.live ? "1" : null }); pt(r.mt, `${lead.role} · ${lead.steps} st · ${tok.text}`); pt(r.mtTip, tok.title);
-  pa(r.act, { x: lead.x + 42, y: lead.y + 48 }); pt(r.act, trunc(stripMdInline(lead.activity || lead.state), lead.sub_swarm && !lead.subExpanded ? 20 : 34));
+  pa(r.nm, { x: lead.x + 42, y: lead.y + 19 }); pt(r.nm, trunc(lead.name, 22));
+  const rawMeta = `${lead.role} · ${lead.steps} st · ${tok.text}`;
+  pa(r.mt, { x: lead.x + 42, y: lead.y + 34, "data-tok-live": tok.live ? "1" : null }); pt(r.mt, lead.sub_swarm && !lead.subExpanded ? trunc(rawMeta, 24) : trunc(rawMeta, 38)); pt(r.mtTip, tok.title || rawMeta);
+  pa(r.act, { x: lead.x + 42, y: lead.y + 49 }); pt(r.act, trunc(stripMdInline(lead.activity || lead.state), lead.sub_swarm && !lead.subExpanded ? 22 : 36));
   const ac = (bCounts && bCounts.get(lead.name)) || 0; r.allB.classList?.toggle("hidden", ac <= 0);
   if (ac > 0) { pa(r.allB, { x: lead.x + lead.w - (lead.sub_swarm && !lead.subExpanded ? 74 : 10), y: lead.y + 18 }); pt(r.allB, `@all ${ac}`); }
   renderSubSwarm(r.subG, lead, pod);
