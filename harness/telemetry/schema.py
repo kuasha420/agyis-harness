@@ -14,6 +14,158 @@ from __future__ import annotations
 
 import importlib.resources
 import sqlite3
+from typing import Any, Dict, Sequence
+
+
+TOOL_CALL_COLUMNS: tuple[str, ...] = (
+    "session_id",
+    "step_index",
+    "result_step_index",
+    "tool_name",
+    "arguments_json",
+    "arguments_snippet",
+    "target_path",
+    "command_line",
+    "started_at",
+    "completed_at",
+    "duration_seconds",
+    "status",
+    "exit_code",
+    "error_snippet",
+    "is_loop_candidate",
+    "output_length_chars",
+    "output_lines",
+    "arguments_length_chars",
+    "command_category",
+    "is_truncated",
+    "canonical_args_hash",
+)
+
+TOOL_CALL_DEFAULTS: dict[str, Any] = {
+    "is_loop_candidate": 0,
+    "output_length_chars": 0,
+    "output_lines": 0,
+    "arguments_length_chars": 0,
+    "is_truncated": 0,
+    "canonical_args_hash": "",
+}
+
+_TOOL_CALL_INSERT_SQL = (
+    f"INSERT OR IGNORE INTO tool_calls ({', '.join(TOOL_CALL_COLUMNS)}) "
+    f"VALUES ({', '.join(['?'] * len(TOOL_CALL_COLUMNS))})"
+)
+
+_TOOL_CALL_UPGRADE_SQL = """
+    UPDATE tool_calls
+    SET result_step_index = ?,
+        arguments_json = CASE
+            WHEN ? IS NOT NULL AND ? != '' AND (arguments_json IS NULL OR arguments_json = '' OR LENGTH(?) > LENGTH(arguments_json))
+            THEN ? ELSE arguments_json END,
+        arguments_snippet = CASE
+            WHEN ? IS NOT NULL AND ? != '' AND (arguments_snippet IS NULL OR arguments_snippet = '' OR LENGTH(?) > LENGTH(arguments_snippet))
+            THEN ? ELSE arguments_snippet END,
+        target_path = COALESCE(NULLIF(target_path, ''), ?),
+        command_line = COALESCE(NULLIF(command_line, ''), ?),
+        started_at = COALESCE(started_at, ?),
+        completed_at = COALESCE(?, completed_at),
+        duration_seconds = COALESCE(?, duration_seconds),
+        status = CASE
+            WHEN ? IS NOT NULL AND ? != '' AND ? NOT IN ('UNKNOWN', 'PENDING', 'IN_FLIGHT', 'RUNNING')
+            THEN ?
+            WHEN ? IS NOT NULL AND ? != '' AND (status IS NULL OR status IN ('', 'UNKNOWN', 'PENDING', 'IN_FLIGHT', 'RUNNING'))
+            THEN ? ELSE status END,
+        exit_code = COALESCE(?, exit_code),
+        error_snippet = CASE
+            WHEN ? IS NOT NULL AND ? != '' AND (error_snippet IS NULL OR error_snippet = '' OR LENGTH(?) > LENGTH(error_snippet))
+            THEN ? ELSE error_snippet END,
+        is_loop_candidate = MAX(COALESCE(is_loop_candidate, 0), COALESCE(?, 0)),
+        output_length_chars = MAX(COALESCE(output_length_chars, 0), COALESCE(?, 0)),
+        output_lines = MAX(COALESCE(output_lines, 0), COALESCE(?, 0)),
+        arguments_length_chars = MAX(COALESCE(arguments_length_chars, 0), COALESCE(?, 0)),
+        command_category = COALESCE(NULLIF(command_category, ''), ?),
+        is_truncated = MAX(COALESCE(is_truncated, 0), COALESCE(?, 0))
+    WHERE id = ?
+"""
+
+
+def upsert_tool_call_rows(cur: sqlite3.Cursor, rows: Sequence[Dict[str, Any]]) -> None:
+    """Inserts tool_calls rows, upgrading matching in-flight (NULL result_step_index) rows in place.
+
+    Prevents duplicates when a tool call is first recorded while in flight (result_step_index IS NULL)
+    and later re-ingested with a populated result_step_index (or vice versa), while preserving
+    genuinely distinct parallel calls with distinct result_step_index values.
+    """
+    for r in rows:
+        sid = r.get("session_id")
+        step_idx = r.get("step_index")
+        res_idx = r.get("result_step_index")
+        tname = r.get("tool_name")
+        canon = r.get("canonical_args_hash") or ""
+
+        if res_idx is not None:
+            cur.execute(
+                "SELECT 1 FROM tool_calls "
+                "WHERE session_id = ? AND step_index = ? AND tool_name = ? "
+                "AND result_step_index = ? AND COALESCE(canonical_args_hash, '') = ? "
+                "LIMIT 1",
+                (sid, step_idx, tname, res_idx, canon),
+            )
+            if cur.fetchone() is not None:
+                continue
+
+            cur.execute(
+                "SELECT MIN(id) FROM tool_calls "
+                "WHERE session_id = ? AND step_index = ? AND tool_name = ? "
+                "AND result_step_index IS NULL AND COALESCE(canonical_args_hash, '') = ?",
+                (sid, step_idx, tname, canon),
+            )
+            row = cur.fetchone()
+            match_id = row[0] if row else None
+            if match_id is not None:
+                ajson = r.get("arguments_json")
+                asnip = r.get("arguments_snippet")
+                status = r.get("status")
+                esnip = r.get("error_snippet")
+                cur.execute(
+                    _TOOL_CALL_UPGRADE_SQL,
+                    (
+                        res_idx,
+                        ajson, ajson, ajson, ajson,
+                        asnip, asnip, asnip, asnip,
+                        r.get("target_path"),
+                        r.get("command_line"),
+                        r.get("started_at"),
+                        r.get("completed_at"),
+                        r.get("duration_seconds"),
+                        status, status, status, status,
+                        status, status, status,
+                        r.get("exit_code"),
+                        esnip, esnip, esnip, esnip,
+                        r.get("is_loop_candidate", 0),
+                        r.get("output_length_chars", 0),
+                        r.get("output_lines", 0),
+                        r.get("arguments_length_chars", 0),
+                        r.get("command_category"),
+                        r.get("is_truncated", 0),
+                        match_id,
+                    ),
+                )
+                continue
+        else:
+            cur.execute(
+                "SELECT 1 FROM tool_calls "
+                "WHERE session_id = ? AND step_index = ? AND tool_name = ? "
+                "AND result_step_index IS NOT NULL AND COALESCE(canonical_args_hash, '') = ? "
+                "LIMIT 1",
+                (sid, step_idx, tname, canon),
+            )
+            if cur.fetchone() is not None:
+                continue
+
+        cur.execute(
+            _TOOL_CALL_INSERT_SQL,
+            tuple(r.get(c, TOOL_CALL_DEFAULTS.get(c)) for c in TOOL_CALL_COLUMNS),
+        )
 
 
 def _load_schema_sql() -> str:

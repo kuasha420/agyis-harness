@@ -21,7 +21,7 @@ from harness.telemetry.config import resolve_db_path
 from harness.telemetry.db import get_db_connection, get_sync_watermark, set_sync_watermark
 from harness.telemetry.integrity_dedup import compute_canonical_args_hash
 from harness.telemetry.models import normalize_utc_iso
-from harness.telemetry.schema import ensure_sync_columns
+from harness.telemetry.schema import ensure_sync_columns, upsert_tool_call_rows
 from harness.telemetry.sync.client import validate_sync_endpoint, verify_auth_token
 from harness.telemetry.sync.constants import _get_retry_backoff
 from harness.telemetry.sync.pull_helpers import (
@@ -434,35 +434,35 @@ def _ingest_pulled_page(
         )
 
     tool_rows = [
-        (
-            tc["session_id"], tc.get("step_index"), tc.get("result_step_index"),
-            tc.get("tool_name"), tc.get("arguments_json"), tc.get("arguments_snippet"),
-            tc.get("target_path"), tc.get("command_line"),
-            normalize_utc_iso(tc.get("started_at")), normalize_utc_iso(tc.get("completed_at")),
-            tc.get("duration_seconds"), tc.get("status"), tc.get("exit_code"),
-            tc.get("error_snippet"), tc.get("is_loop_candidate", 0),
-            tc.get("output_length_chars", 0), tc.get("output_lines", 0),
-            tc.get("arguments_length_chars", 0), tc.get("command_category"),
-            tc.get("is_truncated", 0),
-            tc.get("canonical_args_hash")
+        {
+            "session_id": tc["session_id"],
+            "step_index": tc.get("step_index"),
+            "result_step_index": tc.get("result_step_index"),
+            "tool_name": tc.get("tool_name"),
+            "arguments_json": tc.get("arguments_json"),
+            "arguments_snippet": tc.get("arguments_snippet"),
+            "target_path": tc.get("target_path"),
+            "command_line": tc.get("command_line"),
+            "started_at": normalize_utc_iso(tc.get("started_at")),
+            "completed_at": normalize_utc_iso(tc.get("completed_at")),
+            "duration_seconds": tc.get("duration_seconds"),
+            "status": tc.get("status"),
+            "exit_code": tc.get("exit_code"),
+            "error_snippet": tc.get("error_snippet"),
+            "is_loop_candidate": tc.get("is_loop_candidate", 0),
+            "output_length_chars": tc.get("output_length_chars", 0),
+            "output_lines": tc.get("output_lines", 0),
+            "arguments_length_chars": tc.get("arguments_length_chars", 0),
+            "command_category": tc.get("command_category"),
+            "is_truncated": tc.get("is_truncated", 0),
+            "canonical_args_hash": tc.get("canonical_args_hash")
             or compute_canonical_args_hash(tc.get("arguments_json"), tc.get("arguments_snippet")),
-        )
+        }
         for tc in pulled_tools
         if isinstance(tc, dict) and tc.get("session_id") in valid_session_ids
     ]
-    for i in range(0, len(tool_rows), 1000):
-        cur.executemany(
-            """
-            INSERT OR IGNORE INTO tool_calls (
-                session_id, step_index, result_step_index, tool_name, arguments_json,
-                arguments_snippet, target_path, command_line, started_at, completed_at,
-                duration_seconds, status, exit_code, error_snippet, is_loop_candidate,
-                output_length_chars, output_lines, arguments_length_chars, command_category, is_truncated,
-                canonical_args_hash
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            tool_rows[i : i + 1000],
-        )
+    if tool_rows:
+        upsert_tool_call_rows(cur, tool_rows)
 
     interv_rows = [
         (

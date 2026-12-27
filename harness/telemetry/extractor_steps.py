@@ -762,18 +762,24 @@ def upsert_child_rows(
     interv_rows: List[Dict[str, Any]],
 ) -> None:
     """Normalizes and inserts child rows for steps, tool_calls, and user_interventions."""
+    from harness.telemetry.schema import upsert_tool_call_rows
+
     norm_steps, norm_tools, norm_intervs = normalize_child_rows(step_rows, tool_rows, interv_rows)
     for r in norm_tools:
         if not r.get("canonical_args_hash"):
             r["canonical_args_hash"] = compute_canonical_args_hash(r.get("arguments_json"), r.get("arguments_snippet"))
-    child_specs = (
-        ("steps", ("session_id", "step_index", "step_type", "source", "status", "created_at", "content_length", "content_snippet", "has_thinking", "thinking_length", "tool_count"), {}, norm_steps),
-        ("tool_calls", ("session_id", "step_index", "result_step_index", "tool_name", "arguments_json", "arguments_snippet", "target_path", "command_line", "started_at", "completed_at", "duration_seconds", "status", "exit_code", "error_snippet", "is_loop_candidate", "output_length_chars", "output_lines", "arguments_length_chars", "command_category", "is_truncated", "canonical_args_hash"), {"is_loop_candidate": 0, "output_length_chars": 0, "output_lines": 0, "arguments_length_chars": 0, "is_truncated": 0, "canonical_args_hash": ""}, norm_tools),
-        ("user_interventions", ("session_id", "step_index", "created_at", "prompt_text", "prompt_length", "preceding_tool_failed", "preceding_tool_name", "preceding_error_snippet", "intervention_type"), {"prompt_length": 0, "preceding_tool_failed": 0, "preceding_tool_name": "", "preceding_error_snippet": ""}, norm_intervs),
-    )
-    for tbl, cols, defaults, rows in child_specs:
-        if rows:
-            cur.executemany(
-                f"INSERT OR IGNORE INTO {tbl} ({', '.join(cols)}) VALUES ({', '.join(['?'] * len(cols))})",
-                [tuple(r.get(c, defaults.get(c)) for c in cols) for r in rows],
-            )
+    if norm_steps:
+        step_cols = ("session_id", "step_index", "step_type", "source", "status", "created_at", "content_length", "content_snippet", "has_thinking", "thinking_length", "tool_count")
+        cur.executemany(
+            f"INSERT OR IGNORE INTO steps ({', '.join(step_cols)}) VALUES ({', '.join(['?'] * len(step_cols))})",
+            [tuple(r.get(c) for c in step_cols) for r in norm_steps],
+        )
+    if norm_tools:
+        upsert_tool_call_rows(cur, norm_tools)
+    if norm_intervs:
+        interv_cols = ("session_id", "step_index", "created_at", "prompt_text", "prompt_length", "preceding_tool_failed", "preceding_tool_name", "preceding_error_snippet", "intervention_type")
+        interv_defaults = {"prompt_length": 0, "preceding_tool_failed": 0, "preceding_tool_name": "", "preceding_error_snippet": ""}
+        cur.executemany(
+            f"INSERT OR IGNORE INTO user_interventions ({', '.join(interv_cols)}) VALUES ({', '.join(['?'] * len(interv_cols))})",
+            [tuple(r.get(c, interv_defaults.get(c)) for c in interv_cols) for r in norm_intervs],
+        )
