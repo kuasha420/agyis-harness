@@ -88,3 +88,98 @@ def verify_auth_token(
         raise ConnectionError(
             f"Failed to connect to telemetry hub at {url}: {err.reason}"
         ) from err
+
+
+def probe_hub_capabilities(
+    endpoint: Optional[str] = None,
+    timeout: float = 5.0,
+) -> Dict[str, Any]:
+    """Probes GET /api/v1/health to inspect remote hub schema version and ADR-030 capabilities.
+
+    Non-fatal and zero-auth: returns ``reachable=False`` on network/parse failures
+    so sync operations are never blocked by health probe issues.
+    """
+    resolved_endpoint = endpoint or config.get_sync_endpoint()
+    if not resolved_endpoint:
+        return {
+            "reachable": False,
+            "endpoint": None,
+            "version": None,
+            "schema_version": None,
+            "capabilities": [],
+            "adr030_ready": False,
+            "warnings": [],
+            "error": "No sync endpoint configured",
+        }
+
+    try:
+        endpoint_clean = validate_sync_endpoint(resolved_endpoint)
+    except ValueError as exc:
+        return {
+            "reachable": False,
+            "endpoint": str(resolved_endpoint),
+            "version": None,
+            "schema_version": None,
+            "capabilities": [],
+            "adr030_ready": False,
+            "warnings": [],
+            "error": str(exc),
+        }
+
+    url = f"{endpoint_clean}/api/v1/health"
+    req = urllib.request.Request(
+        url,
+        headers={
+            "Accept": "application/json",
+            "User-Agent": f"agyis-harness/{__version__}",
+        },
+        method="GET",
+    )
+
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except (urllib.error.URLError, urllib.error.HTTPError, OSError, ValueError, json.JSONDecodeError) as exc:
+        return {
+            "reachable": False,
+            "endpoint": endpoint_clean,
+            "version": None,
+            "schema_version": None,
+            "capabilities": [],
+            "adr030_ready": False,
+            "warnings": [],
+            "error": str(exc),
+        }
+
+    if not isinstance(data, dict):
+        data = {}
+
+    version = data.get("version")
+    raw_sv = data.get("schema_version")
+    try:
+        schema_version = int(raw_sv) if raw_sv is not None else 1
+    except (TypeError, ValueError):
+        schema_version = 1
+
+    raw_caps = data.get("capabilities")
+    capabilities = [str(c) for c in raw_caps] if isinstance(raw_caps, list) else []
+
+    warnings: list[str] = []
+    if schema_version < 2:
+        warnings.append(
+            f"Hub reports schema_version={schema_version} (expected >= 2)."
+        )
+    if "server_seq_cursor" not in capabilities:
+        warnings.append(
+            "Hub does not advertise 'server_seq_cursor' capability; pulls may fall back to full re-pulls."
+        )
+
+    return {
+        "reachable": True,
+        "endpoint": endpoint_clean,
+        "version": version,
+        "schema_version": schema_version,
+        "capabilities": capabilities,
+        "adr030_ready": schema_version >= 2 and "server_seq_cursor" in capabilities,
+        "warnings": warnings,
+    }

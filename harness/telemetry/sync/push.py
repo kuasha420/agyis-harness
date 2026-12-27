@@ -46,6 +46,7 @@ _ADDITIVE_SESSION_KEYS = (
     "model_slug", "model_display_name", "max_context_tokens",
     "total_input_tokens", "total_cache_read_tokens", "total_output_tokens",
     "total_thought_tokens", "peak_context_tokens",
+    "parent_conversation_id", "is_subagent", "nesting_depth",
 )
 
 
@@ -129,15 +130,21 @@ def _query_and_partition_sessions(
     review: bool,
     input_stream: Optional[Any],
     output_stream: Optional[Any],
+    backfill: bool = False,
 ) -> Tuple[List[List[Dict[str, Any]]], Optional[Dict[str, Any]]]:
-    """Queries dirty sessions, filters denylisted workspaces, and builds batches or early result."""
+    """Queries eligible sessions, filters denylisted workspaces, and builds batches or early result."""
     conn = get_db_connection(db_file)
     try:
         ensure_sync_columns(conn)
         cur = conn.cursor()
+        where_sql = (
+            "(origin_developer = 'local' OR origin_developer IS NULL)"
+            if backfill
+            else PENDING_PUSH_WHERE_SQL
+        )
         cur.execute(
             f"SELECT * FROM sessions "
-            f"WHERE {PENDING_PUSH_WHERE_SQL} "
+            f"WHERE {where_sql} "
             f"ORDER BY start_time ASC"
         )
         raw_sessions = [dict(r) for r in cur.fetchall()]
@@ -408,6 +415,7 @@ def push_local_sessions(
     review: bool = False,
     input_stream: Optional[Any] = None,
     output_stream: Optional[Any] = None,
+    backfill: bool = False,
 ) -> Dict[str, Any]:
     """Pushes unsynced local sessions to the remote telemetry service in bounded batches.
 
@@ -439,6 +447,7 @@ def push_local_sessions(
         review=review,
         input_stream=input_stream,
         output_stream=output_stream,
+        backfill=backfill,
     )
     if early_result is not None:
         return early_result

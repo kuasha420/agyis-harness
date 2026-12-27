@@ -460,6 +460,7 @@ def _register_sync_parser(subparsers: argparse._SubParsersAction) -> None:
     """Register the 'sync' subparser."""
     p_sync = subparsers.add_parser("sync", help="Synchronize telemetry with the central hub (bi-directional default)")
     p_sync.add_argument("--push", action="store_true", help="Push local unsynced telemetry to remote hub")
+    p_sync.add_argument("--backfill", action="store_true", help="Re-push all eligible local sessions regardless of local_dirty/remote_synced_at to heal hub metadata")
     p_sync.add_argument("--pull", action="store_true", help="Pull remote telemetry deltas into local database")
     p_sync.add_argument("--remote", "-r", type=str, default=None, help="Central telemetry hub endpoint URL")
     p_sync.add_argument("--db", type=str, default=None, help="Path to SQLite telemetry database")

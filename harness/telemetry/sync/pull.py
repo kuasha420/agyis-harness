@@ -130,6 +130,117 @@ _SOURCE_KIND_RANK: Dict[str, int] = {
 }
 
 
+_PULL_INSERT_SQL = """
+    INSERT INTO sessions (
+        session_id, start_time, end_time, duration_seconds, total_steps,
+        model, workspace_path, transcript_path, file_size_bytes, has_errors,
+        tool_call_count, tool_error_count, intervention_count,
+        origin_developer, remote_synced_at,
+        origin_machine, client_surface, source_kind,
+        model_slug, model_display_name, max_context_tokens,
+        total_input_tokens, total_cache_read_tokens, total_output_tokens,
+        total_thought_tokens, peak_context_tokens, server_seq,
+        parent_conversation_id, is_subagent, nesting_depth, local_dirty
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+"""
+
+_PULL_STALE_UPDATE_SQL = """
+    UPDATE sessions
+    SET start_time = COALESCE(start_time, ?),
+        end_time = COALESCE(end_time, ?),
+        duration_seconds = COALESCE(duration_seconds, ?),
+        model = CASE
+            WHEN model IS NULL OR model = 'Unknown'
+            THEN COALESCE(?, model) ELSE model END,
+        workspace_path = COALESCE(workspace_path, ?),
+        transcript_path = COALESCE(transcript_path, ?),
+        has_errors = COALESCE(has_errors, ?),
+        origin_developer = CASE
+            WHEN origin_developer IS NULL OR origin_developer IN ('', 'remote')
+            THEN COALESCE(?, origin_developer) ELSE origin_developer END,
+        origin_machine = COALESCE(origin_machine, ?),
+        client_surface = COALESCE(client_surface, ?),
+        source_kind = COALESCE(source_kind, ?),
+        model_slug = COALESCE(model_slug, ?),
+        model_display_name = COALESCE(model_display_name, ?),
+        max_context_tokens = COALESCE(max_context_tokens, ?),
+        parent_conversation_id = COALESCE(NULLIF(TRIM(parent_conversation_id), ''), ?),
+        is_subagent = CASE
+            WHEN ? IS NOT NULL AND (is_subagent IS NULL OR ? > is_subagent)
+            THEN ? ELSE is_subagent END,
+        nesting_depth = CASE
+            WHEN ? IS NOT NULL AND (nesting_depth IS NULL OR ? > nesting_depth)
+            THEN ? ELSE nesting_depth END
+    WHERE session_id = ?
+"""
+
+_PULL_FRESH_UPDATE_SQL = """
+    UPDATE sessions
+    SET start_time = COALESCE(start_time, ?),
+        end_time = COALESCE(?, end_time),
+        duration_seconds = COALESCE(?, duration_seconds),
+        total_steps = CASE
+            WHEN ? IS NOT NULL AND (total_steps IS NULL OR ? >= total_steps)
+            THEN ? ELSE total_steps END,
+        model = CASE
+            WHEN ? IS NOT NULL AND ? != 'Unknown'
+            THEN ? ELSE COALESCE(model, ?) END,
+        workspace_path = COALESCE(workspace_path, ?),
+        transcript_path = COALESCE(transcript_path, ?),
+        file_size_bytes = CASE
+            WHEN ? IS NOT NULL AND (file_size_bytes IS NULL OR ? >= file_size_bytes)
+            THEN ? ELSE file_size_bytes END,
+        has_errors = COALESCE(?, has_errors),
+        tool_call_count = CASE
+            WHEN ? IS NOT NULL AND (tool_call_count IS NULL OR ? >= tool_call_count)
+            THEN ? ELSE tool_call_count END,
+        tool_error_count = CASE
+            WHEN ? IS NOT NULL AND (tool_error_count IS NULL OR ? >= tool_error_count)
+            THEN ? ELSE tool_error_count END,
+        intervention_count = CASE
+            WHEN ? IS NOT NULL AND (intervention_count IS NULL OR ? >= intervention_count)
+            THEN ? ELSE intervention_count END,
+        origin_developer = CASE
+            WHEN origin_developer IS NULL OR origin_developer IN ('', 'remote')
+            THEN COALESCE(?, origin_developer) ELSE origin_developer END,
+        origin_machine = COALESCE(?, origin_machine),
+        client_surface = COALESCE(?, client_surface),
+        source_kind = COALESCE(?, source_kind),
+        model_slug = COALESCE(?, model_slug),
+        model_display_name = COALESCE(?, model_display_name),
+        max_context_tokens = COALESCE(?, max_context_tokens),
+        total_input_tokens = CASE
+            WHEN ? IS NOT NULL AND (total_input_tokens IS NULL OR ? >= total_input_tokens)
+            THEN ? ELSE total_input_tokens END,
+        total_cache_read_tokens = CASE
+            WHEN ? IS NOT NULL AND (total_cache_read_tokens IS NULL OR ? >= total_cache_read_tokens)
+            THEN ? ELSE total_cache_read_tokens END,
+        total_output_tokens = CASE
+            WHEN ? IS NOT NULL AND (total_output_tokens IS NULL OR ? >= total_output_tokens)
+            THEN ? ELSE total_output_tokens END,
+        total_thought_tokens = CASE
+            WHEN ? IS NOT NULL AND (total_thought_tokens IS NULL OR ? >= total_thought_tokens)
+            THEN ? ELSE total_thought_tokens END,
+        peak_context_tokens = CASE
+            WHEN ? IS NOT NULL AND (peak_context_tokens IS NULL OR ? >= peak_context_tokens)
+            THEN ? ELSE peak_context_tokens END,
+        parent_conversation_id = COALESCE(NULLIF(TRIM(?), ''), parent_conversation_id),
+        is_subagent = CASE
+            WHEN ? IS NOT NULL AND (is_subagent IS NULL OR ? > is_subagent)
+            THEN ? ELSE is_subagent END,
+        nesting_depth = CASE
+            WHEN ? IS NOT NULL AND (nesting_depth IS NULL OR ? > nesting_depth)
+            THEN ? ELSE nesting_depth END,
+        server_seq = CASE
+            WHEN ? IS NOT NULL AND (server_seq IS NULL OR ? >= server_seq)
+            THEN ? ELSE server_seq END,
+        remote_synced_at = CASE
+            WHEN ? IS NOT NULL AND (remote_synced_at IS NULL OR ? >= remote_synced_at)
+            THEN ? ELSE remote_synced_at END
+    WHERE session_id = ?
+"""
+
+
 def _upsert_pulled_session(
     cur: sqlite3.Cursor,
     s: Dict[str, Any],
@@ -153,18 +264,7 @@ def _upsert_pulled_session(
     existing_row = cur.fetchone()
     if existing_row is None:
         cur.execute(
-            """
-            INSERT INTO sessions (
-                session_id, start_time, end_time, duration_seconds, total_steps,
-                model, workspace_path, transcript_path, file_size_bytes, has_errors,
-                tool_call_count, tool_error_count, intervention_count,
-                origin_developer, remote_synced_at,
-                origin_machine, client_surface, source_kind,
-                model_slug, model_display_name, max_context_tokens,
-                total_input_tokens, total_cache_read_tokens, total_output_tokens,
-                total_thought_tokens, peak_context_tokens, server_seq, local_dirty
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
-            """,
+            _PULL_INSERT_SQL,
             (
                 s_id, s_start, s_end,
                 s.get("duration_seconds"), s.get("total_steps"), s.get("model"),
@@ -176,14 +276,15 @@ def _upsert_pulled_session(
                 s.get("total_input_tokens"), s.get("total_cache_read_tokens"),
                 s.get("total_output_tokens"), s.get("total_thought_tokens"),
                 s.get("peak_context_tokens"), s_seq or None,
+                s.get("parent_conversation_id"),
+                s.get("is_subagent") if s.get("is_subagent") is not None else 0,
+                s.get("nesting_depth") if s.get("nesting_depth") is not None else 0,
             ),
         )
         return True, False, False, remote_sync_time, s_seq
 
-    existing_steps = existing_row[2]
-    existing_sk = existing_row[3]
-    incoming_steps = s.get("total_steps")
-    incoming_sk = s.get("source_kind")
+    existing_steps, existing_sk = existing_row[2], existing_row[3]
+    incoming_steps, incoming_sk = s.get("total_steps"), s.get("source_kind")
     ex_rank = _SOURCE_KIND_RANK.get(existing_sk or "", 0)
     in_rank = _SOURCE_KIND_RANK.get(incoming_sk or "", 0)
     lower_richness = ex_rank > 0 and in_rank > 0 and in_rank < ex_rank
@@ -195,123 +296,44 @@ def _upsert_pulled_session(
 
     if is_stale:
         cur.execute(
-            """
-            UPDATE sessions
-            SET start_time = COALESCE(start_time, ?),
-                end_time = COALESCE(end_time, ?),
-                duration_seconds = COALESCE(duration_seconds, ?),
-                model = CASE
-                    WHEN model IS NULL OR model = 'Unknown'
-                    THEN COALESCE(?, model) ELSE model END,
-                workspace_path = COALESCE(workspace_path, ?),
-                transcript_path = COALESCE(transcript_path, ?),
-                has_errors = COALESCE(has_errors, ?),
-                origin_developer = CASE
-                    WHEN origin_developer IS NULL OR origin_developer IN ('', 'remote')
-                    THEN COALESCE(?, origin_developer) ELSE origin_developer END,
-                origin_machine = COALESCE(origin_machine, ?),
-                client_surface = COALESCE(client_surface, ?),
-                source_kind = COALESCE(source_kind, ?),
-                model_slug = COALESCE(model_slug, ?),
-                model_display_name = COALESCE(model_display_name, ?),
-                max_context_tokens = COALESCE(max_context_tokens, ?)
-            WHERE session_id = ?
-            """,
+            _PULL_STALE_UPDATE_SQL,
             (
                 s_start, s_end, s.get("duration_seconds"),
                 s_model, s.get("workspace_path"), s.get("transcript_path"),
                 s.get("has_errors"), origin_val,
                 s.get("origin_machine"), s.get("client_surface"), incoming_sk,
                 s.get("model_slug"), s.get("model_display_name"), s.get("max_context_tokens"),
+                s.get("parent_conversation_id"),
+                s.get("is_subagent"), s.get("is_subagent"), s.get("is_subagent"),
+                s.get("nesting_depth"), s.get("nesting_depth"), s.get("nesting_depth"),
                 s_id,
             ),
         )
         return False, False, True, None, 0
 
     cur.execute(
-        """
-        UPDATE sessions
-        SET start_time = COALESCE(start_time, ?),
-            end_time = COALESCE(?, end_time),
-            duration_seconds = COALESCE(?, duration_seconds),
-            total_steps = CASE
-                WHEN ? IS NOT NULL AND (total_steps IS NULL OR ? >= total_steps)
-                THEN ? ELSE total_steps END,
-            model = CASE
-                WHEN ? IS NOT NULL AND ? != 'Unknown'
-                THEN ? ELSE COALESCE(model, ?) END,
-            workspace_path = COALESCE(workspace_path, ?),
-            transcript_path = COALESCE(transcript_path, ?),
-            file_size_bytes = CASE
-                WHEN ? IS NOT NULL AND (file_size_bytes IS NULL OR ? >= file_size_bytes)
-                THEN ? ELSE file_size_bytes END,
-            has_errors = COALESCE(?, has_errors),
-            tool_call_count = CASE
-                WHEN ? IS NOT NULL AND (tool_call_count IS NULL OR ? >= tool_call_count)
-                THEN ? ELSE tool_call_count END,
-            tool_error_count = CASE
-                WHEN ? IS NOT NULL AND (tool_error_count IS NULL OR ? >= tool_error_count)
-                THEN ? ELSE tool_error_count END,
-            intervention_count = CASE
-                WHEN ? IS NOT NULL AND (intervention_count IS NULL OR ? >= intervention_count)
-                THEN ? ELSE intervention_count END,
-            origin_developer = CASE
-                WHEN origin_developer IS NULL OR origin_developer IN ('', 'remote')
-                THEN COALESCE(?, origin_developer) ELSE origin_developer END,
-            origin_machine = COALESCE(?, origin_machine),
-            client_surface = COALESCE(?, client_surface),
-            source_kind = COALESCE(?, source_kind),
-            model_slug = COALESCE(?, model_slug),
-            model_display_name = COALESCE(?, model_display_name),
-            max_context_tokens = COALESCE(?, max_context_tokens),
-            total_input_tokens = CASE
-                WHEN ? IS NOT NULL AND (total_input_tokens IS NULL OR ? >= total_input_tokens)
-                THEN ? ELSE total_input_tokens END,
-            total_cache_read_tokens = CASE
-                WHEN ? IS NOT NULL AND (total_cache_read_tokens IS NULL OR ? >= total_cache_read_tokens)
-                THEN ? ELSE total_cache_read_tokens END,
-            total_output_tokens = CASE
-                WHEN ? IS NOT NULL AND (total_output_tokens IS NULL OR ? >= total_output_tokens)
-                THEN ? ELSE total_output_tokens END,
-            total_thought_tokens = CASE
-                WHEN ? IS NOT NULL AND (total_thought_tokens IS NULL OR ? >= total_thought_tokens)
-                THEN ? ELSE total_thought_tokens END,
-            peak_context_tokens = CASE
-                WHEN ? IS NOT NULL AND (peak_context_tokens IS NULL OR ? >= peak_context_tokens)
-                THEN ? ELSE peak_context_tokens END,
-            server_seq = CASE
-                WHEN ? IS NOT NULL AND (server_seq IS NULL OR ? >= server_seq)
-                THEN ? ELSE server_seq END,
-            remote_synced_at = CASE
-                WHEN ? IS NOT NULL AND (remote_synced_at IS NULL OR ? >= remote_synced_at)
-                THEN ? ELSE remote_synced_at END
-        WHERE session_id = ?
-        """,
+        _PULL_FRESH_UPDATE_SQL,
         (
-            s_start,
-            s_end,
-            s.get("duration_seconds"),
+            s_start, s_end, s.get("duration_seconds"),
             incoming_steps, incoming_steps, incoming_steps,
             s_model, s_model, s_model, s_model,
-            s.get("workspace_path"),
-            s.get("transcript_path"),
+            s.get("workspace_path"), s.get("transcript_path"),
             s.get("file_size_bytes"), s.get("file_size_bytes"), s.get("file_size_bytes"),
             s.get("has_errors"),
             s.get("tool_call_count"), s.get("tool_call_count"), s.get("tool_call_count"),
             s.get("tool_error_count"), s.get("tool_error_count"), s.get("tool_error_count"),
             s.get("intervention_count"), s.get("intervention_count"), s.get("intervention_count"),
             origin_val,
-            s.get("origin_machine"),
-            s.get("client_surface"),
-            s.get("source_kind"),
-            s.get("model_slug"),
-            s.get("model_display_name"),
-            s.get("max_context_tokens"),
+            s.get("origin_machine"), s.get("client_surface"), s.get("source_kind"),
+            s.get("model_slug"), s.get("model_display_name"), s.get("max_context_tokens"),
             s.get("total_input_tokens"), s.get("total_input_tokens"), s.get("total_input_tokens"),
             s.get("total_cache_read_tokens"), s.get("total_cache_read_tokens"), s.get("total_cache_read_tokens"),
             s.get("total_output_tokens"), s.get("total_output_tokens"), s.get("total_output_tokens"),
             s.get("total_thought_tokens"), s.get("total_thought_tokens"), s.get("total_thought_tokens"),
             s.get("peak_context_tokens"), s.get("peak_context_tokens"), s.get("peak_context_tokens"),
+            s.get("parent_conversation_id"),
+            s.get("is_subagent"), s.get("is_subagent"), s.get("is_subagent"),
+            s.get("nesting_depth"), s.get("nesting_depth"), s.get("nesting_depth"),
             s_seq or None, s_seq or None, s_seq or None,
             remote_sync_time, remote_sync_time, remote_sync_time,
             s_id,

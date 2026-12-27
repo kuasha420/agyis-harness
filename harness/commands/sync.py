@@ -201,6 +201,24 @@ def cmd_sync(args: argparse.Namespace) -> int:
         sync_kwargs["batch_limit"] = args.batch_limit
     if review:
         sync_kwargs["review"] = review
+    if getattr(args, "backfill", False):
+        sync_kwargs["backfill"] = True
+
+    from harness.telemetry.sync.client import probe_hub_capabilities
+    probe = probe_hub_capabilities(endpoint=endpoint)
+    if probe.get("reachable") and not probe.get("adr030_ready"):
+        ver = probe.get("version") or "unknown"
+        sv = probe.get("schema_version")
+        sys.stderr.write(
+            theme.badge(
+                "WARN",
+                f"Remote telemetry hub ({probe.get('endpoint')}) is outdated "
+                f"(version={ver}, schema_version={sv}; expected schema_version>=2 with server_seq_cursor).",
+                stream=sys.stderr,
+            ) + "\n"
+            "  • Pulled rows may lack ADR-030 metadata (origin_machine, tokens, subagent lineage) and trigger full re-pulls.\n"
+            "  • Action: Upgrade/redeploy the telemetry hub, then run 'agyis sync --push --backfill'.\n"
+        )
 
     try:
         res = sync_telemetry(**sync_kwargs)

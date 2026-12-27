@@ -26,7 +26,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from server import __version__
+from server import CAPABILITIES, SCHEMA_VERSION, __version__
 from server.auth import validate_legacy_env, verify_github_token
 from server.storage import Storage, get_storage
 
@@ -49,6 +49,8 @@ async def health_endpoint(request: Request) -> JSONResponse:
         {
             "status": "ok" if is_connected else "error",
             "version": __version__,
+            "schema_version": SCHEMA_VERSION,
+            "capabilities": list(CAPABILITIES),
             "database": db_status,
         },
         status_code=status_code,

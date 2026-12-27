@@ -44,6 +44,7 @@ def sync_telemetry(
     retry_backoff: Optional[float] = None,
     machine: Optional[str] = None,
     batch_limit: Optional[int] = None,
+    backfill: bool = False,
 ) -> Dict[str, Any]:
     """Coordinates bi-directional sync (push then pull), push-only, or pull-only.
 
@@ -83,8 +84,13 @@ def sync_telemetry(
                 try:
                     ensure_sync_columns(conn)
                     cur = conn.cursor()
+                    where_sql = (
+                        "(origin_developer = 'local' OR origin_developer IS NULL)"
+                        if backfill
+                        else PENDING_PUSH_WHERE_SQL
+                    )
                     cur.execute(
-                        f"SELECT COUNT(*) FROM sessions WHERE {PENDING_PUSH_WHERE_SQL}"
+                        f"SELECT COUNT(*) FROM sessions WHERE {where_sql}"
                     )
                     row = cur.fetchone()
                     pending_count = row[0] if row else 0
@@ -106,19 +112,29 @@ def sync_telemetry(
         sync_pkg = sys.modules.get("harness.telemetry.sync")
         push_fn = getattr(sync_pkg, "push_local_sessions", _push_local_sessions)
 
-        push_result = push_fn(
-            endpoint=endpoint,
-            token=token,
-            db_path=db_path,
-            workspace_root=workspace_root,
-            limit=limit,
-            dry_run=dry_run,
-            on_progress=on_progress,
-            review=review,
-            input_stream=input_stream,
-            output_stream=output_stream,
-            retry_backoff=retry_backoff,
-        )
+        push_kwargs: Dict[str, Any] = {
+            "endpoint": endpoint,
+            "token": token,
+            "db_path": db_path,
+            "workspace_root": workspace_root,
+            "limit": limit,
+            "dry_run": dry_run,
+            "on_progress": on_progress,
+            "review": review,
+            "input_stream": input_stream,
+            "output_stream": output_stream,
+            "retry_backoff": retry_backoff,
+        }
+        if backfill:
+            try:
+                push_params = inspect.signature(push_fn).parameters
+            except (TypeError, ValueError):
+                push_params = {}
+            push_accepts_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in push_params.values())
+            if "backfill" in push_params or push_accepts_var_kw:
+                push_kwargs["backfill"] = True
+
+        push_result = push_fn(**push_kwargs)
 
         if push_result and push_result.get("status") == "aborted":
             return {
