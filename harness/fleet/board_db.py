@@ -104,7 +104,57 @@ def _query_plan_row(conn: sqlite3.Connection, fleet_id: str) -> Tuple[Optional[D
     return (parsed if isinstance(parsed, dict) else {}), str(row["updated_at"] or "")
 
 
-class FleetBoardDB:
+class _FleetBoardCloseoutMixin:
+    """Abandoned/explicit fleet closeout mixin keeping `FleetBoardDB` within AFF method cap."""
+
+    db_path: Path
+
+    def close_fleet(
+        self, fleet_id: str, reason: str = "", *, post_done: bool = True, agent: str = "coordinator", driver: Optional[Any] = None
+    ) -> Dict[str, Any]:
+        """Close an active or abandoned fleet idempotently: mark status='done', stop non-killed members."""
+        fid = (fleet_id or "").strip()
+        fleet = self.get_fleet(fid) if fid else None  # type: ignore[attr-defined]
+        if fleet is None:
+            raise ValueError(f"Unknown fleet_id: {fleet_id!r}")
+        clean_reason, already_closed = (reason or "").strip(), str(fleet.get("status") or "").strip().lower() == "done"
+        sender, now, msg_now = (agent or "coordinator").strip() or "coordinator", utc_now_iso(strip_microseconds=True), utc_now_iso()
+        posted_seq: Optional[int] = None
+        with contextlib.closing(_connect_db(self.db_path)) as conn:
+            active_rows = conn.execute(
+                "SELECT name FROM fleet_members WHERE fleet_id = ? AND state NOT IN ('killed', 'failed', 'stopped') ORDER BY name ASC", (fid,)
+            ).fetchall()
+            stopped_members = [str(r["name"]) for r in active_rows]
+            with conn:
+                if not already_closed:
+                    conn.execute("UPDATE fleets SET status = 'done', updated_at = ? WHERE fleet_id = ?", (now, fid))
+                if stopped_members:
+                    conn.execute(
+                        "UPDATE fleet_members SET state = 'stopped', last_seen = ? WHERE fleet_id = ? AND state NOT IN ('killed', 'failed', 'stopped')",
+                        (now, fid),
+                    )
+                if not already_closed and post_done:
+                    close_text = f"[done] Fleet closed: {clean_reason}" if clean_reason else "[done] Fleet closed."
+                    cur = conn.execute(
+                        "INSERT INTO fleet_messages (fleet_id, agent, channel, kind, text, mentions_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        (fid, sender, MAIN_CHANNEL, "done", close_text, json.dumps(parse_post(close_text, kind="done"), sort_keys=True), msg_now),
+                    )
+                    posted_seq = int(cur.lastrowid or 0)
+                    conn.execute("UPDATE fleet_members SET last_post_seq = ?, last_seen = ? WHERE fleet_id = ? AND name = ?", (posted_seq, now, fid, sender))
+            updated_row = conn.execute("SELECT * FROM fleets WHERE fleet_id = ?", (fid,)).fetchone()
+            msg_row = conn.execute("SELECT * FROM fleet_messages WHERE seq = ?", (posted_seq,)).fetchone() if posted_seq else None
+        out: Dict[str, Any] = {
+            "ok": True, "fleet_id": fid, "already_closed": already_closed, "reason": clean_reason,
+            "fleet": dict(updated_row) if updated_row is not None else fleet, "stopped_members": stopped_members,
+            "message": _hydrate_message(msg_row) if msg_row is not None else None,
+        }
+        if driver is not None and callable(getattr(driver, "stop_fleet", None)):
+            stop_res = driver.stop_fleet(fid)
+            out.update({"driver_stop": stop_res, "stopped_count": int(stop_res.get("stopped_count") or 0), "stopped_workers": list(stop_res.get("stopped_workers") or [])})
+        return out
+
+
+class FleetBoardDB(_FleetBoardCloseoutMixin):
     """WAL-mode SQLite store for multi-device Fleet Boards, members, plans, and harvests."""
 
     def __init__(self, db_path: Optional[Union[str, Path]] = None) -> None:

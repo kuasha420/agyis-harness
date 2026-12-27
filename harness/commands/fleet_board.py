@@ -16,7 +16,7 @@ from typing import Any, Callable, Dict, Optional
 from harness.utils import theme
 from harness.utils.paths import safe_cwd
 
-BOARD_WRITE_CMDS = frozenset({"start", "add", "post", "plan", "kill"})
+BOARD_WRITE_CMDS = frozenset({"start", "add", "post", "plan", "kill", "close"})
 BOARD_READ_LAND_CMDS = frozenset({"read", "board-status", "land", "wait-event"})
 OPEN_BOARD_PILL = "[Open the Fleet UI](sidecar://agyis-harness/fleet_board/)"
 SupervisorSpawner = Callable[[Dict[str, Any]], Dict[str, Any]]
@@ -90,12 +90,16 @@ def register_board_fleet_subparsers(fleet_sub: argparse._SubParsersAction) -> No
     p_kl.add_argument("name", type=str, help="Worker roster name")
     _add_opts(p_kl, (("--reason", {"type": str, "default": ""}), ("--cleanup-worktree", {"action": "store_true"}), ("--repo", {"type": Path, "default": None}), ("--manifest", {"type": Path, "default": None})))
 
+    p_cl = fleet_sub.add_parser("close", help="Close an active or abandoned Fleet Board session cleanly")
+    p_cl.add_argument("fleet_id", nargs="?", default=None, help="Target fleet_id (defaults to --fleet or active fleet)")
+    _add_opts(p_cl, (("--reason", {"type": str, "default": "", "help": "Optional closeout reason"}), ("--no-post", {"action": "store_true", "help": "Skip appending a [done] closeout message"})))
+
     p_we = fleet_sub.add_parser("wait-event", help="Zero-token WAL SQLite watcher exiting immediately with NDJSON delta")
     _add_opts(p_we, (("--since", {"type": int, "default": 0}), ("--target", {"type": str, "default": "coordinator"}), ("--channel", {"type": str, "default": None}), ("--any", {"dest": "any_message", "action": "store_true"}), ("--timeout", {"type": float, "default": 300.0}), ("--poll-interval", {"type": float, "default": 0.5})))
 
-    for p in (p_add, p_post, p_rd, p_bs, p_pl, p_ld, p_kl, p_we):
+    for p in (p_add, p_post, p_rd, p_bs, p_pl, p_ld, p_kl, p_cl, p_we):
         p.add_argument("--fleet", type=str, default=None, help="Target fleet_id (defaults to active fleet)")
-    for p in (p_st, p_add, p_post, p_rd, p_bs, p_pl, p_ld, p_kl, p_we):
+    for p in (p_st, p_add, p_post, p_rd, p_bs, p_pl, p_ld, p_kl, p_cl, p_we):
         p.add_argument("--db", type=Path, default=None, help="Override board.db path")
         if p is not p_pl:
             p.add_argument("--json", action="store_true", help="Output JSON")
@@ -290,10 +294,43 @@ def _cmd_board_add_or_kill(
     return emit_fleet_result({"ok": True, "fleet_id": fid, "member": killed, "cleanup": cleanup_res}, as_json=as_json, ok=True)
 
 
+def _cmd_board_close_or_plan(db: Any, fid: str, fleet: Dict[str, Any], sub: str, args: argparse.Namespace, *, as_json: bool) -> int:
+    if sub == "close":
+        from harness.fleet.board_driver import FleetBoardDriver
+
+        driver = FleetBoardDriver(db, enable_peer_relay=False)  # agyis: no-mutant peer relay never starts without registered handles
+        try:
+            res = driver.close_fleet(fid, reason=str(getattr(args, "reason", "") or ""), post_done=not bool(getattr(args, "no_post", False)))
+        finally:
+            driver.close()
+        if fleet.get("repo_root") and Path(str(fleet["repo_root"])).is_dir():
+            res["fleet_ledger_path"] = str(db.write_fleet_ledger(fid, fleet["repo_root"]))
+        return emit_fleet_result(res, as_json=as_json, ok=True)
+    inline_json_plan = args.json if isinstance(args.json, str) and args.json.strip() else None
+    if args.file or args.plan or inline_json_plan or args.title is not None or args.line is not None:
+        if args.file:
+            plan_dict = json.loads(Path(args.file).read_text(encoding="utf-8"))
+        elif args.plan or inline_json_plan:
+            plan_dict = json.loads(args.plan or inline_json_plan)
+        else:
+            plan_dict = db.get_plan(fid) or {}
+            goal = dict(plan_dict.get("goal")) if isinstance(plan_dict.get("goal"), dict) else {}
+            if args.title is not None:
+                goal["title"] = args.title
+            if args.line is not None:
+                goal["line"] = args.line
+            plan_dict["goal"] = goal
+        saved = db.set_plan(fid, plan_dict)
+        if fleet.get("repo_root") and Path(str(fleet["repo_root"])).is_dir():
+            db.write_fleet_ledger(fid, fleet["repo_root"])
+        return emit_fleet_result({"ok": True, **saved}, as_json=as_json, ok=True)
+    return emit_fleet_result({"ok": True, "fleet_id": fid, "plan": db.get_plan(fid)}, as_json=as_json, ok=True)
+
+
 def handle_board_write_commands(
     sub: str, args: argparse.Namespace, *, spawn_supervisor: Optional[SupervisorSpawner] = None,
 ) -> int:
-    """Handle `agyis fleet {start,add,post,plan,kill}`."""
+    """Handle `agyis fleet {start,add,post,plan,kill,close}`."""
     as_json = bool(getattr(args, "json", False))
     if sub == "post" and args.db is None:
         from harness.fleet.board_client import remote_board_post, resolve_remote_board_env
@@ -323,37 +360,20 @@ def handle_board_write_commands(
         ledger = str(db.write_fleet_ledger(fleet["fleet_id"], repo_str)) if repo_str and Path(repo_str).is_dir() else ""
         return emit_fleet_result({"ok": True, "fleet": fleet, "fleet_ledger_path": ledger, "open_board": OPEN_BOARD_PILL}, as_json=as_json, ok=True)
 
-    fid = db.resolve_active_fleet_id(args.fleet)
+    target_fid = (getattr(args, "fleet_id", None) or getattr(args, "fleet", None) or "").strip() or None if sub == "close" else args.fleet
+    fid = db.resolve_active_fleet_id(target_fid)
     if not fid or db.get_fleet(fid) is None:
-        return emit_fleet_result({"ok": False, "error": f"Active fleet not found: {args.fleet or '(none)'}"}, as_json=as_json, ok=False)
+        return emit_fleet_result({"ok": False, "error": f"Active fleet not found: {target_fid or '(none)'}"}, as_json=as_json, ok=False)
     fleet = db.get_fleet(fid) or {}
     if sub in {"add", "kill"}:
         return _cmd_board_add_or_kill(db, fid, fleet, sub, args, spawn_supervisor=spawn_supervisor)
+    if sub in {"close", "plan"}:
+        return _cmd_board_close_or_plan(db, fid, fleet, sub, args, as_json=as_json)
     if sub == "post":
         msg = db.post_message(fid, (args.agent or "coordinator").strip() or "coordinator", args.text, channel=args.channel, kind=args.kind)
         if msg.get("is_done") and fleet.get("repo_root") and Path(str(fleet["repo_root"])).is_dir():
             db.write_fleet_ledger(fid, fleet["repo_root"])
         return emit_fleet_result({"ok": True, "fleet_id": fid, "message": msg, "wake_targets": msg.get("wake_targets", [])}, as_json=as_json, ok=True)
-    if sub == "plan":
-        inline_json_plan = args.json if isinstance(args.json, str) and args.json.strip() else None
-        if args.file or args.plan or inline_json_plan or args.title is not None or args.line is not None:
-            if args.file:
-                plan_dict = json.loads(Path(args.file).read_text(encoding="utf-8"))
-            elif args.plan or inline_json_plan:
-                plan_dict = json.loads(args.plan or inline_json_plan)
-            else:
-                plan_dict = db.get_plan(fid) or {}
-                goal = dict(plan_dict.get("goal")) if isinstance(plan_dict.get("goal"), dict) else {}
-                if args.title is not None:
-                    goal["title"] = args.title
-                if args.line is not None:
-                    goal["line"] = args.line
-                plan_dict["goal"] = goal
-            saved = db.set_plan(fid, plan_dict)
-            if fleet.get("repo_root") and Path(str(fleet["repo_root"])).is_dir():
-                db.write_fleet_ledger(fid, fleet["repo_root"])
-            return emit_fleet_result({"ok": True, **saved}, as_json=as_json, ok=True)
-        return emit_fleet_result({"ok": True, "fleet_id": fid, "plan": db.get_plan(fid)}, as_json=as_json, ok=True)
     return 1
 
 
