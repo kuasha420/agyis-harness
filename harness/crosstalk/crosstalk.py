@@ -14,7 +14,6 @@ and Tier-1 `.agents/artifacts/crosstalk/` baton persistence.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -641,14 +640,16 @@ def steer_conversation(
     src_ws_path = Path(source_ws).expanduser().resolve() if source_ws is not None and str(source_ws).strip() else None
     tgt_ws_path = Path(target_ws).expanduser().resolve() if target_ws is not None and str(target_ws).strip() else None
 
+    is_fleet_wake = str(intent or "").strip().lower() == "fleet_wake"
     allowed, reason, guard_err = validate_crosstalk_guards(
-        hop=hop, max_hops=max_hops, caller_cid=eff_caller_cid, target_cid=t_cid, lineage=lineage, raw_text=message or "",
+        hop=hop, max_hops=max_hops, caller_cid=eff_caller_cid, target_cid=t_cid, lineage=lineage,
+        raw_text="" if is_fleet_wake else (message or ""),
     )
     if not allowed:
         return _fail_res("blocked", guard_err or "Steer blocked.", dry_run=dry_run, blocked=True, reason=reason, conversation_id=t_cid)
 
     sanitized_msg, audit_summary = sanitize_crosstalk_payload(message or "", source_ws=src_ws_path, target_ws=tgt_ws_path, strict=strict)
-    if audit_summary.get("dirtyroom_detected"):
+    if audit_summary.get("dirtyroom_detected") and not is_fleet_wake:
         return _fail_res(
             "blocked", "Outbound steer message referenced `.dirtyroom/` and was blocked cleanly.",
             dry_run=dry_run, blocked=True, reason="dirtyroom_leakage", conversation_id=t_cid, redaction=audit_summary,

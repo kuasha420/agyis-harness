@@ -95,7 +95,18 @@ def register_board_fleet_subparsers(fleet_sub: argparse._SubParsersAction) -> No
     _add_opts(p_cl, (("--reason", {"type": str, "default": "", "help": "Optional closeout reason"}), ("--no-post", {"action": "store_true", "help": "Skip appending a [done] closeout message"})))
 
     p_we = fleet_sub.add_parser("wait-event", help="Zero-token WAL SQLite watcher exiting immediately with NDJSON delta")
-    _add_opts(p_we, (("--since", {"type": int, "default": 0}), ("--target", {"type": str, "default": "coordinator"}), ("--channel", {"type": str, "default": None}), ("--any", {"dest": "any_message", "action": "store_true"}), ("--timeout", {"type": float, "default": 300.0}), ("--poll-interval", {"type": float, "default": 0.5})))
+    _add_opts(p_we, (
+        ("--since", {"type": int, "default": 0}),
+        ("--target", {"type": str, "default": "coordinator"}),
+        ("--channel", {"type": str, "default": None}),
+        ("--any", {"dest": "any_message", "action": "store_true"}),
+        ("--timeout", {"type": float, "default": 300.0}),
+        ("--poll-interval", {"type": float, "default": 0.15}),
+        ("--register-lease", {"dest": "register_lease", "action": "store_true", "default": None, "help": "Register coordinator_waiters lease (default: enabled for coordinator)"}),
+        ("--no-lease", {"dest": "register_lease", "action": "store_false", "help": "Opt out of coordinator_waiters lease registration"}),
+        ("--coalesce-urgent", {"type": float, "default": 0.35, "help": "Coalesce window in seconds for [done]/[stall]/[blocker] events (0.0 disables)"}),
+        ("--coalesce-normal", {"type": float, "default": 1.5, "help": "Coalesce window in seconds for normal wakeable events (0.0 disables)"}),
+    ))
 
     for p in (p_add, p_post, p_rd, p_bs, p_pl, p_ld, p_kl, p_cl, p_we):
         p.add_argument("--fleet", type=str, default=None, help="Target fleet_id (defaults to active fleet)")
@@ -430,15 +441,32 @@ def handle_board_read_land_commands(sub: str, args: argparse.Namespace) -> int:
         res = wait_for_board_event(
             db, fid, since=int(args.since), target=args.target, channel=args.channel,
             any_message=bool(args.any_message), timeout=float(args.timeout), poll_interval=float(args.poll_interval),
+            register_lease=getattr(args, "register_lease", None),
+            coalesce_urgent=float(getattr(args, "coalesce_urgent", 0.35)),
+            coalesce_normal=float(getattr(args, "coalesce_normal", 1.5)),
         )
         if res.get("ok"):
-            for ev in res.get("events", []):
-                print(json.dumps({
+            events = [
+                {
                     "event": "message", "fleet_id": fid, "seq": ev["seq"], "agent": ev["agent"], "channel": ev["channel"],
                     "kind": ev["kind"], "text": ev["text"], "wake_targets": ev.get("wake_targets", []), "created_at": ev["created_at"],
+                }
+                for ev in res.get("events", [])
+            ]
+            if as_json:
+                print(json.dumps({
+                    "ok": True, "event": "fleet_wake", "fleet_id": fid, "since": int(args.since),
+                    "head_seq": res.get("head_seq", 0), "coalesced_count": len(events),
+                    "cursor_claimed": bool(res.get("cursor_claimed", False)), "events": events,
                 }, separators=(",", ":")))
+            else:
+                for item in events:
+                    print(json.dumps(item, separators=(",", ":")))
             return 0
-        print(json.dumps({"event": "timeout", "fleet_id": fid, "since": int(args.since), "head_seq": res.get("head_seq", 0)}, separators=(",", ":")))
+        print(json.dumps({
+            "event": "terminated" if res.get("terminated") else "timeout",
+            "fleet_id": fid, "since": int(args.since), "head_seq": res.get("head_seq", 0),
+        }, separators=(",", ":")))
         return 1
     return 1
 

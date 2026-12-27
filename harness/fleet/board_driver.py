@@ -31,9 +31,9 @@ from harness.fleet.auto_resume import (
 from harness.fleet.board_client import discover_active_broker, notify_broker_wake, read_token_map, register_fleet_token, resolve_token_file_path
 from harness.fleet.board_db import FleetBoardDB
 from harness.fleet.board_mentions import resolve_wake_targets
-from harness.fleet.board_server import start_ephemeral_broker
+from harness.fleet.board_server import _touch_board_wake_sentinel, start_ephemeral_broker
 from harness.fleet.board_stream import GENERIC_ACTIVITIES, MAX_INT64_SAFE, _ACTIVITY_LOCK, _read_allocated_remote_port, parse_stream_json_event
-from harness.fleet.board_wakeups import ClockFn, DEFAULT_WAKEUP_WINDOW_SECONDS, LsSenderFn, MAX_FLEET_TOKENS, MAX_PENDING_WAKE_EVENTS, WakeupCoalescer, has_desktop_ls_env
+from harness.fleet.board_wakeups import ClockFn, DEFAULT_WAKEUP_WINDOW_SECONDS, LsSenderFn, MAX_FLEET_TOKENS, MAX_PENDING_WAKE_EVENTS, WakeupCoalescer, has_desktop_ls_env, should_wake_coordinator
 from harness.fleet.cloud import CliRunner, poll_cloud_4b_job
 from harness.fleet.dispatch import LocalExecRunner, dispatch_task
 from harness.fleet.jobs_db import FleetJobsDB
@@ -452,6 +452,7 @@ class FleetBoardDriver:
         self.auto_resume = AutoResumeTracker(
             board_db, lambda h, text, **kw: send_turn_to_worker(h, text, **kw),
             max_auto_nudges=max_auto_nudges, cooldown_s=auto_nudge_cooldown_s, clock=self._clock,
+            on_escalation=self._on_stall_escalation,
         )
         self.peer_relay: Optional[PeerWakeupRelay] = _DriverPeerRelay(
             board_db, active_targets_fn=self._active_stream_targets, poll_interval_s=peer_relay_poll_interval,
@@ -501,13 +502,14 @@ class FleetBoardDriver:
         if self._auto_start_broker:
             with self._lock:
                 if self._ephemeral_broker is None or getattr(self._ephemeral_broker, "_stopped", False):
-                    self._ephemeral_broker = start_ephemeral_broker(board_db=self.board_db, broker_file=self._broker_file, token_file=self._token_file, driver=self, on_post=lambda _f, _m: self.notify_peer_relay())
+                    self._ephemeral_broker = start_ephemeral_broker(board_db=self.board_db, broker_file=self._broker_file, token_file=self._token_file, driver=self, wakeup_coalescer=self.wakeup, on_post=self._on_ephemeral_broker_post)
                 self.anchor_port, url = int(self._ephemeral_broker.port), self._ephemeral_broker.url
             return {"port": self.anchor_port, "mode": "ephemeral", "url": url}
         return {"port": self.anchor_port, "mode": "default"}
 
     def close(self) -> None:
-        """Stop any peer relay and ephemeral broker started by this driver."""
+        """Stop any peer relay, wakeup timer, and ephemeral broker started by this driver."""
+        self.wakeup.close()
         if self.peer_relay is not None:
             self.peer_relay.stop()
         with self._lock:
@@ -517,8 +519,7 @@ class FleetBoardDriver:
 
     def get_or_create_token(self, fleet_id: str) -> str:
         """Return existing or freshly generated 256-bit per-fleet bearer token (persisted when enabled)."""
-        fid = (fleet_id or "").strip()
-        if not fid:
+        if not (fid := (fleet_id or "").strip()):
             raise ValueError("fleet_id must not be empty.")
         with self._lock:
             if (tok := self._fleet_tokens.get(fid)) is not None:
@@ -533,26 +534,47 @@ class FleetBoardDriver:
             register_fleet_token(fid, tok, token_file=self._token_file)
         return tok
 
+    def _publish_broker_tick(self, fleet_id: str, msg: Mapping[str, Any]) -> None:
+        if (seq := int(msg.get("seq") or 0)) > 0:
+            _touch_board_wake_sentinel(getattr(self.board_db, "db_path", None), fleet_id, seq)
+        with self._lock:
+            broker = self._ephemeral_broker
+        if broker is not None and not getattr(broker, "_stopped", False):
+            with contextlib.suppress(Exception):
+                broker.publish_tick(fleet_id, head_seq=seq, kind=str(msg.get("kind") or "post"))
+
+    def _on_ephemeral_broker_post(self, fleet_id: str, msg: Mapping[str, Any]) -> None:
+        self.notify_peer_relay()
+        if should_wake_coordinator(msg):
+            self._wake_coordinator_on_post(fleet_id, msg)
+
+    def _on_stall_escalation(self, fleet_id: str, msg: Mapping[str, Any]) -> None:
+        self._publish_broker_tick(fleet_id, msg)
+        self._wake_coordinator_on_post(fleet_id, msg)
+
     def _wake_coordinator_on_post(self, fleet_id: str, msg: Mapping[str, Any]) -> None:
+        is_urg = bool(msg.get("is_done") or msg.get("is_stall") or msg.get("is_blocker"))
         with contextlib.suppress(Exception):
+            own_port = int(self._ephemeral_broker.port) if (self._ephemeral_broker is not None and not getattr(self._ephemeral_broker, "_stopped", False)) else 0
             if self.wakeup._ls_sender is not None or has_desktop_ls_env():
-                self.wakeup.enqueue(fleet_id, msg, force_flush=True, urgent=True, board_db=self.board_db)
+                self.wakeup.enqueue(fleet_id, msg, urgent=is_urg, board_db=self.board_db)
             elif (broker := discover_active_broker(self._broker_file, verify_health=False)) and broker.get("url"):
-                notify_broker_wake(str(broker["url"]), self.get_or_create_token(fleet_id), fleet_id=fleet_id, message=msg)
+                if own_port and int(broker.get("port") or 0) == own_port:
+                    self.wakeup.enqueue(fleet_id, msg, urgent=is_urg, board_db=self.board_db)
+                else:
+                    notify_broker_wake(str(broker["url"]), self.get_or_create_token(fleet_id), fleet_id=fleet_id, message=msg)
 
     def _drain_lines(self, handle: WorkerHandle) -> None:
-        try:
+        with contextlib.suppress(OSError, ValueError):
             for raw in handle.stdout or ():
                 with contextlib.suppress(Exception):
                     apply_stream_event(self.board_db, handle.fleet_id, handle.worker_name, raw, handle=handle, clock=self._clock)
-        except (OSError, ValueError):
-            pass
         pre_state = str(handle.state or "").strip().lower()
         rc = handle.proc.poll() if (handle.proc is not None and hasattr(handle.proc, "poll")) else None
         with contextlib.suppress(Exception):
             esc = self.auto_resume.escalate_stream_eof(handle, prev_state=pre_state, exit_code=rc if isinstance(rc, int) else None)
             if esc.get("action") == "escalate_eof" and isinstance(esc.get("message"), Mapping):
-                self._wake_coordinator_on_post(handle.fleet_id, esc["message"])
+                self._on_stall_escalation(handle.fleet_id, esc["message"])
         if pre_state in {"starting", "working"}:
             handle.state, handle.last_event_at = "stopped", utc_now_iso(strip_microseconds=True)
             with contextlib.suppress(Exception):
@@ -565,12 +587,9 @@ class FleetBoardDriver:
             handle._stdout_thread.start()
         if handle.stderr is not None:
             def _drain_err() -> None:
-                try:
+                with contextlib.suppress(OSError, ValueError):
                     for raw in handle.stderr or ():
                         handle.stderr_tail.append((raw.decode("utf-8", errors="replace") if isinstance(raw, (bytes, bytearray)) else str(raw)).rstrip("\r\n"))
-                except (OSError, ValueError):
-                    pass
-
             handle._stderr_thread = threading.Thread(target=_drain_err, name=f"agyis-worker-err-{handle.worker_name}", daemon=True)
             handle._stderr_thread.start()
 
@@ -580,19 +599,15 @@ class FleetBoardDriver:
             return
         pgid: Optional[int] = None
         if os.name == "posix" and isinstance(proc, _REAL_POPEN) and hasattr(os, "killpg") and hasattr(os, "getpgid"):
-            pid = getattr(proc, "pid", None)
-            if isinstance(pid, int) and pid > 0:
+            if isinstance((pid := getattr(proc, "pid", None)), int) and pid > 0:
                 with contextlib.suppress(OSError):
-                    cand = os.getpgid(pid)
-                    pgid = cand if (cand == pid and cand != os.getpgid(0)) else None
+                    pgid = cand if ((cand := os.getpgid(pid)) == pid and cand != os.getpgid(0)) else None
         with contextlib.suppress(OSError):
             os.killpg(pgid, signal.SIGTERM) if pgid is not None else (proc.terminate() if hasattr(proc, "terminate") else None)
         if hasattr(proc, "wait"):
-            try:
+            with contextlib.suppress(Exception):
                 proc.wait(timeout=2)
                 return
-            except Exception:  # noqa: BLE001
-                pass
         with contextlib.suppress(OSError):
             os.killpg(pgid, signal.SIGKILL) if pgid is not None else (proc.kill() if hasattr(proc, "kill") else None)
         if hasattr(proc, "wait"):

@@ -164,7 +164,7 @@ class TestBoardClientAndWakeups(unittest.TestCase):
             nudges.append((cid, text))
             return {"success": True, "transport_used": "agentapi"}
 
-        wc = WakeupCoalescer(ls_sender=_ls_sender, board_db=self.db)
+        wc = WakeupCoalescer(window_seconds=0.0, ls_sender=_ls_sender, board_db=self.db)
         with FleetBoardServer(
             port=0,
             mode="sidecar",

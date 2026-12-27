@@ -198,21 +198,12 @@ def _trigger_coordinator_wakeup(srv: FleetBoardServer, fleet_id: str, msg: Mappi
             return {"ok": True, "woken": False, "reason": "wakeup_unavailable", "fleet_id": fleet_id}
     fleet = srv.board_db.get_fleet(fleet_id)
     eff_cid = str(fleet.get("coordinator_cid") or "").strip() if fleet else ""
-    wake_res = srv._wakeup.enqueue(
-        fleet_id, msg, coordinator_cid=eff_cid, force_flush=True, board_db=srv.board_db
-    )
-    return {"ok": True, "woken": bool(wake_res.get("flushed")), "fleet_id": fleet_id, "wakeup": wake_res}
+    wake_res = srv._wakeup.enqueue(fleet_id, msg, coordinator_cid=eff_cid, board_db=srv.board_db)
+    return {"ok": True, "woken": bool(wake_res.get("flushed")), "queued": bool(wake_res.get("queued")), "suppressed": bool(wake_res.get("suppressed")), "fleet_id": fleet_id, "wakeup": wake_res}
 
 
 def _broker_payload(srv: FleetBoardServer) -> Dict[str, Any]:
-    return {
-        "pid": os.getpid(),
-        "host": srv.host,
-        "port": srv.port,
-        "started_at": srv._started_at,
-        "mode": srv.mode,
-        "operator_token": srv.operator_token,
-    }
+    return {"pid": os.getpid(), "host": srv.host, "port": srv.port, "started_at": srv._started_at, "mode": srv.mode, "operator_token": srv.operator_token}
 
 
 def _touch_board_wake_sentinel(db_path: Optional[Union[str, Path]], fleet_id: str, seq: int) -> None:
@@ -681,6 +672,10 @@ class FleetBoardServer:
         raw_msg = body.get("message")
         if not isinstance(raw_msg, dict):
             return 400, {"ok": False, "error": "Field 'message' must be an object"}
+        msg_seq = int(raw_msg.get("seq") or 0)
+        if msg_seq > 0:
+            _touch_board_wake_sentinel(getattr(self.board_db, "db_path", None), eff_id, msg_seq)
+        self.publish_tick(eff_id, head_seq=msg_seq, kind=str(raw_msg.get("kind") or "post"))
         return 200, _trigger_coordinator_wakeup(self, eff_id, raw_msg)
 
     def handle_board_activity_get(self, query: Dict[str, List[str]], *, fallback_fleet_id: str) -> Tuple[int, Dict[str, Any]]:
@@ -723,6 +718,8 @@ class FleetBoardServer:
             if self._stopped:
                 return
             self._stopped = True
+            if self._wakeup is not None:
+                self._wakeup.close()
             self._event_hub.close()
             if self._serving:
                 try:

@@ -239,6 +239,7 @@ class AutoResumeTracker:
         auto_nudge_cooldown_s: Optional[float] = None,
         clock: Optional[ClockFn] = None,
         env: Optional[Mapping[str, str]] = None,
+        on_escalation: Optional[Callable[[str, Mapping[str, Any]], Any]] = None,
     ) -> None:
         raw_cd = cooldown_s if cooldown_s is not None else auto_nudge_cooldown_s
         eff_max, eff_cd = resolve_auto_resume_config(
@@ -249,6 +250,7 @@ class AutoResumeTracker:
         self.max_auto_nudges: int = eff_max
         self.cooldown_s: float = eff_cd
         self._clock: ClockFn = clock or time.monotonic
+        self._on_escalation = on_escalation
         self._lock = threading.RLock()
         self._satisfied: OrderedDict[Tuple[str, str], Tuple[int, int]] = OrderedDict()
 
@@ -347,6 +349,11 @@ class AutoResumeTracker:
             metadata_patch={"auto_nudges_sent": sent, "auto_resume_escalated": True},
         )
         posted = self.board_db.post_message(fid, STALL_ESCALATION_AGENT, stall_text, kind="stall")
+        if self._on_escalation is not None:
+            try:
+                self._on_escalation(fid, posted)
+            except Exception:  # noqa: BLE001 — wakeup callback must never break stall escalation
+                pass
         return {
             "action": "escalate",
             "fleet_id": fid,

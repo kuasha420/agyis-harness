@@ -71,8 +71,10 @@ Preflight, routing & wakeup helpers: `agyis fleet status --json`, `agyis fleet q
 
 ## 4. Keep It Going: Zero-Token Wakeups & Board Discipline
 
-- **Desktop App (Primary Wakeup)**: End your turn cleanly to park at `$0` tokens (no polling loops, no stuck spinner). The local coordinator sidecar/driver pushes coalesced `[FLEET-WAKE]` notifications via `agentapi send-message` / `SendUserCascadeMessage`.
-- **CLI / Sandbox Fallback**: Launch background `agyis fleet wait-event --fleet <id> --since <N>` (`run_command`) and end your turn — it parks at `$0` tokens and exits immediately with NDJSON delta on matching events.
+- **Primary Zero-Token Parking (2-Step Wait-Event)**: After dispatching workers, park at `$0` tokens with a single background command + turn end (no polling loops, no `manage_task` checks):
+  1. Launch `run_command("agyis fleet wait-event --fleet <id> --since <N>", WaitMsBeforeAsync=500, IsDaemon=False, NotificationTimeoutSeconds=300, toolSummary="Waiting for fleet (<K> active)")` — it registers a `coordinator_waiters` lease (suppressing duplicate pushes), watches `board_wake.seq` in `<50ms`, coalesces bursty completions (`0.35s` urgent / `1.5s` normal), atomically claims `last_woken_seq`, and exits `0` with compact NDJSON.
+  2. End your turn cleanly — reactive wakeup resumes you as soon as the waiter exits (re-arm on timeout if workers are still active).
+- **Automatic Fallback (LS Restart / No Active Waiter)**: If the waiter lease expires (e.g., Language Server restart), `WakeupCoalescer` automatically claims `last_woken_seq` and delivers a single coalesced `[FLEET-WAKE]` notification via `agentapi send-message --title="Fleet update"` (`SendAgentMessage`, falling back to `SendUserCascadeMessage`).
 - **Cite `#seq`, Never Copy-Paste**: Pass prior results by sequence number (`@verifier check #4 and #6`) instead of pasting worker reports.
 - **Doorbells, Not CCs**: `@name`, `@prefix`, `@#channel`, and `@all` wake sleeping agents and cost turns. Direct peer handoffs (`author <-> verifier`) without tagging `@coordinator` mid-flight; reserve `@all` for fleet-wide rules. Split `>8` workers into channels so `main` stays quiet.
 - **Visual Reel & Mobile Approvals**: For UI/visual work, tell workers to emit `Screenshot: <abs_path> | <caption <=10 words>` on its own line (stored under `<appData>/brain/<coord_cid>/fleet_shots/`, max 24 frames, `<=8 MiB`). `.agents/artifacts/fleet/FLEET_LEDGER.md` auto-updates on milestones, `[done]`, and harvests for Antigravity Mobile inspection and approvals.

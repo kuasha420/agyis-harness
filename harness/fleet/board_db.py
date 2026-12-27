@@ -21,8 +21,7 @@ import json
 import os
 from pathlib import Path
 import sqlite3
-import time
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
+from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 import uuid
 
 from harness.delivery.git_hygiene import configure_git_exclude
@@ -46,6 +45,7 @@ from harness.fleet.board_views import (
     extract_harvest_fail_reason,
     format_status_table,
 )
+from harness.fleet.board_waiter import ClockFn, SleepFn, _FleetBoardWaiterMixin, wait_for_board_event
 from harness.telemetry.config import get_data_dir
 from harness.utils.sqlite import get_db_connection
 from harness.utils.state import atomic_write_text, utc_now_iso
@@ -54,9 +54,6 @@ MAX_LIMIT = 200
 VALID_FLEET_STATUSES = frozenset({"active", "done", "archived"})
 VALID_MEMBER_STATES = frozenset({"starting", "working", "waiting", "stalled", "stopped", "done", "failed", "killed"})
 VALID_MESSAGE_KINDS = frozenset({"brief", "post", "done", "stall", "blocker", "control", "screenshot", "error", "system"})
-
-ClockFn = Callable[[], float]
-SleepFn = Callable[[float], None]
 
 
 def load_board_schema_sql() -> str:
@@ -154,7 +151,7 @@ class _FleetBoardCloseoutMixin:
         return out
 
 
-class FleetBoardDB(_FleetBoardCloseoutMixin):
+class FleetBoardDB(_FleetBoardCloseoutMixin, _FleetBoardWaiterMixin):
     """WAL-mode SQLite store for multi-device Fleet Boards, members, plans, and harvests."""
 
     def __init__(self, db_path: Optional[Union[str, Path]] = None) -> None:
@@ -162,11 +159,24 @@ class FleetBoardDB(_FleetBoardCloseoutMixin):
         self.init_schema()
 
     def init_schema(self) -> None:
-        """Create WAL database tables and indexes idempotently from externalized SQL asset."""
+        """Create WAL database tables and indexes idempotently from externalized SQL asset + migrations."""
         schema_sql = load_board_schema_sql()
         with contextlib.closing(_connect_db(self.db_path)) as conn:
             with conn:
                 conn.executescript(schema_sql)
+                conn.execute(
+                    "CREATE TABLE IF NOT EXISTS coordinator_waiters ("
+                    "fleet_id TEXT NOT NULL, waiter_id TEXT NOT NULL, pid INTEGER NOT NULL DEFAULT 0, "
+                    "since_seq INTEGER NOT NULL DEFAULT 0, expires_at REAL NOT NULL, updated_at TEXT NOT NULL, "
+                    "PRIMARY KEY(fleet_id, waiter_id), FOREIGN KEY (fleet_id) REFERENCES fleets (fleet_id) ON DELETE CASCADE)"
+                )
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_coordinator_waiters_fleet_expires "
+                    "ON coordinator_waiters (fleet_id, expires_at)"
+                )
+                fleet_cols = {str(r["name"]) for r in conn.execute("PRAGMA table_info(fleets)").fetchall()}
+                if "last_woken_seq" not in fleet_cols:
+                    conn.execute("ALTER TABLE fleets ADD COLUMN last_woken_seq INTEGER NOT NULL DEFAULT 0")
 
     def create_fleet(
         self,
@@ -633,52 +643,6 @@ class FleetBoardDB(_FleetBoardCloseoutMixin):
         alerts = _build_alerts(members, messages, harvests, fleet=fleet)
         atomic_write_text(ledger_path, _render_fleet_ledger(fleet, plan, members, messages, harvests, alerts, head_seq))
         return ledger_path
-
-
-def wait_for_board_event(
-    board_db: FleetBoardDB,
-    fleet_id: str,
-    *,
-    since: int = 0,
-    target: Optional[str] = "coordinator",
-    channel: Optional[str] = None,
-    any_message: bool = False,
-    timeout: float = 300.0,
-    poll_interval: float = 0.5,
-    clock: Optional[ClockFn] = None,
-    sleeper: Optional[SleepFn] = None,
-) -> Dict[str, Any]:
-    """Poll WAL SQLite until a matching message arrives after `since` or `timeout` elapses."""
-    eff_clock, eff_sleep = clock or time.monotonic, sleeper or time.sleep
-    deadline, interval = eff_clock() + max(0.0, float(timeout)), max(0.01, float(poll_interval))
-    cursor, norm_target = max(0, int(since or 0)), (target or "").strip().lower()
-
-    while True:
-        new_msgs = board_db.read_messages(fleet_id, since=cursor, channel=channel, limit=MAX_LIMIT)
-        if new_msgs:
-            members = board_db.list_members(fleet_id)
-            channels = board_db.list_channels(fleet_id, include_archived=True)
-            known = {str(m.get("name") or "").lower() for m in members}
-            eff_members = list(members)
-            if norm_target and norm_target not in known:
-                eff_members.append({"name": target, "role": "coordinator" if norm_target == "coordinator" else "worker", "state": "waiting"})
-            coord_killed = any(str(m.get("name") or "").lower() == "coordinator" and str(m.get("state") or "").lower() == "killed" for m in members)
-            matched: List[Dict[str, Any]] = []
-            for msg in new_msgs:
-                cursor = max(cursor, int(msg.get("seq") or 0))
-                wakes = resolve_wake_targets(msg, eff_members, channels)
-                msg["wake_targets"] = wakes
-                if any_message or not norm_target or norm_target in {t.lower() for t in wakes}:
-                    matched.append(msg)
-                elif norm_target == "coordinator" and not coord_killed and str(msg.get("agent") or "").lower() != "coordinator" and (msg.get("is_done") or msg.get("is_stall") or msg.get("is_blocker")):
-                    matched.append(msg)
-            if matched:
-                return {"ok": True, "timed_out": False, "fleet_id": fleet_id, "since": since, "head_seq": cursor, "events": matched}
-
-        remaining = deadline - eff_clock()
-        if remaining <= 0:
-            return {"ok": False, "timed_out": True, "fleet_id": fleet_id, "since": since, "head_seq": cursor, "events": []}
-        eff_sleep(min(interval, remaining))
 
 
 __all__ = [
