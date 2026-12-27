@@ -18,7 +18,11 @@ import time
 from typing import Any, Collection, Dict, IO, List, Mapping, Optional, Tuple, Union
 
 TERMINAL_OR_IDLE_STATES = frozenset({"waiting", "stopped", "done", "failed", "killed"})
-GENERIC_ACTIVITIES = frozenset({"", "working", "running", "in_progress", "started", "session initialized"})
+GENERIC_ACTIVITIES = frozenset({"", "working", "running", "in_progress", "started", "session initialized", "processing brief", "processing wakeup", "running sub-swarm"})
+_STEP_UPDATE_KINDS = frozenset({
+    "step_update", "step", "progress", "tool_use", "tool_call", "tool_result", "tool",
+    "assistant", "assistant_message", "thinking", "thought", "content_block_start",
+})
 MAX_INT64_SAFE = (1 << 62) - 1
 MAX_CID_LEN, MAX_MODEL_LEN, MAX_ACTIVITY_LEN, MAX_STATE_LEN, MAX_CLAIMED_CIDS = 128, 120, 400, 32, 256
 _TOTAL_TOKEN_KEYS = ("tokens_used", "total_tokens", "totalTokenCount", "total_token_count")
@@ -29,6 +33,11 @@ _CACHE_CREATE_KEYS = ("cache_creation_input_tokens",)
 _USAGE_CONTAINER_KEYS = ("usage", "usageMetadata", "usage_metadata", "token_usage", "tokenUsage")
 _ACTIVITY_LOCK = threading.RLock()
 _ALLOCATED_PORT_RE = re.compile(r"Allocated port (\d+)\b")
+_TURN_PREFIX_RE = re.compile(r"^turn\s*#(\d+)\s*:\s*(.*)$", re.IGNORECASE)
+_BOARD_TAG_RE = re.compile(r"^\[FLEET-BOARD\s+#(\d+)\b[^\]]*\]\s*(.*)$", re.IGNORECASE)
+_WAKE_TAG_RE = re.compile(r"^\[FLEET-WAKE\b[^\]]*\]\s*(.*)$", re.IGNORECASE)
+_RAW_MENTION_PROMPT_RE = re.compile(r"^@[A-Za-z0-9][A-Za-z0-9_-]{0,63}\b")
+_GENERIC_TURN_RE = re.compile(r"^(?:running|processing)\s+(?:sub-swarm\s+)?turn\s*#\d+$", re.IGNORECASE)
 
 
 def _match_allocated_port(line: str) -> Optional[int]:
@@ -145,7 +154,69 @@ def _extract_usage_tokens(obj: Mapping[str, Any], step_obj: Mapping[str, Any], n
     return min(inp + out, MAX_INT64_SAFE) if (inp is not None and out is not None) else None
 
 
-def _extract_step_activity(obj: Mapping[str, Any], step_obj: Mapping[str, Any]) -> Tuple[str, bool]:
+def sanitize_activity(raw: Any, *, max_len: int = 120) -> str:
+    """Strip raw prompt / turn-brief prefixes into crisp shimmer-ready activity labels."""
+    text = " ".join(str(raw or "").split()).strip()
+    if not text:
+        return ""
+    turn_num = ""
+    if m_turn := _TURN_PREFIX_RE.match(text):
+        turn_num, text = m_turn.group(1), m_turn.group(2).strip()
+        if not text:
+            return f"running turn #{turn_num}"[:max_len]
+    if m_board := _BOARD_TAG_RE.match(text):
+        return f"handling board #{m_board.group(1)}"[:max_len]
+    if _WAKE_TAG_RE.match(text):
+        return "processing wakeup"[:max_len]
+    if text.lower().startswith("/swarm"):
+        return (f"running sub-swarm turn #{turn_num}" if turn_num else "running sub-swarm")[:max_len]
+    if _RAW_MENTION_PROMPT_RE.match(text):
+        if turn_num:
+            return f"running turn #{turn_num}"[:max_len]
+        if "you are " in text.lower() or len(text) > 48:
+            return "processing brief"[:max_len]
+    return text[:max_len]
+
+
+def _is_generic_activity(text: str) -> bool:
+    low = str(text or "").strip().lower()
+    if low in GENERIC_ACTIVITIES or bool(_GENERIC_TURN_RE.match(low)):
+        return True
+    return bool(_TURN_PREFIX_RE.match(low) or _BOARD_TAG_RE.match(low) or _WAKE_TAG_RE.match(low))
+
+
+def _extract_nested_tool_or_thought(obj: Mapping[str, Any], step_obj: Mapping[str, Any]) -> Tuple[str, bool]:
+    for box in (obj.get("content_block"), step_obj.get("content_block")):
+        if isinstance(box, Mapping):
+            btype = str(box.get("type") or "").strip().lower()
+            if btype in {"tool_use", "tool_call", "function_call"}:
+                if nm := _first_nonempty_str(box.get("name"), box.get("tool_name")):
+                    return f"tool: {nm}", True
+            if btype in {"thinking", "thought"}:
+                return "thinking", True
+    for raw_list in (obj.get("tool_calls"), step_obj.get("tool_calls")):
+        if isinstance(raw_list, list):
+            for item in raw_list:
+                if isinstance(item, Mapping):
+                    fn = item.get("function") if isinstance(item.get("function"), Mapping) else {}
+                    if nm := _first_nonempty_str(item.get("name"), item.get("tool_name"), fn.get("name")):
+                        return f"tool: {nm}", True
+    msg = obj.get("message") if isinstance(obj.get("message"), Mapping) else {}
+    for raw_blocks in (msg.get("content"), obj.get("content"), step_obj.get("content")):
+        if isinstance(raw_blocks, list):
+            for blk in raw_blocks:
+                if not isinstance(blk, Mapping):
+                    continue
+                btype = str(blk.get("type") or "").strip().lower()
+                if btype in {"tool_use", "tool_call", "function_call"}:
+                    if nm := _first_nonempty_str(blk.get("name"), blk.get("tool_name")):
+                        return f"tool: {nm}", True
+                if btype in {"thinking", "thought"}:
+                    return "thinking", True
+    return "", False
+
+
+def _extract_step_activity(obj: Mapping[str, Any], step_obj: Mapping[str, Any], raw_kind: str = "") -> Tuple[str, bool]:
     tool_call = next(
         (v for v in (obj.get("tool_call"), obj.get("toolCall"), step_obj.get("tool_call"), step_obj.get("toolCall")) if isinstance(v, Mapping)),
         {},
@@ -154,20 +225,28 @@ def _extract_step_activity(obj: Mapping[str, Any], step_obj: Mapping[str, Any]) 
         obj.get("tool"), obj.get("tool_name"), obj.get("toolName"),
         step_obj.get("tool"), step_obj.get("tool_name"), step_obj.get("toolName"),
         tool_call.get("name"), tool_call.get("tool_name"),
+        obj.get("name") if raw_kind in {"tool_use", "tool_call", "tool_result", "tool"} else "",
     )
     step_type = _first_nonempty_str(step_obj.get("type"), step_obj.get("step_type"), step_obj.get("kind"), obj.get("step_type"))
     explicit_text = _first_nonempty_str(
         obj.get("activity"), obj.get("summary"), step_obj.get("activity"), step_obj.get("summary"),
         obj.get("status"), step_obj.get("status"),
     )
-    if explicit_text and explicit_text.lower() not in GENERIC_ACTIVITIES:
-        return explicit_text[:240], True
+    if explicit_text:
+        clean_explicit = sanitize_activity(explicit_text, max_len=240)
+        if clean_explicit and not _is_generic_activity(clean_explicit):
+            return clean_explicit, True
     if tool_name:
         return f"tool: {tool_name}"[:240], True
+    nested_act, nested_ok = _extract_nested_tool_or_thought(obj, step_obj)
+    if nested_ok and nested_act:
+        return nested_act[:240], True
+    if raw_kind in {"thinking", "thought"}:
+        return "thinking", True
     if step_type:
-        return step_type[:240], True
+        return sanitize_activity(step_type, max_len=240), True
     if explicit_text:
-        return explicit_text[:240], False
+        return sanitize_activity(explicit_text, max_len=240), False
     return "working", False
 
 
@@ -186,7 +265,10 @@ def parse_stream_json_event(raw_line: Union[str, bytes]) -> Optional[Dict[str, A
     raw_kind = str(obj.get("event") or obj.get("type") or "").strip().lower()
     step_obj = obj["step"] if isinstance(obj.get("step"), dict) else {}
     nested = obj["result"] if isinstance(obj.get("result"), dict) else {}
+    msg_obj = obj["message"] if isinstance(obj.get("message"), dict) else {}
     tokens_used = _extract_usage_tokens(obj, step_obj, nested)
+    if tokens_used is None and msg_obj:
+        tokens_used = _extract_usage_tokens(msg_obj, step_obj, nested)
     steps = _first_nonneg_int(
         obj.get("steps"), obj.get("step"), obj.get("step_index"),
         step_obj.get("index"), step_obj.get("step_index"), step_obj.get("idx"),
@@ -197,28 +279,36 @@ def parse_stream_json_event(raw_line: Union[str, bytes]) -> Optional[Dict[str, A
             obj.get("conversation_id"), obj.get("session_id"), step_obj.get("conversation_id"),
             nested.get("conversation_id"), nested.get("session_id"),
         )[:MAX_CID_LEN],
-        "model": _first_nonempty_str(obj.get("model"), step_obj.get("model"), nested.get("model"))[:MAX_MODEL_LEN],
+        "model": _first_nonempty_str(obj.get("model"), msg_obj.get("model"), step_obj.get("model"), nested.get("model"))[:MAX_MODEL_LEN],
         "steps": steps, "tokens_used": tokens_used, "raw": obj,
     }
     if raw_kind in {"init", "session_init", "system"}:
-        return {"kind": "init", "state": "working", "activity": (_first_nonempty_str(obj.get("activity")) or "session initialized")[:240], **base}
-    if raw_kind in {"step_update", "step", "progress", "tool_use", "assistant"}:
-        summary, explicit = _extract_step_activity(obj, step_obj)
-        return {"kind": "step_update", "state": "working", "activity": summary, "activity_explicit": explicit, **base}
+        init_act = sanitize_activity(_first_nonempty_str(obj.get("activity")) or "session initialized", max_len=240) or "session initialized"
+        return {"kind": "init", "state": "working", "activity": init_act, "step_delta": 0, **base}
+    msg_role = str(obj.get("role") or msg_obj.get("role") or "").strip().lower()
+    is_asst_msg = raw_kind == "message" and msg_role in {"", "assistant", "model"}
+    if raw_kind in _STEP_UPDATE_KINDS or is_asst_msg:
+        summary, explicit = _extract_step_activity(obj, step_obj, raw_kind=raw_kind)
+        return {
+            "kind": "step_update", "state": "working", "activity": summary,
+            "activity_explicit": explicit, "step_delta": 1 if steps is None else 0, **base,
+        }
     if raw_kind in {"result", "turn_complete", "done"}:
         err_val = _extract_error_text(obj.get("error") or nested.get("error"))
         status_val = _first_nonempty_str(nested.get("status"), obj.get("status")).lower()
         is_err = bool(obj.get("is_error") or nested.get("is_error") or err_val or status_val in {"error", "failed", "failure"})
         raw_str_result = obj.get("result") if isinstance(obj.get("result"), str) else ""
         summary = _first_nonempty_str(nested.get("response"), nested.get("summary"), nested.get("text"), raw_str_result, obj.get("summary"), obj.get("text"), err_val)
+        clean_summary = sanitize_activity(summary, max_len=240) if summary else ""
         return {
             "kind": "result", "state": "stopped" if is_err else "waiting", "is_error": is_err,
-            "activity": (summary or ("turn failed" if is_err else "turn complete; waiting"))[:240],
+            "activity": (clean_summary or ("turn failed" if is_err else "turn complete; waiting"))[:240],
+            "step_delta": 0,
             **({"error": err_val[:400]} if is_err and err_val else {}), **base,
         }
     if raw_kind in {"error", "fatal", "exception"}:
         err_msg = _extract_error_text(obj.get("error") or obj.get("message")) or "stream error"
-        return {"kind": "error", "state": "stopped", "is_error": True, "activity": f"error: {err_msg}"[:240], "error": err_msg[:400], **base}
+        return {"kind": "error", "state": "stopped", "is_error": True, "activity": f"error: {err_msg}"[:240], "error": err_msg[:400], "step_delta": 0, **base}
     return None
 
 
@@ -263,7 +353,7 @@ def prepare_activity_update(
     if body.get("state") is not None:
         kwargs["state"] = str(body["state"]).strip()[:MAX_STATE_LEN]
     if body.get("activity") is not None:
-        kwargs["activity"] = str(body["activity"]).strip()[:MAX_ACTIVITY_LEN]
+        kwargs["activity"] = sanitize_activity(body["activity"], max_len=MAX_ACTIVITY_LEN)
     if body.get("model") is not None:
         if clean_model := str(body["model"]).strip()[:MAX_MODEL_LEN]:
             kwargs["model"] = clean_model
@@ -287,15 +377,25 @@ def prepare_activity_update(
                 cur_val = max(0, min(int(current_member.get(ik) or 0), MAX_INT64_SAFE))
                 val = max(cur_val, val)
             kwargs[ik] = val
+    if body.get("step_delta") is not None:
+        delta, err = _parse_bounded_int(body["step_delta"], "step_delta")
+        if err is not None or delta is None:
+            return None, err
+        if delta > 0:
+            cur_steps = max(0, min(int(current_member.get("steps") or 0), MAX_INT64_SAFE))
+            kwargs["steps"] = min(max(int(kwargs.get("steps") or 0), cur_steps + delta), MAX_INT64_SAFE)
+    elif "steps" not in kwargs and str(body.get("kind") or "").strip().lower() in _STEP_UPDATE_KINDS:
+        cur_steps = max(0, min(int(current_member.get("steps") or 0), MAX_INT64_SAFE))
+        kwargs["steps"] = min(cur_steps + 1, MAX_INT64_SAFE)
 
     cur_state = str(current_member.get("state") or "").strip().lower()
     if cur_state == "killed" or (is_watcher and cur_state in TERMINAL_OR_IDLE_STATES):
         kwargs.pop("state", None)
         kwargs.pop("activity", None)
     elif is_watcher and "activity" in kwargs:
-        inc_act = str(kwargs["activity"]).strip().lower()
-        cur_act = str(current_member.get("activity") or "").strip().lower()
-        if inc_act in GENERIC_ACTIVITIES and cur_act not in GENERIC_ACTIVITIES:
+        inc_act = str(kwargs["activity"]).strip()
+        cur_act = str(current_member.get("activity") or "").strip()
+        if _is_generic_activity(inc_act) and not _is_generic_activity(cur_act):
             kwargs.pop("activity", None)
     meta_patch = body.get("metadata_patch")
     if isinstance(meta_patch, dict):
@@ -381,4 +481,5 @@ __all__ = [
     "execute_activity_post",
     "parse_stream_json_event",
     "prepare_activity_update",
+    "sanitize_activity",
 ]

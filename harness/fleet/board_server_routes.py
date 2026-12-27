@@ -25,12 +25,14 @@ from urllib.parse import quote
 from harness.crosstalk.crosstalk import discover_conversations, steer_conversation
 from harness.crosstalk.crosstalk_baton import MAX_CROSSTALK_HOPS, validate_crosstalk_guards
 from harness.fleet.board_sse import SSE_KEEPALIVE_BYTES, format_sse_event
+from harness.fleet.board_stream import sanitize_activity
 from harness.fleet.harvest import land_fleet_worker
 from harness.fleet.ops import recover_node
 from harness.fleet.remote_steer import send_to_remote_conversation
 from harness.fleet.subswarm_reader import list_local_subswarms, read_subswarm_for_cid
 from harness.telemetry.redaction import sanitize_crosstalk_payload
 from harness.utils.conversation_api import call_conversation_service, resolve_ls_credentials
+from harness.utils.state import atomic_write_text, utc_now_iso
 
 LOCAL_NODE_ALIASES = frozenset({"", "local", "localhost", "anchor"})
 MAX_SUBSWARM_RETIRED_WORKERS = 12
@@ -66,6 +68,8 @@ def _enrich_fleet_snapshot(
     member_nodes: Dict[str, str] = {}
     for mem in snap.get("members") or ():
         name = str(mem.get("name") or "")
+        if mem.get("activity"):
+            mem["activity"] = sanitize_activity(mem["activity"])
         alias = str(mem.get("node_alias") or mem.get("host_label") or "").strip()
         member_nodes[name] = alias
         host_lbl = str(mem.get("host_label") or alias or ("anchor" if mem.get("local") else "remote"))
@@ -573,80 +577,113 @@ def _resolve_steer_target(
     return node_alias, target_cid, member_name, is_local
 
 
+def _touch_wake_sentinel_safe(board_db: Any, fleet_id: str, seq: int) -> bool:
+    db_path = getattr(board_db, "db_path", None)
+    raw = str(db_path).strip() if isinstance(db_path, (str, Path)) else ""
+    if not raw or raw == ":memory:" or raw.startswith("file::memory:"):
+        return False
+    sentinel = Path(raw).parent / "board_wake.seq"
+    try:
+        if sentinel.parent.is_dir() and not sentinel.is_symlink():
+            atomic_write_text(sentinel, f"{fleet_id}:{int(seq)}\n", mode=0o600, fsync=False, reject_symlink=True)  # agyis: no-mutant fsync hint is durability-equivalent
+            return True
+    except OSError:
+        pass
+    return False
+
+
+def _handle_action_steer_board_post(
+    ctrl: Any, eff_id: str, member_name: str, node_alias: str, message: str, *, dry_run: bool, channel: str, t0: float,
+) -> Tuple[int, Dict[str, Any]]:
+    lat = lambda: round((time.monotonic() - t0) * 1000.0, 1)  # noqa: E731
+    allowed, reason, guard_err = validate_crosstalk_guards(hop=1, max_hops=MAX_CROSSTALK_HOPS, target_cid=f"member:{member_name}", raw_text=message)
+    if not allowed:
+        return 422, {"ok": False, "action": "steer", "route": "board_post", "blocked": True, "reason": reason or "guard_blocked", "node_alias": node_alias, "member_name": member_name, "latency_ms": lat(), "error": guard_err or "Steer blocked"}
+    sanitized_msg, redaction = sanitize_crosstalk_payload(message)
+    if redaction.get("dirtyroom_detected"):
+        return 422, {"ok": False, "action": "steer", "route": "board_post", "blocked": True, "reason": "dirtyroom_leakage", "node_alias": node_alias, "member_name": member_name, "latency_ms": lat(), "redaction": redaction, "error": "Outbound steer message referenced `.dirtyroom/` and was blocked cleanly."}
+    mention_re = re.compile(rf"^@{re.escape(member_name)}(?:\b|$)", re.IGNORECASE)
+    post_text = sanitized_msg if mention_re.match(sanitized_msg.strip()) else f"@{member_name} {sanitized_msg}"
+    if dry_run:
+        return 200, {"ok": True, "action": "steer", "route": "board_post", "transport_used": "dry_run", "dry_run": True, "fleet_id": eff_id, "node_alias": node_alias, "target_cid": "", "member_name": member_name, "preview_text": post_text, "redaction": redaction, "latency_ms": lat()}
+    try:
+        msg = ctrl.board_db.post_message(eff_id, "operator", post_text, channel=channel, kind="post")
+    except ValueError as exc:
+        return 400, {"ok": False, "action": "steer", "route": "board_post", "error": str(exc)}
+    seq = int(msg.get("seq") or 0)
+    _touch_wake_sentinel_safe(ctrl.board_db, eff_id, seq)
+    ctrl.publish_tick(eff_id, head_seq=seq, kind="action:steer")
+    return 200, {"ok": True, "action": "steer", "route": "board_post", "transport_used": "board_post", "fleet_id": eff_id, "node_alias": node_alias, "target_cid": "", "member_name": member_name, "seq": seq, "message": msg, "redaction": redaction, "latency_ms": lat()}
+
+
 def _handle_action_steer(ctrl: Any, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
     t0 = time.monotonic()
-    raw_msg = body.get("message")
-    message = str(raw_msg) if raw_msg is not None else ""
+    message = str(body.get("message")) if body.get("message") is not None else ""
     if not message.strip():
         return 400, {"ok": False, "action": "steer", "error": "Field 'message' must not be empty for steer"}
-    req_fleet = str(body.get("fleet_id") or "").strip() or None
-    eff_id = _resolve_existing_fleet(ctrl.board_db, req_fleet)
+    eff_id = _resolve_existing_fleet(ctrl.board_db, str(body.get("fleet_id") or "").strip() or None)
     node_alias, target_cid, member_name, is_local = _resolve_steer_target(ctrl, eff_id, body)
-    if not target_cid:
-        return 400, {"ok": False, "action": "steer", "error": "Unable to resolve 'target_cid' for steer"}
     dry_run = bool(body.get("dry_run", False))
-
+    if not target_cid:
+        if eff_id and member_name and ctrl.board_db.get_member(eff_id, member_name) is not None:
+            return _handle_action_steer_board_post(ctrl, eff_id, member_name, node_alias, message, dry_run=dry_run, channel=str(body.get("channel") or "main").strip() or "main", t0=t0)
+        return 400, {"ok": False, "action": "steer", "error": "Unable to resolve 'target_cid' for steer"}
     if is_local:
-        status, res = handle_crosstalk_send(
-            ctrl,
-            {
-                "target_cid": target_cid,
-                "message": message,
-                "dry_run": dry_run,
-                "intent": "ui_steer",
-                "title": str(body.get("title") or "").strip(),
-            },
-        )
-        out = {
-            **res,
-            "action": "steer",
-            "route": "local",
-            "node_alias": node_alias or "local",
-            "member_name": member_name,
-            "latency_ms": round((time.monotonic() - t0) * 1000.0, 1),
-        }
+        status, res = handle_crosstalk_send(ctrl, {"target_cid": target_cid, "message": message, "dry_run": dry_run, "intent": "ui_steer", "title": str(body.get("title") or "").strip()})
+        out = {**res, "action": "steer", "route": "local", "node_alias": node_alias or "local", "member_name": member_name, "latency_ms": round((time.monotonic() - t0) * 1000.0, 1)}
         if status == 200 and out.get("ok"):
             ctrl.publish_tick(eff_id or "", kind="action:steer")
         return status, out
-
-    allowed, reason, guard_err = validate_crosstalk_guards(
-        hop=1, max_hops=MAX_CROSSTALK_HOPS, target_cid=target_cid, raw_text=message,
-    )
+    allowed, reason, guard_err = validate_crosstalk_guards(hop=1, max_hops=MAX_CROSSTALK_HOPS, target_cid=target_cid, raw_text=message)
     if not allowed:
         return 422, {"ok": False, "action": "steer", "blocked": True, "reason": reason or "guard_blocked", "node_alias": node_alias, "target_cid": target_cid, "latency_ms": round((time.monotonic() - t0) * 1000.0, 1), "error": guard_err or "Steer blocked"}
     sanitized_msg, redaction = sanitize_crosstalk_payload(message)
     if redaction.get("dirtyroom_detected"):
         return 422, {"ok": False, "action": "steer", "blocked": True, "reason": "dirtyroom_leakage", "node_alias": node_alias, "target_cid": target_cid, "latency_ms": round((time.monotonic() - t0) * 1000.0, 1), "redaction": redaction, "error": "Outbound steer message referenced `.dirtyroom/` and was blocked cleanly."}
-
     try:
-        res = (
-            ctrl._remote_steer_handler(
-                node_alias, target_cid, sanitized_msg,
-                dry_run=dry_run, member_name=member_name, fleet_id=eff_id or "",
-            )
-            if ctrl._remote_steer_handler is not None
-            else send_to_remote_conversation(node_alias, target_cid, sanitized_msg, intent="ui_steer", dry_run=dry_run)
-        )
+        res = ctrl._remote_steer_handler(node_alias, target_cid, sanitized_msg, dry_run=dry_run, member_name=member_name, fleet_id=eff_id or "") if ctrl._remote_steer_handler is not None else send_to_remote_conversation(node_alias, target_cid, sanitized_msg, intent="ui_steer", dry_run=dry_run)
     except Exception as exc:  # noqa: BLE001 — return structured JSON error
         return 500, {"ok": False, "action": "steer", "route": "remote", "node_alias": node_alias, "target_cid": target_cid, "latency_ms": round((time.monotonic() - t0) * 1000.0, 1), "error": f"Remote steer failed: {exc}"}
     ok = bool(isinstance(res, dict) and (res.get("ok") or res.get("success")))
-    out = {
-        "ok": ok,
-        "action": "steer",
-        "route": "remote",
-        "node_alias": node_alias,
-        "target_cid": target_cid,
-        "member_name": member_name,
-        "transport_used": str((res.get("transport_used") if isinstance(res, dict) else "") or ""),
-        "latency_ms": round((time.monotonic() - t0) * 1000.0, 1),
-        "redaction": redaction,
-        "result": res,
-    }
+    out = {"ok": ok, "action": "steer", "route": "remote", "node_alias": node_alias, "target_cid": target_cid, "member_name": member_name, "transport_used": str((res.get("transport_used") if isinstance(res, dict) else "") or ""), "latency_ms": round((time.monotonic() - t0) * 1000.0, 1), "redaction": redaction, "result": res}
     if ok:
         ctrl.publish_tick(eff_id or "", kind="action:steer")
     else:
         out["error"] = str((res.get("error") if isinstance(res, dict) else "") or "Remote steer failed")
     return (200 if ok else 422), out
+
+
+def _handle_action_kill(ctrl: Any, eff_id: str, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+    member_name = str(body.get("member_name") or body.get("member") or body.get("name") or "").strip()
+    if not member_name:
+        return 400, {"ok": False, "error": "Field 'member_name' is required for kill"}
+    reason, force = str(body.get("reason") or "killed via Fleet Board").strip(), bool(body.get("force", False))
+    if ctrl._kill_handler is not None:
+        res = ctrl._kill_handler(eff_id, member_name, reason=reason)
+        if res is None:
+            return 404, {"ok": False, "error": f"Member {member_name!r} not found"}
+        ctrl.publish_tick(eff_id, kind="action:kill")
+        return 200, {"ok": True, "action": "kill", "fleet_id": eff_id, "member": res}
+    existing = ctrl.board_db.get_member(eff_id, member_name)
+    if existing is None:
+        return 404, {"ok": False, "error": f"Member {member_name!r} not found"}
+    unlanded_warning = ""
+    if str(existing.get("workspace_mode") or "").strip().lower() == "share" and not force:
+        is_landed = any(str(h.get("worker_name") or "").strip().lower() == member_name.lower() and str(h.get("status") or "").strip().lower() in {"landed", "merged"} for h in ctrl.board_db.list_harvests(eff_id))
+        if not is_landed:
+            unlanded_warning = f"Worker {member_name!r} uses workspace='share' ({str(existing.get('branch_name') or 'unlanded').strip()}) and has not been landed yet."
+    kill_requested_at = utc_now_iso(strip_microseconds=True)
+    res = ctrl.board_db.mark_member_killed(eff_id, member_name, reason=reason)
+    if res is None:
+        return 404, {"ok": False, "error": f"Member {member_name!r} not found"}
+    meta_patch: Dict[str, Any] = {"kill_requested_at": kill_requested_at, "kill_reason": reason, "kill_force": force, **({"unlanded_share_warning": unlanded_warning} if unlanded_warning else {})}
+    if (updated := ctrl.board_db.update_member_activity(eff_id, member_name, metadata_patch=meta_patch)) is not None:
+        res = updated
+    control_msg = ctrl.board_db.post_message(eff_id, "operator", f"[control:kill] @{member_name} ({reason})", channel="main", kind="control")
+    seq = int(control_msg.get("seq") or 0)
+    _touch_wake_sentinel_safe(ctrl.board_db, eff_id, seq)
+    ctrl.publish_tick(eff_id, head_seq=seq, kind="action:kill")
+    return 200, {"ok": True, "action": "kill", "fleet_id": eff_id, "member": res, "kill_requested_at": kill_requested_at, "control_message": control_msg, **({"warning": unlanded_warning, "unlanded_share_warning": True} if unlanded_warning else {})}
 
 
 def handle_action(ctrl: Any, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
@@ -670,15 +707,7 @@ def handle_action(ctrl: Any, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]
     if not eff_id:
         return 404, {"ok": False, "error": f"Unknown fleet_id: {req_fleet!r}"}
     if action == "kill":
-        member_name = str(body.get("member_name") or body.get("member") or body.get("name") or "").strip()
-        if not member_name:
-            return 400, {"ok": False, "error": "Field 'member_name' is required for kill"}
-        reason = str(body.get("reason") or "killed via Fleet Board").strip()
-        res = ctrl._kill_handler(eff_id, member_name, reason=reason) if ctrl._kill_handler is not None else ctrl.board_db.mark_member_killed(eff_id, member_name, reason=reason)
-        if res is None:
-            return 404, {"ok": False, "error": f"Member {member_name!r} not found"}
-        ctrl.publish_tick(eff_id, kind="action:kill")
-        return 200, {"ok": True, "action": "kill", "fleet_id": eff_id, "member": res}
+        return _handle_action_kill(ctrl, eff_id, body)
     worker_name = str(body.get("worker_name") or body.get("member_name") or body.get("name") or "").strip()
     if not worker_name:
         return 400, {"ok": False, "error": "Field 'worker_name' is required for land"}

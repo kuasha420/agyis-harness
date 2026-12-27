@@ -12,7 +12,7 @@
  if (typeof root.document !== "undefined" && root.document.getElementById?.("board")) api.createFleetBoardApp();
 })(typeof globalThis !== "undefined" ? globalThis : this, function (bridgeMod, domMod, hiveMod, graphMod, rawMod) {
 "use strict";
-const POLL_ACTIVE_MS = 1500, POLL_IDLE_MS = 5000, POLL_HIDDEN_MS = 60000;
+const POLL_ACTIVE_MS = 1500, POLL_IDLE_MS = 5000, POLL_HIDDEN_MS = 60000, SSE_TICK_DEBOUNCE_MS = 250;
 const MAX_MESSAGES = 200, MAX_SCREENSHOTS = 24, MAX_ALERTS = 32, MAX_HARVESTS = 64, MAX_NODES = 64;
 const MD_INLINE_RE = /(?:^|(?<=\n))[ \t]*#{1,6}[ \t]+([^\n]+)|`([^`\n]+)`|\*\*((?:[^*\n]|\*(?!\*))+)\*\*|(@#[a-z][a-z0-9-]{0,23}|@[\w-]+|#[1-9]\d{0,7})/gi;
 const MD_INNER_RE = /`([^`\n]+)`|(@#[a-z][a-z0-9-]{0,23}|@[\w-]+|#[1-9]\d{0,7})/gi;
@@ -116,18 +116,53 @@ function sortFleets(list) {
   const d = fleetTs(b.f) - fleetTs(a.f); return d !== 0 ? d : a.i - b.i;
  }).map((x) => x.f);
 }
+function sanitizeActivityLabel(raw) {
+ const s = String(raw ?? "").replace(/\s+/g, " ").trim(); if (!s) return "";
+ const tm = /^turn\s*#(\d+)\s*:\s*(.*)$/i.exec(s), turnNum = tm ? tm[1] : "", rest = tm ? tm[2].trim() : s;
+ if (tm && !rest) return `running turn #${turnNum}`;
+ const bm = /^\[FLEET-BOARD\s+#(\d+)\b[^\]]*\]/i.exec(rest);
+ if (bm) return `handling board #${bm[1]}`;
+ if (/^\[FLEET-WAKE\b/i.test(rest)) return "processing wakeup";
+ if (/^\/swarm(?:\s|$)/i.test(rest)) return turnNum ? `running sub-swarm turn #${turnNum}` : "running sub-swarm";
+ if (/^@[A-Za-z0-9][A-Za-z0-9_-]{0,63}\b/.test(rest)) return turnNum ? `running turn #${turnNum}` : ((/you are /i.test(rest) || rest.length > 48) ? "processing brief" : rest.slice(0, 120));
+ return rest.slice(0, 120);
+}
+const isImmediateSseKind = (k) => { const s = lo(k).trim(); return s === "done" || s.startsWith("action:") || s === "post" || s === "board:peer"; };
+function deriveOverviewThreads(plan, membersArr, nodeByAlias, localAnchor) {
+ const p = plan && typeof plan === "object" ? plan : {};
+ if (arr(p.threads).length) return { threads: p.threads, autoDerived: false };
+ if (p.tasks && typeof p.tasks === "object" && Object.keys(p.tasks).length) return { threads: [{ id: "default", title: "Active Assignments", goal: "", tasks: Object.keys(p.tasks) }], autoDerived: false };
+ const list = arr(membersArr).filter((m) => m && m.name); if (!list.length) return { threads: [], autoDerived: false };
+ const rRank = (r) => (r === "coordinator" ? 0 : r === "lead" ? 1 : r === "monitor" ? 3 : 2), byHost = new Map();
+ for (const m of list) {
+  const host = resolveHost(m, nodeByAlias || new Map(), localAnchor || ""), lbl = fmtHostLabel(m.node_alias || m.host_label || host, m.resolved_node, localAnchor || "");
+  if (!byHost.has(host)) byHost.set(host, { host, lbl, members: [] });
+  byHost.get(host).members.push(m);
+ }
+ const gs = [...byHost.values()];
+ return {
+  autoDerived: true,
+  threads: gs.map((g) => {
+   g.members.sort((a, b) => rRank(lo(a.role)) - rRank(lo(b.role)) || String(a.name).localeCompare(String(b.name)));
+   const roles = [...new Set(g.members.map((m) => String(m.role || "worker")))].join(", ");
+   return {
+    id: gs.length === 1 ? "auto:roster" : `auto:roster:${g.host}`, title: gs.length === 1 ? "Active Fleet Roster" : `Active Fleet Roster · ${g.lbl}`,
+    goal: `${g.members.length} member${g.members.length === 1 ? "" : "s"} · ${roles}`,
+    tasks: g.members.map((m) => ({ id: String(m.name), name: String(m.name), member: String(m.name), title: [String(m.role || "worker"), sanitizeActivityLabel(m.activity) || normState(m)].filter(Boolean).join(" · "), node: g.lbl, status: normState(m) })),
+   };
+  }),
+ };
+}
 function formatTaskDesc(val, mem, st) {
- if (typeof val === "string" && val.trim()) return val.trim();
+ if (typeof val === "string" && val.trim()) return sanitizeActivityLabel(val.trim());
  if (val && typeof val === "object") {
   let stDisp = val.status ? String(val.status) : "";
-  if (stDisp && mem) {
-   const planNorm = normState({ state: stDisp });
-   if (planNorm !== st) stDisp = st;
-  }
-  const p = [val.title || val.summary || val.description || val.task || "", val.node ? `@${val.node}` : "", stDisp ? `[${stDisp}]` : ""].filter(Boolean).join(" · ");
+  if (stDisp && mem && normState({ state: stDisp }) !== st) stDisp = st;
+  const rawT = val.title || val.summary || val.description || val.task || "";
+  const p = [rawT ? sanitizeActivityLabel(rawT) : "", val.node ? `@${val.node}` : "", stDisp ? `[${stDisp}]` : ""].filter(Boolean).join(" · ");
   if (p) return p;
  }
- return mem?.activity || st;
+ return sanitizeActivityLabel(mem?.activity) || st;
 }
 function deriveAlerts(snap) {
  const out = [], seen = new Set();
@@ -163,7 +198,7 @@ function createFleetBoardApp(options = {}) {
   fleetId: "", etag: "", lastSeq: 0, userPinnedFleet: false, autoSwitchedFleetId: "", tab: "overview", topologyView: el.hiveSvg ? "hive" : "graph", transportMode: "polling",
   channel: "all", search: "", follow: true, unreadAfterSeq: 0, hideKilled: false, workspaceFilter: "", highlightSeq: 0,
   expandedSeqs: new Set(), expandAllMsgs: false,
-  snap: null, prevSnap: null, pollTimer: null, toastTimer: null, flashTimer: null, copyTimer: null, pollingInFlight: false, pendingPoll: false, destroyed: false,
+  snap: null, prevSnap: null, pollTimer: null, sseTickTimer: null, toastTimer: null, flashTimer: null, copyTimer: null, pollingInFlight: false, pendingPoll: false, destroyed: false,
   inspectTarget: null, lbShots: [], lbIdx: 0, lbCompare: false, localAnchor: "", msgBySeq: new Map(), nodeByAlias: new Map(), memberByName: new Map(),
  };
  const hiveCtrl = hiveMod?.createHiveController && el.hiveSvg ? hiveMod.createHiveController({
@@ -337,7 +372,7 @@ function createFleetBoardApp(options = {}) {
   const tracker = buildDoneTracker(snap?.messages, membersArr);
   const fleetDone = lo(snap?.fleet?.status) === "done", fleetActive = lo(snap?.fleet?.status || "active") === "active";
   const taskDone = (name, mem) => isTaskDone(name, mem, tracker, fleetDone);
-  const threads = arr(plan.threads).length ? plan.threads : (plan.tasks && typeof plan.tasks === "object" && Object.keys(plan.tasks).length ? [{ id: "default", title: "Active Assignments", goal: "", tasks: Object.keys(plan.tasks) }] : []);
+ const { threads, autoDerived: autoDerivedThreads } = deriveOverviewThreads(plan, membersArr, state.nodeByAlias, state.localAnchor);
   const tKeyOf = (n) => (n && typeof n === "object" ? String(n.id || n.name || n.member || "") : String(n));
   let totT = 0, doneT = 0;
   for (const th of threads) { const ts = arr(th.tasks); totT += ts.length; doneT += ts.filter((n) => { const k = tKeyOf(n); return taskDone(k, byName.get(k)); }).length; }
@@ -358,7 +393,10 @@ function createFleetBoardApp(options = {}) {
     const rSvg = add(svgEl(doc, "svg", { class: "goal-ring", viewBox: "0 0 36 36", "aria-hidden": "true" }), svgEl(doc, "circle", { class: "goal-ring-bg", cx: "18", cy: "18", r: "14" }), rFg);
     add(el.ovGoal, dv("goal-row", rSvg, dv("goal-copy", h2, p), dv("goal-pills", workPill, pill))); el.ovGoal._r = { h2, p, pill, workPill, workLbl, rFg };
    }
-   const gLine = goal.line || goal.summary || goal.description || (typeof plan.goal === "string" ? plan.goal.trim() : "") || "No plan.json goal recorded yet. Run fleet_plan to publish threads.";
+   const authoredGoal = goal.line || goal.summary || goal.description || (typeof plan.goal === "string" ? plan.goal.trim() : "");
+   const nodeCount = new Set(membersArr.map((m) => resolveHost(m, state.nodeByAlias, state.localAnchor)).filter(Boolean)).size || 1;
+   const autoGoal = membersArr.length ? `${membersArr.length} member${membersArr.length === 1 ? "" : "s"} across ${nodeCount} node${nodeCount === 1 ? "" : "s"} · ${activeMembers} working · ${doneM} done` : "";
+   const gLine = authoredGoal || autoGoal || "No plan.json goal recorded yet. Run fleet_plan to publish threads.";
    pt(el.ovGoal._r.h2, goal.title || snap?.fleet?.title || "Fleet Goal"); pt(el.ovGoal._r.p, gLine);
    hid(el.ovGoal._r.workPill, !showWork); pa(el.ovGoal._r.workPill, "data-working-count", String(showWork ? totalWorking : 0));
    pt(el.ovGoal._r.workLbl, activeMembers > 0 ? (activeSubs > 0 ? `${activeMembers} working · ${activeSubs} sub` : `${activeMembers} working`) : `${activeSubs} sub working`);
@@ -369,7 +407,8 @@ function createFleetBoardApp(options = {}) {
    pa(el.ovGoal._r.rFg, "stroke-dasharray", `${Math.max(0.04, pct).toFixed(2)} 1`);
   }
   if (el.ovThreads) {
-   if (!el.ovThreads._list) add(el.ovThreads, mk(doc, "h3", "section-title", "Plan Threads"), el.ovThreads._list = dv(""));
+   if (!el.ovThreads._list) add(el.ovThreads, el.ovThreads._title = mk(doc, "h3", "section-title", "Plan Threads"), el.ovThreads._list = dv(""));
+   pt(el.ovThreads._title, autoDerivedThreads ? "Active Fleet Roster" : "Plan Threads");
    rec(el.ovThreads._list, threads.length ? threads : [{ _e: true, id: "__e__" }], (th, i) => String(th.id || th.title || i), (th) => {
     if (th._e) return mk(doc, "div", "card muted", "No threads defined in plan.json.");
     const title = sp("thread-title", ""), cnt = sp("pill pill-muted", ""), fill = dv("thread-bar-fill"), gEl = dv("muted hidden"), tEl = dv("thread-tasks");
@@ -520,17 +559,15 @@ function createFleetBoardApp(options = {}) {
     card._m = m; card._h = g.host; card._n = node;
     const st = normState(m), r = card._r, sub = resolveSubSwarm ? resolveSubSwarm(m, state.snap?.sub_swarms) : (m.sub_swarm || null);
     pc(card, `member-card${st === "killed" ? " is-killed" : ""}`); pc(r.dot, `dot dot-${st}`);
-    const rawOwn = String(m.owner?.label || ""), mHost = fmtHostLabel(m.host_label || m.node_alias || g.host, m.resolved_node, state.localAnchor);
-    pt(r.owner, (rawOwn && !/@(?:anchor|local)$/i.test(rawOwn)) ? rawOwn : `${m.name}@${mHost}`); pt(r.stP, st);
-    hid(r.subP, !sub?.total_count); if (sub?.total_count) pt(r.subP, `sub ${sub.active_count}/${sub.total_count}`);
-    pt(r.trP, m.transport || m.mode || "local"); hid(r.wsP, !m.workspace_mode); if (m.workspace_mode) pt(r.wsP, `ws:${m.workspace_mode}`);
-    const tokInfo = fmtMemberTok(m, false);
-    pt(r.stpP, `${Number(m.steps || 0)} steps`); pt(r.tokP, tokInfo.text);
-    pa(r.tokP, "title", tokInfo.title || null); pa(r.tokP, "data-tok-live", tokInfo.live ? "1" : null);
-    hid(r.actBox, !m.activity); if (m.activity) upShim(r.shim, m.activity, st === "working");
-    const isLoc = m.local === 1 || m.local === true;
-    hid(r.openB, !(isLoc && m.conversation_id)); hid(r.sshB, isLoc);
-    hid(r.killB, !(st !== "killed" && String(m.role || "") !== "coordinator"));
+  const rawOwn = String(m.owner?.label || ""), mHost = fmtHostLabel(m.host_label || m.node_alias || g.host, m.resolved_node, state.localAnchor), cleanAct = sanitizeActivityLabel(m.activity);
+  pt(r.owner, (rawOwn && !/@(?:anchor|local)$/i.test(rawOwn)) ? rawOwn : `${m.name}@${mHost}`); pt(r.stP, st);
+  hid(r.subP, !sub?.total_count); if (sub?.total_count) pt(r.subP, `sub ${sub.active_count}/${sub.total_count}`);
+  pt(r.trP, m.transport || m.mode || "local"); hid(r.wsP, !m.workspace_mode); if (m.workspace_mode) pt(r.wsP, `ws:${m.workspace_mode}`);
+  const tokInfo = fmtMemberTok(m, false);
+  pt(r.stpP, `${Number(m.steps || 0)} steps`); pt(r.tokP, tokInfo.text); pa(r.tokP, "title", tokInfo.title || null); pa(r.tokP, "data-tok-live", tokInfo.live ? "1" : null);
+  hid(r.actBox, !cleanAct); if (cleanAct) upShim(r.shim, cleanAct, st === "working");
+  const isLoc = m.local === 1 || m.local === true;
+  hid(r.openB, !(isLoc && m.conversation_id)); hid(r.sshB, isLoc); hid(r.killB, !(st !== "killed" && String(m.role || "") !== "coordinator"));
    });
   });
  }
@@ -626,17 +663,13 @@ function createFleetBoardApp(options = {}) {
  const closeLightbox = () => { state.lbCompare = false; hid(el.lb, true); };
  function renderAll() {
   const snap = state.snap, hasFleet = Boolean(snap && (snap.fleet || arr(snap.fleets).length));
-  hid(el.loading, true); hid(el.empty, hasFleet); hid(el.board, !hasFleet);
-  if (!hasFleet) return;
+  hid(el.loading, true); hid(el.empty, hasFleet); hid(el.board, !hasFleet); if (!hasFleet) return;
   rebuildIndexes(snap); renderHeader(); renderOverview(); renderBoard(); renderMembers();
-  if (state.tab === "graph") activeTopo()?.update(snap);
-  renderRaw(state.tab === "raw");
-  if (state.inspectTarget) renderInspector();
+  if (state.tab === "graph") activeTopo()?.update(snap); renderRaw(state.tab === "raw"); if (state.inspectTarget) renderInspector();
  }
  function maybeAutoFollowActive(fleetObj, fleetsArr) {
   if (state.userPinnedFleet || !fleetObj || lo(fleetObj.status) === "active") return false;
-  const target = sortFleets(fleetsArr).find((f) => f && lo(f.status) === "active" && String(f.fleet_id || "") !== String(fleetObj.fleet_id || ""));
-  const targetId = String(target?.fleet_id || "");
+  const target = sortFleets(fleetsArr).find((f) => f && lo(f.status) === "active" && String(f.fleet_id || "") !== String(fleetObj.fleet_id || "")), targetId = String(target?.fleet_id || "");
   if (!targetId || state.autoSwitchedFleetId === targetId) return false;
   state.autoSwitchedFleetId = targetId; state.fleetId = targetId; state.etag = ""; state.lastSeq = 0; state.expandedSeqs.clear();
   showToast(`Switched to active fleet: ${target.title || targetId}`);
@@ -645,17 +678,10 @@ function createFleetBoardApp(options = {}) {
  }
  function applySnapshot(data) {
   if (!data || typeof data !== "object") return;
-  if (data.unchanged === true) {
-   if (Array.isArray(data.fleets) && state.snap) { state.snap.fleets = data.fleets; renderHeader(); }
-   setLive("live", "Live"); maybeAutoFollowActive(data.fleet || state.snap?.fleet, data.fleets || state.snap?.fleets); return;
-  }
-  const prevSeq = state.lastSeq, oldSnap = state.snap;
-  const nextSnap = (data.delta === true && oldSnap) ? { ...oldSnap, ...data, delta: false, unchanged: false, messages: mergeMessages(oldSnap.messages, data.messages) } : { ...data, messages: mergeMessages([], data.messages) };
-  const oldFid = String(oldSnap?.fleet?.fleet_id || ""), newFid = String(nextSnap?.fleet?.fleet_id || "");
-  state.prevSnap = (oldSnap && oldFid === newFid) ? oldSnap : null;
-  state.snap = nextSnap;
-  if (state.snap.etag) state.etag = String(state.snap.etag);
-  if (state.snap.fleet?.fleet_id) state.fleetId = String(state.snap.fleet.fleet_id);
+  if (data.unchanged === true) { if (Array.isArray(data.fleets) && state.snap) { state.snap.fleets = data.fleets; renderHeader(); } setLive("live", "Live"); maybeAutoFollowActive(data.fleet || state.snap?.fleet, data.fleets || state.snap?.fleets); return; }
+  const prevSeq = state.lastSeq, oldSnap = state.snap, nextSnap = (data.delta === true && oldSnap) ? { ...oldSnap, ...data, delta: false, unchanged: false, messages: mergeMessages(oldSnap.messages, data.messages) } : { ...data, messages: mergeMessages([], data.messages) };
+  state.prevSnap = (oldSnap && String(oldSnap?.fleet?.fleet_id || "") === String(nextSnap?.fleet?.fleet_id || "")) ? oldSnap : null; state.snap = nextSnap;
+  if (state.snap.etag) state.etag = String(state.snap.etag); if (state.snap.fleet?.fleet_id) state.fleetId = String(state.snap.fleet.fleet_id);
   const msgs = state.snap.messages || []; state.lastSeq = msgs.length ? Number(msgs[msgs.length - 1].seq || 0) : 0;
   if (state.lastSeq > prevSeq && prevSeq > 0) flashLive();
   setLive("live", "Live"); renderAll(); maybeAutoFollowActive(state.snap.fleet, state.snap.fleets);
@@ -676,9 +702,7 @@ function createFleetBoardApp(options = {}) {
   if (state.pollingInFlight) { state.pendingPoll = true; return; }
   state.pollingInFlight = true;
   const qs = new URLSearchParams();
-  if (state.fleetId) qs.set("fleet_id", state.fleetId);
-  if (state.etag) qs.set("etag", state.etag);
-  if (state.lastSeq > 0) qs.set("since", String(state.lastSeq));
+  if (state.fleetId) qs.set("fleet_id", state.fleetId); if (state.etag) qs.set("etag", state.etag); if (state.lastSeq > 0) qs.set("since", String(state.lastSeq));
   qs.set("tail", String(MAX_MESSAGES)); if (state.workspaceFilter) qs.set("workspace", state.workspaceFilter);
   try { applySnapshot(await bridge.getJson(`/api/fleet?${qs.toString()}`)); }
   catch { if (!state.snap) { applySnapshot({ fleet: null, fleets: [], members: [], messages: [] }); setLive("offline", "Offline"); } else setLive("stale", "Reconnecting"); }
@@ -687,60 +711,39 @@ function createFleetBoardApp(options = {}) {
  doc.querySelectorAll(".tab").forEach((b) => on(b, "click", () => switchTab(b.getAttribute("data-tab"))));
  on(el.viewHiveBtn, "click", () => setTopologyView("hive")); on(el.viewGraphBtn, "click", () => setTopologyView("graph"));
  on(el.gSlider, "input", () => activeTopo()?.setReplay?.(Number(el.gSlider.value || 0)));
- on(el.gStart, "click", () => activeTopo()?.stepStart?.()); on(el.gBack, "click", () => activeTopo()?.stepBack?.());
- on(el.gPlay, "click", () => activeTopo()?.togglePlay?.()); on(el.gFwd, "click", () => activeTopo()?.stepFwd?.());
- on(el.gLive, "click", () => activeTopo()?.goLive?.());
- on(el.gExpandAll, "change", () => { if (state.snap) activeTopo()?.update(state.snap); });
- on(el.gHideKilled, "change", () => { if (state.snap) activeTopo()?.update(state.snap); });
+ on(el.gStart, "click", () => activeTopo()?.stepStart?.()); on(el.gBack, "click", () => activeTopo()?.stepBack?.()); on(el.gPlay, "click", () => activeTopo()?.togglePlay?.()); on(el.gFwd, "click", () => activeTopo()?.stepFwd?.()); on(el.gLive, "click", () => activeTopo()?.goLive?.());
+ on(el.gExpandAll, "change", () => { if (state.snap) activeTopo()?.update(state.snap); }); on(el.gHideKilled, "change", () => { if (state.snap) activeTopo()?.update(state.snap); });
  on(el.fleetSelect, "change", () => {
-  const pickedId = String(el.fleetSelect.value || "");
-  const picked = arr(state.snap?.fleets).find((f) => String(f?.fleet_id || "") === pickedId);
-  state.userPinnedFleet = Boolean(picked && lo(picked.status) !== "active");
-  state.autoSwitchedFleetId = ""; state.fleetId = pickedId; state.etag = ""; state.lastSeq = 0; state.expandedSeqs.clear(); pollOnce();
+  const pickedId = String(el.fleetSelect.value || ""), picked = arr(state.snap?.fleets).find((f) => String(f?.fleet_id || "") === pickedId);
+  state.userPinnedFleet = Boolean(picked && lo(picked.status) !== "active"); state.autoSwitchedFleetId = ""; state.fleetId = pickedId; state.etag = ""; state.lastSeq = 0; state.expandedSeqs.clear(); pollOnce();
  });
  on(el.fSearch, "input", () => { state.search = el.fSearch.value; renderBoard(); });
- on(el.fExpandMsgs, "click", () => {
-  state.expandAllMsgs = !state.expandAllMsgs; state.expandedSeqs.clear();
-  if (state.expandAllMsgs) for (const m of arr(state.snap?.messages)) if (m?.seq != null) setExp(Number(m.seq), true);
-  syncCards();
- });
+ on(el.fExpandMsgs, "click", () => { state.expandAllMsgs = !state.expandAllMsgs; state.expandedSeqs.clear(); if (state.expandAllMsgs) for (const m of arr(state.snap?.messages)) if (m?.seq != null) setExp(Number(m.seq), true); syncCards(); });
  on(el.fFollow, "change", () => { state.follow = Boolean(el.fFollow.checked); state.unreadAfterSeq = state.follow ? 0 : state.lastSeq; if (state.follow && el.feed) el.feed.scrollTop = el.feed.scrollHeight; hid(el.jumpLatest, state.follow); });
  on(el.feed, "scroll", () => {
   if (!el.feed || el.feed.scrollHeight == null || el.feed.clientHeight == null) return;
   const atB = el.feed.scrollHeight - el.feed.scrollTop - el.feed.clientHeight < 28;
-  if (!atB && state.follow) state.unreadAfterSeq = state.lastSeq;
-  if (atB) state.unreadAfterSeq = 0;
+  if (!atB && state.follow) state.unreadAfterSeq = state.lastSeq; if (atB) state.unreadAfterSeq = 0;
   state.follow = atB; if (el.fFollow) el.fFollow.checked = atB; hid(el.jumpLatest, atB);
  });
  on(el.jumpLatest, "click", () => { state.follow = true; state.unreadAfterSeq = 0; if (el.fFollow) el.fFollow.checked = true; if (el.feed) el.feed.scrollTop = el.feed.scrollHeight; hid(el.jumpLatest, true); });
  on(el.mHideKilled, "change", () => { state.hideKilled = Boolean(el.mHideKilled.checked); renderMembers(); });
  on(el.composer, "submit", async (ev) => {
-  ev.preventDefault(); const text = String(el.compIn?.value || "").trim(); if (!text) return;
-  if (el.compSend) el.compSend.disabled = true;
-  try {
-   await bridge.postJson("/api/board/post", { fleet_id: state.fleetId, channel: el.compCh?.value || "main", text });
-   if (el.compIn) el.compIn.value = ""; if (el.compSt) { pt(el.compSt, "Posted to board"); el.compSt.classList.remove("hidden", "is-error"); }
-   state.etag = ""; await pollOnce();
-  } catch (err) { if (el.compSt) { pt(el.compSt, `Post failed: ${err?.message || "error"}`); el.compSt.classList.remove("hidden"); el.compSt.classList.add("is-error"); } }
-  finally { if (el.compSend) el.compSend.disabled = false; }
+  ev.preventDefault(); const text = String(el.compIn?.value || "").trim(); if (!text) return; if (el.compSend) el.compSend.disabled = true;
+  try { await bridge.postJson("/api/board/post", { fleet_id: state.fleetId, channel: el.compCh?.value || "main", text }); if (el.compIn) el.compIn.value = ""; if (el.compSt) { pt(el.compSt, "Posted to board"); el.compSt.classList.remove("hidden", "is-error"); } state.etag = ""; await pollOnce(); }
+  catch (err) { if (el.compSt) { pt(el.compSt, `Post failed: ${err?.message || "error"}`); el.compSt.classList.remove("hidden"); el.compSt.classList.add("is-error"); } } finally { if (el.compSend) el.compSend.disabled = false; }
  });
  on(el.inspClose, "click", closeInspector);
  on(el.inspSteerForm, "submit", async (ev) => {
   ev.preventDefault(); const ctx = resolveInspectorCtx(), message = String(el.inspSteerInput?.value || "").trim(); if (!ctx || !message) return;
   const payload = { action: "steer", fleet_id: state.fleetId, node_alias: ctx.host || "", target_cid: String(ctx.worker?.conversation_id || ctx.member?.conversation_id || ""), member_name: String(ctx.worker?.name || ctx.member?.name || ""), message, dry_run: Boolean(el.inspSteerDryRun?.checked) };
   if (el.inspSteerSend) el.inspSteerSend.disabled = true;
-  try {
-   await bridge.postJson("/api/action", payload);
-   if (el.inspSteerInput) el.inspSteerInput.value = "";
-   if (el.inspSteerStatus) { pt(el.inspSteerStatus, payload.dry_run ? "Dry-run steer validated" : "Steer delivered"); el.inspSteerStatus.classList.remove("hidden", "is-error"); }
-   showToast(payload.dry_run ? "Dry-run steer OK" : "Steer sent"); state.etag = ""; await pollOnce();
-  } catch (err) { if (el.inspSteerStatus) { pt(el.inspSteerStatus, `Steer failed: ${err?.message || "error"}`); el.inspSteerStatus.classList.remove("hidden"); el.inspSteerStatus.classList.add("is-error"); } }
-  finally { if (el.inspSteerSend) el.inspSteerSend.disabled = false; }
+  try { await bridge.postJson("/api/action", payload); if (el.inspSteerInput) el.inspSteerInput.value = ""; if (el.inspSteerStatus) { pt(el.inspSteerStatus, payload.dry_run ? "Dry-run steer validated" : "Steer delivered"); el.inspSteerStatus.classList.remove("hidden", "is-error"); } showToast(payload.dry_run ? "Dry-run steer OK" : "Steer sent"); state.etag = ""; await pollOnce(); }
+  catch (err) { if (el.inspSteerStatus) { pt(el.inspSteerStatus, `Steer failed: ${err?.message || "error"}`); el.inspSteerStatus.classList.remove("hidden"); el.inspSteerStatus.classList.add("is-error"); } } finally { if (el.inspSteerSend) el.inspSteerSend.disabled = false; }
  });
  if (!rawCtrl) on(el.rawCopy, "click", async () => { await bridge.copyText(JSON.stringify(state.snap || {}, null, 2)); pt(el.rawCopy, "Copied!"); showToast("Copied snapshot JSON"); });
  on(el.themeToggle, "click", () => {
-  const cur = bridge?.getTheme ? bridge.getTheme() : (doc?.documentElement?.dataset?.theme === "light" ? "light" : "dark");
-  const next = cur === "light" ? "dark" : "light";
+  const cur = bridge?.getTheme ? bridge.getTheme() : (doc?.documentElement?.dataset?.theme === "light" ? "light" : "dark"), next = cur === "light" ? "dark" : "light";
   if (bridge?.setTheme) bridge.setTheme(next, true); else if (doc?.documentElement?.dataset) doc.documentElement.dataset.theme = next;
   syncThemeBtn();
  });
@@ -761,22 +764,26 @@ function createFleetBoardApp(options = {}) {
  const onEsc = (ev) => { if (ev?.key !== "Escape") return; if (el.lb && !el.lb.classList.contains("hidden")) closeLightbox(); else if (state.inspectTarget) closeInspector(); };
  on(doc, "visibilitychange", onVis); on(win, "keydown", onEsc);
  let eventStream = null;
+ const sseDebounceMs = Math.max(SSE_TICK_DEBOUNCE_MS, Number(options.sseDebounceMs || 0) || SSE_TICK_DEBOUNCE_MS);
+ function scheduleSseTickPoll(evt) {
+  flashLive(); if (evt && evt.etag && evt.etag === state.etag) return;
+  if (isImmediateSseKind(evt?.kind)) { if (state.sseTickTimer) { clearTimeout(state.sseTickTimer); state.sseTickTimer = null; } pollOnce(); return; }
+  if (state.sseTickTimer) clearTimeout(state.sseTickTimer);
+  state.sseTickTimer = setTimeout(() => { state.sseTickTimer = null; if (!state.destroyed) pollOnce(); }, sseDebounceMs);
+ }
  if ((autoPoll || options.connectEvents === true) && typeof bridge?.connectEvents === "function") {
-  eventStream = bridge.connectEvents("/api/events", {
-   onState(mode) { state.transportMode = mode === "sse" ? "sse" : "polling"; if (state.snap) setLive("live", "Live"); if (autoPoll) schedulePoll(); },
-   onTick(evt) { flashLive(); if (evt && evt.etag && evt.etag === state.etag) return; pollOnce(); },
-  });
+  eventStream = bridge.connectEvents("/api/events", { onState(mode) { state.transportMode = mode === "sse" ? "sse" : "polling"; if (state.snap) setLive("live", "Live"); if (autoPoll) schedulePoll(); }, onTick: scheduleSseTickPoll });
  }
  if (autoPoll) pollOnce().then(schedulePoll);
  return {
   state, rawCtrl, applySnapshot, pollOnce, switchTab, setTopologyView, jumpToSeq, openInspector, closeInspector, nextPollDelayMs,
   destroy() {
    state.destroyed = true;
-   if (state.pollTimer) clearTimeout(state.pollTimer); if (state.toastTimer) clearTimeout(state.toastTimer); if (state.flashTimer) clearTimeout(state.flashTimer); if (state.copyTimer) clearTimeout(state.copyTimer);
+   if (state.pollTimer) clearTimeout(state.pollTimer); if (state.sseTickTimer) clearTimeout(state.sseTickTimer); if (state.toastTimer) clearTimeout(state.toastTimer); if (state.flashTimer) clearTimeout(state.flashTimer); if (state.copyTimer) clearTimeout(state.copyTimer);
    eventStream?.close?.(); hiveCtrl?.destroy?.(); graphCtrl?.destroy?.(); rawCtrl?.destroy?.(); unsubTheme(); unsubWs(); unsubFocus();
    doc?.removeEventListener?.("visibilitychange", onVis); win?.removeEventListener?.("keydown", onEsc);
   },
  };
 }
-return { createFleetBoardApp, formatTaskDesc, fmtGpuShort, stripMdInline, fmtMemberTok, parseTags, buildDoneTracker, isTaskDone, dedupeHarvests };
+return { createFleetBoardApp, deriveOverviewThreads, formatTaskDesc, fmtGpuShort, isImmediateSseKind, sanitizeActivityLabel, stripMdInline, fmtMemberTok, parseTags, buildDoneTracker, isTaskDone, dedupeHarvests, SSE_TICK_DEBOUNCE_MS };
 });
