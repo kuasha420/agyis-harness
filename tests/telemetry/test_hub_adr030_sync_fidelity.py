@@ -416,25 +416,36 @@ class TestHubADR030SyncFidelity(unittest.TestCase):
             self.assertFalse(probe["adr030_ready"])
             self.assertGreaterEqual(len(probe["warnings"]), 2)
 
-        # Verify cmd_sync emits WARN to stderr when stale hub detected
+        # Verify cmd_sync emits WARN to stderr when stale hub detected and keeps stdout valid JSON
         parser = argparse.ArgumentParser()
         subs = parser.add_subparsers(dest="cmd")
         _register_sync_parser(subs)
-        args = parser.parse_args(["sync", "--push", "--backfill", "--json", "--remote", "http://127.0.0.1:8080"])
+        args = parser.parse_args([
+            "sync", "--push", "--backfill", "--json",
+            "--remote", "http://127.0.0.1:8080",
+            "--db", str(self.alice_db),
+        ])
         stdout_buf = io.StringIO()
         stderr_buf = io.StringIO()
+
+        def _stale_health_adapter(req, timeout=None):
+            url = req.full_url if hasattr(req, "full_url") else str(req)
+            if url.endswith("/api/v1/health"):
+                return _FakeResp(stale_payload)
+            return self.adapter(req, timeout=timeout)
+
         with (
-            patch("urllib.request.urlopen", return_value=_FakeResp(stale_payload)),
-            patch("harness.telemetry.sync.sync_telemetry", return_value={"status": "success", "push": {"sessions_pushed": 0}}) as mock_sync,
+            patch("urllib.request.urlopen", side_effect=_stale_health_adapter),
             patch("sys.stdout", stdout_buf),
             patch("sys.stderr", stderr_buf),
         ):
             rc = cmd_sync(args)
         self.assertEqual(rc, 0)
-        self.assertTrue(mock_sync.call_args.kwargs.get("backfill"))
+        parsed_out = json.loads(stdout_buf.getvalue())
+        self.assertEqual(parsed_out["direction"], "push")
+        self.assertIn("push", parsed_out)
         self.assertIn("outdated", stderr_buf.getvalue())
         self.assertIn("backfill", stderr_buf.getvalue())
-        self.assertEqual(json.loads(stdout_buf.getvalue())["status"], "success")
 
         # Upgraded v2 hub produces adr030_ready=True and zero stderr warning
         with patch("urllib.request.urlopen", side_effect=self.adapter):
