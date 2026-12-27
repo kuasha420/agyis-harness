@@ -85,6 +85,8 @@ def _fast_doctor_probes():
         check_package_engines=MagicMock(return_value={"status": "SKIPPED", "checks": [], "issues": [], "fix_hints": []}),
         check_rea_tooling=MagicMock(return_value={"status": "optional_missing", "fast_path": True}),
         check_telemetry_daemon=MagicMock(return_value={"status": "OK", "message": "ok"}),
+        check_telemetry_db_split_brain=MagicMock(return_value={"status": "OK", "divergent_dbs": [], "details": "ok"}),
+        check_telemetry_hub_capabilities=MagicMock(return_value={"status": "SKIPPED", "details": "hermetic"}),
     )
 
 

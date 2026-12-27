@@ -198,8 +198,12 @@ def _merge_session_row(
                 merged[col] = iv
                 changed = True
         elif col == "origin_developer":
-            if iv and (not ev or (ev == "local" and iv != "local")):
+            # Preserve 'local' ownership so local sessions stay eligible for push/backfill.
+            if iv and (not ev or (isinstance(ev, str) and not ev.strip())):
                 merged[col] = iv
+                changed = True
+            elif ev == "remote" and iv == "local":
+                merged[col] = "local"
                 changed = True
         elif col in _METADATA_SESSION_COLS:
             if (ev is None or (isinstance(ev, str) and not ev.strip())) and iv is not None:
@@ -624,13 +628,19 @@ def check_telemetry_hub_capabilities(
             "remediation": "Upgrade telemetry hub to schema_version >= 2 with server_seq_cursor support.",
         }
 
-    caps = payload.get("capabilities") if isinstance(payload.get("capabilities"), dict) else {}
+    raw_caps = payload.get("capabilities")
+    if isinstance(raw_caps, dict):
+        caps_has_cursor = bool(raw_caps.get("server_seq_cursor"))
+    elif isinstance(raw_caps, (list, tuple, set)):
+        caps_has_cursor = "server_seq_cursor" in raw_caps
+    else:
+        caps_has_cursor = False
     raw_ver = payload.get("schema_version")
     try:
         schema_ver = int(raw_ver) if raw_ver is not None else 0
     except (TypeError, ValueError):
         schema_ver = 0
-    has_cursor = bool(payload.get("server_seq_cursor") or caps.get("server_seq_cursor"))
+    has_cursor = bool(payload.get("server_seq_cursor") or caps_has_cursor)
 
     missing: List[str] = []
     if schema_ver < 2:

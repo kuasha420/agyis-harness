@@ -162,9 +162,9 @@ class TestSplitBrainDiscoveryAndMerge(unittest.TestCase):
         # DB 1 (canonical target)
         c1 = _create_db(self.canonical)
         c1.execute(
-            "INSERT INTO sessions (session_id, start_time, end_time, total_steps, total_input_tokens, model, origin_machine, local_dirty) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            ("s-shared", "2026-12-01T10:00:00Z", "2026-12-01T10:10:00Z", 10, 500, "model-a", None, 0),
+            "INSERT INTO sessions (session_id, start_time, end_time, total_steps, total_input_tokens, model, origin_developer, origin_machine, local_dirty) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            ("s-shared", "2026-12-01T10:00:00Z", "2026-12-01T10:10:00Z", 10, 500, "model-a", "local", None, 0),
         )
         c1.execute(
             "INSERT INTO sessions (session_id, start_time, end_time, total_steps, origin_machine) VALUES (?, ?, ?, ?, ?)",
@@ -191,9 +191,9 @@ class TestSplitBrainDiscoveryAndMerge(unittest.TestCase):
         # DB 2 (repo checkout DB — newer counts/metadata + extra session + lower watermark)
         c2 = _create_db(self.repo_db)
         c2.execute(
-            "INSERT INTO sessions (session_id, start_time, end_time, total_steps, total_input_tokens, origin_machine, parent_conversation_id, local_dirty) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            ("s-shared", "2026-12-01T09:55:00Z", "2026-12-01T10:30:00Z", 25, 1200, "laptop", "parent-1", 1),
+            "INSERT INTO sessions (session_id, start_time, end_time, total_steps, total_input_tokens, origin_developer, origin_machine, parent_conversation_id, local_dirty) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            ("s-shared", "2026-12-01T09:55:00Z", "2026-12-01T10:30:00Z", 25, 1200, "remote-user", "laptop", "parent-1", 1),
         )
         c2.execute(
             "INSERT INTO sessions (session_id, start_time, end_time, total_steps, origin_machine) VALUES (?, ?, ?, ?, ?)",
@@ -274,10 +274,10 @@ class TestSplitBrainDiscoveryAndMerge(unittest.TestCase):
         self.assertEqual(conn.execute("SELECT COUNT(*) FROM user_interventions").fetchone()[0], 1)
 
         shared = conn.execute(
-            "SELECT start_time, end_time, total_steps, total_input_tokens, origin_machine, parent_conversation_id, local_dirty "
+            "SELECT start_time, end_time, total_steps, total_input_tokens, origin_developer, origin_machine, parent_conversation_id, local_dirty "
             "FROM sessions WHERE session_id='s-shared'"
         ).fetchone()
-        self.assertEqual(shared, ("2026-12-01T09:55:00Z", "2026-12-01T10:30:00Z", 25, 1200, "laptop", "parent-1", 1))
+        self.assertEqual(shared, ("2026-12-01T09:55:00Z", "2026-12-01T10:30:00Z", 25, 1200, "local", "laptop", "parent-1", 1))
 
         # Watermark merged conservatively (MIN seq & synced_at)
         wm = conn.execute(
@@ -366,6 +366,21 @@ class TestDoctorSplitBrainAndHubChecks(unittest.TestCase):
         ):
             ok = doctor.check_telemetry_hub_capabilities(endpoint="https://hub.example")
             self.assertEqual(ok["status"], "OK")
+
+        # Real v2 server /api/v1/health returns capabilities as a list of strings.
+        with patch(
+            "urllib.request.urlopen",
+            return_value=_fake_resp(
+                {
+                    "status": "ok",
+                    "schema_version": 2,
+                    "capabilities": ["adr030_additive_columns", "server_seq_cursor", "subagent_lineage"],
+                }
+            ),
+        ):
+            ok_list = doctor.check_telemetry_hub_capabilities(endpoint="https://hub.example")
+            self.assertEqual(ok_list["status"], "OK")
+            self.assertTrue(ok_list["server_seq_cursor"])
 
 
 if __name__ == "__main__":
