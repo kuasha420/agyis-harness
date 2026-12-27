@@ -39,37 +39,62 @@ for Antigravity developer sessions across workstations and multi-node fleets.
 
 ## 2. Command Reference
 
-### Run the Full Audit Pipeline via Unified CLI
-```bash
-agyis audit all
-```
+### Run Portable Audit Stages via Unified CLI
+Registered stages on `agyis audit` (`aff` default): `aff`, `macro`, `fitness`, `certify`, `verdict`, `prune`, `db-integrity`, `deduplicate`, `sync-check`, `extract`, `fleet-tokens`, `inventory`, `prefix`, `score`.
 
-### Run Specific Audit Stages
 ```bash
+# Default architectural fitness gate (include AST/JS Mock Density Index with --tests)
+agyis audit aff --tests
+
+# Run macro / fitness aliases
+agyis audit macro
+agyis audit fitness
+
 # Ingest local developer sessions into data/telemetry.db
 agyis audit extract
-
-# Classify failure taxonomy and generate metrics
-agyis audit classify
 
 # Scan active plugins, skills, MCP servers, and hooks
 agyis audit inventory
 
-# Analyze token cliff and context dynamics
-agyis audit dynamics
+# Audit Turn-0 rule prefix and fleet token ROI
+agyis audit prefix
+agyis audit fleet-tokens
 
-# Summarize operator interventions and drift halts
-agyis audit interventions
+# Score a transcript or conversation ID (local or opt-in hosted Gemma)
+agyis audit score --target <conversation-id>
 
-# Inspect live session error & safety classifier breakdown
-agyis audit session
+# Gate 2 certification, verdict readout, and SSOT sync checks
+agyis audit certify
+agyis audit verdict
+agyis audit sync-check --include-site
+
+# Database maintenance (SQLite integrity, deduplication, historical pruning)
+agyis audit db-integrity
+agyis audit deduplicate
+agyis audit prune --days 90
 
 # Check active subagents for safety retry streaks vs liveness
 agyis subagents --liveness
 ```
 
+### Repository Laboratory Scripts (`pipeline/`)
+Deep empirical telemetry scripts live under `pipeline/` in this repository (they are **not** portable `agyis audit` subcommands):
+```bash
+# Classify failure taxonomy and generate metrics
+python3 -m pipeline.classify_failures
+
+# Analyze token cliff and context dynamics
+python3 -m pipeline.analyze_context_dynamics
+
+# Summarize operator interventions and drift halts
+python3 -m pipeline.summarize_interventions
+
+# Inspect live session error & safety classifier breakdown
+python3 -m pipeline.analyze_live_session
+```
+
 ### Error & Output Safety Classifier Taxonomy
-`agyis audit classify` and `agyis audit session` separate model/hook failures into distinct buckets rather than conflating them:
+`pipeline/classify_failures.py` and `pipeline/analyze_live_session.py` separate model/hook failures into distinct buckets rather than conflating them:
 - **Output Safety Classifier**: `safety_filter_blocks`, `safety_filter_episodes`, `safety_max_consecutive_streak`, `safety_retries_exhausted_episodes`, `safety_discarded_output_tokens` (and `safety_discarded_thinking_tokens`).
 - **Quota / Rate Limits**: `quota_429_errors` (`RESOURCE_EXHAUSTED`, HTTP `429`, rate limits).
 - **Pre-Tool Hook Denials**: `pre_tool_hook_denials` (excluding benign argument rewrites).

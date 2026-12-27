@@ -376,6 +376,11 @@ class FleetBoardDB:
                         "UPDATE fleet_members SET state = 'stopped', last_post_seq = ?, last_seen = ? WHERE fleet_id = ? AND name = ?",
                         (seq, now, fleet_id, sender),
                     )
+                    conn.execute(
+                        "UPDATE fleet_members SET state = 'stopped', last_seen = ? "
+                        "WHERE fleet_id = ? AND name != ? AND state NOT IN ('killed', 'failed', 'stopped')",
+                        (now, fleet_id, sender),
+                    )
                 else:
                     conn.execute("UPDATE fleets SET updated_at = ? WHERE fleet_id = ?", (now, fleet_id))
                     conn.execute("UPDATE fleet_members SET last_post_seq = ?, last_seen = ? WHERE fleet_id = ? AND name = ?", (seq, now, fleet_id, sender))
