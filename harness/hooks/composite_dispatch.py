@@ -361,9 +361,8 @@ def run_pre_tool_use(payload_str: str) -> Dict[str, Any]:
         out["decision"] = best_decision
     if merged_overwrite:
         out["overwrite"] = merged_overwrite
-    effective_reasons = blocking_reasons if best_decision in _BLOCKING_DECISIONS else allow_reasons
-    if effective_reasons:
-        out["reason"] = "; ".join(effective_reasons)
+    if best_decision in _BLOCKING_DECISIONS and blocking_reasons:
+        out["reason"] = "; ".join(blocking_reasons)
     if perm_overrides:
         out["permissionOverrides"] = perm_overrides
     if allow_tool is not None:

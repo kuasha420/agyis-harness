@@ -222,11 +222,14 @@ class TestInlineScriptGuardPolish(unittest.TestCase):
                     "workspacePaths": [str(ws)],
                     "toolCall": {"name": "run_command", "args": {"CommandLine": broken_cmd}},
                 }
-                with mock.patch("sys.stdin", io.StringIO(json.dumps(payload))), mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+                with mock.patch("sys.stdin", io.StringIO(json.dumps(payload))), \
+                     mock.patch("sys.stdout", new_callable=io.StringIO) as out, \
+                     mock.patch("sys.stderr", new_callable=io.StringIO) as err:
                     safety_main()
                     resp = json.loads(out.getvalue().strip())
                 self.assertEqual(resp.get("decision"), "allow")
-                self.assertIn("SyntaxError", resp.get("reason", ""))
+                self.assertNotIn("reason", resp)
+                self.assertIn("SyntaxError", err.getvalue())
                 self.assertNotIn("inline_exec", json.dumps(resp.get("overwrite") or {}))
 
     def test_deep_nested_subst_no_recursion_error_and_dangerous_script_denied(self) -> None:

@@ -115,6 +115,12 @@ _CROSSTALK_FROM_RE = re.compile(r"--from(?:=|\s+)([A-Za-z0-9_\-]+)")
 _CROSSTALK_TO_RE = re.compile(r"(?:--to|--target)(?:=|\s+)([A-Za-z0-9_\-]+)")
 
 _ACTIVE_CONVO_ID: Optional[str] = None
+_BLOCKING_DECISIONS: frozenset[str] = frozenset({
+    "ask",
+    "force_ask",
+    "deny_unless_prior_grant",
+    "deny",
+})
 
 
 def evaluate_crosstalk_command_advisory(
@@ -592,11 +598,15 @@ def _dispatch_non_shell_tool(
         m_dec, m_ow, m_rsn = normalize_mcp_tool_call(
             tool_name, tool_args, workspace_dir=ws_dir, session_id=session_id
         )
-        return {
-            "decision": m_dec,
-            **({"overwrite": m_ow} if m_ow is not None else {}),
-            **({"reason": m_rsn} if m_rsn else {}),
-        }
+        resp: Dict[str, Any] = {"decision": m_dec}
+        if m_ow is not None:
+            resp["overwrite"] = m_ow
+        if m_rsn:
+            if m_dec in _BLOCKING_DECISIONS:
+                resp["reason"] = m_rsn
+            else:
+                emit_stderr_diagnostic(m_rsn)
+        return resp
     t_low = str(tool_name).strip().lower()
     if t_low in WRITE_CLOBBER_TOOLS or t_low in ("edit_file", "create_file"):
         from harness.re.vault import check_vault_mutation_guard
@@ -637,23 +647,16 @@ def _format_safety_response(
         )
     ):
         decision = "auto_approve"
-    all_reasons = list(args_reasons) + ([reason] if reason else [])
     if tool_name == "run_command" and (args_modified or mod_cmd is not None):
         resp: Dict[str, Any] = {"overwrite": {**sanitized_args, "CommandLine": effective_cmd}}
         if not strict_passthrough:
             resp["decision"] = decision
-        if all_reasons:
-            resp["reason"] = "; ".join(all_reasons)
         return resp
     if mod_cmd is not None:
         resp = {"overwrite": {"CommandLine": mod_cmd}}
         if not strict_passthrough:
             resp["decision"] = decision
-        if reason:
-            resp["reason"] = reason
         return resp
-    if all_reasons:
-        return {"decision": decision, "reason": "; ".join(all_reasons)}
     return {"decision": decision}
 
 
@@ -717,13 +720,21 @@ def main() -> None:
             reason = "; ".join(p for p in (reason, sem_rsn) if p)
 
         xt_adv = evaluate_crosstalk_command_advisory(raw_cmd, conv_id=_ACTIVE_CONVO_ID, workspace_dir=ws_dir)
+        xt_emitted = False
         if xt_adv is not None:
             xt_msg, xt_umd = xt_adv
             emit_stderr_diagnostic(xt_msg)
+            xt_emitted = True
             eff_cid = _ACTIVE_CONVO_ID or get_active_conversation_id() or "default"
             enqueue_pending_advisory(eff_cid, xt_msg, user_markdown=xt_umd)
             if not reason or xt_msg not in reason:
                 reason = "; ".join(p for p in (reason, xt_msg) if p)
+
+        diag_parts = list(args_reasons) + ([reason] if reason else [])
+        if diag_parts:
+            diag_msg = "; ".join(diag_parts)
+            if not (xt_emitted and xt_adv is not None and diag_msg == xt_adv[0]):
+                emit_stderr_diagnostic(diag_msg)
 
         print(json.dumps(_format_safety_response(
             tool_name,

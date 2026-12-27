@@ -159,7 +159,7 @@ class TestCompositeHookDispatch(unittest.TestCase):
 
         self.assertEqual(res["decision"], "allow")
         self.assertEqual(res["overwrite"], {"CommandLine": "PAGER=cat git status"})
-        self.assertEqual(res["reason"], "enforced PAGER=cat; fence ok")
+        self.assertNotIn("reason", res)
         self.assertEqual(res["permissionOverrides"], ["command(git status)", "command(echo ok)"])
         self.assertIn("harness.hooks.anti_loop_hook:PAGER=cat git status", seen_cmds)
         self.assertIn("harness.hooks.completion_fence_hook:PAGER=cat git status", seen_cmds)
@@ -296,7 +296,7 @@ class TestCompositeHookDispatch(unittest.TestCase):
                 {"decision": "deny", "reason": "[AGYIS ASK] confirm; [AGYIS ANTI-LOOP] blocked"},
             )
 
-        with self.subTest("passthrough_rewrite_only_preserves_benign_reason"):
+        with self.subTest("passthrough_rewrite_only_strips_benign_reason"):
             def fake_passthrough_with_reason(mod_name: str):
                 def _main() -> None:
                     if mod_name == "harness.hooks.command_safety_hook":
@@ -311,7 +311,7 @@ class TestCompositeHookDispatch(unittest.TestCase):
             with patch("harness.hooks.composite_dispatch.importlib.import_module", side_effect=fake_passthrough_with_reason):
                 res_pt_reason = cd.run_pre_tool_use(payload)
             self.assertNotIn("decision", res_pt_reason)
-            self.assertEqual(res_pt_reason.get("reason"), "[AGYIS COMMAND SAFETY] enforced PAGER=cat")
+            self.assertNotIn("reason", res_pt_reason)
 
     def test_pre_tool_use_syncs_stripped_keys_and_hygiene_handles_composite_import_error(self) -> None:
         seen_downstream_args: list[dict] = []
@@ -509,7 +509,7 @@ class TestCompositeHookDispatch(unittest.TestCase):
             res = cd.run_pre_tool_use(payload)
         self.assertEqual(res.get("decision"), "auto_approve")
         self.assertEqual(res.get("overwrite"), {"CommandLine": "PAGER=cat git status"})
-        self.assertEqual(res.get("reason"), "read-only cmd")
+        self.assertNotIn("reason", res)
 
         # 2. auto_approve yields to ask, force_ask, deny_unless_prior_grant, deny and suppresses benign rewrite reasons
         for higher in ("ask", "force_ask", "deny_unless_prior_grant", "deny"):

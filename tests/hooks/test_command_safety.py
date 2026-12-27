@@ -764,17 +764,20 @@ class TestRC10Cluster1ToolResilience(unittest.TestCase):
                 },
             }
         }
-        with patch("sys.stdin", io.StringIO(json.dumps(payload))), patch("sys.stdout", new_callable=io.StringIO) as mock_out:
+        with patch("sys.stdin", io.StringIO(json.dumps(payload))), \
+             patch("sys.stdout", new_callable=io.StringIO) as mock_out, \
+             patch("sys.stderr", new_callable=io.StringIO) as mock_err:
             safety_main()
             res = json.loads(mock_out.getvalue().strip())
             self.assertEqual(res["decision"], "allow")
+            self.assertNotIn("reason", res)
             self.assertIn("overwrite", res)
             ow = res["overwrite"]
             self.assertIn('cd "/workspace/service" && pytest tests/', ow["CommandLine"])
             self.assertEqual(ow["WaitMsBeforeAsync"], 2000)
             self.assertNotIn("Cwd", ow)
             self.assertNotIn("toolAction", ow)
-            self.assertIn("prepended directory navigation", res.get("reason", ""))
+            self.assertIn("prepended directory navigation", mock_err.getvalue())
 
     def test_scratch_promotion_python(self):
         """Multi-line Python inline script is promoted to a verified absolute .agents/scratch/exec_<hash>.py (#101)."""
@@ -880,18 +883,20 @@ class TestRC10Cluster1ToolResilience(unittest.TestCase):
                 },
             }
             with patch("sys.stdin", io.StringIO(json.dumps(payload))), \
-                 patch("sys.stdout", new_callable=io.StringIO) as mock_out:
+                 patch("sys.stdout", new_callable=io.StringIO) as mock_out, \
+                 patch("sys.stderr", new_callable=io.StringIO) as mock_err:
                 safety_main()
                 res = json.loads(mock_out.getvalue().strip())
                 self.assertEqual(res["decision"], "allow")
+                self.assertNotIn("reason", res)
                 ow = res["overwrite"]
                 cmd = ow["CommandLine"]
                 self.assertRegex(cmd, r'cd "/opt/custom" && python3 .*/inline_exec/exec_[0-9a-f]{8}\.py$')
                 self.assertEqual(list((ws / ".agents" / "scratch").iterdir()), [])
                 self.assertNotIn("Cwd", ow)
                 self.assertNotIn("toolAction", ow)
-                self.assertIn("prepended directory navigation", res.get("reason", ""))
-                self.assertIn("[AGYIS COGNITIVE HINT]", res.get("reason", ""))
+                self.assertIn("prepended directory navigation", mock_err.getvalue())
+                self.assertIn("[AGYIS COGNITIVE HINT]", mock_err.getvalue())
 
     def test_scratch_promotion_with_flag_in_script_body(self):
         """Scripts containing flag characters (-c / -e) in the body do not corrupt CommandLine rewriting (Defect 1)."""

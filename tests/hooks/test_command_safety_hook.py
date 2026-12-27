@@ -85,12 +85,15 @@ class TestCommandSafetyHookPhase1(unittest.TestCase):
                 "args": {"CommandLine": "grep -rn 'foo' ."},
             }
         }
-        with patch("sys.stdin", io.StringIO(json.dumps(payload))), patch("sys.stdout", new_callable=io.StringIO) as mock_out:
+        with patch("sys.stdin", io.StringIO(json.dumps(payload))), \
+             patch("sys.stdout", new_callable=io.StringIO) as mock_out, \
+             patch("sys.stderr", new_callable=io.StringIO) as mock_err:
             safety_main()
             res = json.loads(mock_out.getvalue().strip())
             self.assertEqual(res["decision"], "allow")
+            self.assertNotIn("reason", res)
             self.assertEqual(res["overwrite"]["CommandLine"], "grep -rn 'foo' . || [ $? -eq 1 ]")
-            self.assertIn("Exit Code 1", res.get("reason", ""))
+            self.assertIn("Exit Code 1", mock_err.getvalue())
 
         # 2. Already-guarded grep does not emit overwrite
         guarded_payload = {
