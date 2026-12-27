@@ -30,7 +30,10 @@ from harness.fleet.auto_resume import (
 )
 from harness.fleet.board_client import discover_active_broker, notify_broker_wake, read_token_map, register_fleet_token, resolve_token_file_path
 from harness.fleet.board_db import FleetBoardDB
-from harness.fleet.board_mentions import resolve_wake_targets
+from harness.fleet.board_revive import (
+    SUPERVISOR_FALLBACK_INTERVAL_S, SUPERVISOR_SENTINEL_POLL_S, _FleetBoardReviveMixin,
+    deliver_followup_impl, resolve_worker_settings_json, run_supervisor_loop,
+)
 from harness.fleet.board_server import _touch_board_wake_sentinel, start_ephemeral_broker
 from harness.fleet.board_stream import GENERIC_ACTIVITIES, MAX_INT64_SAFE, _ACTIVITY_LOCK, _read_allocated_remote_port, parse_stream_json_event
 from harness.fleet.board_wakeups import ClockFn, DEFAULT_WAKEUP_WINDOW_SECONDS, LsSenderFn, MAX_FLEET_TOKENS, MAX_PENDING_WAKE_EVENTS, WakeupCoalescer, has_desktop_ls_env, should_wake_coordinator
@@ -131,6 +134,7 @@ def build_stream_ssh_command(
     node: FleetNode, *, anchor_port: int = DEFAULT_ANCHOR_BROKER_PORT, remote_bind_port: int = 0,
     workspace_path: str = "", model: str = "", effort: str = "", agy_bin: str = "agy",
     runner: Optional[RemoteRunner] = None, use_stdin_bootstrap: bool = True, skip_permissions: bool = True,
+    resume_cid: str = "", settings_json: str = "",
 ) -> List[str]:
     """Build persistent multi-turn `agy` stream-json argv (`AGYIS_FLEET_TOKEN` never on argv)."""
     agy_argv: List[str] = [agy_bin, "--input-format", "stream-json", "--output-format", "stream-json"]
@@ -140,6 +144,10 @@ def build_stream_ssh_command(
         agy_argv.extend(["--model", model.strip()])
     if effort and effort.strip():
         agy_argv.extend(["--effort", effort.strip()])
+    if cleaned_cid := str(resume_cid or "").strip():
+        agy_argv.extend(["--resume", cleaned_cid])
+    if eff_settings := resolve_worker_settings_json(settings_json):
+        agy_argv.extend(["--settings", eff_settings])
     exec_tokens = ["python3", "-s", "-c", _REMOTE_STDIN_ENV_EXEC, *agy_argv] if use_stdin_bootstrap else agy_argv
     if node.is_local:
         return exec_tokens
@@ -181,7 +189,7 @@ def apply_stream_event(
                 activity = ""
         if handle is not None:
             prev_state = handle.state
-            handle.state, handle.last_event_at = state, utc_now_iso(strip_microseconds=True)
+            handle.state, handle.last_event_at, handle.last_activity_at = state, utc_now_iso(strip_microseconds=True), time.time()
             note_handle_stream_state(handle, state, prev_state=prev_state, clock=clock)
             if conv_id:
                 handle.remote_conversation_id = conv_id
@@ -240,6 +248,7 @@ class WorkerHandle:
     last_error: str = ""
     started_at: str = field(default_factory=lambda: utc_now_iso(strip_microseconds=True))
     last_event_at: str = field(default_factory=lambda: utc_now_iso(strip_microseconds=True))
+    last_activity_at: float = field(default_factory=time.time)
     _write_lock: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
     _waiting_clock: Optional[ClockFn] = field(default=None, repr=False, compare=False)
     _stdout_thread: Optional[threading.Thread] = field(default=None, repr=False, compare=False)
@@ -284,7 +293,7 @@ def send_turn_to_worker(
     try:
         with worker_handle._write_lock:
             meta_patch = prepare_turn_dispatch(worker_handle, pre_seq=pre_seq, is_auto_nudge=is_auto_nudge)
-            worker_handle.state, worker_handle.last_event_at = "working", utc_now_iso(strip_microseconds=True)
+            worker_handle.state, worker_handle.last_event_at, worker_handle.last_activity_at = "working", utc_now_iso(strip_microseconds=True), time.time()
             stream.write(json.dumps(payload_obj, separators=(",", ":")) + "\n")
             stream.flush()
             worker_handle.turns_sent += 1
@@ -421,8 +430,10 @@ class _DriverPeerRelay(PeerWakeupRelay):
         return delivered
 
 
-class FleetBoardDriver:
+class FleetBoardDriver(_FleetBoardReviveMixin):
     """Anchor supervisor coordinating persistent stream workers, brokers, tokens, and reactive wakeups."""
+
+    _send_turn_fn = staticmethod(send_turn_to_worker)
 
     def __init__(
         self, board_db: FleetBoardDB, *, anchor_port: Optional[int] = None, max_workers: int = MAX_ACTIVE_WORKERS,
@@ -432,12 +443,13 @@ class FleetBoardDriver:
         start_reader_threads: Optional[bool] = None, enable_peer_relay: bool = True,
         peer_relay_poll_interval: float = DEFAULT_RELAY_POLL_INTERVAL_S,
         max_auto_nudges: Optional[int] = None, auto_nudge_cooldown_s: Optional[float] = None,
-        clock: Optional[ClockFn] = None,
+        clock: Optional[ClockFn] = None, usage_runner: Optional[UsageRunner] = None, policy: Optional[AgyisPolicy] = None,
     ) -> None:
         self.board_db = board_db
         self._explicit_anchor_port = anchor_port is not None
         self.anchor_port = int(anchor_port) if anchor_port is not None else DEFAULT_ANCHOR_BROKER_PORT
         self._clock: ClockFn = clock or time.monotonic
+        self._usage_runner, self._policy = usage_runner, policy
         self.registry = WorkerRegistry(
             max_workers=max_workers, on_register=self._on_worker_registered,
             before_register=lambda h: self.peer_relay.seed_fleet_cursor(h.fleet_id) if (self.peer_relay is not None and h.transport == "headless_stream") else None,
@@ -483,14 +495,8 @@ class FleetBoardDriver:
             self.peer_relay.notify()
 
     def deliver_followup(self, fleet_id: str, worker_name: str, text: str, *, seq: Optional[int] = None, _from_relay: bool = False) -> Dict[str, Any]:
-        """Deliver a follow-up NDJSON turn to an active headless_stream worker with relay dedup."""
-        handle = self.registry.get(fleet_id, worker_name)
-        if handle is None or handle.transport != "headless_stream" or not handle.is_alive():
-            return {"ok": False, "reason": "not_running"}
-        if seq is not None and self.peer_relay is not None and not _from_relay:
-            if not self.peer_relay.mark_delivered(fleet_id, worker_name, int(seq)):
-                return {"ok": True, "deduplicated": True, "fleet_id": fleet_id, "worker_name": worker_name}
-        return send_turn_to_worker(handle, text, board_db=self.board_db, dispatch_seq=seq)
+        """Deliver a follow-up NDJSON turn to a headless_stream worker (auto-reviving stopped/waiting workers)."""
+        return deliver_followup_impl(self, fleet_id, worker_name, text, send_turn_fn=send_turn_to_worker, seq=seq, _from_relay=_from_relay)
 
     def ensure_broker(self) -> Dict[str, Any]:
         """Resolve explicit port, discover active sidecar broker, or auto-start ephemeral broker."""
@@ -620,6 +626,7 @@ class FleetBoardDriver:
         board_url: str = "", manifest: Optional[FleetManifest] = None,
         manifest_path: Optional[Union[str, Path]] = None, remote_bind_port: int = 0,
         nested_swarm: bool = False, role: str = "worker", skip_permissions: bool = True,
+        resume_cid: str = "", settings_json: str = "", dispatch_seq: Optional[int] = None,
     ) -> WorkerHandle:
         """Spawn a persistent multi-turn stream-json worker and deliver token + optional brief on stdin."""
         self.ensure_broker()
@@ -631,6 +638,7 @@ class FleetBoardDriver:
         argv = build_stream_ssh_command(
             fleet_node, anchor_port=self.anchor_port, remote_bind_port=remote_bind_port, workspace_path=workspace_path,
             model=model, effort=effort, runner=self._ssh_runner, use_stdin_bootstrap=True, skip_permissions=skip_permissions,
+            resume_cid=resume_cid, settings_json=settings_json,
         )
         if any(token in arg for arg in argv):
             raise RuntimeError("Security invariant violated: AGYIS_FLEET_TOKEN must never appear on argv.")
@@ -650,7 +658,7 @@ class FleetBoardDriver:
             fleet_id=fleet_id, worker_name=worker_name, node_alias=fleet_node.alias, transport="headless_stream",
             proc=proc, stdin=getattr(proc, "stdin", None), stdout=getattr(proc, "stdout", None), stderr=proc_stderr,
             ssh_argv=list(argv), anchor_port=self.anchor_port, remote_bind_port=eff_remote_port,
-            workspace_path=workspace_path, branch_name=branch_name, state="starting",
+            workspace_path=workspace_path, branch_name=branch_name, remote_conversation_id=resume_cid.strip(), state="starting",
             role=str(role or "worker").strip().lower() or "worker", _waiting_clock=self._clock,
         )
         handle.stderr_tail.extend(captured_stderr)
@@ -672,7 +680,7 @@ class FleetBoardDriver:
                 detail = "; ".join(list(handle.stderr_tail)[-5:])
                 raise RuntimeError(f"Failed writing bootstrap to worker {worker_name!r}: {exc}" + (f" ({detail})" if detail else "")) from exc
         if eff_brief := format_nested_swarm_prompt(brief, nested_swarm=nested_swarm, role=role):
-            turn_res = send_turn_to_worker(handle, eff_brief, board_db=self.board_db)
+            turn_res = send_turn_to_worker(handle, eff_brief, board_db=self.board_db, dispatch_seq=dispatch_seq)
             if not turn_res.get("ok"):
                 self._terminate_proc(proc)
                 detail = "; ".join(list(handle.stderr_tail)[-5:])
@@ -748,25 +756,17 @@ def supervise_stream_worker(spec: Mapping[str, Any]) -> int:
             branch_name=str(spec.get("branch_name") or ""), model=str(spec.get("model") or ""), effort=str(spec.get("effort") or ""),
             manifest_path=spec.get("manifest_path") or None, nested_swarm=bool(spec.get("nested_swarm", False)),
             role=str(spec.get("role") or "worker"), skip_permissions=bool(spec.get("skip_permissions", True)),
+            resume_cid=str(spec.get("resume_cid") or ""), settings_json=str(spec.get("settings_json") or ""),
         )
         sys.stdout.write(json.dumps({"ok": True, "transport": "headless_stream", "supervisor_pid": os.getpid(), "handle": handle.to_summary()}, separators=(",", ":")) + "\n")
         sys.stdout.flush()
         emitted = True
         _redirect_fd_devnull(1, os.O_WRONLY)
-        last_seq = max((int(m.get("seq") or 0) for m in db.read_messages(fid, limit=1)), default=0)
-        while not stop_ev.is_set() and not (handle.proc is not None and hasattr(handle.proc, "poll") and handle.proc.poll() is not None):
-            mem, fl = db.get_member(fid, w_name), db.get_fleet(fid)
-            if (mem and mem.get("state") == "killed") or (fl and fl.get("status") == "done"):
-                driver.stop_worker(fid, w_name)
-                break
-            if new_msgs := db.read_messages(fid, since=last_seq, limit=20):
-                members, channels = db.list_members(fid), db.list_channels(fid, include_archived=True)
-                for msg in new_msgs:
-                    last_seq = max(last_seq, int(msg.get("seq") or 0))
-                    if w_name in resolve_wake_targets(msg, members, channels) and handle.is_alive():
-                        send_turn_to_worker(handle, f"[FLEET-BOARD #{msg['seq']} {msg['agent']} #{msg['channel']}] {msg['text']}", board_db=db, dispatch_seq=int(msg.get("seq") or 0))
-            driver.check_auto_resume(fid)
-            stop_ev.wait(0.02)
+        handle = run_supervisor_loop(
+            driver, db, fid, w_name, handle, stop_ev, send_turn_fn=send_turn_to_worker,
+            fallback_interval_s=float(spec.get("fallback_interval_s") or SUPERVISOR_FALLBACK_INTERVAL_S),
+            sentinel_poll_s=float(spec.get("sentinel_poll_s") or SUPERVISOR_SENTINEL_POLL_S),
+        )
         for t in (handle._stdout_thread, handle._stderr_thread):
             if t is not None and t.is_alive():
                 t.join(timeout=2.0)
