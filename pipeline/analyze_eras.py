@@ -437,8 +437,10 @@ def generate_markdown_report(data: Dict[str, Any]) -> str:
 
 
 def main(argv: Optional[List[str]] = None) -> int:
+    from harness.telemetry.config import resolve_db_path
+
     parser = argparse.ArgumentParser(description="Analyze longitudinal telemetry across dynamic Git eras and models.")
-    parser.add_argument("--db", default="data/telemetry.db", help="Path to SQLite telemetry database")
+    parser.add_argument("--db", default=str(resolve_db_path(must_exist=False)), help="Path to SQLite telemetry database")
     parser.add_argument("--json", action="store_true", help="Print JSON payload to stdout")
     parser.add_argument("--output-json", default="data/era_analysis.json", help="Path to write era analysis JSON")
     parser.add_argument("--output-report", default="data/reports/era-analysis-report.md", help="Path to write Markdown report")

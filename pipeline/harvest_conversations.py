@@ -654,8 +654,10 @@ def harvest_all_conversations(
 
 
 def main(argv: Optional[List[str]] = None) -> None:
+    from harness.telemetry.config import resolve_db_path
+
     parser = argparse.ArgumentParser(description="Harvest Antigravity SQLite conversation DBs into telemetry.db.")
-    parser.add_argument("--db", default="data/telemetry.db", help="Path to SQLite telemetry database")
+    parser.add_argument("--db", default=str(resolve_db_path(must_exist=False)), help="Path to SQLite telemetry database")
     parser.add_argument(
         "--conv-dir",
         default=None,

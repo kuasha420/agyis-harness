@@ -86,8 +86,7 @@ def generate_systemd_service(
     if working_dir:
         resolved_work_dir = Path(working_dir).resolve()
     elif using_agyis_bin:
-        # Global agyis launcher probes CWD via _detect_cwd_checkout() and diverts
-        # resolve_db_path() into <repo>/data/telemetry.db; keep WorkingDirectory at HOME.
+        # Keep WorkingDirectory at HOME so background sync is decoupled from any repo checkout.
         resolved_work_dir = Path.home()
     else:
         # Detect stable repo root without pinning to transient worktrees, plugin dirs, or site-packages

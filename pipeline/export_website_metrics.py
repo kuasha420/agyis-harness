@@ -608,8 +608,10 @@ def export_website_surfaces_only(
 
 
 def main(argv: Optional[List[str]] = None) -> int:
+    from harness.telemetry.config import resolve_db_path
+
     parser = argparse.ArgumentParser(description="Export anonymized, grounded telemetry JSON bundles for the website.")
-    parser.add_argument("--db", default="data/telemetry.db", help="Path to SQLite telemetry database")
+    parser.add_argument("--db", default=str(resolve_db_path(must_exist=False)), help="Path to SQLite telemetry database")
     parser.add_argument("--out", default="website/data", help="Output directory for website JSON bundles")
     parser.add_argument(
         "--surfaces-only",

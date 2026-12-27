@@ -118,8 +118,10 @@ def summarize_interventions(db_path: Path) -> Dict[str, Any]:
 
 
 def main(argv: Optional[List[str]] = None) -> None:
+    from harness.telemetry.config import resolve_db_path
+
     parser = argparse.ArgumentParser(description="Summarize user interventions and operator guidance.")
-    parser.add_argument("--db", default="data/telemetry.db", help="Path to SQLite database")
+    parser.add_argument("--db", default=str(resolve_db_path(must_exist=False)), help="Path to SQLite database")
     parser.add_argument("--output", "-o", default="data/operator_interventions_summary.json", help="Path to output JSON")
     args = parser.parse_args(argv)
 

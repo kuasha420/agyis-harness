@@ -220,7 +220,9 @@ def evaluate_reasoning_tiers(
     write_files: bool = True,
 ) -> Dict[str, Any]:
     """Computes empirical reasoning effort vs accuracy benchmark matrix across normalized model tiers."""
-    target_db = Path(db_path) if db_path else Path("data/telemetry.db")
+    from harness.telemetry.config import resolve_db_path
+
+    target_db = Path(db_path) if db_path else resolve_db_path(must_exist=False)
     tier_data: Dict[str, List[Dict[str, Any]]] = {t["id"]: [] for t in TIERS}
     canon_data: Dict[str, List[Dict[str, Any]]] = {}
     isolated_data: Dict[str, List[Dict[str, Any]]] = {"unattributed_legacy": [], "unknown": []}
@@ -397,8 +399,10 @@ graph LR
 
 
 def main(argv: Optional[List[str]] = None) -> None:
+    from harness.telemetry.config import resolve_db_path
+
     parser = argparse.ArgumentParser(description="Evaluate reasoning effort vs accuracy benchmark matrix.")
-    parser.add_argument("--db", default="data/telemetry.db", help="Path to SQLite telemetry database")
+    parser.add_argument("--db", default=str(resolve_db_path(must_exist=False)), help="Path to SQLite telemetry database")
     parser.add_argument("--output-json", default="data/reasoning_benchmark_results.json", help="Path to write JSON results")
     parser.add_argument(
         "--output-report",

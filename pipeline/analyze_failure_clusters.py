@@ -550,8 +550,10 @@ def generate_markdown_report(data: Dict[str, Any]) -> str:
 
 
 def main(argv: Optional[List[str]] = None) -> int:
+    from harness.telemetry.config import resolve_db_path
+
     parser = argparse.ArgumentParser(description="Analyze model failure clusters and intervention hotspots.")
-    parser.add_argument("--db", default="data/telemetry.db", help="Path to SQLite database")
+    parser.add_argument("--db", default=str(resolve_db_path(must_exist=False)), help="Path to SQLite database")
     parser.add_argument("--output-json", default="data/model_failure_clusters.json", help="Path to output JSON")
     parser.add_argument("--output-report", default="data/reports/model-failure-clusters-report.md", help="Path to output markdown")
     args = parser.parse_args(argv)

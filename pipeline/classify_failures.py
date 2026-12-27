@@ -656,8 +656,10 @@ Across **{overview['total_sessions']:,} sessions**, human operators intervened *
 
 
 def main(argv: Optional[List[str]] = None) -> None:
+    from harness.telemetry.config import resolve_db_path
+
     parser = argparse.ArgumentParser(description="Classify failure modes and generate audit report.")
-    parser.add_argument("--db", default="data/telemetry.db", help="Path to SQLite database")
+    parser.add_argument("--db", default=str(resolve_db_path(must_exist=False)), help="Path to SQLite database")
     parser.add_argument("--output", "-o", default="data/reports/workstation-audit-report.md", help="Path to output markdown report")
     parser.add_argument("--json-out", default="data/classified_failures.json", help="Path to output structured JSON")
     args = parser.parse_args(argv)
