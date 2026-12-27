@@ -13,6 +13,7 @@ Strictly acyclic leaf module: never imports `harness.fleet.mcp_tools` or `harnes
 
 from __future__ import annotations
 
+import inspect
 from pathlib import Path
 import re
 from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
@@ -187,6 +188,103 @@ def _validate_effort(effort: str) -> Tuple[str, Optional[str]]:
     return clean, None
 
 
+def _optional_switch_kwargs(
+    driver_fn: Callable[..., Any],
+    policy: Optional[AgyisPolicy],
+    usage_runner: Optional[UsageRunner],
+) -> Dict[str, Any]:
+    """Build optional `policy`/`usage_runner` kwargs accepted by `driver_fn`."""
+    extra_kwargs: Dict[str, Any] = {}
+    try:
+        sig = inspect.signature(driver_fn)
+    except (TypeError, ValueError):
+        return extra_kwargs
+    has_var_kw = any(p.kind is inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())
+    if policy is not None and (has_var_kw or "policy" in sig.parameters):
+        extra_kwargs["policy"] = policy
+    if usage_runner is not None and (has_var_kw or "usage_runner" in sig.parameters):
+        extra_kwargs["usage_runner"] = usage_runner
+    return extra_kwargs
+
+
+def _post_model_audit(
+    board_db: FleetBoardDB,
+    fleet_id: str,
+    worker_name: str,
+    model: str,
+    effort: str,
+    reason: str,
+) -> Dict[str, Any]:
+    """Emit the `[control:model]` audit post on the fleet board."""
+    parts = [f"[control:model] {worker_name} -> {model}"]
+    if effort:
+        parts.append(f"effort={effort}")
+    if reason:
+        parts.append(f"reason={reason}")
+    return board_db.post_message(fleet_id, "coordinator", " ".join(parts), kind="control")
+
+
+def _execute_delegated_model(
+    board_db: FleetBoardDB,
+    fleet_id: str,
+    name_clean: str,
+    model_clean: str,
+    effort_clean: str,
+    reason_clean: str,
+    force: bool,
+    driver_fn: Callable[..., Any],
+    targets: List[Dict[str, Any]],
+    target_names: List[str],
+    skipped_names: List[str],
+    policy: Optional[AgyisPolicy],
+    usage_runner: Optional[UsageRunner],
+    eff_fleet: Optional[Mapping[str, Any]],
+    fallback_ws: Optional[Path],
+) -> Dict[str, Any]:
+    """Delegate model switching to `driver.switch_worker_model` with audit post parity."""
+    extra_kwargs = _optional_switch_kwargs(driver_fn, policy, usage_runner)
+    results: List[Dict[str, Any]] = []
+    audit_posts: List[Dict[str, Any]] = []
+    first_fail: Optional[Dict[str, Any]] = None
+    for member in targets:
+        w_name = str(member["name"])
+        raw_res = driver_fn(
+            fleet_id, w_name, model_clean, effort=effort_clean, reason=reason_clean, force=bool(force), **extra_kwargs
+        )
+        item = dict(raw_res) if isinstance(raw_res, Mapping) else {"ok": bool(raw_res)}
+        item.setdefault("worker", w_name)
+        if item.get("ok", True):
+            audit_msg = item.get("audit_post") or _post_model_audit(
+                board_db, fleet_id, w_name, model_clean,
+                str(item.get("effective_effort") or item.get("effort") or effort_clean or "").strip(),
+                reason_clean,
+            )
+            item["audit_post"] = audit_msg
+            audit_posts.append(audit_msg)
+        results.append(item)
+        if not item.get("ok", True) and first_fail is None:
+            first_fail = item
+    ok = first_fail is None
+    refreshed = [board_db.get_member(fleet_id, w) or m for w, m in zip(target_names, targets)]
+    ledger_path = _refresh_ledger_if_dir(board_db, fleet_id, eff_fleet, fallback_ws) if ok else ""
+    payload: Dict[str, Any] = {
+        "ok": ok, "fleet_id": fleet_id, "name": name_clean, "model": model_clean, "effort": effort_clean,
+        "reason": reason_clean, "force": bool(force), "delegated": True, "targets": target_names,
+        "skipped_killed": skipped_names, "results": results, "members": refreshed,
+        "audit_posts": audit_posts, "fleet_ledger_path": ledger_path,
+    }
+    if len(refreshed) == 1:
+        payload["member"] = refreshed[0]
+    if len(audit_posts) == 1:
+        payload["audit_post"] = audit_posts[0]
+    if first_fail is not None:
+        payload["error"] = str(first_fail.get("error") or first_fail.get("reason") or f"Failed switching model for {first_fail.get('worker')}.")
+        for k in ("blocked", "gate", "quota", "killed_rejected"):
+            if k in first_fail:
+                payload[k] = first_fail[k]
+    return payload
+
+
 def execute_fleet_model(
     board_db: FleetBoardDB,
     fleet_id: str,
@@ -224,49 +322,10 @@ def execute_fleet_model(
 
     driver_fn = getattr(driver, "switch_worker_model", None)
     if callable(driver_fn):
-        results: List[Dict[str, Any]] = []
-        first_fail: Optional[Dict[str, Any]] = None
-        for member in targets:
-            w_name = str(member["name"])
-            raw_res = driver_fn(
-                fleet_id,
-                w_name,
-                model_clean,
-                effort=effort_clean,
-                reason=reason_clean,
-                force=bool(force),
-            )
-            item = dict(raw_res) if isinstance(raw_res, Mapping) else {"ok": bool(raw_res)}
-            item.setdefault("worker", w_name)
-            results.append(item)
-            if not item.get("ok", True) and first_fail is None:
-                first_fail = item
-        ok = first_fail is None
-        refreshed = [board_db.get_member(fleet_id, w) or m for w, m in zip(target_names, targets)]
-        ledger_path = _refresh_ledger_if_dir(board_db, fleet_id, eff_fleet, fallback_ws) if ok else ""
-        payload: Dict[str, Any] = {
-            "ok": ok,
-            "fleet_id": fleet_id,
-            "name": name_clean,
-            "model": model_clean,
-            "effort": effort_clean,
-            "reason": reason_clean,
-            "force": bool(force),
-            "delegated": True,
-            "targets": target_names,
-            "skipped_killed": skipped_names,
-            "results": results,
-            "members": refreshed,
-            "fleet_ledger_path": ledger_path,
-        }
-        if len(refreshed) == 1:
-            payload["member"] = refreshed[0]
-        if first_fail is not None:
-            payload["error"] = str(first_fail.get("error") or first_fail.get("reason") or f"Failed switching model for {first_fail.get('worker')}.")
-            for k in ("blocked", "gate", "quota", "killed_rejected"):
-                if k in first_fail:
-                    payload[k] = first_fail[k]
-        return payload
+        return _execute_delegated_model(
+            board_db, fleet_id, name_clean, model_clean, effort_clean, reason_clean, bool(force),
+            driver_fn, targets, target_names, skipped_names, policy, usage_runner, eff_fleet, fallback_ws,
+        )
 
     repo_root = _resolve_repo_root(eff_fleet, fallback_ws)
     eff_policy = policy if policy is not None else load_policy_safe(workspace_root=repo_root)
@@ -387,8 +446,13 @@ def execute_fleet_suspend(
         raw_res = driver_fn(fleet_id, name_clean, reason=eff_reason)
         res_dict = dict(raw_res) if isinstance(raw_res, Mapping) else {"ok": bool(raw_res)}
         ok = bool(res_dict.get("ok", True))
+        audit_msg = res_dict.get("audit_post")
+        if ok and not audit_msg:
+            audit_msg = board_db.post_message(
+                fleet_id, "coordinator", f"[control:suspend] {name_clean} reason={eff_reason}", kind="control"
+            )
         ledger_path = _refresh_ledger_if_dir(board_db, fleet_id, eff_fleet, fallback_ws) if ok else ""
-        return {
+        out: Dict[str, Any] = {
             "fleet_id": fleet_id,
             "worker": name_clean,
             "reason": eff_reason,
@@ -398,6 +462,9 @@ def execute_fleet_suspend(
             "member": board_db.get_member(fleet_id, name_clean) or res_dict.get("member") or member,
             "fleet_ledger_path": ledger_path,
         }
+        if audit_msg:
+            out["audit_post"] = audit_msg
+        return out
 
     stop_res: Optional[Dict[str, Any]] = None
     stop_fn = getattr(driver, "stop_worker", None)
@@ -478,8 +545,18 @@ def execute_fleet_revive(
         )
         res_dict = dict(raw_res) if isinstance(raw_res, Mapping) else {"ok": bool(raw_res)}
         ok = bool(res_dict.get("ok", True))
+        audit_msg = res_dict.get("audit_post")
+        if ok and not audit_msg:
+            audit_parts = [f"[control:revive] {name_clean}"]
+            if model_clean:
+                audit_parts.append(f"model={model_clean}")
+            if effort_clean:
+                audit_parts.append(f"effort={effort_clean}")
+            if msg_clean:
+                audit_parts.append(f"message={msg_clean[:120]}")
+            audit_msg = board_db.post_message(fleet_id, "coordinator", " ".join(audit_parts), kind="control")
         ledger_path = _refresh_ledger_if_dir(board_db, fleet_id, eff_fleet, fallback_ws) if ok else ""
-        return {
+        out = {
             "fleet_id": fleet_id,
             "worker": name_clean,
             **res_dict,
@@ -488,6 +565,9 @@ def execute_fleet_revive(
             "member": board_db.get_member(fleet_id, name_clean) or res_dict.get("member") or member,
             "fleet_ledger_path": ledger_path,
         }
+        if audit_msg:
+            out["audit_post"] = audit_msg
+        return out
 
     meta_patch: Dict[str, Any] = {"suspended": False, "revived": True}
     if effort_clean:

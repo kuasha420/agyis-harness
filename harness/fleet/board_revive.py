@@ -196,6 +196,7 @@ def revive_worker_impl(
             "already_running": True,
             "resumed_cid": cid_live,
             "model": eff_model,
+            "effective_effort": eff_effort,
             "handle": existing.to_summary(),
         }
 
@@ -236,6 +237,9 @@ def revive_worker_impl(
         handle.remote_conversation_id = cid
 
     rev_note = (f"Revived via --resume ({cid[:8]})" if cid else "Revived fresh session") if not eff_msg.strip() else None
+    rev_meta: Dict[str, Any] = {"suspended": False, "revived_at": utc_now_iso(strip_microseconds=True)}
+    if eff_effort:
+        rev_meta["effective_effort"] = eff_effort
     driver.board_db.update_member_activity(
         fid,
         w,
@@ -243,7 +247,7 @@ def revive_worker_impl(
         activity=rev_note,
         model=eff_model or None,
         conversation_id=cid or None,
-        metadata_patch={"suspended": False, "revived_at": utc_now_iso(strip_microseconds=True)},
+        metadata_patch=rev_meta,
     )
     return {
         "ok": True,
@@ -252,6 +256,7 @@ def revive_worker_impl(
         "revived": True,
         "resumed_cid": cid,
         "model": eff_model,
+        "effective_effort": eff_effort,
         "handle": handle.to_summary(),
     }
 
@@ -366,13 +371,16 @@ def switch_worker_model_impl(
         runner=eff_runner,
     )
     quota_dict = quota_res.to_dict()
+    effective_effort = str(quota_res.recommended_effort or eff_effort or "").strip()
     if quota_res.decision == "block" and not force:
         return {
             "ok": False,
             "fleet_id": fid,
             "model": new_model,
             "effort": eff_effort,
+            "effective_effort": effective_effort,
             "blocked": True,
+            "gate": "quota_d8",
             "error": quota_res.reason or f"Quota hard-floor blocked switch to model {new_model!r}.",
             "switched": [],
             "quota": quota_dict,
@@ -408,6 +416,14 @@ def switch_worker_model_impl(
         if existing is not None:
             driver.stop_worker(fid, w)
 
+        switch_meta: Dict[str, Any] = {
+            "model_switched_from": prev_model,
+            "model_switched_to": new_model,
+            "model_switch_reason": eff_reason or "operator request",
+            "model_switched_at": utc_now_iso(strip_microseconds=True),
+        }
+        if effective_effort:
+            switch_meta["effective_effort"] = effective_effort
         driver.board_db.update_member_activity(
             fid,
             w,
@@ -415,12 +431,7 @@ def switch_worker_model_impl(
             state="stopped",
             conversation_id=cid or None,
             activity=f"Model switched to {new_model}" + (f" ({eff_reason})" if eff_reason else ""),
-            metadata_patch={
-                "model_switched_from": prev_model,
-                "model_switched_to": new_model,
-                "model_switch_reason": eff_reason or "operator request",
-                "model_switched_at": utc_now_iso(strip_microseconds=True),
-            },
+            metadata_patch=switch_meta,
         )
 
         should_revive = (
@@ -430,7 +441,7 @@ def switch_worker_model_impl(
         )
         rev_res: Optional[Dict[str, Any]] = None
         if should_revive:
-            rev_res = driver.revive_worker(fid, w, model=new_model, effort=eff_effort, message=switch_msg)
+            rev_res = driver.revive_worker(fid, w, model=new_model, effort=effective_effort, message=switch_msg)
 
         item_ok = bool(rev_res.get("ok", True)) if rev_res is not None else True
         if not item_ok:
@@ -440,6 +451,7 @@ def switch_worker_model_impl(
             "previous_model": prev_model,
             "model": new_model,
             "effort": eff_effort,
+            "effective_effort": effective_effort,
             "conversation_id": cid,
             "revived": bool(rev_res.get("revived")) if rev_res is not None else False,
             "ok": item_ok,
@@ -453,6 +465,7 @@ def switch_worker_model_impl(
         "fleet_id": fid,
         "model": new_model,
         "effort": eff_effort,
+        "effective_effort": effective_effort,
         "switched": switched,
         "quota": quota_dict,
     }
@@ -556,7 +569,15 @@ def parse_control_directive(
     elif action == "model" and not model:
         stripped_mentions = _MENTION_TOKEN_RE.sub("", body).strip()
         if stripped_mentions:
-            model = stripped_mentions.split()[0].strip("`\"'")
+            for tok in stripped_mentions.split():
+                cleaned = tok.strip("`\"'")
+                if cleaned in {"->", "=>", ":"}:
+                    continue
+                if cleaned.startswith(":"):
+                    cleaned = cleaned.lstrip(":").strip()
+                if cleaned:
+                    model = cleaned
+                    break
 
     return {"action": action, "model": model, "effort": effort, "reason": reason, "force": force}
 

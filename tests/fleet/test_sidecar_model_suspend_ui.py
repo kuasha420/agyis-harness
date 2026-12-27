@@ -462,6 +462,42 @@ console.log("OK_PHASE3C_SIDECAR_UI");
         self.assertEqual(res.returncode, 0, f"app.js Phase 3C test failed:\nSTDOUT: {res.stdout}\nSTDERR: {res.stderr}")
         self.assertIn("OK_PHASE3C_SIDECAR_UI", res.stdout)
 
+    def test_sidecar_control_model_post_parses_via_parse_control_directive(self) -> None:
+        """Cross-branch regression: `_handle_action_model` post parses cleanly without `->` token."""
+        from harness.fleet.board_revive import parse_control_directive
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            db = FleetBoardDB(root / "board.db")
+            db.create_fleet("Directive Fleet", fleet_id="flt_dir")
+            db.upsert_member("flt_dir", "author-1", node_alias="anchor", state="working", model="gemini-4-helium")
+            hdrs = {"X-Sidecar-Token": "ui_tok_dir"}
+
+            with FleetBoardServer(
+                board_db=db, broker_file=root / "broker.json", token_file=root / "tokens.json", ui_token="ui_tok_dir",
+            ) as srv:
+                st, data, _ = _http_req(
+                    srv.port, "POST", "/api/action", headers=hdrs,
+                    body={
+                        "action": "model",
+                        "fleet_id": "flt_dir",
+                        "member_name": "author-1",
+                        "model": "gemini-4-neon",
+                        "effort": "high",
+                        "reason": "quota rebalance",
+                    },
+                )
+                self.assertEqual(st, 200)
+                self.assertTrue(data["ok"])
+                ctrl_msg = data["control_message"]
+                parsed = parse_control_directive(ctrl_msg, "author-1", members=db.list_members("flt_dir"))
+                self.assertIsNotNone(parsed)
+                assert parsed is not None
+                self.assertEqual(parsed["action"], "model")
+                self.assertEqual(parsed["model"], "gemini-4-neon")
+                self.assertEqual(parsed["effort"], "high")
+                self.assertEqual(parsed["reason"], "quota rebalance")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -761,8 +761,8 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
 
         live_tests = int(report["tests"]["live_tests"])
         live_modules = int(report["tests"]["live_modules"])
-        self.assertEqual(live_tests, 3791)
-        self.assertEqual(live_modules, 288)
+        self.assertEqual(live_tests, 3810)
+        self.assertEqual(live_modules, 291)
 
         index_text = self._read_cached(WEBSITE_DIR / "index.html")
         matched_counts: List[int] = []

@@ -8,7 +8,6 @@
 from __future__ import annotations
 
 import argparse
-import contextlib
 import json
 from pathlib import Path
 import sys
@@ -363,27 +362,27 @@ def _cmd_board_close_or_plan(db: Any, fid: str, fleet: Dict[str, Any], sub: str,
 def _cmd_board_lifecycle(
     db: Any, fid: str, fleet: Dict[str, Any], sub: str, args: argparse.Namespace, *, as_json: bool
 ) -> int:
-    from harness.fleet.board_driver import FleetBoardDriver
     from harness.fleet.mcp_tools_lifecycle import execute_fleet_model, execute_fleet_revive, execute_fleet_suspend
 
-    with contextlib.closing(FleetBoardDriver(db, enable_peer_relay=False)) as driver:  # agyis: no-mutant peer relay never starts without registered handles
-        if sub == "model":
-            res = execute_fleet_model(
-                db, fid, args.name, args.model, driver=driver, effort=str(args.effort or ""),
-                reason=str(args.reason or ""), force=bool(args.force),
-                fleet=fleet, fallback_ws=safe_cwd(),
-            )
-        elif sub == "suspend":
-            res = execute_fleet_suspend(
-                db, fid, args.name, driver=driver, reason=str(args.reason or "idle_suspend"),
-                fleet=fleet, fallback_ws=safe_cwd(),
-            )
-        else:
-            res = execute_fleet_revive(
-                db, fid, args.name, driver=driver, message=str(args.message or ""),
-                model=str(args.model or ""), effort=str(args.effort or ""),
-                fleet=fleet, fallback_ws=safe_cwd(),
-            )
+    # One-shot CLI invocation: use DB + [control:*] audit path (driver=None) so
+    # ephemeral commands do not spawn a live `agy` process only to tear it down on exit.
+    if sub == "model":
+        res = execute_fleet_model(
+            db, fid, args.name, args.model, driver=None, effort=str(args.effort or ""),
+            reason=str(args.reason or ""), force=bool(args.force),
+            fleet=fleet, fallback_ws=safe_cwd(),
+        )
+    elif sub == "suspend":
+        res = execute_fleet_suspend(
+            db, fid, args.name, driver=None, reason=str(args.reason or "idle_suspend"),
+            fleet=fleet, fallback_ws=safe_cwd(),
+        )
+    else:
+        res = execute_fleet_revive(
+            db, fid, args.name, driver=None, message=str(args.message or ""),
+            model=str(args.model or ""), effort=str(args.effort or ""),
+            fleet=fleet, fallback_ws=safe_cwd(),
+        )
     return emit_fleet_result(res, as_json=as_json, ok=bool(res.get("ok")))
 
 
