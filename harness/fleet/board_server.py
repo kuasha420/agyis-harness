@@ -47,6 +47,7 @@ from harness.fleet.board_server_routes import (
     handle_crosstalk_send as _route_handle_crosstalk_send,
     handle_crosstalk_swarms as _route_handle_crosstalk_swarms,
     handle_crosstalk_threads as _route_handle_crosstalk_threads,
+    handle_member_logs as _route_handle_member_logs,
     handle_sse_events as _route_handle_sse_events,
 )
 from harness.fleet.board_sse import BoardEventHub, DEFAULT_KEEPALIVE_SECONDS, DEFAULT_MAX_CLIENTS
@@ -319,6 +320,8 @@ class _BoardRequestHandler(BaseHTTPRequestHandler):
             if ctrl.ui_token and ui_tok and not ctrl.verify_ui_token(ui_tok):
                 return self._send_json(401, {"ok": False, "error": "Invalid sidecar UI token"})
             return self._send_json(200, ctrl.build_fleet_response(query, include_frame_token=ctrl.verify_ui_token(ui_tok)))
+        if route == "/api/member/logs":
+            return self._send_json(*_route_handle_member_logs(ctrl, query)) if ctrl.authorize_ui_only(self._ui_token(query), has_any_auth=self._has_any_auth(query)) else self._send_json(401, {"ok": False, "error": "Unauthorized member logs access"})
         if route == "/api/frame":
             if not ctrl.authorize_ui_only(self._ui_token(query), has_any_auth=self._has_any_auth(query)):
                 return self._send_json(401, {"ok": False, "error": "Unauthorized frame access"})
@@ -390,6 +393,7 @@ class FleetBoardServer:
         driver: Optional[Any] = None,
         kill_handler: Optional[KillHandler] = None, land_handler: Optional[LandHandler] = None,
         recover_handler: Optional[RecoverHandler] = None,
+        model_handler: Optional[Callable[..., Any]] = None, suspend_handler: Optional[Callable[..., Any]] = None, revive_handler: Optional[Callable[..., Any]] = None,
         threads_handler: Optional[ThreadsHandler] = None, steer_handler: Optional[SteerHandler] = None,
         swarms_handler: Optional[SwarmsHandler] = None, create_handler: Optional[CreateHandler] = None,
         remote_steer_handler: Optional[RemoteSteerHandler] = None,
@@ -420,6 +424,7 @@ class FleetBoardServer:
             self._wakeup = self._wakeup or WakeupCoalescer(board_db=self.board_db)
             self._on_post = lambda fid, msg: _trigger_coordinator_wakeup(self, fid, msg)
         self._kill_handler, self._land_handler, self._recover_handler = kill_handler, land_handler, recover_handler
+        self._model_handler, self._suspend_handler, self._revive_handler = model_handler, suspend_handler, revive_handler
         self._threads_handler, self._steer_handler = threads_handler, steer_handler
         self._swarms_handler, self._create_handler, self._remote_steer_handler = swarms_handler, create_handler, remote_steer_handler
         self._event_hub = BoardEventHub(max_clients=max_sse_clients)

@@ -120,6 +120,8 @@ code,pre{font-family:var(--fb-mono)}
 .btn-primary{background:var(--fb-pri);border-color:var(--fb-pri);color:var(--fb-pfg)}
 .btn-primary:hover{background:color-mix(in srgb,var(--fb-pri) 88%,var(--fb-fg))}
 .btn-danger{border-color:color-mix(in srgb,var(--fb-err) 65%,var(--fb-bd));background:var(--fb-tint-err);color:var(--fb-err)}
+.btn-warn{border-color:color-mix(in srgb,var(--fb-warn) 65%,var(--fb-bd));background:var(--fb-tint-warn);color:var(--fb-warn)}
+.btn-ok{border-color:color-mix(in srgb,var(--fb-ok) 65%,var(--fb-bd));background:var(--fb-tint-ok);color:var(--fb-ok)}
 .btn.is-on{border-color:var(--fb-pri);background:var(--fb-tint-pri);color:var(--fb-pri)}
 .link-btn{border:0;background:transparent;color:var(--fb-pri);padding:0;font-size:11.5px;text-decoration:underline}
 .input,.select{background:var(--fb-field);border:1px solid var(--fb-bd);border-radius:var(--fb-rs);padding:5px 8px;font-size:12.5px}
@@ -294,6 +296,11 @@ code,pre{font-family:var(--fb-mono)}
 .insp-title-wrap{min-width:0}
 .insp-title{margin:0 0 5px;font-size:14.5px;font-weight:600;overflow-wrap:anywhere}
 .insp-badges,.insp-actions,.insp-subworkers{display:flex;flex-wrap:wrap;gap:5px}
+.insp-model-form,.insp-logs-section{display:flex;flex-direction:column;gap:5px;padding:8px 9px;border-radius:var(--fb-rs);background:var(--fb-bg);border:1px solid var(--fb-bd)}
+.insp-model-form .section-title,.insp-logs-head .section-title{margin:0}
+.insp-model-row,.insp-logs-head{display:flex;align-items:center;gap:5px;min-width:0}
+.insp-model-row{flex-wrap:wrap}.insp-logs-head{justify-content:space-between}.insp-effort-sel{padding:4px 6px;font-size:11.5px;flex:0 0 auto}
+.insp-logs-output{margin:0;padding:7px 8px;border-radius:var(--fb-rs);border:1px solid var(--fb-hairline);background:var(--fb-mbg);color:var(--fb-fg);font:11px/1.45 var(--fb-mono);max-height:196px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
 .insp-shimmer{padding:6px 8px;border-radius:var(--fb-rs);background:var(--fb-bg);border:1px solid var(--fb-bd);font-size:12px;min-height:28px;min-width:0}
 .insp-section{display:flex;flex-direction:column;gap:5px}
 .insp-feed{display:flex;flex-direction:column;gap:6px;max-height:210px;overflow-y:auto}
