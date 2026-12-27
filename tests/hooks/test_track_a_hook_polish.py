@@ -562,17 +562,13 @@ class TestAntiLoopSwarmAndCuaObservationCycles(unittest.TestCase):
 
     def test_swarm_wait_read_board_period_2_allowed_for_3_cycles_denied_on_4th(self) -> None:
         cid = "swarm-p2-cycle"
-        for cycle in range(OBSERVATION_CYCLE_MIN_REPEATS - 1):
+        # Canonical period-2 wakeup cycle (swarm_wait <-> read_board) is exempt from cyclic denial
+        # (P1-4); per-tool frequency window (MAX_SWARM_OBSERVATION_FREQUENCY_REPEATS=10) still bounds spam.
+        for cycle in range(OBSERVATION_CYCLE_MIN_REPEATS + 1):
             r_wait = check_anti_loop("swarm_wait", {"since": 403}, conv_id=cid, state_dir=self.state_dir)
             r_read = check_anti_loop("read_board", {"since": 403}, conv_id=cid, state_dir=self.state_dir)
             self.assertEqual(r_wait["decision"], "allow", f"cycle {cycle + 1} swarm_wait denied: {r_wait}")
             self.assertEqual(r_read["decision"], "allow", f"cycle {cycle + 1} read_board denied: {r_read}")
-
-        # 4th consecutive identical cycle without cursor advance trips the higher observation floor
-        self.assertEqual(check_anti_loop("swarm_wait", {"since": 403}, conv_id=cid, state_dir=self.state_dir)["decision"], "allow")
-        tripped = check_anti_loop("read_board", {"since": 403}, conv_id=cid, state_dir=self.state_dir)
-        self.assertEqual(tripped["decision"], "deny")
-        self.assertIn(f"repeating >= {OBSERVATION_CYCLE_MIN_REPEATS} consecutive cycles", tripped["reason"])
 
     def test_swarm_wait_read_board_status_period_3_allowed_for_3_cycles_denied_on_4th(self) -> None:
         cid = "swarm-p3-cycle"

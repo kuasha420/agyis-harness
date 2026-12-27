@@ -35,6 +35,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 
 from harness.delivery import purge_build_caches
 from harness.trajectory.compaction_checkpoint import prune_stale_checkpoints
+from harness.utils.state import get_state_dir, prune_state_dir
 
 
 def _is_cid_actively_locked(cid: str) -> bool:
@@ -477,6 +478,11 @@ def clean_dist(
     return pruned_dist
 
 
+def clean_state(dry_run: bool = False) -> Dict[str, Any]:
+    """Prunes expired transient state files and excess compacted outputs in the Agyis state dir."""
+    return prune_state_dir(get_state_dir(), dry_run=dry_run)
+
+
 def cmd_clean(args: argparse.Namespace) -> int:
     """Entry point for `agyis clean` CLI."""
     t0 = time.perf_counter()
@@ -493,10 +499,11 @@ def cmd_clean(args: argparse.Namespace) -> int:
     do_scratch = getattr(args, "scratch", False)
     do_dist = bool(getattr(args, "dist", False))
     do_caches = bool(getattr(args, "caches", False))
+    do_state = bool(getattr(args, "state", False))
     do_all = getattr(args, "all", False)
 
     # Default to --all if no specific category is selected
-    if not (do_checkpoints or do_worktrees or do_branches or do_scratch or do_dist or do_caches or do_all):
+    if not (do_checkpoints or do_worktrees or do_branches or do_scratch or do_dist or do_caches or do_state or do_all):
         do_all = True
 
     if do_all:
@@ -504,6 +511,7 @@ def cmd_clean(args: argparse.Namespace) -> int:
         do_worktrees = True
         do_branches = True
         do_scratch = True
+        do_state = True
 
     raw_ret = getattr(args, "retention", None)
     try:
@@ -526,6 +534,7 @@ def cmd_clean(args: argparse.Namespace) -> int:
     pruned_scr_dirs: List[str] = []
     pruned_dist: List[str] = []
     pruned_caches: List[str] = []
+    state_report: Dict[str, Any] = {"pruned": [], "pruned_count": 0, "bytes_reclaimed": 0}
     dist_error: Optional[str] = None
 
     if do_checkpoints:
@@ -548,6 +557,8 @@ def cmd_clean(args: argparse.Namespace) -> int:
             dist_error = str(exc)
     if do_caches:
         pruned_caches = purge_build_caches(ws, dry_run=dry_run)
+    if do_state:
+        state_report = clean_state(dry_run=dry_run)
 
     elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
     total_pruned = (
@@ -558,6 +569,7 @@ def cmd_clean(args: argparse.Namespace) -> int:
         + len(pruned_scr_dirs)
         + len(pruned_dist)
         + len(pruned_caches)
+        + int(state_report.get("pruned_count", 0))
     )
 
     if json_output:
@@ -576,6 +588,11 @@ def cmd_clean(args: argparse.Namespace) -> int:
             },
             "dist": {"pruned": pruned_dist, "count": len(pruned_dist)},
             "caches": {"pruned": pruned_caches, "count": len(pruned_caches)},
+            "state": {
+                "pruned": state_report.get("pruned", []),
+                "count": int(state_report.get("pruned_count", 0)),
+                "bytes_reclaimed": int(state_report.get("bytes_reclaimed", 0)),
+            },
             "total_pruned": total_pruned,
             "elapsed_ms": elapsed_ms,
         }
@@ -625,6 +642,13 @@ def cmd_clean(args: argparse.Namespace) -> int:
         print(f"Caches:      {len(pruned_caches)} build cache directories purged")
         for c_item in pruned_caches:
             print(f"  - {Path(c_item).name}")
+
+    if do_state:
+        st_count = int(state_report.get("pruned_count", 0))
+        st_bytes = int(state_report.get("bytes_reclaimed", 0))
+        print(f"State dir:   {st_count} expired files pruned ({st_bytes} bytes)")
+        for s_item in state_report.get("pruned", [])[:20]:
+            print(f"  - {Path(s_item).name}")
 
     print(theme.badge("PASS", f"Completed in {elapsed_ms:.2f} ms (Total items cleaned: {total_pruned})"))
     return 0

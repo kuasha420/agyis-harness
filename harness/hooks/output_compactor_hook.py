@@ -57,6 +57,7 @@ PRESLICE_THRESHOLD = 200_000
 PRESLICE_CHUNK_SIZE = 100_000
 MAX_PRESERVED_DIAGNOSTIC_LINES = 50
 MAX_DIAGNOSTICS_LOG_BYTES = 262_144
+MAX_COMPACTED_FILES_PER_CONV = 5
 ERROR_KEYWORDS = ("exit code", "exit_code", "fatal", "error", "failure", "failed")
 
 _UNIFIED_DIFF_START_RE = re.compile(
@@ -717,6 +718,7 @@ def process_payload(
         if was_compacted:
             atomic_write_text(target_state_dir / f"compacted_{conv_id}_{step_idx}.txt", compacted, encoding="utf-8")
             atomic_write_text(target_state_dir / "last_compacted_output.txt", compacted, encoding="utf-8")
+            _prune_conv_compacted_files(target_state_dir, conv_id, keep=MAX_COMPACTED_FILES_PER_CONV)
 
         # Append to bounded diagnostic log (rotate at MAX_DIAGNOSTICS_LOG_BYTES)
         log_path = target_state_dir / "compactor_diagnostics.log"
@@ -733,6 +735,32 @@ def process_payload(
         sys.stderr.write(f"[AGYIS COMPACTOR] Warning: Failed persisting compactor state: {exc}\n")
 
     return record
+
+
+def _prune_conv_compacted_files(state_dir: Path, conv_id: str, keep: int = MAX_COMPACTED_FILES_PER_CONV) -> None:
+    """Retains at most the newest `keep` compacted_{conv_id}_*.txt files per conversation."""
+    prefix = f"compacted_{conv_id}_"
+    try:
+        matches = [
+            entry for entry in state_dir.iterdir()
+            if entry.name.startswith(prefix) and entry.name.endswith(".txt") and entry.is_file()
+        ]
+    except OSError:
+        return
+    if len(matches) <= keep:
+        return
+    scored: List[Tuple[float, str, Path]] = []
+    for entry in matches:
+        try:
+            scored.append((entry.stat().st_mtime, entry.name, entry))
+        except OSError:
+            continue
+    scored.sort(key=lambda item: (item[0], item[1]), reverse=True)
+    for _, _, old_entry in scored[keep:]:
+        try:
+            old_entry.unlink(missing_ok=True)
+        except (FileNotFoundError, OSError):
+            pass
 
 
 def main() -> None:

@@ -51,11 +51,12 @@ from harness.trajectory import (
     normalize_role_str,
     read_conversation_lineage,
 )
-from harness.utils.state import atomic_write_json, get_state_dir, sanitize_conv_id
+from harness.utils.state import atomic_write_json, get_state_dir, prune_state_dir, sanitize_conv_id
 from harness.ux.pills import conversation_pill
 
 MAX_PAYLOAD_BYTES: int = MAX_HOOK_PAYLOAD_BYTES
 _SUBAGENT_WRAPPER_NAMES = frozenset({"self", "research", "browser", "image-generator"})
+_STATE_GC_INTERVAL_S: float = 86400.0
 
 
 def _parse_payload(payload_str: Union[str, bytes, bytearray, Dict[str, Any]]) -> Dict[str, Any]:
@@ -608,6 +609,28 @@ def _build_wakeup_session_step(
         return None
 
 
+def _maybe_gc_state_dir(target_dir: Optional[Path] = None) -> None:
+    """Runs a 24h-throttled, fail-open state directory GC on root SessionStart."""
+    try:
+        eff_dir = target_dir if target_dir is not None else get_state_dir()
+        if not eff_dir.is_dir():
+            return
+        stamp = eff_dir / ".last_state_gc"
+        now = time.time()
+        try:
+            if stamp.is_file() and (now - stamp.stat().st_mtime) < _STATE_GC_INTERVAL_S:
+                return
+        except OSError:
+            pass
+        try:
+            atomic_write_json(stamp, {"last_gc_at": now})
+        except OSError:
+            return
+        prune_state_dir(eff_dir)
+    except Exception:
+        pass
+
+
 def evaluate_session_start(
     payload_str: Union[str, bytes, bytearray, Dict[str, Any]] = "",
     db_dir: Optional[Path] = None,
@@ -623,6 +646,8 @@ def evaluate_session_start(
         inject_steps: List[Dict[str, Any]] = []
 
         is_child = _is_child_subagent_session(payload, conv_id, brain_path=brain_path, db_dir=db_dir)
+        if not is_child:
+            _maybe_gc_state_dir(get_state_dir())
         if (consumed := _consume_inbound_baton(conv_id, workspaces, allow_latest=not is_child)) is not None:
             baton, baton_file, matched_ws = consumed
             inject_steps.append(_build_crosstalk_session_boot_step(baton, baton_file, matched_ws, payload=payload))

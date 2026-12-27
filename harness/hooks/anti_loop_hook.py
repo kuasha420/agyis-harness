@@ -36,6 +36,8 @@ from harness.hooks.anti_loop_classifiers import (  # noqa: F401 - re-exported fo
     _compact_history_args,
     _extract_crosstalk_poll_key,
     _extract_preserved_classification_markers,
+    _extract_task_log_id,
+    _format_tool_label,
     _is_background_poll,
     _is_code_edit,
     _is_crosstalk_poll,
@@ -50,6 +52,7 @@ from harness.hooks.anti_loop_classifiers import (  # noqa: F401 - re-exported fo
     _is_swarm_readonly_observation,
     _is_task_log_inspection,
     _is_test_verification_command,
+    _mcp_signature_key,
     _signatures_match,
 )
 from harness.hooks.wire_compat import (
@@ -140,32 +143,47 @@ def _evaluate_background_poll(
     conv_id: str,
     target_dir: Path,
 ) -> dict | None:
-    """Enforces strict rate limiting on background task log and status polling."""
+    """Enforces strict rate limiting on background task log and status polling (scoped per task_id when extractable)."""
     if not (_is_task_log_inspection(raw_sig) or _is_manage_task_status(raw_sig)):
         return None
+    cur_task_id = _extract_task_log_id(raw_sig)
+
+    def _matches_task_scope(item: dict) -> bool:
+        if not (_is_task_log_inspection(item) or _is_manage_task_status(item)):
+            return False
+        if cur_task_id is None:
+            return True
+        prev_id = _extract_task_log_id(item)
+        # Directory-level unscoped polls (prev_id is None) still count against inspections.
+        if prev_id is None:
+            return True
+        return prev_id == cur_task_id
+
     consecutive_inspections = 0
     for prev in reversed(history):
-        if _is_task_log_inspection(prev) or _is_manage_task_status(prev):
+        if _matches_task_scope(prev):
             consecutive_inspections += 1
         else:
             break
     if consecutive_inspections >= MAX_TASK_INSPECTION_CONSECUTIVE:
+        scope_note = f" on '{cur_task_id}'" if cur_task_id else ""
         return {
             "decision": "deny",
             "reason": (
-                f"[AGYIS ANTI-LOOP] Intercepted {consecutive_inspections + 1} consecutive background task inspections. "
+                f"[AGYIS ANTI-LOOP] Intercepted {consecutive_inspections + 1} consecutive background task inspections{scope_note}. "
                 "Never poll background task logs ('tail', 'cat', 'view_file' on .system_generated/tasks/ or .system_generated/logs/ or manage_task 'status') "
                 "for progress updates. Stop calling tools and await reactive wakeup."
             ),
         }
 
     window_tasks = (history + [sig])[-TASK_INSPECTION_WINDOW:]
-    freq_tasks = sum(1 for item in window_tasks if (_is_task_log_inspection(item) or _is_manage_task_status(item)))
+    freq_tasks = sum(1 for item in window_tasks if _matches_task_scope(item))
     if freq_tasks >= MAX_TASK_INSPECTION_WINDOW_FREQUENCY:
+        scope_note = f" for '{cur_task_id}'" if cur_task_id else ""
         return {
             "decision": "deny",
             "reason": (
-                f"[AGYIS ANTI-LOOP] Background task inspection appeared {freq_tasks} times "
+                f"[AGYIS ANTI-LOOP] Background task inspection{scope_note} appeared {freq_tasks} times "
                 f"within sliding window of {len(window_tasks)} calls. "
                 "Never poll background task logs or status. Stop calling tools and await reactive wakeup."
             ),
@@ -180,9 +198,10 @@ def _evaluate_background_poll(
     return None
 
 
-def _build_repeat_denial_reason(tool_name: str, repeats: int) -> str:
+def _build_repeat_denial_reason(tool_name: str, repeats: int, tool_args: dict | None = None) -> str:
     """Builds a tool-specific recovery guidance message for consecutive exact-repeat denials."""
     norm = (tool_name or "").strip().lower()
+    label = _format_tool_label(tool_name, tool_args)
     if norm == "edit_file":
         guidance = (
             "Re-read the target lines first, verify exact whitespace and indentation in Target, "
@@ -207,7 +226,7 @@ def _build_repeat_denial_reason(tool_name: str, repeats: int) -> str:
         guidance = "Refine arguments, inspect prior outputs, or pursue an alternative strategy."
     return (
         f"[AGYIS ANTI-LOOP] Intercepted {repeats + 1} identical consecutive executions "
-        f"of '{tool_name}'. {guidance}"
+        f"of '{label}'. {guidance}"
     )
 
 
@@ -240,7 +259,7 @@ def _evaluate_repeat_and_frequency(
     if repeats >= effective_max_repeats:
         return {
             "decision": "deny",
-            "reason": _build_repeat_denial_reason(tool_name, repeats),
+            "reason": _build_repeat_denial_reason(tool_name, repeats, tool_args=tool_args),
         }
 
     window_seq = (history + [sig])[-FREQUENCY_WINDOW:]
@@ -265,10 +284,11 @@ def _evaluate_repeat_and_frequency(
         frequency_exceeded = freq_count >= max_freq
 
     if frequency_exceeded:
+        label = _format_tool_label(tool_name, tool_args)
         return {
             "decision": "deny",
             "reason": (
-                f"[AGYIS ANTI-LOOP] Tool signature '{tool_name}' appeared {freq_count} times "
+                f"[AGYIS ANTI-LOOP] Tool signature '{label}' appeared {freq_count} times "
                 f"within a sliding window of {len(window_seq)} calls (threshold is {max_freq}). "
                 "Denying execution to prevent thrashing loop. Refine arguments or pursue an alternative strategy."
             ),
@@ -287,6 +307,12 @@ def _evaluate_cyclic_pattern(sig: dict, history: list[dict]) -> dict | None:
             continue
         if all(_is_idempotent_status_command(item) for item in cycle_tail):
             continue
+        # Exempt canonical swarm wakeup loop (swarm_wait <-> read_board);
+        # consecutive identical read_board(since=N) remains strictly denied.
+        if p == 2:
+            cycle_pair = {str(item.get("name") or "").strip().lower() for item in cycle_tail}
+            if cycle_pair == {"swarm_wait", "read_board"}:
+                continue
         min_cycles = (
             OBSERVATION_CYCLE_MIN_REPEATS
             if all(_is_readonly_observation_item(item) for item in cycle_tail)
@@ -298,7 +324,10 @@ def _evaluate_cyclic_pattern(sig: dict, history: list[dict]) -> dict | None:
             all(_signatures_match(full_seq[-c * p + i], cycle_tail[i]) for i in range(p))
             for c in range(2, min_cycles + 1)
         ):
-            cycle_names = " -> ".join(item.get("name", "unknown") for item in cycle_tail)
+            cycle_names = " -> ".join(
+                _format_tool_label(str(item.get("name") or "unknown"), item.get("args"))
+                for item in cycle_tail
+            )
             return {
                 "decision": "deny",
                 "reason": (
