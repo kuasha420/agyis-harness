@@ -410,10 +410,13 @@ class TestTelemetryDedupV2(unittest.TestCase):
             def __exit__(self, *_: object) -> None:
                 return None
 
-            def execute(self, sql: str, *_: object) -> None:
+            def execute(self, sql: str, params: object = None) -> None:
                 executed.append(" ".join(sql.split()))
                 self._last = sql
                 self._fetched = False
+                if "UNNEST" in sql and isinstance(params, tuple) and len(params) == 2:
+                    ids, hashes = params
+                    updates.extend(zip(hashes, ids))
 
             def fetchone(self) -> tuple[object, ...]:
                 if "to_regclass" in self._last:
@@ -437,11 +440,15 @@ class TestTelemetryDedupV2(unittest.TestCase):
         self.assertTrue(ensure_tool_calls_dedup_schema_postgres(_FakeConn()))
         joined = "\n".join(executed)
         self.assertIn("pg_indexes", joined)
+        self.assertIn("UNNEST(%s::bigint[])", joined)
         self.assertIn("DROP INDEX IF EXISTS idx_tool_calls_uniq", joined)
-        self.assertIn("DELETE FROM tool_calls WHERE id NOT IN", joined)
+        self.assertIn("DELETE FROM tool_calls WHERE id IN", joined)
+        self.assertIn("ROW_NUMBER() OVER", joined)
         self.assertIn("COALESCE(result_step_index, -1), COALESCE(canonical_args_hash, '')", joined)
         self.assertEqual(len(updates), 1)
         self.assertEqual(updates[0][0], hub_compute_hash('{"Path": "/home/alice/Dev/proj/a.py"}', "{}"))
+        from server.storage_dedup import _backfill_empty_hashes
+        self.assertEqual(_backfill_empty_hashes(_FakeCursor(), _FakeCursor(), "%s", is_postgres=True), 1)
 
     def test_ensure_tool_calls_dedup_schema_idempotent_on_fresh_db(self) -> None:
         """ensure_tool_calls_dedup_schema and ensure_telemetry_schema are idempotent."""
