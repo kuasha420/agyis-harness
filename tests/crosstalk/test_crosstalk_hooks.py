@@ -342,7 +342,7 @@ class TestDecisionD6AdvisoryOnlyHooks(unittest.TestCase):
                         command_safety_hook.main()
                     resp = json.loads(out_buf.getvalue())
                     self.assertEqual(resp["decision"], "allow", f"Expected D6 allow for {cmd}, got {resp}")
-                    self.assertIn("AGYIS CROSSTALK ADVISORY", resp.get("reason", ""))
+                    self.assertNotIn("reason", resp)
                     self.assertIn("AGYIS CROSSTALK ADVISORY", err_buf.getvalue())
 
                     steps = pre_invocation_hook.evaluate_pre_invocation(
