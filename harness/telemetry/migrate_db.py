@@ -22,43 +22,28 @@ import sys
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 from harness.telemetry.config import REPO_ROOT, resolve_db_path
+from harness.telemetry.integrity import deduplicate_telemetry_db, repair_database_integrity
 from harness.telemetry.integrity_dedup import compute_canonical_args_hash
+from harness.telemetry.models import normalize_utc_iso
 from harness.telemetry.schema import init_db
 
-_MAX_NUMERIC_SESSION_COLS = frozenset(
-    {
-        "total_steps",
-        "tool_call_count",
-        "tool_error_count",
-        "intervention_count",
-        "file_size_bytes",
-        "duration_seconds",
-        "max_context_tokens",
-        "total_input_tokens",
-        "total_cache_read_tokens",
-        "total_output_tokens",
-        "total_thought_tokens",
-        "peak_context_tokens",
-        "has_errors",
-        "is_subagent",
-        "nesting_depth",
-        "server_seq",
-    }
-)
+_SESSION_TS_COLS = ("start_time", "end_time", "remote_synced_at")
+_STEP_TS_COLS = ("created_at",)
+_TOOL_CALL_TS_COLS = ("started_at", "completed_at")
 
-_METADATA_SESSION_COLS = frozenset(
-    {
-        "model",
-        "workspace_path",
-        "transcript_path",
-        "origin_machine",
-        "client_surface",
-        "source_kind",
-        "model_slug",
-        "model_display_name",
-        "parent_conversation_id",
-    }
-)
+_MAX_NUMERIC_SESSION_COLS = frozenset({
+    "total_steps", "tool_call_count", "tool_error_count", "intervention_count",
+    "file_size_bytes", "duration_seconds", "max_context_tokens",
+    "total_input_tokens", "total_cache_read_tokens", "total_output_tokens",
+    "total_thought_tokens", "peak_context_tokens", "has_errors",
+    "is_subagent", "nesting_depth", "server_seq",
+})
+
+_METADATA_SESSION_COLS = frozenset({
+    "model", "workspace_path", "transcript_path", "origin_machine",
+    "client_surface", "source_kind", "model_slug", "model_display_name",
+    "parent_conversation_id",
+})
 
 
 def _is_same_file(a: Path, b: Path) -> bool:
@@ -166,6 +151,15 @@ def _backup_sqlite_db(target: Path) -> Path:
     return backup_path
 
 
+def _normalize_row_timestamps(row: Dict[str, Any], ts_cols: Sequence[str]) -> Dict[str, Any]:
+    """Returns a copy of row with non-null timestamp columns normalized to UTC ISO-8601."""
+    out = dict(row)
+    for col in ts_cols:
+        if col in out and out[col] is not None:
+            out[col] = normalize_utc_iso(out[col])
+    return out
+
+
 def _merge_session_row(
     existing: Dict[str, Any],
     incoming: Dict[str, Any],
@@ -189,13 +183,17 @@ def _merge_session_row(
                     changed = True
                     if col in ("total_steps", "tool_call_count", "tool_error_count", "intervention_count"):
                         counts_increased = True
-        elif col == "start_time":
-            if iv and (not ev or str(iv) < str(ev)):
-                merged[col] = iv
+        elif col in _SESSION_TS_COLS:
+            ev_norm = normalize_utc_iso(ev) if ev is not None else None
+            iv_norm = normalize_utc_iso(iv) if iv is not None else None
+            if ev is not None and ev_norm != ev:
+                merged[col] = ev_norm
                 changed = True
-        elif col in ("end_time", "remote_synced_at"):
-            if iv and (not ev or str(iv) > str(ev)):
-                merged[col] = iv
+            prefer_incoming = (
+                (str(iv_norm) < str(ev_norm)) if col == "start_time" else (str(iv_norm) > str(ev_norm))
+            ) if (iv_norm and ev_norm) else bool(iv_norm)
+            if prefer_incoming:
+                merged[col] = iv_norm
                 changed = True
         elif col == "origin_developer":
             # Preserve 'local' ownership so local sessions stay eligible for push/backfill.
@@ -259,7 +257,7 @@ def _merge_sessions_table(
     )
 
     for srow in src.execute(f"SELECT {col_sql} FROM sessions"):
-        incoming = dict(zip(common_cols, srow))
+        incoming = _normalize_row_timestamps(dict(zip(common_cols, srow)), _SESSION_TS_COLS)
         sid = str(incoming["session_id"])
         existing = tgt_map.get(sid)
         if existing is None:
@@ -314,10 +312,18 @@ def _merge_steps_or_interventions(
 
     placeholders = ", ".join("?" for _ in common_cols)
     sql = f"INSERT OR IGNORE INTO {table} ({col_sql}) VALUES ({placeholders})"
+    ts_indices = [common_cols.index(c) for c in _STEP_TS_COLS if c in common_cols]
     inserted = 0
     cur = tgt.cursor()
     for row in src.execute(f"SELECT {col_sql} FROM {table}"):
-        cur.execute(sql, tuple(row))
+        if ts_indices:
+            vals = list(row)
+            for idx in ts_indices:
+                if vals[idx] is not None:
+                    vals[idx] = normalize_utc_iso(vals[idx])
+            cur.execute(sql, tuple(vals))
+        else:
+            cur.execute(sql, tuple(row))
         if cur.rowcount == 1:
             inserted += 1
     return inserted
@@ -381,7 +387,7 @@ def _merge_tool_calls(
     inserted = 0
     cur = tgt.cursor()
     for row in src.execute(f"SELECT {sel_sql} FROM tool_calls"):
-        d = dict(zip(src_select_cols, row))
+        d = _normalize_row_timestamps(dict(zip(src_select_cols, row)), _TOOL_CALL_TS_COLS)
         if has_hash_in_tgt:
             h = d.get("canonical_args_hash") if has_hash_in_src else ""
             if not h:
@@ -415,9 +421,9 @@ def _merge_sync_watermarks(
         "SELECT scope_key, last_synced_at, COALESCE(last_server_seq, 0), updated_at FROM sync_watermarks"
     ):
         scope_key = str(r[0])
-        s_synced = r[1]
+        s_synced = normalize_utc_iso(r[1]) if r[1] is not None else None
         s_seq = int(r[2] or 0)
-        s_updated = r[3]
+        s_updated = normalize_utc_iso(r[3]) if r[3] is not None else None
 
         if scope_key not in tgt_map:
             merged_count += 1
@@ -430,16 +436,18 @@ def _merge_sync_watermarks(
                 )
         else:
             t_synced, t_seq, t_updated = tgt_map[scope_key]
+            t_synced_norm = normalize_utc_iso(t_synced) if t_synced is not None else None
+            t_updated_norm = normalize_utc_iso(t_updated) if t_updated is not None else None
             # Conservative merge: take MIN watermark so deltas are never skipped.
             new_seq = min(t_seq, s_seq)
-            if t_synced and s_synced:
-                new_synced = min(str(t_synced), str(s_synced))
+            if t_synced_norm and s_synced:
+                new_synced = min(str(t_synced_norm), str(s_synced))
             else:
-                new_synced = None if (not t_synced or not s_synced) else (t_synced or s_synced)
-            if t_updated and s_updated:
-                new_updated = max(str(t_updated), str(s_updated))
+                new_synced = None
+            if t_updated_norm and s_updated:
+                new_updated = max(str(t_updated_norm), str(s_updated))
             else:
-                new_updated = t_updated or s_updated
+                new_updated = t_updated_norm or s_updated
 
             if (new_seq, new_synced, new_updated) != (t_seq, t_synced, t_updated):
                 merged_count += 1
@@ -453,6 +461,68 @@ def _merge_sync_watermarks(
     return merged_count
 
 
+def _run_post_merge_repair(target: Path) -> Dict[str, Any]:
+    """Runs post-merge tool_calls deduplication and full integrity reconciliation."""
+    dedup = deduplicate_telemetry_db(target, dry_run=False)
+    repair = repair_database_integrity(target, dry_run=False)
+    dedup_rec = dedup.get("reconcile") or {}
+    actions = repair.get("actions") or {}
+    ts_norm = actions.get("timestamps_normalized") or {}
+    audit_after = repair.get("audit_after") or {}
+    dup_after = audit_after.get("duplicate_tool_calls") or {}
+    non_utc_after = audit_after.get("non_utc_timestamps") or {}
+    mismatches_after = audit_after.get("counter_mismatches") or {}
+    counter_mismatch_total = sum(
+        int(mismatches_after.get(k, 0) or 0)
+        for k in ("tool_call_count", "tool_error_count", "intervention_count", "total_steps", "has_errors")
+    )
+    healthy = bool(audit_after.get("healthy", False))
+    return {
+        "executed": True,
+        "status": "HEALTHY" if healthy else "NEEDS_REPAIR",
+        "healthy": healthy,
+        "tool_calls_deduplicated": int(dedup.get("rows_dropped", 0) or 0),
+        "error_snippets_cleaned": int(dedup.get("error_snippets_cleaned", 0) or 0),
+        "timestamps_normalized": sum(int(v or 0) for v in ts_norm.values()),
+        "sessions_reconciled": max(
+            int(dedup_rec.get("sessions_counters_updated", 0) or 0),
+            int(actions.get("sessions_counters_updated", 0) or 0),
+        ),
+        "sessions_metadata_enriched": max(
+            int(dedup_rec.get("sessions_metadata_enriched", 0) or 0),
+            int(actions.get("sessions_metadata_enriched", 0) or 0),
+        ),
+        "remaining_duplicates": int(dup_after.get("total", 0) or 0),
+        "remaining_counter_mismatches": counter_mismatch_total,
+        "remaining_non_utc_timestamps": int(non_utc_after.get("total", 0) or 0),
+    }
+
+
+def _merge_source_into_target(
+    src_path: Path,
+    tgt: sqlite3.Connection,
+    report: Dict[str, Any],
+    *,
+    dry_run: bool,
+) -> None:
+    """Merges one read-only source DB into tgt and accumulates row deltas into report."""
+    src = _open_readonly(src_path)
+    try:
+        s_ins, s_upd = _merge_sessions_table(src, tgt, dry_run=dry_run)
+        report["sessions_inserted"] += s_ins
+        report["sessions_updated"] += s_upd
+        report["steps_inserted"] += _merge_steps_or_interventions(src, tgt, "steps", dry_run=dry_run)
+        report["tool_calls_inserted"] += _merge_tool_calls(src, tgt, dry_run=dry_run)
+        report["interventions_inserted"] += _merge_steps_or_interventions(
+            src, tgt, "user_interventions", dry_run=dry_run
+        )
+        report["watermarks_merged"] += _merge_sync_watermarks(src, tgt, dry_run=dry_run)
+        if not dry_run:
+            tgt.commit()
+    finally:
+        src.close()
+
+
 def merge_telemetry_dbs(
     source_paths: Sequence[Union[str, Path]],
     target_path: Optional[Union[str, Path]] = None,
@@ -460,6 +530,7 @@ def merge_telemetry_dbs(
     dry_run: bool = False,
     backup: bool = True,
     delete_sources: bool = False,
+    auto_repair: bool = True,
 ) -> Dict[str, Any]:
     """Performs a lossless, idempotent merge of source SQLite telemetry DBs into target_path."""
     target = (
@@ -472,11 +543,7 @@ def merge_telemetry_dbs(
     seen: List[Path] = []
     for raw in source_paths:
         p = Path(raw).expanduser().resolve()
-        if not p.is_file():
-            continue
-        if _is_same_file(p, target):
-            continue
-        if any(_is_same_file(p, prev) for prev in seen):
+        if not p.is_file() or _is_same_file(p, target) or any(_is_same_file(p, prev) for prev in seen):
             continue
         seen.append(p)
         valid_sources.append(p)
@@ -485,6 +552,7 @@ def merge_telemetry_dbs(
         "target": str(target),
         "sources": [str(p) for p in valid_sources],
         "dry_run": dry_run,
+        "auto_repair": bool(auto_repair),
         "backup_path": None,
         "sessions_inserted": 0,
         "sessions_updated": 0,
@@ -493,6 +561,7 @@ def merge_telemetry_dbs(
         "interventions_inserted": 0,
         "watermarks_merged": 0,
         "deleted_sources": [],
+        "repair": None,
     }
 
     if not valid_sources:
@@ -503,19 +572,7 @@ def merge_telemetry_dbs(
         tgt.row_factory = sqlite3.Row
         try:
             for src_path in valid_sources:
-                src = _open_readonly(src_path)
-                try:
-                    s_ins, s_upd = _merge_sessions_table(src, tgt, dry_run=True)
-                    report["sessions_inserted"] += s_ins
-                    report["sessions_updated"] += s_upd
-                    report["steps_inserted"] += _merge_steps_or_interventions(src, tgt, "steps", dry_run=True)
-                    report["tool_calls_inserted"] += _merge_tool_calls(src, tgt, dry_run=True)
-                    report["interventions_inserted"] += _merge_steps_or_interventions(
-                        src, tgt, "user_interventions", dry_run=True
-                    )
-                    report["watermarks_merged"] += _merge_sync_watermarks(src, tgt, dry_run=True)
-                finally:
-                    src.close()
+                _merge_source_into_target(src_path, tgt, report, dry_run=True)
         finally:
             tgt.close()
         return report
@@ -529,24 +586,13 @@ def merge_telemetry_dbs(
         tgt.execute("PRAGMA journal_mode=WAL;")
         tgt.execute("PRAGMA busy_timeout=30000;")
         init_db(tgt)
-
         for src_path in valid_sources:
-            src = _open_readonly(src_path)
-            try:
-                s_ins, s_upd = _merge_sessions_table(src, tgt, dry_run=False)
-                report["sessions_inserted"] += s_ins
-                report["sessions_updated"] += s_upd
-                report["steps_inserted"] += _merge_steps_or_interventions(src, tgt, "steps", dry_run=False)
-                report["tool_calls_inserted"] += _merge_tool_calls(src, tgt, dry_run=False)
-                report["interventions_inserted"] += _merge_steps_or_interventions(
-                    src, tgt, "user_interventions", dry_run=False
-                )
-                report["watermarks_merged"] += _merge_sync_watermarks(src, tgt, dry_run=False)
-                tgt.commit()
-            finally:
-                src.close()
+            _merge_source_into_target(src_path, tgt, report, dry_run=False)
     finally:
         tgt.close()
+
+    if auto_repair and target.is_file():
+        report["repair"] = _run_post_merge_repair(target)
 
     if delete_sources:
         for src_path in valid_sources:
@@ -560,6 +606,9 @@ def merge_telemetry_dbs(
                     pass
 
     return report
+
+
+migrate_telemetry_dbs = merge_telemetry_dbs
 
 
 def check_telemetry_db_split_brain(workspace_root: Optional[Path] = None) -> Dict[str, Any]:
@@ -676,34 +725,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(
         description="Merge divergent split-brain telemetry.db files into the canonical XDG DB."
     )
-    parser.add_argument(
-        "--target",
-        type=Path,
-        default=None,
-        help="Canonical target telemetry.db path (default: XDG ~/.local/share/agyis/telemetry.db)",
-    )
-    parser.add_argument(
-        "--source",
-        action="append",
-        type=Path,
-        default=None,
-        help="Explicit source DB path to merge (repeatable). Defaults to auto-discovered split-brain DBs.",
-    )
-    parser.add_argument(
-        "--dry-run",
-        action="store_true",
-        help="Preview changes without modifying the target DB or creating backups.",
-    )
-    parser.add_argument(
-        "--no-backup",
-        action="store_true",
-        help="Skip creating a pre-merge SQLite backup of target.",
-    )
-    parser.add_argument(
-        "--delete-sources",
-        action="store_true",
-        help="Delete merged source DB files after successful commit.",
-    )
+    parser.add_argument("--target", type=Path, default=None, help="Canonical target telemetry.db path.")
+    parser.add_argument("--source", action="append", type=Path, default=None, help="Explicit source DB path (repeatable).")
+    parser.add_argument("--dry-run", action="store_true", help="Preview changes without modifying target or creating backups.")
+    parser.add_argument("--no-backup", action="store_true", help="Skip creating a pre-merge SQLite backup of target.")
+    parser.add_argument("--delete-sources", action="store_true", help="Delete merged source DB files after commit.")
+    parser.add_argument("--no-repair", action="store_true", help="Skip post-merge deduplication and integrity reconciliation.")
     parser.add_argument("--json", action="store_true", help="Emit JSON report.")
     args = parser.parse_args(argv)
 
@@ -716,6 +743,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         dry_run=bool(args.dry_run),
         backup=not bool(args.no_backup),
         delete_sources=bool(args.delete_sources),
+        auto_repair=not bool(args.no_repair),
     )
 
     if args.json:
@@ -736,6 +764,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 f"interventions: +{report['interventions_inserted']} | "
                 f"watermarks: {report['watermarks_merged']}"
             )
+            repair = report.get("repair")
+            if isinstance(repair, dict) and repair.get("executed"):
+                print(
+                    f"  integrity: {repair['status']} | "
+                    f"dedup: -{repair['tool_calls_deduplicated']} | "
+                    f"ts_norm: {repair['timestamps_normalized']} | "
+                    f"reconciled: {repair['sessions_reconciled']}"
+                )
     return 0
 
 

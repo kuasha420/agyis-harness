@@ -164,7 +164,7 @@ class TestSplitBrainDiscoveryAndMerge(unittest.TestCase):
         c1.execute(
             "INSERT INTO sessions (session_id, start_time, end_time, total_steps, total_input_tokens, model, origin_developer, origin_machine, local_dirty) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            ("s-shared", "2026-12-01T10:00:00Z", "2026-12-01T10:10:00Z", 10, 500, "model-a", "local", None, 0),
+            ("s-shared", "2026-12-01T10:00:00Z", "2026-12-01T10:10:00Z", 1, 500, "model-a", "local", None, 0),
         )
         c1.execute(
             "INSERT INTO sessions (session_id, start_time, end_time, total_steps, origin_machine) VALUES (?, ?, ?, ?, ?)",
@@ -193,7 +193,7 @@ class TestSplitBrainDiscoveryAndMerge(unittest.TestCase):
         c2.execute(
             "INSERT INTO sessions (session_id, start_time, end_time, total_steps, total_input_tokens, origin_developer, origin_machine, parent_conversation_id, local_dirty) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            ("s-shared", "2026-12-01T09:55:00Z", "2026-12-01T10:30:00Z", 25, 1200, "remote-user", "laptop", "parent-1", 1),
+            ("s-shared", "2026-12-01T09:55:00Z", "2026-12-01T10:30:00Z", 2, 1200, "remote-user", "laptop", "parent-1", 1),
         )
         c2.execute(
             "INSERT INTO sessions (session_id, start_time, end_time, total_steps, origin_machine) VALUES (?, ?, ?, ?, ?)",
@@ -277,7 +277,7 @@ class TestSplitBrainDiscoveryAndMerge(unittest.TestCase):
             "SELECT start_time, end_time, total_steps, total_input_tokens, origin_developer, origin_machine, parent_conversation_id, local_dirty "
             "FROM sessions WHERE session_id='s-shared'"
         ).fetchone()
-        self.assertEqual(shared, ("2026-12-01T09:55:00Z", "2026-12-01T10:30:00Z", 25, 1200, "local", "laptop", "parent-1", 1))
+        self.assertEqual(shared, ("2026-12-01T09:55:00Z", "2026-12-01T10:30:00Z", 2, 1200, "local", "laptop", "parent-1", 1))
 
         # Watermark merged conservatively (MIN seq & synced_at)
         wm = conn.execute(
