@@ -24,6 +24,7 @@ from harness.fleet.manifest import LOCAL_NODE_ALIASES, FleetManifest, FleetNode,
 from harness.remote.runner import RemoteRunner
 
 _SAFE_WT_RE = re.compile(r"[^a-zA-Z0-9._-]+")
+_GIT_SHA_RE = re.compile(r"^[0-9a-fA-F]{40,64}$")
 LocalShellRunner = Callable[[str, float], subprocess.CompletedProcess[str]]
 
 
@@ -66,12 +67,182 @@ def _resolve_worktree_target(repo_root: str, worktree: str) -> tuple[str, str]:
     return f"{repo_root.rstrip('/')}/.worktrees/{slug}", slug
 
 
+def _repo_basename(raw_path: str) -> str:
+    """Return the final path component of a local or tilde-prefixed remote repo path."""
+    cleaned = raw_path.strip().rstrip("/")
+    if not cleaned or cleaned == "~":
+        return ""
+    if cleaned.startswith("~/"):
+        cleaned = cleaned[2:]
+    return cleaned.rsplit("/", 1)[-1] if "/" in cleaned else cleaned
+
+
+def _derive_sibling_repo_path(first_root: str, anchor_name: str) -> str:
+    """Derive `<parent_of_first_root>/<anchor_name>`, preserving leading `~/` cleanly."""
+    cleaned = first_root.strip().rstrip("/")
+    if not cleaned:
+        return anchor_name
+    if cleaned == "~":
+        return f"~/{anchor_name}"
+    if cleaned.startswith("~/"):
+        rel = cleaned[2:]
+        if "/" in rel:
+            parent_rel = rel.rsplit("/", 1)[0]
+            return f"~/{parent_rel}/{anchor_name}"
+        return f"~/{anchor_name}"
+    if "/" in cleaned:
+        parent = cleaned.rsplit("/", 1)[0]
+        return f"{parent}/{anchor_name}" if parent else f"/{anchor_name}"
+    return anchor_name
+
+
+def _resolve_target_repo_root(
+    fleet_node: FleetNode,
+    anchor_repo: Optional[Union[str, Path]],
+    remote_repo: Optional[str] = None,
+) -> str:
+    """Resolve the target repository root on `fleet_node` without cross-repo contamination.
+
+    Precedence:
+    1. Explicit non-empty `remote_repo`.
+    2. Local node (`fleet_node.is_local`): ALWAYS `str(anchor_repo)` (never `repo_roots[0]`).
+    3. Remote node: entry in `fleet_node.repo_roots` whose basename matches `anchor_repo.name`.
+    4. Remote node fallback: sibling `<parent_of_first_repo_root>/<anchor_repo.name>` (preserving `~/`).
+    5. Final fallback when `repo_roots` is empty: `str(anchor_repo)` (or `"."` if omitted).
+    """
+    explicit = (remote_repo or "").strip()
+    if explicit:
+        return explicit
+
+    anchor_path: Optional[Path] = None
+    if anchor_repo is not None and str(anchor_repo).strip():
+        anchor_path = Path(anchor_repo).expanduser().resolve()
+
+    if fleet_node.is_local:
+        if anchor_path is not None:
+            return str(anchor_path)
+        return fleet_node.repo_roots[0].strip() if fleet_node.repo_roots else "."
+
+    if anchor_path is None:
+        return fleet_node.repo_roots[0].strip() if fleet_node.repo_roots else "."
+
+    anchor_name = anchor_path.name
+    non_empty_roots = [r.strip() for r in fleet_node.repo_roots if (r or "").strip()]
+    for candidate in non_empty_roots:
+        if _repo_basename(candidate) == anchor_name:
+            return candidate
+    if non_empty_roots:
+        return _derive_sibling_repo_path(non_empty_roots[0], anchor_name)
+    return str(anchor_path)
+
+
+def _parse_root_commits(stdout: str) -> List[str]:
+    """Extract valid full Git commit SHAs (SHA-1 or SHA-256) from `git rev-list` output."""
+    roots: List[str] = []
+    for line in (stdout or "").splitlines():
+        tok = line.strip().lower()
+        if _GIT_SHA_RE.match(tok):
+            roots.append(tok)
+    return roots
+
+
+def _is_local_git_repo(path: Path) -> bool:
+    """Return True if `path` is an existing local git working tree, worktree, or bare repo."""
+    if not path.is_dir():
+        return False
+    if (path / ".git").exists():
+        return True
+    return (path / "HEAD").is_file() and (path / "objects").is_dir()
+
+
+def _read_local_root_commits(repo_path: Path, *, timeout: int) -> List[str]:
+    """Read root commit SHAs from a real local git repository without walking parent dirs."""
+    if not _is_local_git_repo(repo_path):
+        return []
+    proc = subprocess.run(
+        ["git", "-C", str(repo_path), "rev-list", "--max-parents=0", "HEAD"],
+        capture_output=True,
+        text=True,
+        timeout=min(max(timeout, 5), 15),
+        check=False,
+    )
+    if proc.returncode != 0:
+        return []
+    return _parse_root_commits(proc.stdout)
+
+
+def _check_cross_repo_identity(
+    fleet_node: FleetNode,
+    anchor_repo: Path,
+    eff_remote_repo: str,
+    *,
+    f_slug: str,
+    w_slug: str,
+    ssh_runner: Optional[RemoteRunner],
+    local_runner: Optional[LocalShellRunner],
+    timeout: int,
+) -> Optional[Dict[str, Any]]:
+    """Fail closed if anchor and target are real git repos sharing zero root commits."""
+    anchor_roots = _read_local_root_commits(anchor_repo, timeout=timeout)
+    if not anchor_roots:
+        return None
+
+    probe_timeout = min(max(timeout, 5), 15)
+    if fleet_node.is_local:
+        target_path = Path(eff_remote_repo).expanduser().resolve()
+        if target_path == anchor_repo:
+            return None
+        if local_runner is None:
+            target_roots = _read_local_root_commits(target_path, timeout=probe_timeout)
+        else:
+            q_remote = _shell_path(eff_remote_repo)
+            proc = _run_node_shell(
+                fleet_node,
+                f"git -C {q_remote} rev-list --max-parents=0 HEAD",
+                runner=ssh_runner,
+                local_runner=local_runner,
+                timeout=probe_timeout,
+            )
+            target_roots = _parse_root_commits(proc.stdout) if proc.returncode == 0 else []
+    else:
+        q_remote = _shell_path(eff_remote_repo)
+        proc = _run_node_shell(
+            fleet_node,
+            f"git -C {q_remote} rev-list --max-parents=0 HEAD",
+            runner=ssh_runner,
+            local_runner=local_runner,
+            timeout=probe_timeout,
+        )
+        target_roots = _parse_root_commits(proc.stdout) if proc.returncode == 0 else []
+
+    if target_roots and set(anchor_roots).isdisjoint(target_roots):
+        return {
+            "ok": False,
+            "stage": "repo_guard",
+            "node": fleet_node.alias,
+            "fleet_id": f_slug,
+            "worker_name": w_slug,
+            "anchor_repo": str(anchor_repo),
+            "remote_repo": eff_remote_repo,
+            "anchor_root_commits": anchor_roots,
+            "target_root_commits": target_roots,
+            "error": (
+                f"Cross-repo mismatch: anchor {str(anchor_repo)!r} "
+                f"(root {anchor_roots[0][:12]}) shares zero root commits with target "
+                f"{eff_remote_repo!r} on node {fleet_node.alias!r} (root {target_roots[0][:12]}). "
+                "Refusing to push refs or create worktree."
+            ),
+        }
+    return None
+
+
 def sync_node_git(
     node_alias: str,
     *,
     manifest: Optional[FleetManifest] = None,
     manifest_path: Optional[Union[str, Path]] = None,
     repo_root: Optional[str] = None,
+    anchor_repo: Optional[Union[str, Path]] = None,
     branch: Optional[str] = None,
     worktree: Optional[str] = None,
     dry_run: bool = False,
@@ -87,8 +258,8 @@ def sync_node_git(
     if not node.enabled:
         return {"ok": False, "node": node_alias, "error": f"Fleet node {node_alias!r} is disabled."}
 
-    eff_repo = (repo_root or "").strip() or (node.repo_roots[0] if node.repo_roots else ".")
-    q_repo = shlex.quote(eff_repo)
+    eff_repo = _resolve_target_repo_root(node, anchor_repo, repo_root)
+    q_repo = _shell_path(eff_repo)
     planned: List[str] = [
         f"git -C {q_repo} status --porcelain",
         f"git -C {q_repo} fetch --all --prune",
@@ -99,7 +270,7 @@ def sync_node_git(
         wt_path, wt_slug = _resolve_worktree_target(eff_repo, worktree)
         wt_branch = (branch or "").strip() or f"fleet/{wt_slug}"
         planned.append(
-            f"git -C {q_repo} worktree add {shlex.quote(wt_path)} -B {shlex.quote(wt_branch)}"
+            f"git -C {q_repo} worktree add {_shell_path(wt_path)} -B {shlex.quote(wt_branch)}"
         )
     else:
         planned.append(f"git -C {q_repo} pull --ff-only")
@@ -166,11 +337,11 @@ def sync_node_git(
 
     # 3. Provision isolated worktree OR fast-forward parity pull
     if worktree and wt_path and wt_branch:
-        q_wt = shlex.quote(wt_path)
+        q_wt = _shell_path(wt_path)
         q_br = shlex.quote(wt_branch)
         wt_cmd = (
             f"if [ -d {q_wt} ]; then echo WORKTREE_EXISTS; "
-            f"else mkdir -p {shlex.quote(str(Path(wt_path).parent))} && "
+            f"else mkdir -p {_shell_path(str(Path(wt_path).parent))} && "
             f"git -C {q_repo} worktree add {q_wt} -B {q_br}; fi"
         )
         wt_proc = _run_node_shell(node, wt_cmd, runner=runner, local_runner=local_runner, timeout=timeout)
@@ -319,12 +490,21 @@ def provision_remote_worktree(
         return {"ok": False, "node": fleet_node.alias, "error": f"Fleet node {fleet_node.alias!r} is disabled."}
 
     anchor_repo = Path(repo_root).expanduser().resolve()
-    eff_remote_repo = (
-        (remote_repo or "").strip()
-        or (fleet_node.repo_roots[0] if fleet_node.repo_roots else str(anchor_repo))
-    )
+    eff_remote_repo = _resolve_target_repo_root(fleet_node, anchor_repo, remote_repo)
     f_slug = _safe_fleet_slug(fleet_id, "fleet")
     w_slug = _safe_fleet_slug(worker_name, "worker")
+    guard_err = _check_cross_repo_identity(
+        fleet_node,
+        anchor_repo,
+        eff_remote_repo,
+        f_slug=f_slug,
+        w_slug=w_slug,
+        ssh_runner=ssh_runner,
+        local_runner=local_runner,
+        timeout=timeout,
+    )
+    if guard_err is not None:
+        return guard_err
     wt_path = f"{eff_remote_repo.rstrip('/')}/.worktrees/fleet-{f_slug}-{w_slug}"
     wt_parent = f"{eff_remote_repo.rstrip('/')}/.worktrees"
     branch_name = f"fleet/{f_slug}/{w_slug}"
@@ -464,10 +644,7 @@ def fetch_remote_worker_branch(
         return {"ok": False, "node": fleet_node.alias, "error": f"Fleet node {fleet_node.alias!r} is disabled."}
 
     anchor_repo = Path(repo_root).expanduser().resolve()
-    eff_remote_repo = (
-        (remote_repo or "").strip()
-        or (fleet_node.repo_roots[0] if fleet_node.repo_roots else str(anchor_repo))
-    )
+    eff_remote_repo = _resolve_target_repo_root(fleet_node, anchor_repo, remote_repo)
     f_slug = _safe_fleet_slug(fleet_id, "fleet")
     w_slug = _safe_fleet_slug(worker_name, "worker")
     remote_branch = f"fleet/{f_slug}/{w_slug}"
@@ -525,10 +702,7 @@ def cleanup_remote_worktree(
     """Safely remove `.worktrees/fleet-<id>-<worker>` and prune worktree metadata (never `git reset --hard`)."""
     fleet_node = _resolve_fleet_node(node, manifest=manifest, manifest_path=manifest_path)
     anchor_repo = Path(repo_root).expanduser().resolve()
-    eff_remote_repo = (
-        (remote_repo or "").strip()
-        or (fleet_node.repo_roots[0] if fleet_node.repo_roots else str(anchor_repo))
-    )
+    eff_remote_repo = _resolve_target_repo_root(fleet_node, anchor_repo, remote_repo)
     f_slug = _safe_fleet_slug(fleet_id, "fleet")
     w_slug = _safe_fleet_slug(worker_name, "worker")
     wt_parent = f"{eff_remote_repo.rstrip('/')}/.worktrees"
