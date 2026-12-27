@@ -458,6 +458,58 @@ class TestTelemetryDedupV2(unittest.TestCase):
         self.assertFalse(ensure_tool_calls_dedup_schema(conn))
         conn.close()
 
+    def test_upsert_tool_call_rows_uses_covering_unique_index_and_preserves_semantics(self) -> None:
+        """All lookup queries in upsert_tool_call_rows use COVERING INDEX idx_tool_calls_uniq (never idx_tools_name/SCAN)."""
+        from harness.telemetry.schema import (
+            _TOOL_CALL_COMPLETED_EXISTS_SQL,
+            _TOOL_CALL_EXACT_EXISTS_SQL,
+            _TOOL_CALL_INFLIGHT_ID_SQL,
+            upsert_tool_call_rows,
+        )
+
+        _, conn = self._new_db("eqp.db")
+        try:
+            ensure_tool_calls_dedup_schema(conn)
+            for label, sql, params in (
+                ("exact_exists", _TOOL_CALL_EXACT_EXISTS_SQL, ("s1", 1, "run_command", 2, "abc")),
+                ("inflight_id", _TOOL_CALL_INFLIGHT_ID_SQL, ("s1", 1, "run_command", "abc")),
+                ("completed_exists", _TOOL_CALL_COMPLETED_EXISTS_SQL, ("s1", 1, "run_command", "abc")),
+            ):
+                plan_rows = conn.execute(f"EXPLAIN QUERY PLAN {sql}", params).fetchall()
+                plan_text = " | ".join(str(r[3]) for r in plan_rows)
+                self.assertIn("COVERING INDEX idx_tool_calls_uniq", plan_text, f"{label}: {plan_text}")
+                self.assertNotIn("idx_tools_name", plan_text, f"{label}: {plan_text}")
+                self.assertNotIn("SCAN ", plan_text, f"{label}: {plan_text}")
+
+            # Semantics: in-flight (NULL) -> completed (N) upgrade & duplicate suppression
+            conn.execute(
+                "INSERT INTO sessions (session_id, start_time) VALUES ('s-eqp', '2026-12-27T00:00:00Z')"
+            )
+            cur = conn.cursor()
+            base_row = {
+                "session_id": "s-eqp",
+                "step_index": 5,
+                "result_step_index": None,
+                "tool_name": "run_command",
+                "arguments_json": '{"cmd":"echo ok"}',
+                "arguments_snippet": '{"cmd":"echo ok"}',
+                "canonical_args_hash": "hash-1",
+                "status": "pending",
+            }
+            upsert_tool_call_rows(cur, [base_row])
+            upsert_tool_call_rows(cur, [{**base_row, "result_step_index": 6, "status": "success"}])
+            # Duplicate completed row & late in-flight row must both be suppressed
+            upsert_tool_call_rows(cur, [{**base_row, "result_step_index": 6, "status": "success"}])
+            upsert_tool_call_rows(cur, [base_row])
+            conn.commit()
+
+            rows = conn.execute(
+                "SELECT step_index, result_step_index, status FROM tool_calls WHERE session_id = 's-eqp'"
+            ).fetchall()
+            self.assertEqual(rows, [(5, 6, "success")])
+        finally:
+            conn.close()
+
 
 if __name__ == "__main__":
     unittest.main()

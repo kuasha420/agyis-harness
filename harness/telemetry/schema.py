@@ -88,6 +88,26 @@ _TOOL_CALL_UPGRADE_SQL = """
 """
 
 
+_TOOL_CALL_EXACT_EXISTS_SQL = (
+    "SELECT 1 FROM tool_calls "
+    "WHERE session_id = ? AND step_index = ? AND tool_name = ? "
+    "AND COALESCE(result_step_index, -1) = ? AND COALESCE(canonical_args_hash, '') = ? "
+    "LIMIT 1"
+)
+_TOOL_CALL_INFLIGHT_ID_SQL = (
+    "SELECT id FROM tool_calls "
+    "WHERE session_id = ? AND step_index = ? AND tool_name = ? "
+    "AND COALESCE(result_step_index, -1) = -1 AND COALESCE(canonical_args_hash, '') = ? "
+    "LIMIT 1"
+)
+_TOOL_CALL_COMPLETED_EXISTS_SQL = (
+    "SELECT 1 FROM tool_calls "
+    "WHERE session_id = ? AND step_index = ? AND tool_name = ? "
+    "AND COALESCE(result_step_index, -1) != -1 AND COALESCE(canonical_args_hash, '') = ? "
+    "LIMIT 1"
+)
+
+
 def upsert_tool_call_rows(cur: sqlite3.Cursor, rows: Sequence[Dict[str, Any]]) -> None:
     """Inserts tool_calls rows, upgrading matching in-flight (NULL result_step_index) rows in place.
 
@@ -103,22 +123,11 @@ def upsert_tool_call_rows(cur: sqlite3.Cursor, rows: Sequence[Dict[str, Any]]) -
         canon = r.get("canonical_args_hash") or ""
 
         if res_idx is not None:
-            cur.execute(
-                "SELECT 1 FROM tool_calls "
-                "WHERE session_id = ? AND step_index = ? AND tool_name = ? "
-                "AND result_step_index = ? AND COALESCE(canonical_args_hash, '') = ? "
-                "LIMIT 1",
-                (sid, step_idx, tname, res_idx, canon),
-            )
+            cur.execute(_TOOL_CALL_EXACT_EXISTS_SQL, (sid, step_idx, tname, res_idx, canon))
             if cur.fetchone() is not None:
                 continue
 
-            cur.execute(
-                "SELECT MIN(id) FROM tool_calls "
-                "WHERE session_id = ? AND step_index = ? AND tool_name = ? "
-                "AND result_step_index IS NULL AND COALESCE(canonical_args_hash, '') = ?",
-                (sid, step_idx, tname, canon),
-            )
+            cur.execute(_TOOL_CALL_INFLIGHT_ID_SQL, (sid, step_idx, tname, canon))
             row = cur.fetchone()
             match_id = row[0] if row else None
             if match_id is not None:
@@ -152,13 +161,7 @@ def upsert_tool_call_rows(cur: sqlite3.Cursor, rows: Sequence[Dict[str, Any]]) -
                 )
                 continue
         else:
-            cur.execute(
-                "SELECT 1 FROM tool_calls "
-                "WHERE session_id = ? AND step_index = ? AND tool_name = ? "
-                "AND result_step_index IS NOT NULL AND COALESCE(canonical_args_hash, '') = ? "
-                "LIMIT 1",
-                (sid, step_idx, tname, canon),
-            )
+            cur.execute(_TOOL_CALL_COMPLETED_EXISTS_SQL, (sid, step_idx, tname, canon))
             if cur.fetchone() is not None:
                 continue
 
