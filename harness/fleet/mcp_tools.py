@@ -4,7 +4,7 @@
 # Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
 
 """
-8 Concise Schema-Validated `fleet_*` MCP Tools for Agyis MCP Server (v2.2 F6).
+9 Concise Schema-Validated `fleet_*` MCP Tools for Agyis MCP Server (v2.2 F6).
 
 Gated by default-ON `fleet_board_v1` feature flag (`AGYIS_FLEET_BOARD_V1=0` or
 `agyis flags disable fleet_board_v1` disables cleanly). Mirrors `agyis fleet`
@@ -33,6 +33,7 @@ from harness.fleet.dispatch import LocalExecRunner
 from harness.fleet.harvest import GateRunner, land_fleet_worker
 from harness.fleet.jobs_db import FleetJobsDB
 from harness.fleet.manifest import LOCAL_NODE_ALIASES, FleetManifest
+from harness.fleet.mcp_tools_lifecycle import build_fleet_model_tool_definition, handle_fleet_model_tool, has_unlanded_work
 from harness.fleet.quota import UsageRunner, evaluate_quota_gate
 from harness.fleet.status import collect_fleet_status
 from harness.fleet.sync_git import LocalShellRunner, cleanup_remote_worktree, provision_remote_worktree
@@ -53,7 +54,7 @@ FLEET_BOARD_DISABLED_MESSAGE = (
 )
 FLEET_MCP_TOOL_NAMES = frozenset({
     "fleet_init_session", "fleet_add", "fleet_post", "fleet_read",
-    "fleet_status", "fleet_plan", "fleet_land", "fleet_kill",
+    "fleet_status", "fleet_plan", "fleet_land", "fleet_kill", "fleet_model",
 })
 
 _TRUE_TOKENS = frozenset({"1", "true", "yes", "on"})
@@ -112,7 +113,7 @@ class FleetToolsContext:
 
 
 def build_fleet_tool_definitions(mk_tool: MkToolFn) -> List[Dict[str, Any]]:
-    """Return the exact 8 schema-validated `fleet_*` MCP tool definitions."""
+    """Return the exact 9 schema-validated `fleet_*` MCP tool definitions."""
     model_meta: Dict[str, Any] = {"ui": {"visibility": ["model", "app"]}}
     kill_tool = mk_tool(
         "fleet_kill",
@@ -210,6 +211,7 @@ def build_fleet_tool_definitions(mk_tool: MkToolFn) -> List[Dict[str, Any]]:
             model_meta, required=["worker"], read_only=False,
         ),
         kill_tool,
+        build_fleet_model_tool_definition(mk_tool, model_meta),
     ]
 
 
@@ -714,24 +716,6 @@ def _handle_land(server: Any, args: Dict[str, Any], tool_error: ToolErrorFn) -> 
     return server._build_result(text, report)
 
 
-def _has_unlanded_work(
-    board_db: FleetBoardDB, fleet_id: str, member: Dict[str, Any], checker: Optional[UnlandedCheckFn]
-) -> Tuple[bool, str]:
-    if str(member.get("workspace_mode") or "") != "share":
-        return False, ""
-    if checker is not None:
-        ahead = int(checker(fleet_id, member) or 0)
-        return (True, f"Worker '{member['name']}' has {ahead} unlanded commit(s) on branch '{member.get('branch_name', '')}'.") if ahead > 0 else (False, "")
-    landed = any(
-        str(h.get("worker_name") or "") == str(member["name"])
-        and (str(h.get("status") or "").lower() == "landed" or str(h.get("gate2_verdict") or "").upper() == "PASS")
-        for h in board_db.list_harvests(fleet_id, limit=50)
-    )
-    if not landed:
-        return True, f"Refusing to kill share worker '{member['name']}' before `fleet_land` verifies branch '{member.get('branch_name', '')}'. Land first or pass force=true."
-    return False, ""
-
-
 def _handle_kill(server: Any, args: Dict[str, Any], tool_error: ToolErrorFn) -> Dict[str, Any]:
     ctx, board_db, driver, default_ws = _resolve_context(server)
     fid, fleet, err = _resolve_fleet_or_error(board_db, args.get("fleet_id"), tool_error)
@@ -745,7 +729,7 @@ def _handle_kill(server: Any, args: Dict[str, Any], tool_error: ToolErrorFn) -> 
         return tool_error(f"Unknown fleet worker {name!r} in fleet {fid!r}.")
 
     if not bool(args.get("force", False)):
-        unlanded, warn_msg = _has_unlanded_work(board_db, fid, member, ctx.unlanded_checker)
+        unlanded, warn_msg = has_unlanded_work(board_db, fid, member, ctx.unlanded_checker)
         if unlanded:
             return {
                 "content": [{"type": "text", "text": warn_msg}],
@@ -773,12 +757,22 @@ def _handle_kill(server: Any, args: Dict[str, Any], tool_error: ToolErrorFn) -> 
     )
 
 
+def _handle_model(server: Any, args: Dict[str, Any], tool_error: ToolErrorFn) -> Dict[str, Any]:
+    ctx, board_db, driver, default_ws = _resolve_context(server)
+    fid, fleet, err = _resolve_fleet_or_error(board_db, args.get("fleet_id"), tool_error)
+    if err is not None:
+        return err
+    return handle_fleet_model_tool(
+        server, args, tool_error, ctx=ctx, board_db=board_db, driver=driver, default_ws=default_ws, fid=str(fid), fleet=fleet
+    )
+
+
 def dispatch_fleet_tool(server: Any, name: str, args: Dict[str, Any], *, tool_error: ToolErrorFn) -> Dict[str, Any]:
-    """Dispatch any of the 8 `fleet_*` MCP tools cleanly."""
+    """Dispatch any of the 9 `fleet_*` MCP tools cleanly."""
     handlers: Dict[str, Callable[[Any, Dict[str, Any], ToolErrorFn], Dict[str, Any]]] = {
         "fleet_init_session": _handle_init_session, "fleet_add": _handle_add, "fleet_post": _handle_post,
         "fleet_read": _handle_read, "fleet_status": _handle_status, "fleet_plan": _handle_plan,
-        "fleet_land": _handle_land, "fleet_kill": _handle_kill,
+        "fleet_land": _handle_land, "fleet_kill": _handle_kill, "fleet_model": _handle_model,
     }
     handler = handlers.get(name)
     if handler is None:

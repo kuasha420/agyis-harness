@@ -64,6 +64,7 @@ _ALL_FLEET_TOOLS = frozenset({
     "fleet_plan",
     "fleet_land",
     "fleet_kill",
+    "fleet_model",
 })
 _ALL_MCP_TOOLS = _ALL_REGENT_TOOLS | _ALL_FLEET_TOOLS
 from harness.gui.server import _ALLOWED_PLAYBACK_ASSETS
@@ -266,6 +267,7 @@ class TestMCPAppServer(unittest.TestCase):
                         "fleet_plan",
                         "fleet_land",
                         "fleet_kill",
+                        "fleet_model",
                     )
                     self.assertIs(ann["readOnlyHint"], expected_ro, tname)
 
@@ -408,7 +410,7 @@ class TestMCPAppServer(unittest.TestCase):
             ws_dir.mkdir(parents=True, exist_ok=True)
             brain_dir = _write_sample_brain(tmp_path, "convo-stable-0001", step_count=3)
 
-            # GA: stable channel enables all 24 tools (16 Regent + 8 Fleet) and 2 UI resources by default
+            # GA: stable channel enables all 25 tools (16 Regent + 9 Fleet) and 2 UI resources by default
             with _IsolatedMCPFeatureEnv(state_dir, {"AGYIS_RELEASE_CHANNEL": "stable"}):
                 server = MCPAppServer(brain_dir=brain_dir, workspace_root=ws_dir, state_dir=state_dir)
                 default_tools = server.handle_message({"jsonrpc": "2.0", "id": 100, "method": "tools/list"})
@@ -588,7 +590,7 @@ class TestMCPAppServer(unittest.TestCase):
                 set_feature_flag(HUD_FEATURE_FLAG, True, scope="workspace", workspace_root=ws_dir)
                 ws_tools = server.handle_message({"jsonrpc": "2.0", "id": 60, "method": "tools/list"})
                 assert ws_tools is not None
-                self.assertEqual(len(ws_tools["result"]["tools"]), 24)
+                self.assertEqual(len(ws_tools["result"]["tools"]), 25)
                 blank_ws_srv = MCPAppServer(brain_dir=brain_dir, workspace_root="")
                 self.assertIsNone(blank_ws_srv.workspace_root)
                 self.assertEqual(
@@ -599,7 +601,7 @@ class TestMCPAppServer(unittest.TestCase):
                 set_feature_flag(HUD_FEATURE_FLAG, None, scope="global")
                 self.assertEqual(
                     len(server.handle_message({"jsonrpc": "2.0", "id": 62, "method": "tools/list"})["result"]["tools"]),  # type: ignore[index]
-                    24,
+                    25,
                 )
 
             # 2. non-UTF-8 dev_html_path reports HUD asset load failure, not flag config error
@@ -618,13 +620,13 @@ class TestMCPAppServer(unittest.TestCase):
                 self.assertIn("Failed to load HUD asset", bad_asset_resp["error"]["message"])
                 self.assertNotIn("Feature flag configuration error", bad_asset_resp["error"]["message"])
 
-            # 3. rc and dev channels enable all 24 tools (16 Regent + 8 Fleet) by default
+            # 3. rc and dev channels enable all 25 tools (16 Regent + 9 Fleet) by default
             for chan_idx, chan_name in enumerate(("rc", "dev"), start=9):
                 with _IsolatedMCPFeatureEnv(state_dir, {"AGYIS_RELEASE_CHANNEL": chan_name}):
                     server = MCPAppServer(brain_dir=brain_dir, workspace_root=ws_dir, state_dir=state_dir)
                     chan_tools = server.handle_message({"jsonrpc": "2.0", "id": chan_idx * 10 + 1, "method": "tools/list"})
                     assert chan_tools is not None
-                    self.assertEqual(len(chan_tools["result"]["tools"]), 24)
+                    self.assertEqual(len(chan_tools["result"]["tools"]), 25)
                     chan_res = server.handle_message({"jsonrpc": "2.0", "id": chan_idx * 10 + 2, "method": "resources/list"})
                     assert chan_res is not None
                     self.assertEqual(len(chan_res["result"]["resources"]), 2)

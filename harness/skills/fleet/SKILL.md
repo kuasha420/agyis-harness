@@ -22,7 +22,7 @@ Orchestrate multi-host Ring 3 SSH and Ring 4 cloud teams over the coordinator ho
 
 ## Table of Contents
 1. [Role, Invariants & Scope Split](#1-role-invariants--scope-split)
-2. [Hands: 8 `fleet_*` MCP Tools & CLI Twins](#2-hands-8-fleet_-mcp-tools--cli-twins)
+2. [Hands: 9 `fleet_*` MCP Tools & CLI Twins](#2-hands-9-fleet_-mcp-tools--cli-twins)
 3. [Start It: Preflight, Plan, Spawn & Board Pill](#3-start-it-preflight-plan-spawn--board-pill)
 4. [Keep It Going: Zero-Token Wakeups & Board Discipline](#4-keep-it-going-zero-token-wakeups--board-discipline)
 5. [Land, Gate 2 & Finish](#5-land-gate-2--finish)
@@ -33,9 +33,9 @@ Orchestrate multi-host Ring 3 SSH and Ring 4 cloud teams over the coordinator ho
 - **Independent Verification (`author != verifier`)**: Pair every 2–4 authors with a dedicated verifier (ideally on another node or clean checkout). Verifiers report findings by `@name`; authors apply fixes so two workers never touch the same file.
 - **Scope Split (`/fleet` vs `fleet-ops`)**: Use `/fleet` for interactive multi-host teams on the shared Fleet Board. Use `fleet-ops` for single-shot deterministic infra CLI ops (`init`, `exec`, `sync-git`, `keepawake`, `recover`, `onboard --remote-agent`). Keep single-host cross-thread coordination in Ring 2 (`crosstalk`).
 
-## 2. Hands: 8 `fleet_*` MCP Tools & CLI Twins
+## 2. Hands: 9 `fleet_*` MCP Tools & CLI Twins
 
-All 8 tools live on the `agyis-harness_agyis` MCP server (gated by default-ON `fleet_board_v1`) with 1:1 `agyis fleet` CLI twins:
+All 9 tools live on the `agyis-harness_agyis` MCP server (gated by default-ON `fleet_board_v1`) with 1:1 `agyis fleet` CLI twins:
 
 | MCP Tool (`agyis`) | CLI Twin (`agyis fleet ...`) | Purpose |
 | :--- | :--- | :--- |
@@ -47,8 +47,9 @@ All 8 tools live on the `agyis-harness_agyis` MCP server (gated by default-ON `f
 | `fleet_status` | `agyis fleet board-status [--fleet <id>]` | Unified roster, `<node>@<host>` hardware telemetry, quota headroom, and `open_board` pill. |
 | `fleet_land` | `agyis fleet land <worker> [--run-certify]` | LAN-fetch `share` branch (or Ring 4 artifact), run local Gate 2, write ledger & GPG merge steps. |
 | `fleet_kill` | `agyis fleet kill <name> [--force]` | Stop worker process, guard unlanded commits, clean remote worktree, mark `KILLED`. |
+| `fleet_model` | `agyis fleet model <name\|prefix\|all> --model <m> [--effort <e>]` | Switch live/stopped worker(s), shard group, or `all` to another model/effort with D8 quota checks. |
 
-Preflight, routing & wakeup helpers: `agyis fleet status --json`, `agyis fleet quota --json`, `agyis fleet route <task-type>`, `agyis fleet route --workflow <A-L>`, `agyis fleet offload <task-type> --prompt "<text>" [--execute]`, `agyis fleet threads <node>`, `agyis fleet swarms <node>`, `agyis fleet send <node> <cid> "<msg>"`, `agyis fleet wait-event --fleet <id> --since <N>`.
+Preflight, lifecycle & wakeup helpers: `agyis fleet status --json`, `agyis fleet quota --json`, `agyis fleet route <task-type>`, `agyis fleet route --workflow <A-L>`, `agyis fleet offload <task-type> --prompt "<text>" [--execute]`, `agyis fleet suspend <name> [--reason "..."]`, `agyis fleet revive <name> [--message "..."] [--model <m>] [--effort <e>]`, `agyis fleet threads <node>`, `agyis fleet swarms <node>`, `agyis fleet send <node> <cid> "<msg>"`, `agyis fleet wait-event --fleet <id> --since <N>`.
 
 ## 3. Start It: Preflight, Plan, Spawn & Board Pill
 
@@ -83,5 +84,5 @@ Preflight, routing & wakeup helpers: `agyis fleet status --json`, `agyis fleet q
 
 - **Land Before Kill**: NEVER call `fleet_kill` on an author before `fleet_land` fetches its remote branch back to the coordinator host — `kill` permanently deletes the remote worktree (`fleet_kill` guards unlanded commits unless `--force`).
 - **Local Gate 2**: `fleet_land` fetches `refs/heads/fleet/<id>/<worker>` over LAN SSH (or Ring 4 PR/tarball) into an isolated local review worktree, runs `agyis audit aff --strict-no-baseline --tests`, `agyis verify --anti-synthetic`, and optional `agyis audit certify`, refreshes `.agents/artifacts/fleet/FLEET_LEDGER.md`, and outputs exact local GPG-signed merge commands (`git merge --no-ff -S`). Remote/cloud workers never hold GPG keys or auto-merge.
-- **Quota & Restart Recovery**: On HTTP `429`/quota exhaustion, check `agyis fleet quota --json` and switch model or lower effort rather than killing work. After a server restart, post `@monitor resume` so the watchdog re-arms its cron.
+- **Quota, Suspend & Restart Recovery**: On HTTP `429`/quota exhaustion, check `agyis fleet quota --json` and call `fleet_model` (or `agyis fleet model <name|all> --model <m> --effort <e>`) rather than killing work. Park idle workers via `agyis fleet suspend <name>` and resume stopped/suspended workers via `agyis fleet revive <name> [--message "..."] [--model <m>]`. After a server restart, post `@monitor resume` so the watchdog re-arms its cron.
 - **Close Cleanly**: Before delivering your final summary to the user, post one line `[done] <summary>` (with **no `@`**) so `fleet-monitor` cancels its cron and goes dormant.

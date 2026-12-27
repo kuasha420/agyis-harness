@@ -730,7 +730,7 @@ def cmd_fleet(args: argparse.Namespace) -> int:
         sys.stderr.write(
             theme.badge(
                 "FAIL",
-                "Usage: agyis fleet <init|status|cloud-status|exec|dispatch|fanout|wait|handoff|send|threads|swarms|quota|sync-git|keepawake|recover|route|offload|harvest|sidecar|start|add|post|read|board-status|plan|land|kill|close|wait-event>",
+                "Usage: agyis fleet <init|status|cloud-status|exec|dispatch|fanout|wait|handoff|send|threads|swarms|quota|sync-git|keepawake|recover|route|offload|harvest|sidecar|start|add|post|read|board-status|plan|land|kill|close|model|suspend|revive|wait-event>",
                 stream=sys.stderr,
             )
             + "\n"
