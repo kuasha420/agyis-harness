@@ -17,6 +17,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.2.0-rc3] - 2026-12-28
+
+### Telemetry Hub v2 & SQLite Performance
+- O(N log N) Postgres `ROW_NUMBER()` dedup (`a5bffe93`)
+- Full elimination of legacy `DEFAULT_DB` split-brain defaults (`569a161b`)
+- 250,000× `idx_tool_calls_uniq` covering-index fix in `upsert_tool_call_rows` (`17d59710`)
+- `PLUGIN_DATA` ↔ `/tmp` sync status bridge (`4498cfc4`)
+- `migrate_db` UTC timestamp normalization & post-merge auto-repair (`afb95c6e`)
+- Bounded `--pull-self --pull-interval 60.0` cross-device watch daemon (`824a9303`)
+
+### Ring 3 Lifecycle, Isolation & Watchtower Signal Hygiene
+- Fail-closed cross-repo worktree guard & repo-basename resolution (`83b168c5`)
+- P0 `[done]` driver/SSH/process-group teardown + `agyis fleet close` CLI + silent worker EOF `[stall]` escalation (`4fac5642`)
+- Watchtower completed native sub-swarm detection, 30-min live 3P Cache TTL cutoff, and stale empty-fleet filtering (`cebf9c21`)
+
+### Native `/swarm` Parity (Phases 1–3)
+- Dual-mode zero-token `wait-event --register-lease` + atomic `last_woken_seq` CAS + real coalescer timer & `SendAgentMessage` fallback (`1304b186`)
+- Self-polling inline MCP App Fleet card `show_fleet_card` / `app_load_fleet_card` (`0d2879dc`)
+- Multi-worker `0 st` watcher disambiguation + wired Sidecar UI `Kill`/`Steer` + Overview auto-threads + `250ms` SSE debounce (`e287c0f7`)
+- Zero-RAM `--resume` worker suspend/revive + `fleet_model` MCP/CLI + Sidecar UI Model/Suspend/Revive/Logs controls (`c4d88000`..`69e0c565`)
+
+### Verification
+- `3,810` hermetic tests across `291` modules, `AFF 100.0/100` (`379` Py / `24` JS, `MDI 0.102`)
+
+---
+
 ## [2.2.0-rc2] - 2026-12-27
 
 ### Features & Architecture
@@ -1288,7 +1314,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial release candidate for Agyis Harness for Google Antigravity™.
 - Autonomous agent runtime harness, empirical audit telemetry pipeline, and lifecycle hooks immune system.
 
-[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc2...HEAD
+[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc3...HEAD
+[2.2.0-rc3]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc2...v2.2.0-rc3
 [2.2.0-rc2]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc1...v2.2.0-rc2
 [2.2.0-rc1]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc0...v2.2.0-rc1
 [2.2.0-rc0]: https://github.com/kuasha420/agyis-harness/compare/v2.1.6...v2.2.0-rc0
