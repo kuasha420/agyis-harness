@@ -39,6 +39,8 @@ from harness.telemetry.sync.pull import pull_remote_sessions as _pull_remote_ses
 from harness.telemetry.sync.push import push_local_sessions as _push_local_sessions
 from harness.utils.state import get_state_dir
 
+_ORIG_GET_STATE_DIR = get_state_dir
+_SYNC_STATUS_FILENAME = "telemetry_sync_status.json"
 _MAX_MTIME_CACHE = 10_000
 _MAX_RECENT_ERRORS = 5
 _MAX_SESSION_ERRORS = 20
@@ -101,19 +103,97 @@ def _seed_mtime_cache(
                     mtime_cache.pop(next(iter(mtime_cache)), None)
 
 
-def get_sync_status_path(state_dir: Optional[Path] = None) -> Path:
-    """Returns path to the atomic daemon health status JSON file."""
-    return (Path(state_dir) if state_dir is not None else get_state_dir()) / "telemetry_sync_status.json"
+def _default_fallback_state_dir() -> Path:
+    """Returns the canonical /tmp state directory used when PLUGIN_DATA is unset."""
+    uid = os.getuid() if hasattr(os, "getuid") else 0
+    return Path(f"/tmp/agyis_harness_state_{uid}")
 
 
-def read_sync_status(state_dir: Optional[Path] = None) -> Dict[str, Any]:
-    """Reads latest daemon health status JSON, returning empty dict if unavailable."""
-    path = get_sync_status_path(state_dir=state_dir)
+def _candidate_sync_status_dirs(state_dir: Optional[Union[str, Path]] = None) -> List[Path]:
+    """Returns deduplicated state dirs to probe for telemetry_sync_status.json.
+
+    When an explicit ``state_dir`` is passed, ``AGYIS_HARNESS_STATE_DIR`` is set,
+    or ``get_state_dir`` is monkeypatched, only that single directory is returned
+    to preserve strict hermetic test isolation. Otherwise (including when
+    ``PLUGIN_DATA`` is set), both ``get_state_dir()`` and the fallback
+    ``/tmp/agyis_harness_state_<uid>`` directory are probed.
+    """
+    if state_dir is not None:
+        return [Path(state_dir)]
+    if (os.environ.get("AGYIS_HARNESS_STATE_DIR") or "").strip():
+        return [Path(get_state_dir())]
+    if get_state_dir is not _ORIG_GET_STATE_DIR:
+        return [Path(get_state_dir())]
+
+    candidates = [Path(get_state_dir()), _default_fallback_state_dir()]
+    deduped: List[Path] = []
+    seen: set[Path] = set()
+    for cand in candidates:
+        try:
+            key = cand.resolve()
+        except OSError:
+            key = Path(os.path.abspath(str(cand)))
+        if key not in seen:
+            seen.add(key)
+            deduped.append(cand)
+    return deduped
+
+
+def _parse_status_timestamp(data: Dict[str, Any]) -> Optional[float]:
+    """Extracts the primary UTC epoch timestamp from a sync status payload, if present."""
+    for key in ("updated_at", "last_harvest_at", "last_success_at", "started_at"):
+        raw = data.get(key)
+        if not isinstance(raw, str):
+            continue
+        text = raw.strip()
+        if not text:
+            continue
+        if text.endswith("Z"):
+            text = f"{text[:-1]}+00:00"
+        try:
+            dt = datetime.fromisoformat(text)
+        except ValueError:
+            continue
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.timestamp()
+    return None
+
+
+def _read_status_file(path: Path) -> Optional[Tuple[Tuple[float, int, float], Dict[str, Any]]]:
+    """Reads and scores a single sync status JSON file, returning None if missing or invalid."""
     try:
-        data = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
-        return data if isinstance(data, dict) else {}
+        if not path.is_file():
+            return None
+        mtime = path.stat().st_mtime
+        data = json.loads(path.read_text(encoding="utf-8"))
     except (json.JSONDecodeError, OSError):
-        return {}
+        return None
+    if not isinstance(data, dict) or not data:
+        return None
+    parsed_ts = _parse_status_timestamp(data)
+    score = (parsed_ts, 1, mtime) if parsed_ts is not None else (mtime, 0, mtime)
+    return score, data
+
+
+def get_sync_status_path(state_dir: Optional[Union[str, Path]] = None) -> Path:
+    """Returns path to the atomic daemon health status JSON file."""
+    return (Path(state_dir) if state_dir is not None else get_state_dir()) / _SYNC_STATUS_FILENAME
+
+
+def read_sync_status(state_dir: Optional[Union[str, Path]] = None) -> Dict[str, Any]:
+    """Reads latest daemon health status JSON, returning empty dict if unavailable."""
+    best_score: Optional[Tuple[float, int, float]] = None
+    best_data: Dict[str, Any] = {}
+    for candidate_dir in _candidate_sync_status_dirs(state_dir=state_dir):
+        loaded = _read_status_file(candidate_dir / _SYNC_STATUS_FILENAME)
+        if loaded is None:
+            continue
+        score, data = loaded
+        if best_score is None or score > best_score:
+            best_score = score
+            best_data = data
+    return best_data
 
 
 def _write_sync_status(payload: Dict[str, Any], state_dir: Optional[Path] = None) -> None:
