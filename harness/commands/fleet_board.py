@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 from pathlib import Path
 import sys
@@ -16,7 +17,7 @@ from typing import Any, Callable, Dict, Optional
 from harness.utils import theme
 from harness.utils.paths import safe_cwd
 
-BOARD_WRITE_CMDS = frozenset({"start", "add", "post", "plan", "kill", "close"})
+BOARD_WRITE_CMDS = frozenset({"start", "add", "post", "plan", "kill", "close", "model", "suspend", "revive"})
 BOARD_READ_LAND_CMDS = frozenset({"read", "board-status", "land", "wait-event"})
 OPEN_BOARD_PILL = "[Open the Fleet UI](sidecar://agyis-harness/fleet_board/)"
 SupervisorSpawner = Callable[[Dict[str, Any]], Dict[str, Any]]
@@ -44,7 +45,7 @@ def _add_opts(parser: argparse.ArgumentParser, specs: tuple[tuple[str, Dict[str,
 
 
 def register_board_fleet_subparsers(fleet_sub: argparse._SubParsersAction) -> None:
-    """Register Fleet Board subcommands: start, add, post, read, board-status, plan, land, kill, wait-event."""
+    """Register Fleet Board subcommands: start, add, post, read, board-status, plan, land, kill, close, model, suspend, revive, wait-event."""
     p_st = fleet_sub.add_parser("start", help="Initialize a multi-device Fleet Board session")
     _add_opts(p_st, (("--title", {"type": str, "default": ""}), ("--fleet-id", {"type": str, "default": None}), ("--cid", {"type": str, "default": ""}), ("--repo", {"type": Path, "default": None})))
 
@@ -94,6 +95,27 @@ def register_board_fleet_subparsers(fleet_sub: argparse._SubParsersAction) -> No
     p_cl.add_argument("fleet_id", nargs="?", default=None, help="Target fleet_id (defaults to --fleet or active fleet)")
     _add_opts(p_cl, (("--reason", {"type": str, "default": "", "help": "Optional closeout reason"}), ("--no-post", {"action": "store_true", "help": "Skip appending a [done] closeout message"})))
 
+    p_md = fleet_sub.add_parser("model", help="Switch a worker, shard prefix, or 'all' to another model/effort")
+    p_md.add_argument("name", type=str, help="Worker name, shard prefix, or 'all'")
+    _add_opts(p_md, (
+        ("--model", {"type": str, "required": True, "help": "Target model identifier"}),
+        ("--effort", {"choices": ["xhigh", "high", "medium", "low"], "default": "", "help": "Optional reasoning effort"}),
+        ("--reason", {"type": str, "default": "", "help": "Audit reason for switching model"}),
+        ("--force", {"action": "store_true", "help": "Bypass D8 quota hard floor"}),
+    ))
+
+    p_su = fleet_sub.add_parser("suspend", help="Suspend a live fleet worker without killing its worktree")
+    p_su.add_argument("name", type=str, help="Worker roster name")
+    _add_opts(p_su, (("--reason", {"type": str, "default": "idle_suspend", "help": "Audit reason for suspending worker"}),))
+
+    p_rv = fleet_sub.add_parser("revive", help="Revive a stopped or suspended fleet worker")
+    p_rv.add_argument("name", type=str, help="Worker roster name")
+    _add_opts(p_rv, (
+        ("--message", {"type": str, "default": "", "help": "Optional prompt/message delivered on revive"}),
+        ("--model", {"type": str, "default": "", "help": "Optional model override on revive"}),
+        ("--effort", {"choices": ["xhigh", "high", "medium", "low"], "default": "", "help": "Optional reasoning effort on revive"}),
+    ))
+
     p_we = fleet_sub.add_parser("wait-event", help="Zero-token WAL SQLite watcher exiting immediately with NDJSON delta")
     _add_opts(p_we, (
         ("--since", {"type": int, "default": 0}),
@@ -108,9 +130,9 @@ def register_board_fleet_subparsers(fleet_sub: argparse._SubParsersAction) -> No
         ("--coalesce-normal", {"type": float, "default": 1.5, "help": "Coalesce window in seconds for normal wakeable events (0.0 disables)"}),
     ))
 
-    for p in (p_add, p_post, p_rd, p_bs, p_pl, p_ld, p_kl, p_cl, p_we):
+    for p in (p_add, p_post, p_rd, p_bs, p_pl, p_ld, p_kl, p_cl, p_md, p_su, p_rv, p_we):
         p.add_argument("--fleet", type=str, default=None, help="Target fleet_id (defaults to active fleet)")
-    for p in (p_st, p_add, p_post, p_rd, p_bs, p_pl, p_ld, p_kl, p_cl, p_we):
+    for p in (p_st, p_add, p_post, p_rd, p_bs, p_pl, p_ld, p_kl, p_cl, p_md, p_su, p_rv, p_we):
         p.add_argument("--db", type=Path, default=None, help="Override board.db path")
         if p is not p_pl:
             p.add_argument("--json", action="store_true", help="Output JSON")
@@ -338,10 +360,37 @@ def _cmd_board_close_or_plan(db: Any, fid: str, fleet: Dict[str, Any], sub: str,
     return emit_fleet_result({"ok": True, "fleet_id": fid, "plan": db.get_plan(fid)}, as_json=as_json, ok=True)
 
 
+def _cmd_board_lifecycle(
+    db: Any, fid: str, fleet: Dict[str, Any], sub: str, args: argparse.Namespace, *, as_json: bool
+) -> int:
+    from harness.fleet.board_driver import FleetBoardDriver
+    from harness.fleet.mcp_tools_lifecycle import execute_fleet_model, execute_fleet_revive, execute_fleet_suspend
+
+    with contextlib.closing(FleetBoardDriver(db, enable_peer_relay=False)) as driver:  # agyis: no-mutant peer relay never starts without registered handles
+        if sub == "model":
+            res = execute_fleet_model(
+                db, fid, args.name, args.model, driver=driver, effort=str(args.effort or ""),
+                reason=str(args.reason or ""), force=bool(args.force),
+                fleet=fleet, fallback_ws=safe_cwd(),
+            )
+        elif sub == "suspend":
+            res = execute_fleet_suspend(
+                db, fid, args.name, driver=driver, reason=str(args.reason or "idle_suspend"),
+                fleet=fleet, fallback_ws=safe_cwd(),
+            )
+        else:
+            res = execute_fleet_revive(
+                db, fid, args.name, driver=driver, message=str(args.message or ""),
+                model=str(args.model or ""), effort=str(args.effort or ""),
+                fleet=fleet, fallback_ws=safe_cwd(),
+            )
+    return emit_fleet_result(res, as_json=as_json, ok=bool(res.get("ok")))
+
+
 def handle_board_write_commands(
     sub: str, args: argparse.Namespace, *, spawn_supervisor: Optional[SupervisorSpawner] = None,
 ) -> int:
-    """Handle `agyis fleet {start,add,post,plan,kill,close}`."""
+    """Handle `agyis fleet {start,add,post,plan,kill,close,model,suspend,revive}`."""
     as_json = bool(getattr(args, "json", False))
     if sub == "post" and args.db is None:
         from harness.fleet.board_client import remote_board_post, resolve_remote_board_env
@@ -380,6 +429,8 @@ def handle_board_write_commands(
         return _cmd_board_add_or_kill(db, fid, fleet, sub, args, spawn_supervisor=spawn_supervisor)
     if sub in {"close", "plan"}:
         return _cmd_board_close_or_plan(db, fid, fleet, sub, args, as_json=as_json)
+    if sub in {"model", "suspend", "revive"}:
+        return _cmd_board_lifecycle(db, fid, fleet, sub, args, as_json=as_json)
     if sub == "post":
         msg = db.post_message(fid, (args.agent or "coordinator").strip() or "coordinator", args.text, channel=args.channel, kind=args.kind)
         if msg.get("is_done") and fleet.get("repo_root") and Path(str(fleet["repo_root"])).is_dir():

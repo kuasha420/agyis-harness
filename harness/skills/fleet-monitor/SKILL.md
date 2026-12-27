@@ -56,7 +56,7 @@ Treat multiple skipped ticks (e.g. during transient quota exhaustion) as one tic
    - **Unaddressed `[done]` or result**: Someone posted `[done]` or a deliverable after coordinator's `last_read_seq` without `@coordinator` (including inside a non-`main` channel, which invisible members miss) -> `@coordinator [stall] #<seq> (<worker>'s [done] result) went unaddressed; waiting since <HH:MM>.`
    - **Unanswered `@mention`**: A waiting member was named after its own `last_post_seq` and never posted back -> re-ping once directly: `@<worker> [stall] #<seq> is waiting on you.` If already pinged on an earlier tick with no reply, escalate to `@coordinator [stall]` (likely silent turn failure or quota).
    - **SSH tunnel drop / unreachable node**: `agyis fleet status --json --no-snapshot` reports `reachable: false` (or disconnected tunnel) for an active worker's node -> run read-only `agyis fleet recover <node> --json` (4-stage `ssh_controlmaster`, `host_health`, `git_worktrees`, `antigravity_daemons`) and alert: `@coordinator [stall] node <node> unreachable (stage: <failed_stage>); <worker> blocked since #<seq>.`
-   - **Worker stuck `>10m` or quota `429`**: A member stays `working` with zero step/activity updates `>10m`, OR hits HTTP `429` / quota `block` -> `@coordinator [stall] <worker> on <node> stuck >10m or quota 429 since #<seq>; inspect quota or switch model/effort.`
+   - **Worker stuck `>10m` or quota `429`**: A member stays `working` with zero step/activity updates `>10m`, OR hits HTTP `429` / quota `block` -> `@coordinator [stall] <worker> on <node> stuck >10m or quota 429 since #<seq>; inspect quota, call fleet_model (agyis fleet model <worker> --model <m>), or park/resume via agyis fleet suspend/revive.`
    - **Deadlock chain**: Workers wait on each other (in `main` or inside a channel) -> trace the root `#seq` and notify `@coordinator [stall]`.
 4. **Anti-Spam**: Never alert twice in a row for the same stall. Re-alert only if board head/state changed OR 3 ticks (~9–10m) passed; stop alerting after 3 unanswered alerts for the same stall.
 
@@ -69,4 +69,4 @@ Cancel the timer when nothing remains to watch:
 
 **Sleep cleanly**: Call `manage_task(Action="kill", TaskId=<cron_id>)`, then park silently (`wait-event` or end turn) with zero active timers.
 
-**Resume**: When woken from dormancy by a new post or after a server restart by `@monitor resume`, check `manage_task(Action="list")`; if no monitor cron is running, re-schedule `"*/3 * * * *"` with `IsDaemon=True` (never run two crons) and process the wake as a tick.
+**Resume**: When woken from dormancy by a new post or after a server restart by `@monitor resume`, check `manage_task(Action="list")`; if no monitor cron is running, re-schedule `"*/3 * * * *"` with `IsDaemon=True` (never run two crons) and process the wake as a tick (coordinators can also resume stopped workers via `agyis fleet revive <worker>` or switch models via `fleet_model`).
