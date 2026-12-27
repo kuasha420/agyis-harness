@@ -28,6 +28,12 @@ from harness.fleet.mcp_tools import (
     dispatch_fleet_tool,
     is_fleet_board_enabled,
 )
+from harness.gui.mcp_app_fleet import (
+    FLEET_CARD_APP_ONLY_TOOLS,
+    FLEET_CARD_TOOL_NAMES,
+    build_fleet_card_tool_definitions,
+    dispatch_fleet_card_tool,
+)
 from harness.gui.mcp_app_watchtower import build_watchtower_tool_definitions, dispatch_watchtower_tool
 from harness.gui.server import _resolve_brain_dir, get_cached_trajectory
 from harness.gui.trajectory_catalog import build_hud_runtime_payload
@@ -58,11 +64,13 @@ _OBSERVATORY_TOOLS = frozenset({
 _APP_ONLY_TOOLS = frozenset({
     "app_list_conversations", "app_load_trajectory", "app_load_re_overlay", "app_load_mcp_telemetry",
     "app_load_observatory", "app_save_cockpit_prefs", "app_re_overlay_mutate", "app_watchtower_autoheal",
+    *FLEET_CARD_APP_ONLY_TOOLS,
 })
 _FILE_ENTRYPOINT_TOOLS = frozenset({"view_re_artifact"})
 _HUD_TOOL_NAMES = frozenset({
     "open_trajectory_hud", "show_mcp_savings_card", "show_obligation_card",
-    "get_watchtower_state", "run_watchtower_brief", *_FILE_ENTRYPOINT_TOOLS, *_APP_ONLY_TOOLS,
+    "get_watchtower_state", "run_watchtower_brief", *FLEET_CARD_TOOL_NAMES,
+    *_FILE_ENTRYPOINT_TOOLS, *_APP_ONLY_TOOLS,
 })
 _VALID_TABS = frozenset({"trajectory", "re", "mcp", "fleet", "fleet_cloud", "obligations", "policy"})
 
@@ -168,7 +176,7 @@ def _mk_tool(
 
 
 def _tool_definitions(*, watchtower_enabled: bool = True) -> List[Dict[str, Any]]:
-    """Returns canonical 14-tool Regent Cockpit catalog (Dossier §1.3E)."""
+    """Returns canonical 16-tool Regent Cockpit catalog (Dossier §1.3E + Live Fleet Card)."""
     app_meta = {"ui": {"visibility": ["app"]}}
     card_meta = {"ui": {"resourceUri": CARD_RESOURCE_URI}}
     vis_both = {"ui": {"visibility": ["model", "app"]}}
@@ -231,6 +239,7 @@ def _tool_definitions(*, watchtower_enabled: bool = True) -> List[Dict[str, Any]
             {"active_tab": {"type": "string"}, "filter_mode": {"type": "string"}, "selected_cid": {"type": "string"}, "compact_cards": {"type": "boolean"}},
             app_meta, read_only=False,
         ),
+        *build_fleet_card_tool_definitions(card_meta, app_meta, _mk_tool),
     ]
     if watchtower_enabled:
         tools.extend(build_watchtower_tool_definitions(app_meta, vis_both, _mk_tool))
@@ -573,6 +582,8 @@ class MCPAppServer:
             )
         if name == "app_load_trajectory":
             return self._call_load_trajectory(args)
+        if name in FLEET_CARD_TOOL_NAMES:
+            return dispatch_fleet_card_tool(self, name, args, tool_error=_tool_error)
         return self._call_watchtower_tool(name, args)
 
     def handle_message(self, msg: Dict[str, Any]) -> Optional[Dict[str, Any]]:
