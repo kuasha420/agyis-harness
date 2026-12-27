@@ -23,10 +23,11 @@ from pathlib import Path
 import re
 import stat
 import threading
+import time
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 from harness.crosstalk.crosstalk_db import resolve_app_data_roots
-from harness.fleet.board_mentions import extract_screenshots
+from harness.fleet.board_mentions import extract_screenshots, parse_post
 
 MAX_SWARM_CACHE = 64
 MAX_RECENT_MESSAGES = 40
@@ -36,16 +37,21 @@ MAX_MSG_TEXT_CHARS = 1000
 MAX_JSON_BYTES = 256 * 1024
 MAX_BOARD_TAIL_BYTES = 4 * 1024 * 1024
 MAX_COLD_SCAN_BYTES = MAX_BOARD_TAIL_BYTES
+IDLE_COORDINATOR_MONITOR_SECONDS = 1800.0
 _OPEN_RO_FLAGS = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
 
 _FENCED_CODE_RE = re.compile(r"(`{3,})[\s\S]*?\1")
 _INLINE_CODE_RE = re.compile(r"`[^`\n]*`")
 _MENTION_RE = re.compile(r"(?<![A-Za-z0-9_.-])@([A-Za-z0-9][A-Za-z0-9_-]{0,63})(?![A-Za-z0-9_-])")
+_TERMINAL_MEMBER_STATES = frozenset({"killed", "stopped", "done", "failed"})
+_CLOSED_SWARM_STATUSES = frozenset({"done", "completed", "closed"})
+_INFRA_MEMBER_ROLES = frozenset({"coordinator", "monitor"})
+_INFRA_MEMBER_NAME_RE = re.compile(r"^(?:coordinator|monitor|fleet-monitor)(?:-\d+)?$", re.IGNORECASE)
 
 _CACHE_LOCK = threading.Lock()
 _JSON_CACHE: OrderedDict[Tuple[str, int, int, int], Any] = OrderedDict()
 _BOARD_TAIL_CACHE: OrderedDict[str, Dict[str, Any]] = OrderedDict()
-_ROLLUP_CACHE: OrderedDict[Tuple[str, Tuple[Any, ...]], Dict[str, Any]] = OrderedDict()
+_ROLLUP_CACHE: OrderedDict[Tuple[str, Tuple[Any, ...]], Tuple[Dict[str, Any], bool, float]] = OrderedDict()
 
 
 def clear_subswarm_caches() -> None:
@@ -196,6 +202,8 @@ def _empty_board_state() -> Dict[str, Any]:
         "offset": 0,
         "head_sig": b"",
         "head_seq": 0,
+        "coordinator_done": False,
+        "coordinator_done_seq": 0,
         "last_post_seq": {},
         "last_post_mentions": {},
         "last_post_text": {},
@@ -236,6 +244,19 @@ def _ingest_board_line(raw_line: bytes, state: Dict[str, Any]) -> bool:
             state["last_post_mentions"][agent_low] = (seq, targets[:8])
             for tgt in targets[:8]:
                 state["recent_edges"].append({"seq": seq, "from": agent, "to": tgt, "kind": kind, "ts": ts})
+        if agent_low == "coordinator":
+            parsed_post = parse_post(raw_text, kind=kind)
+            has_mentions = bool(
+                parsed_post["mentions"] or parsed_post["broadcast"] or parsed_post["channel_mentions"]
+            )
+            is_closeout = (bool(parsed_post["is_done"]) or kind.lower() == "done") and not has_mentions
+            if is_closeout:
+                if seq >= state["coordinator_done_seq"]:
+                    state["coordinator_done"] = True
+                    state["coordinator_done_seq"] = seq
+            elif kind.lower() == "brief" or has_mentions:
+                if seq == 0 or seq > state["coordinator_done_seq"]:
+                    state["coordinator_done"] = False
 
     for shot in extract_screenshots(raw_text, max_frames=MAX_SCREENSHOTS):
         spath = shot["path"]
@@ -270,6 +291,7 @@ def _consume_board_chunk(chunk: bytes, state: Dict[str, Any]) -> int:
 def _snapshot_board_state(state: Mapping[str, Any]) -> Dict[str, Any]:
     return {
         "head_seq": state["head_seq"],
+        "coordinator_done": state["coordinator_done"],
         "last_post_seq": dict(state["last_post_seq"]),
         "last_post_mentions": dict(state["last_post_mentions"]),
         "last_post_text": dict(state["last_post_text"]),
@@ -479,7 +501,58 @@ def _build_workers_and_edges(
     return workers, edges[-MAX_RECENT_EDGES:], head
 
 
-def _build_rollup(swarm_dir: Path, cid: str, surface: str) -> Optional[Dict[str, Any]]:
+def _is_coordinator_or_monitor(worker: Mapping[str, Any]) -> bool:
+    role = str(worker.get("role") or "").strip().lower()
+    if role in _INFRA_MEMBER_ROLES:
+        return True
+    name = str(worker.get("name") or "").strip().lower()
+    return bool(_INFRA_MEMBER_NAME_RE.match(name))
+
+
+def _finalize_rollup_liveness(
+    base_rollup: Mapping[str, Any],
+    *,
+    coordinator_done: bool,
+    max_mtime: float,
+    now_ts: Optional[float] = None,
+    idle_threshold_s: float = IDLE_COORDINATOR_MONITOR_SECONDS,
+) -> Dict[str, Any]:
+    """Apply live closeout & idle coordinator/monitor-only status without stale cache drift."""
+    rollup = dict(base_rollup)
+    workers = rollup.get("workers") or []
+    live_workers = [
+        w
+        for w in workers
+        if not w.get("killed") and str(w.get("state") or "").lower() not in _TERMINAL_MEMBER_STATES
+    ]
+    non_infra_live = [w for w in live_workers if not _is_coordinator_or_monitor(w)]
+    eff_now = time.time() if now_ts is None else float(now_ts)
+    eff_threshold = max(0.0, float(idle_threshold_s))
+    idle_s = max(0.0, eff_now - max_mtime) if max_mtime > 0.0 else 0.0
+
+    if coordinator_done or not live_workers:
+        status = "done"
+        active_count = 0
+    elif not non_infra_live and max_mtime > 0.0 and idle_s > eff_threshold:
+        status = "idle"
+        active_count = 0
+    else:
+        status = "active"
+        active_count = len(live_workers)
+
+    rollup["status"] = status
+    rollup["active_count"] = active_count
+    return rollup
+
+
+def _build_rollup(
+    swarm_dir: Path,
+    cid: str,
+    surface: str,
+    *,
+    now_ts: Optional[float] = None,
+    idle_threshold_s: float = IDLE_COORDINATOR_MONITOR_SECONDS,
+) -> Optional[Dict[str, Any]]:
     if not _is_real_dir(swarm_dir):
         return None
     board_path = swarm_dir / "board.jsonl"
@@ -497,7 +570,14 @@ def _build_rollup(swarm_dir: Path, cid: str, surface: str) -> Optional[Dict[str,
         cached = _ROLLUP_CACHE.get(rkey)
         if cached is not None:
             _ROLLUP_CACHE.move_to_end(rkey)
-            return dict(cached)
+            base_rollup, cached_done, cached_mtime = cached
+            return _finalize_rollup_liveness(
+                base_rollup,
+                coordinator_done=cached_done,
+                max_mtime=cached_mtime,
+                now_ts=now_ts,
+                idle_threshold_s=idle_threshold_s,
+            )
 
     swarm_obj, m1 = _read_json_cached(swarm_dir / "swarm.json")
     members_obj, m2 = _read_json_cached(swarm_dir / "members.json")
@@ -518,17 +598,21 @@ def _build_rollup(swarm_dir: Path, cid: str, surface: str) -> Optional[Dict[str,
         else str(swarm_meta.get("created_at") or "")
     )
     workers, recent_edges, head = _build_workers_and_edges(raw_members, plan_tasks, board_snap, updated_at)
-    active_count = sum(1 for w in workers if not w["killed"] and w["state"] not in {"killed", "stopped", "done", "failed"})
+    coordinator_done = (
+        bool(board_snap.get("coordinator_done"))
+        or str(swarm_meta.get("status") or "").strip().lower() in _CLOSED_SWARM_STATUSES
+    )
     plan_goal = plan.get("goal") if isinstance(plan, dict) and isinstance(plan.get("goal"), dict) else {}
     title = str(members_meta.get("title") or plan_goal.get("title") or "").strip()
     swarm_id = str(swarm_meta.get("swarm_id") or cid).strip() or cid
 
-    rollup: Dict[str, Any] = {
+    base_rollup: Dict[str, Any] = {
         "swarm_id": swarm_id,
         "surface": surface,
         "title": title,
+        "status": "active",
         "head": head,
-        "active_count": active_count,
+        "active_count": 0,
         "total_count": len(workers),
         "plan": plan,
         "workers": workers,
@@ -538,17 +622,25 @@ def _build_rollup(swarm_dir: Path, cid: str, surface: str) -> Optional[Dict[str,
         "updated_at": updated_at,
     }
     with _CACHE_LOCK:
-        _ROLLUP_CACHE[rkey] = rollup
+        _ROLLUP_CACHE[rkey] = (base_rollup, coordinator_done, max_mtime)
         _ROLLUP_CACHE.move_to_end(rkey)
         while len(_ROLLUP_CACHE) > MAX_SWARM_CACHE:
             _ROLLUP_CACHE.popitem(last=False)
-    return dict(rollup)
+    return _finalize_rollup_liveness(
+        base_rollup,
+        coordinator_done=coordinator_done,
+        max_mtime=max_mtime,
+        now_ts=now_ts,
+        idle_threshold_s=idle_threshold_s,
+    )
 
 
 def read_subswarm_for_cid(
     cid: str,
     *,
     app_data_roots: Optional[Sequence[Union[str, Path]]] = None,
+    now_ts: Optional[float] = None,
+    idle_threshold_s: float = IDLE_COORDINATOR_MONITOR_SECONDS,
 ) -> Optional[Dict[str, Any]]:
     """O(1) direct lookup for a conversation's `.system_generated/swarm/` rollup."""
     clean_cid = str(cid or "").strip()
@@ -561,7 +653,13 @@ def read_subswarm_for_cid(
         swarm_dir = _resolve_safe_swarm_dir(brain_dir, clean_cid)
         if swarm_dir is None:
             continue
-        rollup = _build_rollup(swarm_dir, clean_cid, _infer_surface(app_root))
+        rollup = _build_rollup(
+            swarm_dir,
+            clean_cid,
+            _infer_surface(app_root),
+            now_ts=now_ts,
+            idle_threshold_s=idle_threshold_s,
+        )
         if rollup is not None:
             return rollup
     return None
@@ -588,6 +686,8 @@ def list_local_subswarms(
     app_data_roots: Optional[Sequence[Union[str, Path]]] = None,
     limit: int = 16,
     active_only: bool = False,
+    now_ts: Optional[float] = None,
+    idle_threshold_s: float = IDLE_COORDINATOR_MONITOR_SECONDS,
 ) -> List[Dict[str, Any]]:
     """Scan Desktop + CLI brain roots for `.system_generated/swarm/` directories, newest first."""
     eff_limit = max(1, min(64, int(limit)))
@@ -618,7 +718,13 @@ def list_local_subswarms(
         swarm_dir = _resolve_safe_swarm_dir(brain_dir, cid)
         if swarm_dir is None:
             continue
-        rollup = _build_rollup(swarm_dir, cid, surface)
+        rollup = _build_rollup(
+            swarm_dir,
+            cid,
+            surface,
+            now_ts=now_ts,
+            idle_threshold_s=idle_threshold_s,
+        )
         if rollup is None:
             continue
         sid = rollup["swarm_id"]
@@ -634,6 +740,7 @@ def list_local_subswarms(
 
 
 __all__ = [
+    "IDLE_COORDINATOR_MONITOR_SECONDS",
     "MAX_BOARD_TAIL_BYTES",
     "MAX_JSON_BYTES",
     "MAX_RECENT_EDGES",
