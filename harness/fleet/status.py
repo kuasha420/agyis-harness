@@ -17,6 +17,7 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
 from pathlib import Path
+import re
 import shlex
 import subprocess
 import time
@@ -43,6 +44,7 @@ from harness.utils.state import atomic_write_json, utc_now_iso
 LocalProbeRunner = Callable[[str, float], subprocess.CompletedProcess[str]]
 MAX_STATUS_WORKERS = 8
 MAX_PROBED_REPO_ROOTS = 5
+_VERSION_TOKEN_RE = re.compile(r"(\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?)")
 
 
 def _build_gpu_probe_snippet() -> str:
@@ -121,6 +123,8 @@ def build_node_probe_command(repo_roots: Sequence[str] = ()) -> str:
     parts: List[str] = [
         "set +e",
         "read -r _h < /proc/sys/kernel/hostname 2>/dev/null || _h=$(hostname 2>/dev/null || uname -n); echo HOST=$_h",
+        "echo OS=$(uname -s 2>/dev/null || echo unknown)",
+        "echo ARCH=$(uname -m 2>/dev/null || echo unknown)",
         "echo CPU_CORES=$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 0)",
         "read -r _la _ < /proc/loadavg 2>/dev/null || _la=$(sysctl -n vm.loadavg 2>/dev/null | awk '{print $2}'); [ -z \"$_la\" ] && _la=$(uptime 2>/dev/null | awk -F'load averages?:' '{print $2}' | awk -F'[ ,]+' '{for(i=1;i<=NF;i++) if($i!=\"\"){print $i; exit}}'); echo LOADAVG=$_la",
         (
@@ -141,6 +145,18 @@ def build_node_probe_command(repo_roots: Sequence[str] = ()) -> str:
         ),
         f"{MACOS_LS_COUNT_SH}; echo LS_COUNT=${{LS_VAL:-0}}",
         build_capability_probe_snippet(),
+        (
+            '_AGYIS=""; '
+            'if command -v agyis >/dev/null 2>&1; then _AGYIS=$(command -v agyis); '
+            'else for _p in "$HOME/.local/bin/agyis" "/opt/homebrew/bin/agyis" "/usr/local/bin/agyis"; do '
+            '[ -f "$_p" ] && [ -x "$_p" ] && _AGYIS="$_p" && break; done; fi; '
+            'if [ -n "$_AGYIS" ]; then '
+            '_AGV=$(if command -v timeout >/dev/null 2>&1; then timeout 2 "$_AGYIS" --version 2>&1; '
+            'else "$_AGYIS" --version 2>&1; fi | head -n 1); '
+            '_AGV=$(printf "%s" "$_AGV" | tr -d "\\r\\n" | cut -c1-80); '
+            'printf "AGYIS_CLI=%s\\n" "${_AGV:-available}"; '
+            'else printf "AGYIS_CLI=missing\\n"; fi'
+        ),
     ]
     for root in list(repo_roots)[:MAX_PROBED_REPO_ROOTS]:
         if root == "~":
@@ -166,6 +182,8 @@ def parse_node_probe_output(raw_stdout: str) -> Dict[str, Any]:
     """Parse KEY=VALUE probe lines into normalized hardware, daemon, and git status fields."""
     info: Dict[str, Any] = {
         "hostname": "",
+        "os_name": "",
+        "arch": "",
         "cpu_cores": 0,
         "cpu_load": "",
         "ram_used_mb": None,
@@ -174,6 +192,8 @@ def parse_node_probe_output(raw_stdout: str) -> Dict[str, Any]:
         "disk_root": "unknown",
         "remote_control_daemon": "unknown",
         "active_ls_count": 0,
+        "agyis_cli_available": False,
+        "agyis_cli_version": None,
         "git_repos": [],
     }
     for raw_line in (raw_stdout or "").splitlines():
@@ -185,6 +205,10 @@ def parse_node_probe_output(raw_stdout: str) -> Dict[str, Any]:
         val = val.strip()
         if key == "HOST":
             info["hostname"] = val
+        elif key == "OS":
+            info["os_name"] = "" if val.lower() in {"", "unknown"} else val.lower()
+        elif key == "ARCH":
+            info["arch"] = "" if val.lower() in {"", "unknown"} else val.lower()
         elif key == "CPU_CORES":
             info["cpu_cores"] = int(val) if val.isdigit() else 0
         elif key == "LOADAVG":
@@ -203,6 +227,14 @@ def parse_node_probe_output(raw_stdout: str) -> Dict[str, Any]:
             info["remote_control_daemon"] = val or "unknown"
         elif key == "LS_COUNT":
             info["active_ls_count"] = int(val) if val.isdigit() else 0
+        elif key == "AGYIS_CLI":
+            low = val.lower()
+            if val and low not in {"missing", "none", "false", "0"}:
+                info["agyis_cli_available"] = True
+                ver_match = _VERSION_TOKEN_RE.search(val)
+                info["agyis_cli_version"] = (
+                    ver_match.group(1) if ver_match else (None if low == "available" else val[:40])
+                )
         elif key == "GIT":
             parts = val.split("|")
             if len(parts) >= 4:

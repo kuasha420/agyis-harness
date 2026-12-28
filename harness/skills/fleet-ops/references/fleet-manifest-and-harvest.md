@@ -97,3 +97,22 @@ Store strictly in user config (`chmod 0600`), never inside tracked repository tr
    - `agyis verify --anti-synthetic` (`0` hard rejections, `0` warnings)
    - `agyis audit certify` (independent signed verdict)
 4. After operator approval (Desktop or Antigravity Mobile `Proceed`), perform local GPG-signed merge (`git merge --no-ff -S <harvest-branch>`) strictly on the local coordinator host.
+
+## 4. Automated Fleet Node Onboarding (`agyis fleet onboard` & `agyis fleet node`)
+
+Standalone onboarding removes manual `fleet.json` editing and works for both interactive humans and non-blocking AI agents (zero Turn-0 MCP schema overhead; Knot Mesh remains an optional Layer 1/2 convenience bridge on the same schema):
+
+- **Interactive Human Mode (TTY)**:
+  - `agyis fleet onboard`: auto-bootstraps a `0600` manifest with the local anchor, discovers SSH config (`Include`-safe, skips wildcards & git forges) and optional Tailscale peers (`1.5s` fail-open), probes OS/arch/CPU/RAM/GPU/`agy`/`agentapi`/`agyis` in parallel, renders a numbered picker (`1,2`, `all` [default], `none`/`q`, or direct `user@host`), and atomically upserts selected nodes.
+  - `agyis fleet node add [target]`: probes and upserts a single node (or opens the picker when omitted on a TTY).
+- **Non-Blocking Agent Mode (`--json` / `--yes` / `--dry-run` / non-TTY)**:
+  - `agyis fleet node discover [--ssh-config PATH] [--include-forges] [--no-tailscale] [--no-probe] [--discover-repos] [--timeout 5] [--manifest PATH] [--json]`
+  - `agyis fleet onboard --dry-run --json` (discovers & probes without writing disk)
+  - `agyis fleet onboard --all --yes --json` or `--hosts node-a,node-b --yes --json`
+  - `agyis fleet node add <target> [--alias NAME] [--role ROLE] [--tags TAGS] [--repo PATH] [--port PORT] [--discover-repos] [--no-probe] [--yes] [--dry-run] [--manifest PATH] [--timeout 8] [--json]`
+  - `agyis fleet node list [--manifest PATH] [--json]`
+  - `agyis fleet node remove <alias> [--yes] [--manifest PATH] [--json]` (refuses removing local anchor)
+  - `agyis fleet node enable|disable <alias> [--manifest PATH] [--json]`
+  - `agyis fleet node refresh [alias] [--all] [--discover-repos] [--manifest PATH] [--timeout 8] [--json]`
+
+Safety guarantees: never reads private key files (tracks `IdentityFile` presence only), never mutates remote hosts automatically (emits `next_steps` / read-only `bootstrap_command` when `agyis` or `agy` is absent), and preserves existing custom tags, `repo_roots`, and `virtual_targets` on every upsert/refresh.

@@ -24,7 +24,7 @@ Operational runbook for **Ring 3 (Local 3-Device SSH Fleet single-shot infra ops
 
 ## 1. Ring 3: Local 3-Device Fleet Lifecycle
 
-- **User-Owned Manifest (`0600`)**: Run `agyis fleet init` to initialize `~/.config/agyis/fleet.json` (never commit node aliases, SSH hosts, or credentials to git). Declare physical nodes with hardware tags (`cuda`, `vulkan`, `arm`, `ram_gb`) and repo roots plus optional virtual targets (`cloud:remote-agent`, `cloud:gemini-api`, `storage:rclone`, `compute:colab-mcp`).
+- **User-Owned Manifest (`0600`)**: Run `agyis fleet onboard` (auto-probes local anchor + discovers SSH/Tailscale peers) or `agyis fleet node {discover,add,list,remove,enable,disable,refresh}` to manage `~/.config/agyis/fleet.json` without manual JSON editing (`agyis fleet init` also works). Never commit node aliases, SSH hosts, or credentials to git; declare physical nodes with hardware tags and optional virtual targets.
 - **`<500ms` `$0`-Token Status**: `agyis fleet status [--cloud] [--json]` runs parallel ControlMaster SSH probes (reusing `harness.remote`) for reachability, CPU/RAM/GPU/disk, `agy remote-control` daemon state, active LS count, git dirty/branch, and local quota, refreshing `fleet_nodes.json` for the Watchtower Fleet tab.
 - **Smart Transport Split (`--mode auto`, D6)**:
   - **`dispatch <node>` & `handoff <node>`**: Default to `visible` (remote `agentapi`/`ConversationService`, auto-fallback to `headless` when no LS is active) so sessions appear natively in Antigravity Mobile **"All devices"** with push alerts. `handoff` reuses D6-sanitized `[CROSSTALK-V1]` batons streamed over SSH stdin (zero remote temp files).
@@ -49,6 +49,8 @@ Operational runbook for **Ring 3 (Local 3-Device SSH Fleet single-shot infra ops
 ## 4. Canonical CLI Palette and Operational Guardrails
 
 ```bash
+agyis fleet onboard [--all --yes|--hosts a,b --yes|--dry-run] [--json]
+agyis fleet node {discover,add,list,remove,enable,disable,refresh} [--json]
 agyis fleet init && agyis fleet status [--cloud] [--json]
 agyis fleet exec <node> -- "<cmd>" && agyis fleet quota [--json]
 agyis fleet dispatch <node> --prompt "<task>" [--mode auto|visible|headless]

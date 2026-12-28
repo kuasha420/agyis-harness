@@ -16,6 +16,7 @@ import sys
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from harness.commands import fleet_board as _fleet_board
+from harness.commands import fleet_nodes as _fleet_nodes
 from harness.crosstalk.crosstalk_baton import MAX_CROSSTALK_HOPS
 from harness.utils import theme
 
@@ -304,6 +305,7 @@ def register_fleet_parser(subparsers: argparse._SubParsersAction) -> None:
     _register_core_fleet_subparsers(fleet_sub)
     _register_ops_fleet_subparsers(fleet_sub)
     _fleet_board.register_board_fleet_subparsers(fleet_sub)
+    _fleet_nodes.register_node_fleet_subparsers(fleet_sub)
 
 
 def _handle_steer_commands(sub: str, args: argparse.Namespace) -> int:
@@ -732,13 +734,15 @@ def cmd_fleet(args: argparse.Namespace) -> int:
         sys.stderr.write(
             theme.badge(
                 "FAIL",
-                "Usage: agyis fleet <init|status|cloud-status|exec|dispatch|fanout|wait|handoff|send|threads|swarms|quota|sync-git|keepawake|recover|route|offload|harvest|sidecar|start|add|post|read|board-status|plan|land|kill|close|model|suspend|revive|wait-event>",
+                "Usage: agyis fleet <init|onboard|node|status|cloud-status|exec|dispatch|fanout|wait|handoff|send|threads|swarms|quota|sync-git|keepawake|recover|route|offload|harvest|sidecar|start|add|post|read|board-status|plan|land|kill|close|model|suspend|revive|wait-event>",
                 stream=sys.stderr,
             )
             + "\n"
         )
         return 1
     try:
+        if sub in {"onboard", "node"}:
+            return _fleet_nodes.handle_fleet_node_command(sub, args)
         if sub in {"send", "threads", "swarms"}:
             return _handle_steer_commands(sub, args)
         if sub in {"init", "status", "exec", "dispatch", "fanout", "wait", "handoff"}:
