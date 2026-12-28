@@ -36,7 +36,7 @@ const SEGMENT_META = {
     short: "Skills",
     cls: "xray-seg--skills",
     swatch: "#e11d48",
-    note: "28.0% of Desktop fixed Turn-0 (10,732 median tok). Live v2.1.6 workspaces double-registered 35x2 Agyis skills (~1.5k-4.5k wasted tok/turn). v2.2 Horizon removes duplicates (0 duplicates) and consolidates 35 -> 29 skills by merging 9 micro-skills into agyis-stack-standards and agyis-test-contracts.",
+    note: "28.0% of Desktop fixed Turn-0 (10,732 median tok). Live v2.1.6 workspaces double-registered 35x2 Agyis skills (~1.5k-4.5k wasted tok/turn). v2.2 Horizon removes duplicates (0 duplicates) and consolidates 35 -> 31 skills by merging micro-skills into opt-in packs.",
   },
   rules: {
     label: "Workspace & Global Rules",
@@ -385,12 +385,12 @@ const RINGS_DATA = {
     title: "One team across every machine you own",
     color: "#f59e0b",
     radius: 158,
-    summary: "Connects your desktop, laptop, and GPU box behind a native Fleet Board sidecar, 8 fleet_* MCP tools, and 40 ms peer wakeups at $0 idle tokens.",
-    cli: "/fleet\nagyis fleet status\nagyis fleet dispatch <node> --mode auto --prompt \"<task>\"\nagyis fleet land <worker>",
+    summary: "Connects your desktop, laptop, and GPU box behind a native Fleet Board sidecar, 9 fleet_* MCP tools, and 40 ms peer wakeups at $0 idle tokens.",
+    cli: "/fleet\nagyis fleet onboard\nagyis fleet status\nagyis fleet dispatch <node> --mode auto --prompt \"<task>\"\nagyis fleet land <worker>",
     specs: [
-      { label: "Native Board & 8 Tools", text: "Live Topology and hardware bars in the Aux Pane sidecar, paired with 1:1 CLI twins." },
+      { label: "Native Board & 9 Tools", text: "Live Topology and hardware bars in the Aux Pane sidecar, paired with 1:1 CLI twins (fleet_add, fleet_init_session, fleet_kill, fleet_land, fleet_model, fleet_plan, fleet_post, fleet_read, fleet_status)." },
+      { label: "Standalone Fleet Onboard", text: "agyis fleet onboard supports Linux & macOS Apple Silicon with zero knot-mesh required (fail-open LAN mDNS/Bonjour + SSH diagnostics)." },
       { label: "40 ms Peer Wakeup Relay", text: "Workers park at $0 idle tokens and wake peers directly without bothering the coordinator." },
-      { label: "Nested /swarm Leads", text: "Spawn a worker with nested_swarm=True and smart node=\"auto\" hardware placement." },
       { label: "Local Custody (fleet_land)", text: "Authors edit in isolated remote worktrees. Branches land home for Gate 2 and GPG merge." },
     ],
   },
@@ -667,7 +667,7 @@ function renderTurn0Panel() {
       + `<span class="xray-pill is-warn">Claude: ${fmtInt(clItem.value)} tok (${clPct}%)</span>`
       + `</div>`
       + `<p>${escapeHtml(m.note)}</p>`
-      + `<p class="mono-status">Skill consolidation status: ${state.turn0Consolidated ? "35 -> 29 skills active (0 duplicates; 9 stack/test micro-skills merged into 2 opt-in packs)." : "v2.1.6 baseline active (35x2 workspace/plugin duplicate skills costing ~1.5k-4.5k tok/turn)."}</p>`;
+      + `<p class="mono-status">Skill consolidation status: ${state.turn0Consolidated ? "35 -> 31 skills active (0 duplicates; micro-skills merged into opt-in packs)." : "v2.1.6 baseline active (35x2 workspace/plugin duplicate skills costing ~1.5k-4.5k tok/turn)."}</p>`;
   }
 }
 
@@ -977,7 +977,7 @@ function buildRingsSvg() {
   const order = ["ring4", "ring3", "ring2", "ring1"];
   const labels = {
     ring4: { y: 42, text: "RING 4 · CLOUD BURST (4A + 4B)" },
-    ring3: { y: 88, text: "RING 3 · 3-DEVICE FLEET" },
+    ring3: { y: 88, text: "RING 3 · MULTI-NODE FLEET" },
     ring2: { y: 134, text: "RING 2 · WORKSTATION (0-SSH)" },
     ring1: { y: 180, text: "RING 1 · INWARD" },
   };

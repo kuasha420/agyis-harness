@@ -16,7 +16,7 @@
 **Agyis Harness** is a deterministic runtime guardrail suite and **Cockpit Director** for **Google Antigravity™**, built for both seasoned engineers and fast-moving builders who want coding agents to move quickly without trashing repos, greenwashing tests, or hitting context cliffs. Instead of burning prompt tokens begging models to behave, Agyis enforces verification fences, lossless MCP pruning, loop breakers, output compaction, and clean multi-agent handoffs in zero-dependency Python.
 
 > **Supported Stack**: Antigravity Desktop `v2.43.1` (`v2.34+` compat; Workspace Trust, Custom Themes `/theme`, Read-Only MCP Auto-Approval & `antigravity-file://` file entrypoints) · `agy v1.6.4` · `IDE v2.10.0` · `REA v6.9.0` · CPython `>=3.12` (`3.14` via `uv`) · Gemini 4 & Helium (`512k`/`1M` scaled runway)  
-> **[Website](https://kuasha420.github.io/agyis-harness/)** · **[v2.1 Regent Showcase](https://kuasha420.github.io/agyis-harness/regent/)** · **[Documentation Hub](docs/README.md)** · **[Brand Kit](https://kuasha420.github.io/agyis-harness/brand/)**
+> **[Website](https://kuasha420.github.io/agyis-harness/)** · **[v2.2 X-Ray](https://kuasha420.github.io/agyis-harness/xray/)** · **[v2.1 Regent Showcase](https://kuasha420.github.io/agyis-harness/regent/)** · **[Documentation Hub](docs/README.md)** · **[Brand Kit](https://kuasha420.github.io/agyis-harness/brand/)**
 
 ---
 
@@ -38,7 +38,7 @@ Your agent reads [`INSTALL.md`](INSTALL.md), runs read-only preflight checks, in
 # Verified POSIX installer (auto-bootstraps uv, checks SHA256SUMS.txt, registers surfaces, runs doctor)
 curl -fsSL https://kuasha420.github.io/agyis-harness/install.sh | sh
 
-# Verify runtimes & onboard any repository
+# Verify runtimes & onboard any repository (if agyis is missing, run: uv tool update-shell or export PATH="$HOME/.local/bin:$PATH")
 agyis doctor
 cd /path/to/your-project && agyis onboard .
 ```
@@ -135,7 +135,7 @@ Whether you are hardening a zero-dependency library or rescuing a fast-moving vi
 | # | Command | What It Does |
 | :---: | :--- | :--- |
 | 1 | `agyis onboard .` | Turnkey repo setup: stack detection, cache purge, `.agent/` migration, skill dedup & test manifest. |
-| 2 | `agyis doctor [--heal\|--rea\|--cua]` | Audit runtimes (`Python >=3.12`/`3.14`, Node, Git), `8` hook runner checks, port `5432`, REA & CUA. |
+| 2 | `agyis doctor [--heal\|--rea\|--cua]` | Audit core required (`Python >=3.12` auto-managed via `uv`, `uv`, `Git`) & optional stack tools (`Node`, `pnpm`, `gh`, `rg`, `fd`, `ssh`), `8` hook runner checks, port `5432`, REA & CUA. |
 | 3 | `agyis test [--diff\|--mutation --staged]` | Run diff-aware or full hermetic tests and staged micro-mutation gates; clears completion fence. |
 | 4 | `agyis audit {aff,certify,sync-check}` | Enforce `100/100` architectural fitness (`--strict-no-baseline --tests`), Gate 2 verdicts & SSOT parity. |
 | 5 | `agyis cockpit {status,route,verify}` | Flight deck dashboard, `12`-route dispatch briefings (`A–L`), and coordinator invariant checks. |
@@ -163,7 +163,7 @@ Global skills and rules stay in one place so your repositories never pay duplica
 
 ### Privacy, Security & Zero-Dependency Guarantees
 - **Zero External Dependencies**: Core `harness/` runs strictly on Python `>=3.12` (`3.14` recommended) standard library (`dependencies = []`): fast, offline, and auditable.
-- **Zero Silent Telemetry**: Local audits (`agyis audit extract`, `agyis audit fleet-tokens`) stay 100% on your workstation; remote hub sync (`agyis sync`) requires explicit opt-in, GitHub authentication, and client-side secret/path redaction.
+- **Zero Silent Telemetry**: Local audits (`agyis audit extract`, `agyis audit fleet-tokens`) and `agyis sync` run in **local-only mode out of the box** (no Hub required; Linux systemd & macOS LaunchAgent `com.agyis.sync`); remote hub sync requires explicit opt-in, GitHub authentication, and client-side secret/path redaction.
 - **Verified Releases & Safe Rollbacks**: `agyis upgrade` enforces `SHA256SUMS.txt` verification on GitHub releases and supports instant `--rollback` to prior known-good versions.
 
 ---
@@ -185,14 +185,14 @@ Global skills and rules stay in one place so your repositories never pay duplica
 | **[`agyis-labs/opencode-connector`](https://github.com/agyis-labs/opencode-connector)** | Bridges Agyis deterministic lifecycle guardrails, verification fences, and telemetry into OpenCode sessions. |
 | **[`agyis-labs/opencode-zero`](https://github.com/agyis-labs/opencode-zero)** | Lean local execution substrate engineered for fast, low-overhead agent loops and reproducible verification. |
 | **[`agyis-labs/skills`](https://github.com/agyis-labs/skills)** | Shared catalog of `agentskills.io` v1.0 playbooks and domain skills built for single-source workspace onboarding. |
-| **[`kuasha420/knot-mesh`](https://github.com/kuasha420/knot-mesh)** | Arch/Wayland spatial KVM and multi-host hardware fabric uniting desktops, laptops, and handheld controllers for multi-host Fleet runs. |
+| **[`kuasha420/knot-mesh`](https://github.com/kuasha420/knot-mesh)** | Optional Layer 1/2 Arch/Wayland spatial KVM and SSH ControlMaster substrate. Standalone `agyis fleet onboard` & `agyis fleet node` run with **zero `knot-mesh` dependency** across Linux & macOS Apple Silicon. |
 
 ---
 
 <details>
 <summary><strong>Upgrading from v1 (v1.x → v2.0)</strong></summary>
 
-- **Canonical CLI & Env Vars**: `agyis` is the sole CLI executable (`psl` was retired in `v2.0.0-rc0`). Run `agyis doctor --heal` to clean legacy `~/.local/bin/psl` shims and migrate `~/.config/psl` -> `~/.config/agyis`. Replace legacy `PSL_*` environment variables with `AGYIS_*` (e.g. `AGYIS_HARNESS_STATE_DIR`, `AGYIS_CONFIG_DIR`, `AGYIS_PLAN_PATH`, `AGYIS_STRICT_ANTI_DRIFT`; optional `PLUGIN_DATA` fallback).
+- **Canonical CLI & Env Vars**: `agyis` is the sole CLI executable (`psl` was retired in `v2.0.0-rc0`). Run `agyis doctor --heal` to clean legacy `~/.local/bin/psl` shims and migrate `~/.config/psl` -> `~/.config/agyis`. Replace legacy `PSL_*` environment variables with `AGYIS_*` (e.g. `AGYIS_HARNESS_STATE_DIR`, `AGYIS_GEMINI_CONFIG_DIR` for `~/.gemini/config`, `AGYIS_TELEMETRY_CONFIG_DIR` for `~/.config/agyis`, legacy `AGYIS_CONFIG_DIR`, `AGYIS_PLAN_PATH`, `AGYIS_STRICT_ANTI_DRIFT`; optional `PLUGIN_DATA` fallback).
 - **Skills & Roles Cut**: The `12` legacy `psl-*` skills are renamed to `agyis-*`, all `31` modular skills are trimmed to `<=130` lines, and shipped custom `.md` agents are `0` (replaced by `9` progressive-disclosure role playbooks in `specialist-roles` via `agyis agents prompt <role>`; run `agyis agents --wipe` to prune stale workspace `.md` personas).
 - **Safe Rollbacks & Feature Flags**: `agyis upgrade --rollback` restores the prior known-good version from `upgrade_history.json`. In `v2.1.0` "Regent", `interactive_cockpit_mcp`, `watchtower_v2`, `swarm_task_graphs`, and `cron_policy_automation` are graduated to GA default-ON (`agyis flags list`).
 

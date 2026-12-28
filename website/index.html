@@ -28,8 +28,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./styles.css?v=2.1.0">
-  <script type="module" src="./app.js?v=2.1.0"></script>
+  <link rel="stylesheet" href="./styles.css?v=2.2.0-rc5">
+  <script type="module" src="./app.js?v=2.2.0-rc5"></script>
 </head>
 <body id="top" data-route="home" data-data-root="./data/">
   <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
@@ -306,13 +306,13 @@
           <div class="quickstart-ribbon-head">
             <h2 id="quickstart-heading" class="sr-only">Quickstart installation</h2>
             <div class="quickstart-tabs" focusgroup="tablist nomemory" role="tablist" aria-label="Installation method">
-              <button type="button" class="quickstart-tab" role="tab" id="qs-tab-agent" aria-selected="true" focusgroupstart>Agent</button>
-              <button type="button" class="quickstart-tab" role="tab" id="qs-tab-terminal" aria-selected="false">Terminal</button>
+              <button type="button" class="quickstart-tab" role="tab" id="qs-tab-agent" aria-controls="qs-panel-agent" aria-selected="true" focusgroupstart>Agent</button>
+              <button type="button" class="quickstart-tab" role="tab" id="qs-tab-terminal" aria-controls="qs-panel-terminal" aria-selected="false">Terminal</button>
             </div>
-            <span class="quickstart-mode-hint">Paste into Antigravity, Claude Code, or Codex</span>
+            <span class="quickstart-mode-hint" id="qs-mode-hint">Paste into Antigravity, Claude Code, or Codex</span>
           </div>
 
-          <div class="quickstart-panel" role="tabpanel" aria-labelledby="qs-tab-agent">
+          <div class="quickstart-panel" id="qs-panel-agent" role="tabpanel" aria-labelledby="qs-tab-agent">
             <div class="quickstart-ribbon-main">
               <pre class="quickstart-ribbon-code quickstart-ribbon-code--wrap"><code>Install and set up Agyis Harness from https://github.com/kuasha420/agyis-harness following INSTALL.md.</code></pre>
               <button
@@ -330,15 +330,14 @@
             </div>
           </div>
 
-          <div class="quickstart-panel" role="tabpanel" aria-labelledby="qs-tab-terminal" hidden="until-found">
+          <div class="quickstart-panel" id="qs-panel-terminal" role="tabpanel" aria-labelledby="qs-tab-terminal" hidden="until-found">
             <div class="quickstart-ribbon-main">
-              <pre class="quickstart-ribbon-code"><code>curl -fsSL https://kuasha420.github.io/agyis-harness/install.sh | sh
-agyis doctor
+              <pre class="quickstart-ribbon-code"><code>curl -fsSL --proto '=https' --tlsv1.2 https://kuasha420.github.io/agyis-harness/install.sh | sh
 agyis onboard .</code></pre>
               <button
                 type="button"
                 class="copy-btn copy-btn-morph"
-                data-copy="curl -fsSL https://kuasha420.github.io/agyis-harness/install.sh | sh&#10;agyis doctor&#10;agyis onboard ."
+                data-copy="curl -fsSL --proto '=https' --tlsv1.2 https://kuasha420.github.io/agyis-harness/install.sh | sh&#10;agyis onboard ."
                 aria-label="Copy terminal install commands"
               >
                 <span class="copy-icon-wrap" aria-hidden="true">
@@ -351,8 +350,8 @@ agyis onboard .</code></pre>
           </div>
 
           <div class="quickstart-ribbon-foot">
-            <span>Linux &amp; macOS · Python 3.12+ (auto-managed via uv) · zero dependencies · Apache-2.0 · <a href="https://github.com/kuasha420/agyis-harness/blob/main/INSTALL.md" target="_blank" rel="noopener noreferrer">INSTALL.md</a> · <a href="https://github.com/kuasha420/agyis-harness/releases/tag/v2.2.0-rc5" target="_blank" rel="noopener noreferrer">v2.2.0-rc5</a></span>
-            <a href="./blog/regent-v2-1-field-note/" class="quickstart-notes-link">v2.1.0 Regent Field Note &rarr;</a>
+            <span>Reload Antigravity Desktop after install · Linux &amp; macOS · Python 3.12+ (auto-managed via uv) · zero dependencies · Apache-2.0 · <a href="https://github.com/kuasha420/agyis-harness/blob/main/INSTALL.md" target="_blank" rel="noopener noreferrer">INSTALL.md</a> · <a href="https://github.com/kuasha420/agyis-harness/releases/tag/v2.2.0-rc5" target="_blank" rel="noopener noreferrer">v2.2.0-rc5</a></span>
+            <a href="./blog/xray-v2-2-field-note/" class="quickstart-notes-link">v2.2 X-Ray Field Note &rarr;</a>
           </div>
         </div>
       </div>
@@ -626,8 +625,8 @@ rg "legacy_token" src/ || [ $? -eq 1 ]</code></pre>
               <span class="optics-stagger-sub">Live 3-row token map inside your editor.</span>
             </button>
             <button type="button" class="optics-stagger-item" style="--indent: 1.25rem" data-beam-pos="60%">
-              <span class="optics-stagger-title"><span data-metric="skills_count">34</span> modular skills</span>
-              <span class="optics-stagger-sub">16 cleanroom commands alongside stack runbooks.</span>
+              <span class="optics-stagger-title"><span data-metric="skills_count">31</span> modular skills</span>
+              <span class="optics-stagger-sub">26 cleanroom commands alongside stack runbooks.</span>
             </button>
             <button type="button" class="optics-stagger-item" style="--indent: 2.5rem" data-beam-pos="82%">
               <span class="optics-stagger-title">Flags and rollbacks</span>
@@ -651,7 +650,7 @@ rg "legacy_token" src/ || [ $? -eq 1 ]</code></pre>
             <div>
               <p class="regent-eyebrow">v2.2 Horizon &middot; Interactive Telemetry Showpiece</p>
               <h2 id="xray-showcase-heading">KV-Cache &amp; 4-Ring Fleet X-Ray</h2>
-              <p>Scrub the 300s 3P cache cliff, inspect Turn-0 byte prefixes, toggle 3-layer <code>read_file</code> compaction, and explore 4-Ring local-to-cloud dispatch backed by 5,766 sessions (997,903 steps / 611,111 calls).</p>
+              <p>Scrub the 300s 3P cache cliff, inspect Turn-0 byte prefixes, toggle 3-layer <code>read_file</code> compaction, and explore 4-Ring local-to-cloud dispatch backed by the 5,766-session v2.2 soak corpus (997,903 steps / 611,111 calls).</p>
             </div>
             <div class="regent-controls">
               <a href="./xray/" class="btn-primary">Launch Interactive X-Ray</a>
@@ -660,7 +659,7 @@ rg "legacy_token" src/ || [ $? -eq 1 ]</code></pre>
           <div class="regent-kpi-strip">
             <div class="regent-kpi-card">
               <span class="regent-kpi-value tabular-num">38,236 tok</span>
-              <span class="regent-kpi-label">Turn-0 byte-prefix map &amp; 35 -&gt; 29 skill consolidation</span>
+              <span class="regent-kpi-label">Turn-0 byte-prefix map &amp; 35 -&gt; 31 skill consolidation</span>
             </div>
             <div class="regent-kpi-card">
               <span class="regent-kpi-value tabular-num">300s cliff</span>
@@ -672,7 +671,7 @@ rg "legacy_token" src/ || [ $? -eq 1 ]</code></pre>
             </div>
             <div class="regent-kpi-card">
               <span class="regent-kpi-value tabular-num">4 Rings</span>
-              <span class="regent-kpi-label">Inward, zero-SSH Crosstalk, 3-Device Fleet &amp; Cloud Burst</span>
+              <span class="regent-kpi-label">Inward, zero-SSH Crosstalk, Multi-Node Fleet &amp; Cloud Burst</span>
             </div>
           </div>
         </div>
@@ -715,7 +714,7 @@ rg "legacy_token" src/ || [ $? -eq 1 ]</code></pre>
         </a>
 
         <a class="orbital-hub tilt-card" data-tilt="8" href="https://github.com/kuasha420/agyis-harness" target="_blank" rel="noopener noreferrer">
-          <img src="./assets/art/brand-emblem-3d.webp" alt="Agyis seven-sided Crimson Regent shield emblem" width="1024" height="1024">
+          <img src="./assets/art/brand-emblem-xray-3d.webp" alt="Agyis seven-sided Phosphor X-Ray shield emblem" width="1024" height="1024">
           <span class="orbital-hub-slug">kuasha420/agyis-harness</span>
         </a>
 

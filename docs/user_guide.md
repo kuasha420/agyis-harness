@@ -39,12 +39,15 @@ agyis install --global --all-surfaces
 ./agyis install --global --wheel --all-surfaces
 
 # Verify runtimes, hook runners, feature flags & database port 5432 collisions
-agyis doctor
-agyis doctor --heal          # Safe zero-sudo user-space healing (uv CPython 3.14 / >=3.12)
+# If agyis is missing from PATH: uv tool update-shell or export PATH="$HOME/.local/bin:$PATH"
+agyis doctor                 # Core required: python >=3.12 (via uv), uv, git; matrix.json tools are optional
+agyis doctor --heal          # Safe zero-sudo healing (uv CPython 3.14 / >=3.12); keeps agyis-sync.service opt-in
 agyis doctor --rea           # Optional: audit Reverse Engineer Anything (REA v6.9.0) toolchain
 agyis doctor --cua           # Optional: audit Cua Driver desktop QA prerequisites
 agyis status --widget        # Live readiness, runway gauge, skills & active delegates
 ```
+
+`agyis install` performs a non-destructive merge of `mcp_config.json`, `hooks.json`, and `AGENTS.md` with `.pre-agyis.<ts>.bak` backups (preserving `0600` permissions on `mcp_config.json`).
 
 > **Reload Antigravity Desktop** (`Cmd/Ctrl+Shift+P` → **Reload Window**, or restart Desktop) after install so newly installed hooks, skills, themes, sidecar, and MCP tools load.
 
@@ -62,11 +65,16 @@ Navigate to any repository — greenfield or multi-year brownfield — and run a
 ```bash
 cd /path/to/your-project
 
-# Standard onboarding: auto-detects stack/role, purges build caches, migrates .agent/, deduplicates skills
+# Standard onboarding (non-rollback by default): auto-detects stack/role, purges build caches, migrates .agent/, deduplicates skills
 agyis onboard .
 
-# Isolate onboarding onto a feature branch and register in Antigravity Desktop
+# Isolate onboarding onto a feature branch, register in Antigravity Desktop, or run strict clean-HEAD verification
 agyis onboard . --create-branch chore/agyis-onboard --ensure-project
+agyis onboard . --verify                  # Strict clean-HEAD rollback on verification failure
+agyis onboard . --allow-dirty             # Proceed on dirty tree (saves tracked diff patch)
+
+# Configure Ring 4 Cloud Remote Agents (.agents/environment.json + optional Surface 4B hooks)
+agyis onboard . --remote-agent --emit-4b-hooks
 
 # Target a monorepo subproject or explicit stack/role
 agyis onboard . --subproject services/billing --lang typescript --role backend
@@ -149,6 +157,16 @@ Both the read-only `:40624/watchtower` web observatory (`Alt+1–6`) and the Reg
 ## 6. Fleet-of-Swarms & Cross-Host Steering (`/fleet`)
 
 Orchestrate multi-device Ring 3 SSH nodes and Ring 4 cloud agents from a shared coordinator-hosted Fleet Board (`board.db`), delegate nested `/swarm` leads on remote hosts, and steer live conversations across hosts with D6-sanitized batons:
+
+### Onboard Ring 3 Nodes (Zero `knot-mesh` Required)
+
+Standalone Ring 3 SSH onboarding works across **Linux & macOS Apple Silicon** with **zero `knot-mesh` dependency**, transport-aware dispatch (`headless_stream` vs `visible`), and fail-open LAN mDNS/Bonjour + SSH diagnostics:
+
+```bash
+agyis fleet onboard                                     # Auto-probe local anchor & discover SSH/Tailscale peers
+agyis fleet node discover                               # Inspect candidate peers without mutating fleet.json
+agyis fleet node {add,list,remove,enable,disable,refresh} # Manage nodes without editing fleet.json manually
+```
 
 ```bash
 # 1. Start a Fleet Board session (emits the persistent Open Fleet Board UI pill)
@@ -233,13 +251,14 @@ agyis flags reset interactive_cockpit_mcp                 # Return to channel de
 ```bash
 agyis upgrade --check            # Check verified GitHub releases (SHA256SUMS.txt) or clean dev git checkout
 agyis upgrade                    # Upgrade on active channel (--channel auto|stable|rc|dev, --plugins)
-agyis upgrade --rollback         # Instant rollback to prior known-good version in upgrade_history.json
+agyis upgrade --rollback         # Instant rollback from persistent ~/.local/share/agyis/upgrade_history.json
 agyis upgrade --auto             # Non-interactive upgrade (skips active sessions <600s or dirty checkouts)
-agyis upgrade --service install  # Optional daily background upgrade timer (Linux systemd user timer / macOS LaunchAgent com.agyis.upgrade)
+agyis upgrade --service install  # Optional daily background upgrade timer (Linux systemd / macOS LaunchAgent com.agyis.upgrade)
 ```
+*(Dev-symlink installs warn explicitly if your local git branch or channel diverges from the requested upgrade target.)*
 
 ### Local & Optional Self-Hosted Telemetry
-Local transcript extraction (`agyis audit extract`) and fleet token-ROI audits (`agyis audit fleet-tokens`) work 100% offline. If you run an optional self-hosted/team telemetry hub, see **[Telemetry Setup, Daemon & Fleet Sync](runbooks/telemetry-and-fleet.md)** (`agyis auth login --gh`, `agyis sync --service install`).
+Local transcript extraction (`agyis audit extract`), fleet token-ROI audits (`agyis audit fleet-tokens`), and `agyis sync` all run in **local-only mode out of the box** (no Hub required). On Linux, `agyis sync --service install` writes, enables, and immediately starts `agyis-sync.service`; on macOS, it installs and starts LaunchAgent `com.agyis.sync` (with headless `user/<uid>` fallback). For optional self-hosted/team hub sync, see **[Telemetry Setup, Daemon & Fleet Sync](runbooks/telemetry-and-fleet.md)** (`agyis auth login --gh`).
 
 ---
 

@@ -8,7 +8,7 @@
   <title>Agyis Harness v2.2 X-Ray: Flagship /fleet and Zero-Waste Context | Field Notes</title>
   <meta name="description" content="v2.2 X-Ray turns every machine on your desk and your cloud sandboxes into one coordinated /fleet inside Antigravity, backed by silent zero-waste context hooks.">
   <meta property="og:title" content="Agyis Harness v2.2 X-Ray: Flagship /fleet and Zero-Waste Context">
-  <meta property="og:description" content="Native Fleet Board sidecar, 8 fleet_* MCP tools, 40 ms peer wakeups, local Gate 2 custody, and silent hooks with 0 cache busts.">
+  <meta property="og:description" content="Native Fleet Board sidecar, 9 fleet_* MCP tools, 40 ms peer wakeups, local Gate 2 custody, and silent hooks with 0 cache busts.">
   <meta property="og:type" content="article">
   <meta property="og:url" content="https://kuasha420.github.io/agyis-harness/blog/xray-v2-2-field-note/">
   <link rel="canonical" href="https://kuasha420.github.io/agyis-harness/blog/xray-v2-2-field-note/">
@@ -28,9 +28,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../../styles.css?v=2.1.0">
-  <script type="module" src="../../app.js?v=2.1.0"></script>
-  <script type="module" src="../blog.js?v=2.1.0"></script>
+  <link rel="stylesheet" href="../../styles.css?v=2.2.0-rc5">
+  <script type="module" src="../../app.js?v=2.2.0-rc5"></script>
+  <script type="module" src="../blog.js?v=2.2.0-rc5"></script>
 </head>
 <body id="top" data-route="blog-article" class="xray-theme-lock" data-data-root="../../data">
   <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
@@ -95,7 +95,7 @@
                 <div class="metric-cell">
                   <span class="metric-figure tabular-num">/fleet</span>
                   <span class="metric-label">Native sidecar board</span>
-                  <span class="metric-sub">8 MCP tools + CLI</span>
+                  <span class="metric-sub">9 MCP tools + CLI</span>
                 </div>
                 <div class="metric-cell">
                   <span class="metric-figure tabular-num">40 ms</span>
@@ -134,7 +134,7 @@
           <section id="flagship-fleet" aria-labelledby="flagship-fleet-heading">
             <h2 id="flagship-fleet-heading">Meet /fleet: one team across every machine you own</h2>
             <p>Single-host <code>/swarm</code> hits a wall the moment you own a desktop, a laptop, a GPU rig, and cloud sandboxes. You end up juggling terminals, copying patches, and guessing which machine still has quota left.</p>
-            <p>Type <code>/fleet</code> and everything snaps into one control plane. You get 8 <code>fleet_*</code> MCP tools with 1:1 CLI twins, a native <strong>Fleet Board</strong> sidecar (<code>sidecar://agyis-harness/fleet_board/</code>) showing live Topology and hardware bars, and smart placement with <code>node="auto"</code>. Workers can lead nested <code>/swarm</code> teams, park at <strong>$0 idle tokens</strong>, and wake peers in <strong>40 ms</strong> via <code>PeerWakeupRelay</code>.</p>
+            <p>Type <code>/fleet</code> and everything snaps into one control plane. You get 9 <code>fleet_*</code> MCP tools with 1:1 CLI twins (<code>fleet_add</code>, <code>fleet_init_session</code>, <code>fleet_kill</code>, <code>fleet_land</code>, <code>fleet_model</code>, <code>fleet_plan</code>, <code>fleet_post</code>, <code>fleet_read</code>, <code>fleet_status</code>), a native <strong>Fleet Board</strong> sidecar (<code>sidecar://agyis-harness/fleet_board/</code>) showing live Topology and hardware bars, and smart placement with <code>node="auto"</code>. Workers can lead nested <code>/swarm</code> teams, park at <strong>$0 idle tokens</strong>, and wake peers in <strong>40 ms</strong> via <code>PeerWakeupRelay</code>.</p>
             <p>Authors edit in isolated remote worktrees (<code>workspace: "share"</code>). When a branch is ready, <code>fleet_land</code> brings it back to your desk for Gate 2 verification and GPG-signed merge. Remote hosts and cloud sandboxes never touch your keys.</p>
             <figure class="xray-art-native" data-no-era-filter>
               <picture class="polarity-dark">
@@ -174,9 +174,11 @@
           <section id="try-it" aria-labelledby="try-it-heading">
             <h2 id="try-it-heading">Try X-Ray in two minutes</h2>
             <pre class="regent-code-panel"><code>/fleet
+agyis fleet onboard
 agyis fleet status
 agyis code outline harness/hooks/read_ledger.py
 agyis audit prefix</code></pre>
+            <p class="mono-status">Standalone <code>agyis fleet onboard</code> supports Linux &amp; macOS Apple Silicon with zero <code>knot-mesh</code> requirement (fail-open LAN mDNS/Bonjour + SSH diagnostics).</p>
             <div class="article-crosslinks" aria-label="Related links">
               <a class="article-crosslink-card" href="../../xray/">
                 <span class="blog-tag">Interactive</span>

@@ -6,9 +6,9 @@
   <meta name="color-scheme" content="light dark">
   <script>try{const s=localStorage.getItem("color-scheme");if(s==="light"||s==="dark"){document.querySelector('meta[name="color-scheme"]').content=s;}}catch{}</script>
   <title>Trajectory HUD &amp; Cleanroom RE | Agyis Harness 2.2.0-rc5</title>
-  <meta name="description" content="Build at the speed of thought. Stay in the pilot's seat with live Trajectory HUD (agyis gui), interactive_cockpit_mcp (v2.1.0 GA default-on), 16 cleanroom RE commands, 18-key ledger, and 100.0/100 AFF.">
+  <meta name="description" content="Build at the speed of thought. Stay in the pilot's seat with live Trajectory HUD (agyis gui), interactive_cockpit_mcp (v2.1.0 GA default-on), 26 cleanroom RE commands, 18-key ledger, and 100.0/100 AFF.">
   <meta property="og:title" content="Trajectory HUD &amp; Cleanroom RE | Agyis Harness 2.2.0-rc5">
-  <meta property="og:description" content="See every token. Sandbox every binary. Live context inspection, 16 cleanroom RE commands, 18-key ledger, and 100.0/100 architectural fitness.">
+  <meta property="og:description" content="See every token. Sandbox every binary. Live context inspection, 26 cleanroom RE commands, 18-key ledger, and 100.0/100 architectural fitness.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://kuasha420.github.io/agyis-harness/hud-re/">
   <link rel="canonical" href="https://kuasha420.github.io/agyis-harness/hud-re/">
@@ -17,7 +17,7 @@
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Trajectory HUD &amp; Cleanroom RE | Agyis Harness 2.2.0-rc5">
-  <meta name="twitter:description" content="Live context inspection (agyis gui), 16 cleanroom RE commands, 18-key obligation ledger, and 100.0/100 AFF.">
+  <meta name="twitter:description" content="Live context inspection (agyis gui), 26 cleanroom RE commands, 18-key obligation ledger, and 100.0/100 AFF.">
   <meta name="twitter:image" content="https://kuasha420.github.io/agyis-harness/assets/og-image.png">
   <meta name="theme-color" content="#f3faf9" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#050b0c" media="(prefers-color-scheme: dark)">
@@ -28,9 +28,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../styles.css?v=2.1.0">
-  <script type="module" src="../app.js?v=2.1.0"></script>
-  <script type="module" src="./hud-re.js?v=2.1.0"></script>
+  <link rel="stylesheet" href="../styles.css?v=2.2.0-rc5">
+  <script type="module" src="../app.js?v=2.2.0-rc5"></script>
+  <script type="module" src="./hud-re.js?v=2.2.0-rc5"></script>
 </head>
 <body id="top" data-route="hud-re" data-data-root="../data">
   <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
@@ -250,7 +250,7 @@
               <button
                 type="button"
                 class="copy-btn copy-btn-morph"
-                data-copy="agyis gui&#10;agyis gui --mcp&#10;agyis flags list"
+                data-copy="agyis gui&#10;agyis gui --mcp&#10;# opt out anytime: agyis flags disable interactive_cockpit_mcp"
                 aria-label="Copy HUD launch and flag commands"
               >
                 <span class="copy-icon-wrap" aria-hidden="true">
@@ -340,7 +340,7 @@ agyis gui --mcp
         <div class="re-palette section-block-gap reveal-up" aria-label="Searchable agyis re command palette">
           <div class="re-palette-bar">
             <label for="re-search-input" class="sr-only">Search agyis re commands</label>
-            <input type="search" id="re-search-input" placeholder="Search 16 commands (scan, decompile, xrefs)">
+            <input type="search" id="re-search-input" placeholder="Search 26 commands (scan, decompile, xrefs)">
             <div id="re-category-group" class="segmented segmented--compact" role="group" aria-label="Filter agyis re commands">
               <span class="segmented-indicator" aria-hidden="true"></span>
               <button type="button" class="segmented-opt is-active" data-re-cat="all" aria-pressed="true">All</button>
@@ -355,11 +355,11 @@ agyis gui --mcp
         </div>
 
         <details class="drawer-details section-block-gap">
-          <summary>Browse all 16 agyis re commands</summary>
+          <summary>Browse all 26 agyis re commands</summary>
           <div class="drawer-body">
             <div tabindex="0" role="region" aria-labelledby="re-table-caption" class="table-wrapper">
               <table class="data-table">
-                <caption id="re-table-caption" class="sr-only">All 16 agyis re cleanroom reverse engineering commands</caption>
+                <caption id="re-table-caption" class="sr-only">All 26 agyis re cleanroom reverse engineering commands</caption>
                 <thead>
                   <tr>
                     <th scope="col">Subcommand</th>
@@ -442,7 +442,7 @@ agyis gui --mcp
                 <span class="aff-gauge-sub" id="aff-status">PASS</span>
               </div>
             </div>
-            <p class="mono-status" id="aff-summary"><span id="aff-files" data-metric="aff_files">304</span> files &middot; <span id="aff-assets">17</span> assets &middot; <span id="aff-defects">0</span> defects &middot; &lt;0.25s</p>
+            <p class="mono-status" id="aff-summary"><span id="aff-files" data-metric="aff_files">356</span> files &middot; <span id="aff-assets">21</span> assets &middot; <span id="aff-defects">0</span> defects &middot; &lt;0.25s</p>
 
             <div class="drawer-stack" role="group" aria-label="Architectural fitness guarantees">
               <details class="drawer-details">

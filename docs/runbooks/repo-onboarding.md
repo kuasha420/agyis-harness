@@ -1,7 +1,7 @@
 ---
 title: Repository Onboarding, Agent Boundaries & Cross-Repo PR Runbook
 description: Human operator runbook for onboarding repositories with agyis onboard, maintaining 3-tier agent/skill boundaries, handling forks and cross-repo PRs, and checking port 5432 collisions.
-version: 2.1.6
+version: 2.2.0-rc5
 last_updated: 2026-12-28
 target_audience: [developer, operator, architect]
 related_adrs: [ADR-014, ADR-015, ADR-026, ADR-027, ADR-030, ADR-031B]
@@ -23,10 +23,10 @@ This human operator runbook establishes **`agyis onboard`** as the universal pat
 
 | Requirement | Minimum Version | Verification Command | Notes |
 | :--- | :--- | :--- | :--- |
-| **Python** | CPython >= 3.12 (`3.14` recommended) | `python3 --version` | Standard library only; zero external runtime dependencies. |
+| **Python** | CPython >= 3.12 (`3.14` recommended) | `python3 --version` | Standard library only; `uv` auto-provisions hermetic CPython `>=3.12` if system Python is older. |
 | **Git** | 2.38+ | `git --version` | Safe worktree and exclude support. |
-| **GitHub CLI (`gh`)** | 2.30+ | `gh auth status` | Required for remote permission checks and PR creation. |
-| **Agyis Harness** | `2.2.0-rc5` | `agyis doctor` | Installed globally (`~/.local/bin/agyis`) or via `./agyis`. |
+| **GitHub CLI (`gh`)** *(Optional)* | 2.30+ | `gh auth status` | Optional; needed only for remote permission checks, `--pr`, and `--submit-issue`. |
+| **Agyis Harness** | `2.2.0-rc5` | `agyis doctor` | Installed via [`INSTALL.md`](../../INSTALL.md) (`~/.local/bin/agyis`) or `./agyis`. |
 
 For cross-organization PRs or fork provisioning, ensure `repo` and `read:org` scopes are active:
 
@@ -60,8 +60,14 @@ flowchart TD
 # Preview every action safely without touching disk or git
 agyis onboard . --dry-run --json
 
-# Standard local onboarding in an isolated branch (auto-generates .agyis/test_manifest.json & slim Prettier-clean AGENTS.md)
+# Standard local onboarding (non-verify / non-rollback by default; generates .agyis/test_manifest.json & slim AGENTS.md)
 agyis onboard . --create-branch chore/agyis-harness-onboarding
+
+# Strict clean-HEAD verification (rolls back cleanly if native verification fails)
+agyis onboard . --verify --create-branch chore/agyis-harness-onboarding
+
+# Configure Ring 4 Antigravity Cloud Remote Agents (.agents/environment.json + optional Surface 4B hooks)
+agyis onboard . --remote-agent --emit-4b-hooks
 
 # Onboard and register workspace in <config_dir>/projects/*.json for Antigravity desktop discovery
 agyis onboard . --create-branch chore/agyis-harness-onboarding --ensure-project

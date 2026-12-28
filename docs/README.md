@@ -17,9 +17,10 @@ Choose your starting point by role or task:
 
 | Guide | Best For |
 | :--- | :--- |
+| **[Guided Agentic Install (`INSTALL.md`)](../INSTALL.md)** | Copy-paste agentic 6-phase setup contract, fail-closed POSIX `install.sh` verifier, and opt-in daemon/fleet prompts. |
 | **[Canonical User & Operator Guide](user_guide.md)** | Installing Agyis, onboarding repositories, piloting with Cockpit Director, Trajectory Debug View (`agyis gui`), long-session checkpoints, feature flags, and safe upgrades/rollbacks. |
 | **[Repository Quickstart (`README.md`)](../README.md)** | 30-second setup, Cockpit Director overview, dual case-study proof, and Top 10 daily commands. |
-| **[Project Roadmap](../roadmap.md)**, **[`v2.1.0` Plan](plans/v2_1_0_plan.md)** & **[Changelog](../CHANGELOG.md)** | Release milestones, completed horizons, next-wave implementation plan, and version-by-version changes. |
+| **[Project Roadmap](../roadmap.md)**, **[`v2.2.0` X-Ray Plan](plans/v2_2_0_xray_theme_plan.md)**, **[`v2.1.0` Plan](plans/v2_1_0_plan.md)** & **[Changelog](../CHANGELOG.md)** | Release milestones, completed horizons, theme architecture plan, and version-by-version changes. |
 
 ---
 
@@ -42,7 +43,7 @@ Step-by-step operational procedures for running agent fleets, onboarding codebas
 | Document | Scope |
 | :--- | :--- |
 | **[Developer & Architecture Guide](developer_guide.md)** | Product (`harness/`) vs. Project (`pipeline/`, `tests/`, `docs/`) bifurcation (`ADR-014`), zero-dependency Python `>=3.12` standards, hook architecture, MCP App HUD, and AFF gates. |
-| **[Master ADR Registry (`ADR-001`–`ADR-035`)](adr/README.md)** | Self-contained architectural decision ledger linking active specifications and frozen historical rationale. |
+| **[Master ADR Registry (`ADR-001`–`ADR-036`)](adr/README.md)** | Self-contained architectural decision ledger linking active specifications and frozen historical rationale. |
 | **[Testing Contracts & Verification](official-specs/testing-contracts.md)** | Hermetic `tempfile` isolation, `<1.0s` unit benchmarks, anti-synthetic gates (`SM001`–`SM006`), and staged micro-mutation contracts. |
 
 ---

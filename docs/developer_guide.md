@@ -47,7 +47,7 @@ agyis-harness/
 ├── pipeline/                 # [THE PROJECT] Telemetry extraction & empirical classification lab
 ├── data/                     # [THE PROJECT] Local empirical SQLite telemetry store (`telemetry.db`)
 ├── docs/                     # [THE PROJECT] ADRs (`001–036`), 7 Official Specs, 4 RE Specs, 4 Runbooks, 2 Taxonomy, Archive Index (`0069329`)
-└── tests/                    # [THE PROJECT] 259 <domain>/test_*.py + 9 e2e/test_*.py hermetic suites (268 total)
+└── tests/                    # [THE PROJECT] 292 <domain>/test_*.py + 9 e2e/test_*.py hermetic suites (301 modules, 3,906 tests)
 ```
 
 ### Key Non-Negotiable Architecture Rules
@@ -130,7 +130,7 @@ agyis audit certify                  # Out-of-band Gate 2 certification (audit_v
 1. **Surgical Contiguous Edits (`PSL-INV-003`)**: Prefer `edit_file` over whole-file rewrites on source files.
 2. **Product vs. Project Separation (`ADR-014`)**: Keep empirical data in `data/`, the frozen archive index in [`docs/archive/README.md`](archive/README.md), and scratch artifacts outside `harness/`.
 3. **Hermetic Verification (`PSL-INV-001`)**: Add or update hermetic tests under `tests/` (`tempfile.TemporaryDirectory()`, zero network calls) and see [`testing-contracts.md`](official-specs/testing-contracts.md), [`empirical-baselines.md`](taxonomy/empirical-baselines.md), [`project-ledger.md`](taxonomy/project-ledger.md), [`docs/adr/README.md`](adr/README.md), and [`docs/runbooks/git-and-worktree-hygiene.md`](runbooks/git-and-worktree-hygiene.md).
-4. **Plugin Icon Variant Sync (Desktop + Mobile)**: `assets/logo.svg` is the canonical vector SSOT and is referenced directly by `plugin.json` (`"logo": "assets/logo.svg"`). Whenever `assets/logo.svg` or brand icon variants change, verify rasterized PNG exports stay aligned per the **Plugin Icon & Antigravity Mobile Sync Contract** in [`platform-surface-mapping.md`](official-specs/platform-surface-mapping.md).
+4. **Plugin Icon Variant Sync (Desktop + Mobile)**: `assets/logo.svg` is the canonical vector SSOT and is referenced directly by `plugin.json` (`"logo": "assets/logo.svg"`). Keep `website/assets/logo.svg` and rasterized brand PNG exports aligned with `assets/logo.svg` per the **Plugin Icon & Packaging Contract** in [`platform-surface-mapping.md`](official-specs/platform-surface-mapping.md).
 
 ---
 

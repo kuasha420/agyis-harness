@@ -49,7 +49,7 @@ Move OpenSSH ControlMaster sockets from the legacy PSL namespace to `~/.cache/ag
 
 - **Exact Files**:
   - Runtime: [`harness/remote/safety.py`](../../harness/remote/safety.py), [`harness/remote/runner.py`](../../harness/remote/runner.py)
-  - Skills: [`harness/skills/agyis-stack-shell/SKILL.md`](../../harness/skills/agyis-stack-shell/SKILL.md), [`harness/skills/agyis-stack-shell/references/remote-and-checklist.md`](../../harness/skills/agyis-stack-shell/references/remote-and-checklist.md), [`harness/skills/remote-ops/SKILL.md`](../../harness/skills/remote-ops/SKILL.md)
+  - Skills: [`harness/skills/agyis-stack-standards/SKILL.md`](../../harness/skills/agyis-stack-standards/SKILL.md) (supersedes retired `agyis-stack-shell/SKILL.md` & `references/remote-and-checklist.md`), [`harness/skills/remote-ops/SKILL.md`](../../harness/skills/remote-ops/SKILL.md)
   - Tests: [`tests/hooks/test_command_safety.py`](../../tests/hooks/test_command_safety.py)
 - **Migration Note**: Existing idle sockets under `~/.cache/psl/ssh/` expire naturally via `ControlPersist=10m`. `agyis doctor --heal` should report and optionally clean stale `~/.cache/psl/ssh/` directories; no live session termination required.
 

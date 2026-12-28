@@ -8,7 +8,7 @@
 **Codename**: **X-Ray** — *Surgical Efficiency and Observability at Scale*  
 **Theme Preset**: **Phosphor X-Ray** (`phosphor-xray-dark.json` / `phosphor-xray-light.json`)  
 **Governing Decision**: [`ADR-036`](../adr/README.md) (`Release-Era Theme Lifecycle & Permanent Route Locks`)  
-**Status**: Active (Pre-RC Polish on `develop`, SemVer held at `2.1.6` until `v2.2.0-rc0`)
+**Status**: Shipped in `v2.2.0-rc5` (`2026-12-28`, active default era theme across runtime, plugins, and website)
 
 ---
 

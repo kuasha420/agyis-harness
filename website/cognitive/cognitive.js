@@ -1203,6 +1203,14 @@ function initSkillsAndPresets(presets, skills) {
   let showAll = false;
   const total = skills.length;
 
+  const searchLabelEl = document.getElementById("skill-search-label");
+  if (searchLabelEl) {
+    searchLabelEl.textContent = `Search all ${total} skills`;
+  }
+  if (searchInput) {
+    searchInput.placeholder = `Search all ${total} skills`;
+  }
+
   function renderSkills() {
     const q = (searchInput?.value || "").trim().toLowerCase();
     const filtered = skills.filter((s) => {

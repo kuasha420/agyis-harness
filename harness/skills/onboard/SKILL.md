@@ -85,7 +85,10 @@ agyis onboard . --create-branch chore/agyis-harness-onboarding --ensure-project 
 - Configures `.git/info/exclude` (including worktree `commondir`) for `.agents/artifacts/`, `.agyis/`, `.psl/`, and `scratch/`.
 - Purges stale `.next/`, `.turbo/`, and `node_modules/.cache` unless `--no-cache-purge` is set.
 - Migrates legacy `.agent/` (unless `--no-prune`), deduplicates plugin/standalone shadowed skills and redundant rules, preserves custom Makefile/`AGENTS.md` commands, and writes `.agyis/test_manifest.json`.
-- Branches default from `HEAD` unless `--base-branch <ref>` is specified; `--pr` reuses an existing open PR for `--head <branch>` before calling `gh pr create`.
+- Default `agyis onboard .` is non-rollback; pass `--verify` for strict clean-HEAD rollback (`rolled_back: true`) on verification failure.
+- `--config-dir <dir>` overrides `AGYIS_GEMINI_CONFIG_DIR` / `~/.gemini/config`.
+- `--remote-agent` writes `.agents/environment.json`; add `--emit-4b-hooks` for Surface 4B `.agents/hooks.json`.
+- Branches default from `HEAD` unless `--base-branch <ref>` is set; `--pr` reuses an open PR for `--head <branch>`.
 
 ---
 

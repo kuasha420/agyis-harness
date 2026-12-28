@@ -31,7 +31,7 @@ ls -d "$HOME/.gemini" "$HOME/.gemini/config" "$HOME/.local/bin" 2>/dev/null || t
 
 - **Supported Platforms**: Linux (`x86_64` / `arm64`) and macOS (Apple Silicon `arm64` / Intel `x86_64`).
 - **Python**: CPython `>=3.12` (`3.14` recommended). If system `python3` is older (e.g. macOS 3.9, Ubuntu 22.04 3.10), `uv` automatically provisions hermetic CPython `>=3.12` — do **not** modify system Python.
-- If `uv` is missing, `install.sh` will bootstrap it (or run `curl -fsSL https://astral.sh/uv/install.sh | sh` after confirming with the user).
+- If `uv` is missing, confirm with the user before letting `install.sh` bootstrap it (or run `curl -fsSL https://astral.sh/uv/install.sh | sh` yourself). In non-TTY coding-agent shells, `install.sh` aborts (`exit 1`) if `uv` is missing unless `--yes` is passed.
 
 ---
 
@@ -40,10 +40,12 @@ ls -d "$HOME/.gemini" "$HOME/.gemini/config" "$HOME/.local/bin" 2>/dev/null || t
 Run the fail-closed POSIX installer (verifies `SHA256SUMS.txt` before installing):
 
 ```sh
-# Recommended: latest stable release
+# Recommended: latest stable release (add --yes in non-TTY agent shells after confirming uv bootstrap)
 curl -fsSL --proto '=https' --tlsv1.2 https://kuasha420.github.io/agyis-harness/install.sh | sh
+# Non-TTY agent shell when uv is missing (after user confirmation):
+# curl -fsSL --proto '=https' --tlsv1.2 https://kuasha420.github.io/agyis-harness/install.sh | sh -s -- --yes
 
-# Or opt into latest release candidate (RC)
+# Or opt into latest release candidate (RC) — add --yes if uv is missing in non-TTY shells
 curl -fsSL --proto '=https' --tlsv1.2 https://kuasha420.github.io/agyis-harness/install.sh | sh -s -- --channel rc
 
 # Or pin an exact release tag
@@ -75,8 +77,8 @@ agyis install --global --all-surfaces
 agyis doctor --json
 ```
 
-- **Safety guarantee**: `agyis install` performs a non-destructive merge of existing `mcp_config.json`, `hooks.json`, and `AGENTS.md` files, creating `.bak` backups before modifying them.
-- **Health check**: inspect the JSON output of `agyis doctor --json`. Report any failing **required** checks clearly; optional warnings (`rea`, `cua-driver`, `tshark`, etc.) are informational unless the user asked for those extras. If Python/runtime warnings remain, suggest `agyis doctor --heal`.
+- **Safety guarantee**: `agyis install` performs a non-destructive merge of existing `mcp_config.json`, `hooks.json`, and `AGENTS.md` files, creating `.pre-agyis.<ts>.bak` backups before modifying them (preserving `0600` permissions on `mcp_config.json`).
+- **Health check**: inspect the JSON output of `agyis doctor --json`. **Core required** tools are `python >=3.12` (system or hermetic `uv`-managed), `uv`, and `git`; `matrix.json` tools (`node`, `pnpm`, `gh`, `rg`, `fd`, `ssh`) and extras (`rea`, `cua-driver`, `tshark`, etc.) are **optional** unless the user asked for those stacks. If Python/runtime warnings remain, suggest `agyis doctor --heal` (which keeps `agyis-sync.service` opt-in).
 
 ---
 
@@ -88,17 +90,19 @@ agyis doctor --json
    ```sh
    agyis onboard .
    ```
-   *(Add `--dry-run` to preview without touching disk, or `--create-branch chore/agyis-onboard` to isolate changes.)*
+   *(Default is non-rollback. Add `--dry-run` to preview, `--create-branch chore/agyis-onboard` to isolate changes, `--allow-dirty` for dirty trees, or `--verify` for strict clean-HEAD rollback on verification failure.)*
 
-2. **Background local telemetry harvest daemon** (systemd user timer on Linux / LaunchAgent on macOS — **100% local-only** unless the user explicitly configures a remote Hub):
+2. **Background local telemetry harvest daemon** (Linux systemd user unit or macOS LaunchAgent `com.agyis.sync` with headless `user/<uid>` fallback — **100% local-only** unless a remote Hub is configured; enables **and starts** immediately):
    ```sh
    agyis sync --service install
    ```
 
-3. **Multi-node LAN/Tailscale fleet** (standalone orchestration across SSH nodes — zero `knot-mesh` required):
+3. **Multi-node LAN/Tailscale fleet** (standalone orchestration across Linux & macOS Apple Silicon SSH nodes — zero `knot-mesh` required, fail-open LAN mDNS/Bonjour + SSH diagnostics):
    ```sh
    agyis fleet onboard
+   agyis fleet node list
    ```
+   *(Manage nodes anytime with `agyis fleet node {discover,add,list,remove,enable,disable,refresh}`.)*
 
 *(Optional daily verified self-upgrade timer — `systemd` on Linux or LaunchAgent `com.agyis.upgrade` on macOS: `agyis upgrade --service install`.)*
 

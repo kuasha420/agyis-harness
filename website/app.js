@@ -2057,18 +2057,18 @@ function initHeroSessionStage() {
       syncPauseControl();
       setReviewState(false);
       if (steerStatus) {
-        steerStatus.textContent = "Verified commit db0a4e5 · 3,125 tests passed.";
+        steerStatus.textContent = "Verified commit db0a4e5 · 3,906 tests passed.";
         steerStatus.dataset.tone = "pass";
       }
       if (steerSub) steerSub.textContent = "0 workers killed · Compaction Checkpoint #2 archived cleanly.";
-      if (steerWire) steerWire.textContent = "gate: PASS · commit db0a4e5 · 3,125/3,125";
+      if (steerWire) steerWire.textContent = "gate: PASS · commit db0a4e5 · 3,906/3,906";
       if (steerWireSub) steerWireSub.textContent = "[GATE-2] PASS · verified commit db0a4e5";
       if (teleBadge) {
         teleBadge.textContent = "[GATE-2] PASS · commit db0a4e5";
         teleBadge.dataset.tone = "emerald";
       }
       optics.setState({ approveFlash: 1, fleetPaused: false });
-      announce("Approved and verified commit db0a4e5 with 3,125 tests passed.");
+      announce("Approved and verified commit db0a4e5 with 3,906 tests passed.");
     });
   }
 
@@ -2558,6 +2558,17 @@ function initRevealsAndCounters() {
     const panel = event.detail?.panel;
     if (!panel) return;
     panel.querySelectorAll("[data-count-to]").forEach((el) => runCounter(el));
+
+    const tab = event.detail?.tab;
+    if (tab && (tab.id === "qs-tab-agent" || tab.id === "qs-tab-terminal")) {
+      const hint = document.getElementById("qs-mode-hint");
+      if (hint) {
+        hint.textContent =
+          tab.id === "qs-tab-terminal"
+            ? "SHA-256 verified installer · auto-runs agyis doctor"
+            : "Paste into Antigravity, Claude Code, or Codex";
+      }
+    }
   });
 }
 
@@ -2599,7 +2610,7 @@ function initBrandSpecimen() {
         label: "Instrument Sans 400 · 17px / 1.58",
       },
       mono: {
-        sample: "agyis onboard . --verify  # 3,125 tests passed in 0.72s",
+        sample: "agyis onboard . && agyis test  # 3,906 tests passed in 0.72s",
         label: "JetBrains Mono 500 · tabular-nums",
       },
     };

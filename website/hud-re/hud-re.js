@@ -228,7 +228,7 @@ const HUD_SCHEMATIC_PROFILES = {
   },
 };
 
-// All 16 agyis re subcommands
+// All 26 logical agyis re subcommands
 const RE_SUBCOMMANDS = [
   {
     name: "status",
@@ -341,6 +341,76 @@ const RE_SUBCOMMANDS = [
     flags: "--locks --logs --vacuum --force --dry-run --json",
     example: "agyis re clean --locks --logs --vacuum --dry-run",
     purpose: "Remove stale Ghidra lock files, prune old logs, and vacuum the SQLite symbol database.",
+  },
+  {
+    name: "read",
+    category: "query",
+    flags: "<address> --type bytes|ptr|str|vtable --binary <bin> --json",
+    example: "agyis re read 0x140042a10 --type bytes --json",
+    purpose: "Read typed bytes, pointers, strings, or vtables at a virtual address or offset.",
+  },
+  {
+    name: "vtable",
+    category: "query",
+    flags: "<va|class> --binary <bin> --json",
+    example: "agyis re vtable AuthSession --json",
+    purpose: "Inspect vtable slots by hex VA or RTTI class name.",
+  },
+  {
+    name: "sync-db",
+    category: "workspace",
+    flags: "--project <name> --binary <bin> --json",
+    example: "agyis re sync-db --project TargetBinary",
+    purpose: "Export headless Ghidra symbols and cross-references into the dirtyroom SQLite database.",
+  },
+  {
+    name: "capture",
+    category: "maintenance",
+    flags: "list|add|verify --json",
+    example: "agyis re capture list --json",
+    purpose: "Manage the immutable chmod 0444 PCAP capture vault.",
+  },
+  {
+    name: "summarize",
+    category: "decompile",
+    flags: "<target> --binary <bin> --json",
+    example: "agyis re summarize 0x140042a10 --json",
+    purpose: "Summarize function(s) via local LLM into Wave 3 overlay annotations.",
+  },
+  {
+    name: "name",
+    category: "workspace",
+    flags: "<address> <symbol> --json",
+    example: "agyis re name 0x140042a10 AuthSession_Verify",
+    purpose: "Annotate a virtual address with a symbol name in the dirtyroom index.",
+  },
+  {
+    name: "note",
+    category: "workspace",
+    flags: "<address> <text> --json",
+    example: "agyis re note 0x140042a10 \"Validates HMAC tag\"",
+    purpose: "Attach a summary note to a virtual address without wiping its symbol name.",
+  },
+  {
+    name: "struct",
+    category: "workspace",
+    flags: "<name> --json",
+    example: "agyis re struct SessionCtx --json",
+    purpose: "Define or inspect recovered struct layouts in the cleanroom schema.",
+  },
+  {
+    name: "unknown",
+    category: "workspace",
+    flags: "list|add|resolve --json",
+    example: "agyis re unknown list --json",
+    purpose: "Track open and resolved RE/cleanroom unknowns.",
+  },
+  {
+    name: "context",
+    category: "workspace",
+    flags: "--json",
+    example: "agyis re context --json",
+    purpose: "Display the current RE working-set manifest.",
   },
 ];
 
