@@ -17,6 +17,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.2.0-rc5] - 2026-12-28
+
+### Standalone Automated Fleet Node Onboarding (Issue #190)
+- Added pure-stdlib `harness/fleet/node_onboarding.py` with `Include`-safe `~/.ssh/config` and fail-open `tailscale status --json` peer discovery, parallel hardware/capability probing, deterministic Linux/macOS Apple Silicon/CUDA/handheld auto-tagging, shallow git repo discovery, auto-anchor `0600` manifest bootstrap, non-destructive CRUD, and shell-quoted read-only `next_steps`/`bootstrap_command` guidance (`65cb3017`)
+- Added dual-surface CLI (`harness/commands/fleet_nodes.py`): interactive TTY wizard `agyis fleet onboard` and `agyis fleet node {discover,add,list,remove,enable,disable,refresh}` with strict non-blocking `--json`/`--yes`/`--dry-run` agent compatibility (`65cb3017`)
+- Extended `harness/fleet/status.py` host probes with `OS`, `ARCH`, and `AGYIS_CLI` version detection across Linux and macOS (`65cb3017`)
+
+### Verification
+- `3,846` hermetic tests across `294` modules (`20/20` staged micro-mutants killed), `AFF 100.0/100` (`387` Py / `24` JS, `MDI 0.105`)
+
+---
+
 ## [2.2.0-rc4] - 2026-12-28
 
 ### macOS / Apple Silicon Parity (PR #188)
@@ -1338,7 +1350,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial release candidate for Agyis Harness for Google Antigravity™.
 - Autonomous agent runtime harness, empirical audit telemetry pipeline, and lifecycle hooks immune system.
 
-[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc4...HEAD
+[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc5...HEAD
+[2.2.0-rc5]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc4...v2.2.0-rc5
 [2.2.0-rc4]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc3...v2.2.0-rc4
 [2.2.0-rc3]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc2...v2.2.0-rc3
 [2.2.0-rc2]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc1...v2.2.0-rc2

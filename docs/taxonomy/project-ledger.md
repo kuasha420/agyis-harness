@@ -3,11 +3,11 @@
 <!-- Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL) -->
 <!-- Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework) -->
 
-# Agyis Harness Project Ledger (`v2.2.0-rc4` — Compacted)
+# Agyis Harness Project Ledger (`v2.2.0-rc5` — Compacted)
 
 > **Archive (`0069329`)**: [`project-ledger-rc10-historical.md`](../archive/README.md#ledger) · **Baselines**: [`empirical-baselines.md`](empirical-baselines.md) · **ADRs (`001–036`)**: [`docs/adr/README.md`](../adr/README.md)
 
-## 1. Current Release Baseline (`v2.2.0-rc4` — 2026-12-28)
+## 1. Current Release Baseline (`v2.2.0-rc5` — 2026-12-28)
 - **v2.1.6 Release + `v2.2 "X-Ray"` Pre-RC on `develop`**: Builds atop `v2.1.6` with 3-layer `read_file` compactor (`-83.19%`/`-97.79%`/`-99.52%`), silent `edit_guard`/`subagent_router_hook`, `agyis code` (`22.66ms` warm), Ring 3–4 fleet/cloud + `/xray/` (`6,303` sess), Flagship `/fleet` (`sidecar://agyis-harness/fleet_board/`, 8 `fleet_*` MCP tools), Live Soak, Cognitive/Brand Audit & **Phosphor X-Ray** theme (`ADR-036`).
 - **Verification**: **3,846 hermetic tests** across `294` recursive `tests/<domain>/test_*.py` modules (`285` + `9` E2E; `python3 -m harness.cli test`), **4** cleanroom specs (`agyis verify --spec`), `agyis verify --anti-synthetic` (`0` warnings, `0` hard rejections), `agyis audit sync-check --include-site` (`PASS`), `agy plugin validate --strict --json` (`0` findings, `sidecars: 1`, `skills: 31`, `hooks: 5`, `themes: 6`), and `agyis audit aff --strict-no-baseline --tests` (`100.0/100`, `PSL-INV-008`, `387` Py / `24` JS, `0` cycles, `0` baseline entries).
 - **Surface Inventory**: **34** logical CLI commands (`34` CLI subparsers incl. `automation`, `workflow`, `flags`, `upgrade`, `summarize`, `crosstalk`, `project`, unified `release`, `code` & `fleet`), **31** modular skills (`<=130` L, `>100` L ToC, `<24,000` B body cap), `sidecars: 1` (`fleet_board`), **0** shipped custom `.md` agents / **9** built-in role-pinned playbooks, **5** `hooks.json` blocks (**8** Python modules / **9** member checks), `mcpServers: 1` (`agyis gui --mcp`, `14` core + `8` `fleet_*` tools), **6** opt-in Desktop themes (`3` paired eras: `Orbital Aegis`, `Crimson Regent`, `Phosphor X-Ray`), **7** official specs, **4** runbooks.
