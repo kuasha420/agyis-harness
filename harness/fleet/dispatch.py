@@ -49,7 +49,7 @@ from harness.utils.paths import safe_cwd
 from harness.utils.state import atomic_write_text, utc_now_iso
 
 MAX_FANOUT_WORKERS = 8
-REMOTE_PATH_EXPORT = 'export PATH="$HOME/.local/bin:$HOME/.gemini/antigravity/bin:$PATH"'
+REMOTE_PATH_EXPORT = 'export PATH="$HOME/.local/bin:$HOME/.gemini/antigravity/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"'
 SleepFn = Callable[[float], None]
 LocalExecRunner = Callable[[str, Optional[str], float], subprocess.CompletedProcess[str]]
 
@@ -249,12 +249,24 @@ def _execute_ring3_dispatch(
             runner=runner, local_runner=local_runner, timeout=timeout, login_shell=True,
         )
         if proc.returncode != 0 and requested_mode == "auto" and _is_no_ls_failure(proc):
+            if runner is None and local_runner is None:
+                from harness.fleet.capabilities import preflight_node_transport
+
+                pf = preflight_node_transport(node, "headless", manifest=eff_manifest, allow_live_probe=True)
+                if not pf.get("ok"):
+                    return {"blocked": True, "status": "preflight_failed", "code": pf.get("code"), "error": str(pf.get("error") or "")}
             effective_mode, fallback_reason = "headless", "no_active_ls"
             proc = _run_node_command(
                 node, _build_headless_dispatch_cmd(model=model, effort=eff_effort, json_schema=json_schema, repo_root=eff_repo),
                 input_text=prompt, runner=runner, local_runner=local_runner, timeout=timeout, login_shell=True,
             )
     else:
+        if runner is None and local_runner is None:
+            from harness.fleet.capabilities import preflight_node_transport
+
+            pf = preflight_node_transport(node, "headless", manifest=eff_manifest, allow_live_probe=True)
+            if not pf.get("ok"):
+                return {"blocked": True, "status": "preflight_failed", "code": pf.get("code"), "error": str(pf.get("error") or "")}
         proc = _run_node_command(
             node, _build_headless_dispatch_cmd(model=model, effort=eff_effort, json_schema=json_schema, repo_root=eff_repo),
             input_text=prompt, runner=runner, local_runner=local_runner, timeout=timeout, login_shell=True,
@@ -305,6 +317,12 @@ def dispatch_task(
     """Dispatch a single task to Ring 3 (auto visible->headless fallback) or Ring 4B (--cloud)."""
     eff_policy = policy if policy is not None else load_policy_safe(workspace_root=workspace_root)
     if cloud:
+        if not dry_run and cloud_runner is None:
+            from harness.fleet.capabilities import preflight_node_transport
+
+            pf = preflight_node_transport("cloud:gemini-api", "cloud_4b", allow_live_probe=True)
+            if not pf.get("ok"):
+                return {"ok": False, "status": "preflight_failed", "ring": "ring4b", "code": pf.get("code"), "error": pf.get("error")}
         ws = Path(repo_root or workspace_root or safe_cwd()).resolve()
         return dispatch_cloud_4b(
             prompt, repo_root=ws, policy=eff_policy, db=db, model=model,

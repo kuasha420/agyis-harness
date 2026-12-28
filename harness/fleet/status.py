@@ -23,6 +23,11 @@ import time
 from typing import Any, Callable, Dict, List, Optional, Sequence, Union
 
 from harness.fleet.board_client import resolve_nodes_snapshot_path
+from harness.fleet.capabilities import (
+    build_capability_probe_snippet,
+    derive_supported_transports,
+    parse_capability_probe_lines,
+)
 from harness.fleet.manifest import FleetManifest, FleetNode, load_manifest
 from harness.fleet.quota import QuotaGateResult, UsageRunner, evaluate_quota_gate
 from harness.policy.loader import load_policy_safe
@@ -135,6 +140,7 @@ def build_node_probe_command(repo_roots: Sequence[str] = ()) -> str:
             "then echo RC_DAEMON=active; else echo RC_DAEMON=inactive; fi"
         ),
         f"{MACOS_LS_COUNT_SH}; echo LS_COUNT=${{LS_VAL:-0}}",
+        build_capability_probe_snippet(),
     ]
     for root in list(repo_roots)[:MAX_PROBED_REPO_ROOTS]:
         if root == "~":
@@ -210,6 +216,15 @@ def parse_node_probe_output(raw_stdout: str) -> Dict[str, Any]:
                         "dirty": dirty_cnt > 0,
                     }
                 )
+    cap_info = parse_capability_probe_lines(raw_stdout or "")
+    info["agy_cli_available"] = bool(cap_info["agy_cli_available"])
+    info["agy_cli_version"] = cap_info["agy_cli_version"]
+    info["agentapi_available"] = bool(cap_info["agentapi_available"])
+    info["supported_transports"] = derive_supported_transports(
+        agy_cli_available=info["agy_cli_available"],
+        agentapi_available=info["agentapi_available"],
+        active_ls_count=int(info["active_ls_count"] or 0),
+    )
     return info
 
 

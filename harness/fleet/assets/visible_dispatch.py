@@ -50,6 +50,14 @@ def main() -> int:
             pass
 
     agentapi_bin = (os.environ.get("ANTIGRAVITY_AGENTAPI_EXE") or "").strip() or shutil.which("agentapi")
+    if not agentapi_bin:
+        env_home = (os.environ.get("HOME") or "").strip()
+        if env_home:
+            for _rel in (".gemini/antigravity/bin/agentapi", ".local/bin/agentapi"):
+                _cand = os.path.join(env_home, _rel)
+                if os.path.isfile(_cand) and os.access(_cand, os.X_OK):
+                    agentapi_bin = _cand
+                    break
     if agentapi_bin:
         proc = subprocess.run(
             [agentapi_bin, "new-conversation", "--", prompt],
@@ -60,9 +68,14 @@ def main() -> int:
         if proc.returncode == 0:
             sys.stdout.write(proc.stdout)
             return 0
+        combined_err = f"{proc.stderr or ''}\n{proc.stdout or ''}".lower()
         if proc.stderr:
             sys.stderr.write(proc.stderr)
-        return 42 if "connection refused" in (proc.stderr or "").lower() else proc.returncode
+        if any(tok in combined_err for tok in ("connection refused", "ls_address", "csrf", "is not set", "no active", "failed to connect")):
+            if "no_active_ls" not in combined_err:
+                sys.stderr.write("NO_ACTIVE_LS\n")
+            return 42
+        return proc.returncode
 
     sys.stderr.write("NO_ACTIVE_LS\n")
     return 42

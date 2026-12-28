@@ -258,6 +258,7 @@ def _cmd_board_add_or_kill(
                 manifest_path=args.manifest,
                 workspace_root=anchor_repo,
                 snapshot_path=getattr(args, "snapshot", None),
+                transport=args.transport,
             )
             if not route_info.get("ok"):
                 return emit_fleet_result(
@@ -265,6 +266,22 @@ def _cmd_board_add_or_kill(
                     as_json=as_json, ok=False,
                 )
             args.node = str(route_info["node"])
+        if bool(args.launch) and args.transport in {"headless_stream", "cloud_4b"}:
+            from harness.fleet.capabilities import preflight_node_transport
+
+            pf = preflight_node_transport(
+                args.node,
+                args.transport,
+                manifest_path=args.manifest,
+                snapshot_path=getattr(args, "snapshot", None),
+                allow_live_probe=(spawn_supervisor is None),
+            )
+            if not pf.get("ok"):
+                return emit_fleet_result(
+                    {"ok": False, "fleet_id": fid, "code": pf.get("code"), "error": pf.get("error"), "preflight": pf},
+                    as_json=as_json,
+                    ok=False,
+                )
         branch = args.branch.strip() or (f"fleet/{fid}/{args.name}" if args.workspace == "share" else "")
         wt_path = args.workspace_path.strip()
         prov_res: Optional[Dict[str, Any]] = None

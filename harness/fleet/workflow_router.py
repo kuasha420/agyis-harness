@@ -112,7 +112,7 @@ def resolve_auto_node(
     include_offline: bool = False, manifest: Optional[FleetManifest] = None,
     manifest_path: Optional[Union[str, Path]] = None, policy: Optional[AgyisPolicy] = None,
     workspace_root: Optional[Union[str, Path]] = None, nodes_snapshot: Optional[Dict[str, Any]] = None,
-    snapshot_path: Optional[Union[str, Path]] = None,
+    snapshot_path: Optional[Union[str, Path]] = None, transport: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Resolve `node='auto'` via live-telemetry `route_task()`, or pass explicit aliases through."""
     raw_node = (node or "").strip()
@@ -126,7 +126,7 @@ def resolve_auto_node(
         "required_tags": required_tags, "prefer_local": prefer_local, "manifest": manifest,
         "manifest_path": manifest_path, "policy": policy, "workspace_root": workspace_root,
         "nodes_snapshot": nodes_snapshot, "snapshot_path": snapshot_path,
-        "include_offline": include_offline, "offload": offload,
+        "include_offline": include_offline, "offload": offload, "transport": transport,
     }
     routing = route_task(eff_task, exclude_nodes=excludes, **common_kw)
     chosen = _pick_candidate(routing, allow_virtual=allow_virtual)
@@ -163,11 +163,13 @@ def resolve_mcp_add_target(
         "verify" if role == "verifier" else ("custodian" if role == "coordinator" else "build")
     )
     snap = resolve_nodes_snapshot_path(fallback_state_dir=state_dir, for_write=False)
+    req_transport = str(args.get("transport") or "headless_stream").strip().lower() or "headless_stream"
     res = resolve_auto_node(
         "auto", task_type=raw_task, exclude_nodes=args.get("exclude_nodes") or (),
         offload=(role != "coordinator" and raw_task not in {"merge", "custodian", "gpg"}),
         manifest=manifest, manifest_path=manifest_path, policy=policy,
         workspace_root=repo_root, snapshot_path=snap if snap.is_file() else None,
+        transport=req_transport,
     )
     if not res.get("ok"):
         return None, res, str(res.get("error") or "Auto-routing failed for fleet_add.")
@@ -210,6 +212,7 @@ def _place_stage(
             "auto", task_type=task_type, exclude_nodes=excludes, fallback_excludes=base_excludes,
             offload=offload, include_offline=include_offline, manifest=manifest,
             nodes_snapshot=nodes_snapshot, snapshot_path=snapshot_path,
+            transport="headless_stream" if offload else None,
         )
         routing, same_fb = auto.get("routing") or {}, bool(auto.get("same_node_fallback"))
         if auto.get("ok"):

@@ -37,10 +37,11 @@ from harness.fleet.board_revive import (
 from harness.fleet.board_server import _touch_board_wake_sentinel, start_ephemeral_broker
 from harness.fleet.board_stream import GENERIC_ACTIVITIES, MAX_INT64_SAFE, _ACTIVITY_LOCK, _read_allocated_remote_port, parse_stream_json_event
 from harness.fleet.board_wakeups import ClockFn, DEFAULT_WAKEUP_WINDOW_SECONDS, LsSenderFn, MAX_FLEET_TOKENS, MAX_PENDING_WAKE_EVENTS, WakeupCoalescer, has_desktop_ls_env, should_wake_coordinator
+from harness.fleet.capabilities import _resolve_fleet_node, preflight_node_transport
 from harness.fleet.cloud import CliRunner, poll_cloud_4b_job
 from harness.fleet.dispatch import LocalExecRunner, dispatch_task
 from harness.fleet.jobs_db import FleetJobsDB
-from harness.fleet.manifest import FleetManifest, FleetNode, load_manifest
+from harness.fleet.manifest import FleetManifest, FleetNode
 from harness.fleet.peer_relay import DEFAULT_RELAY_POLL_INTERVAL_S, PeerWakeupRelay
 from harness.fleet.quota import UsageRunner
 from harness.policy.models import AgyisPolicy
@@ -49,7 +50,7 @@ from harness.utils.state import utc_now_iso
 
 MAX_ACTIVE_WORKERS, MAX_STDERR_TAIL, DEFAULT_ANCHOR_BROKER_PORT = 64, 64, 40625
 _REAL_POPEN = subprocess.Popen
-REMOTE_PATH_EXPORT = 'export PATH="$PATH:$HOME/.local/bin:$HOME/.gemini/antigravity/bin"'
+REMOTE_PATH_EXPORT = 'export PATH="$PATH:$HOME/.local/bin:$HOME/.gemini/antigravity/bin:/opt/homebrew/bin:/usr/local/bin"'
 PopenFactory = Callable[..., Any]
 _SWARM_PREFIX_RE = re.compile(r"^/swarm(?:\s|$)", re.IGNORECASE)
 _MENTION_SWARM_RE = re.compile(r"^(@[a-z0-9][a-z0-9_-]*)\s+/swarm(?:\s+|$)", re.IGNORECASE)
@@ -62,7 +63,7 @@ _REMOTE_STDIN_ENV_EXEC = (
     "p=json.loads(b.decode('utf-8')) if b else {};"
     "os.environ.update({str(k):str(v) for k,v in (p.get('env') or {}).items()});"
     "h=os.environ.get('HOME') or os.path.expanduser('~');"
-    "bins=[os.path.join(h,'.local','bin'),os.path.join(h,'.gemini','antigravity','bin')];"
+    "bins=[os.path.join(h,'.local','bin'),os.path.join(h,'.gemini','antigravity','bin'),'/opt/homebrew/bin','/usr/local/bin'];"
     "cur=[x for x in os.environ.get('PATH','').split(os.pathsep) if x];"
     "os.environ['PATH']=os.pathsep.join(cur+[x for x in bins if x not in cur]);"
     "w=p.get('watcher_src') or ''\n"
@@ -626,14 +627,13 @@ class FleetBoardDriver(_FleetBoardReviveMixin):
         board_url: str = "", manifest: Optional[FleetManifest] = None,
         manifest_path: Optional[Union[str, Path]] = None, remote_bind_port: int = 0,
         nested_swarm: bool = False, role: str = "worker", skip_permissions: bool = True,
-        resume_cid: str = "", settings_json: str = "", dispatch_seq: Optional[int] = None,
+        resume_cid: str = "", settings_json: str = "", dispatch_seq: Optional[int] = None, skip_preflight: bool = False,
     ) -> WorkerHandle:
         """Spawn a persistent multi-turn stream-json worker and deliver token + optional brief on stdin."""
         self.ensure_broker()
-        fleet_node = node if isinstance(node, FleetNode) else (
-            (manifest or load_manifest(manifest_path, missing_ok=True)).get_node(str(node))
-            or FleetNode(alias=str(node), ssh_host="localhost" if str(node) in {"local", "localhost"} else str(node), is_local=str(node) in {"local", "localhost"})
-        )
+        fleet_node = _resolve_fleet_node(node, manifest=manifest, manifest_path=manifest_path)
+        if not skip_preflight and not (pf := preflight_node_transport(fleet_node, "headless_stream", runner=self._ssh_runner, allow_live_probe=(self._popen is _REAL_POPEN))).get("ok"):
+            raise RuntimeError(str(pf.get("error") or "Missing antigravity-cli (agy) on target node."))
         is_nested, token = _is_nested_lead(nested_swarm, role), self.get_or_create_token(fleet_id)
         argv = build_stream_ssh_command(
             fleet_node, anchor_port=self.anchor_port, remote_bind_port=remote_bind_port, workspace_path=workspace_path,

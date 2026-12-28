@@ -309,7 +309,8 @@ class TestResourceSemaphoreHookIntegration(unittest.TestCase):
                 "Pages speculative:                         5000.\n"
                 "Pages purgeable:                           5000.\n"
             )
-            self.assertEqual(_parse_macos_vm_stat_available_mb(sample_vm), 625)
+            # Pages free already includes Pages speculative on macOS: (10000+20000+5000)*16384 // 1048576 = 546 MB
+            self.assertEqual(_parse_macos_vm_stat_available_mb(sample_vm), 546)
             self.assertIsNone(_parse_macos_vm_stat_available_mb(""))
 
 

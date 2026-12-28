@@ -156,6 +156,7 @@ _PULL_STALE_UPDATE_SQL = """
         workspace_slug = COALESCE(NULLIF(TRIM(workspace_slug), ''), ?),
         transcript_path = COALESCE(transcript_path, ?),
         has_errors = COALESCE(has_errors, ?),
+        quota_429_count = MAX(COALESCE(quota_429_count, 0), COALESCE(?, 0)),
         origin_developer = CASE
             WHEN origin_developer IS NULL OR origin_developer IN ('', 'remote')
             THEN COALESCE(?, origin_developer) ELSE origin_developer END,
@@ -305,7 +306,7 @@ def _upsert_pulled_session(
             (
                 s_start, s_end, s.get("duration_seconds"),
                 s_model, s.get("workspace_path"), ws_slug, s.get("transcript_path"),
-                s.get("has_errors"), origin_val,
+                s.get("has_errors"), q429, origin_val,
                 s.get("origin_machine"), s.get("client_surface"), incoming_sk,
                 s.get("model_slug"), s.get("model_display_name"), s.get("max_context_tokens"),
                 s.get("parent_conversation_id"),

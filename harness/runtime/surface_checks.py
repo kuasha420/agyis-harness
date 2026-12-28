@@ -14,15 +14,78 @@ import re
 import shutil
 import subprocess
 import sys
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 _SEMVER_SURFACE_RE = re.compile(r"(\d+\.\d+\.\d+)")
 
 
+def _first_executable(candidates: List[Path]) -> Optional[str]:
+    """Return the first executable file path from candidates, or None."""
+    for cand in candidates:
+        try:
+            if cand.is_file() and os.access(cand, os.X_OK):
+                return str(cand)
+        except OSError:
+            continue
+    return None
+
+
+def _which_binary(binary: str, path_val: Optional[str]) -> Optional[str]:
+    """Call `shutil.which` without passing `path=` when unset (preserves 1-arg test stubs)."""
+    return shutil.which(binary, path=path_val) if path_val is not None else shutil.which(binary)
+
+
+def find_agentapi_binary(
+    explicit_exe: Optional[str] = None,
+    *,
+    env: Optional[Dict[str, str]] = None,
+    home: Optional[Path] = None,
+) -> Optional[str]:
+    """Resolve `agentapi` via explicit path, env var, PATH, or standard user bin fallbacks."""
+    if explicit_exe and str(explicit_exe).strip():
+        return str(explicit_exe).strip()
+    env_map = os.environ if env is None else env
+    env_exe = str(env_map.get("ANTIGRAVITY_AGENTAPI_EXE") or "").strip()
+    if env_exe:
+        return env_exe
+    path_val = env_map.get("PATH") if env is not None else None
+    found = _which_binary("agentapi", path_val)
+    if found:
+        return found
+    eff_home = Path(home) if home is not None else Path.home()
+    return _first_executable(
+        [
+            eff_home / ".gemini" / "antigravity" / "bin" / "agentapi",
+            eff_home / ".local" / "bin" / "agentapi",
+        ]
+    )
+
+
+def find_agy_binary(
+    *,
+    env: Optional[Dict[str, str]] = None,
+    home: Optional[Path] = None,
+) -> Optional[str]:
+    """Resolve `antigravity-cli` (`agy`) via PATH or common user/Homebrew install locations."""
+    env_map = os.environ if env is None else env
+    path_val = env_map.get("PATH") if env is not None else None
+    found = _which_binary("agy", path_val)
+    if found:
+        return found
+    eff_home = Path(home) if home is not None else Path.home()
+    candidates = [
+        eff_home / ".gemini" / "antigravity" / "bin" / "agy",
+        eff_home / ".local" / "bin" / "agy",
+    ]
+    if sys.platform == "darwin":
+        candidates.extend([Path("/opt/homebrew/bin/agy"), Path("/usr/local/bin/agy")])
+    return _first_executable(candidates)
+
+
 def detect_antigravity_surface_binaries() -> Tuple[Optional[str], Optional[str], Optional[str]]:
-    """Detect Antigravity Desktop, CLI (`agy`), and IDE binaries on PATH or macOS .app bundles."""
+    """Detect Antigravity Desktop, CLI (`agy`), and IDE binaries on PATH, fallbacks, or macOS .app bundles."""
     desktop_bin = shutil.which("antigravity")
-    cli_bin = shutil.which("agy")
+    cli_bin = find_agy_binary()
     ide_bin = shutil.which("antigravity-ide")
     if sys.platform == "darwin":
         if not desktop_bin:
@@ -169,7 +232,122 @@ def probe_antigravity_surface_versions(
     }
 
 
+def check_fleet_and_optional_capabilities(
+    antigravity_surfaces: Dict[str, Any],
+    *,
+    feature_flags: Optional[Dict[str, Any]] = None,
+    home: Optional[Path] = None,
+    env: Optional[Dict[str, str]] = None,
+) -> Dict[str, Any]:
+    """Audit `agy` readiness for /fleet + D8 quota and optional runtime binaries (Issue #187)."""
+    eff_home = Path(home) if home is not None else Path.home()
+    env_map = os.environ if env is None else env
+    path_val = env_map.get("PATH") if env is not None else None
+
+    raw_mf = str(env_map.get("AGYIS_FLEET_MANIFEST") or "").strip()
+    raw_cfg = str(env_map.get("AGYIS_CONFIG_DIR") or "").strip()
+    if raw_mf:
+        fleet_manifest_path = Path(raw_mf).expanduser()
+    elif raw_cfg:
+        fleet_manifest_path = Path(raw_cfg).expanduser() / "fleet.json"
+    else:
+        fleet_manifest_path = eff_home / ".config" / "agyis" / "fleet.json"
+    fleet_manifest_exists = fleet_manifest_path.is_file()
+    fleet_configured = bool(fleet_manifest_exists)
+
+    desktop_bin = antigravity_surfaces.get("desktop_bin")
+    cli_bin = antigravity_surfaces.get("cli_bin")
+    has_desktop = bool(desktop_bin)
+    has_cli = bool(cli_bin)
+
+    agentapi_bin = find_agentapi_binary(env=env, home=eff_home)
+    gemini_api_bin = _which_binary("gemini-api", path_val)
+    litert_bin = _which_binary("litert-lm", path_val)
+    gpg_bin = _which_binary("gpg", path_val)
+
+    optional_binaries: List[Dict[str, Any]] = [
+        {
+            "name": "agentapi",
+            "binary": "agentapi",
+            "available": bool(agentapi_bin),
+            "path": agentapi_bin,
+            "status": "OK" if agentapi_bin else "OPTIONAL_MISSING",
+            "purpose": "/crosstalk send, --visible Fleet workers & LS-restart wakeup fallback",
+        },
+        {
+            "name": "gemini-api",
+            "binary": "gemini-api",
+            "available": bool(gemini_api_bin),
+            "path": gemini_api_bin,
+            "status": "OK" if gemini_api_bin else "OPTIONAL_MISSING",
+            "purpose": "Ring 4B --cloud workers & Gemini CLI synthesis",
+        },
+        {
+            "name": "litert-lm",
+            "binary": "litert-lm",
+            "available": bool(litert_bin),
+            "path": litert_bin,
+            "status": "OK" if litert_bin else "OPTIONAL_MISSING",
+            "purpose": "Watchtower v2 local $0 Gemma LiteRT macro verdicts",
+        },
+        {
+            "name": "gpg",
+            "binary": "gpg",
+            "available": bool(gpg_bin),
+            "path": gpg_bin,
+            "status": "OK" if gpg_bin else "OPTIONAL_MISSING",
+            "purpose": "Fleet coordinator Gate 2 signed merges (git merge --no-ff -S)",
+        },
+    ]
+
+    supported_local: List[str] = []
+    if has_cli:
+        supported_local.append("headless_stream")
+    if has_desktop or agentapi_bin:
+        supported_local.append("visible")
+
+    if has_cli:
+        status = "OK"
+        details = f"antigravity-cli (agy) ready ({cli_bin}) — /fleet headless_stream & D8 quota enabled"
+        remediation: Optional[str] = None
+    elif has_desktop:
+        status = "WARNING" if fleet_configured else "INFO"
+        details = (
+            "Desktop detected without antigravity-cli (agy); "
+            "/fleet headless_stream workers & D8 'agy usage' quota checks require agy"
+        )
+        remediation = (
+            "Install antigravity-cli ('agy') for /fleet headless_stream workers and D8 quota guards, "
+            "or dispatch with '--visible' / transport='visible' on Desktop-only hosts."
+        )
+    else:
+        status = "WARNING" if fleet_configured else "INFO"
+        details = (
+            "antigravity-cli (agy) not detected; "
+            "/fleet headless_stream workers & D8 quota checks unavailable on this host"
+        )
+        remediation = (
+            "Install antigravity-cli ('agy') before running /fleet headless_stream workers on this host."
+        )
+
+    return {
+        "status": status,
+        "fleet_configured": fleet_configured,
+        "fleet_manifest_exists": fleet_manifest_exists,
+        "agy_cli_available": has_cli,
+        "agy_cli_bin": cli_bin,
+        "desktop_only": bool(has_desktop and not has_cli),
+        "supported_local_transports": supported_local,
+        "details": details,
+        "remediation": remediation,
+        "optional_binaries": optional_binaries,
+    }
+
+
 __all__ = [
+    "check_fleet_and_optional_capabilities",
     "detect_antigravity_surface_binaries",
+    "find_agentapi_binary",
+    "find_agy_binary",
     "probe_antigravity_surface_versions",
 ]

@@ -51,7 +51,7 @@ from harness.utils.paths import safe_cwd
 from harness.utils.state import atomic_write_text, utc_now_iso
 
 SIDECAR_NOT_RUNNING_CODE = "SIDECAR_NOT_RUNNING"
-REMOTE_PATH_EXPORT = 'export PATH="$HOME/.local/bin:$HOME/.gemini/antigravity/bin:$PATH"'
+REMOTE_PATH_EXPORT = 'export PATH="$HOME/.local/bin:$HOME/.gemini/antigravity/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"'
 FLEET_LEDGER_SUBDIR = ".agents/artifacts/fleet"
 VALID_SURFACES = frozenset({"all", "desktop", "cli"})
 LocalExecRunner = Callable[[str, Optional[str], float], subprocess.CompletedProcess[str]]

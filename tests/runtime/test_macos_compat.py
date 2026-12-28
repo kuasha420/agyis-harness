@@ -459,8 +459,8 @@ class TestMacosProbesSecurityAndPaths(unittest.TestCase):
             "Pages wired down:                        100000.\n"
             "Pages purgeable:                           5000.\n"
         )
-        # (10000 + 20000 + 5000 + 5000) * 16384 / 1048576 = 625 MB
-        self.assertEqual(_parse_macos_vm_stat_available_mb(sample), 625)
+        # (10000 + 20000 + 5000) * 16384 / 1048576 = 546 MB (Pages free already includes speculative)
+        self.assertEqual(_parse_macos_vm_stat_available_mb(sample), 546)
         self.assertIsNone(_parse_macos_vm_stat_available_mb("garbage output"))
 
         fake_vm = subprocess.CompletedProcess(args=["vm_stat"], returncode=0, stdout=sample, stderr="")
@@ -472,7 +472,7 @@ class TestMacosProbesSecurityAndPaths(unittest.TestCase):
             deny = check_memory_guard("npx playwright test", min_free_ram_mb=1536)
             self.assertIsNotNone(deny)
             self.assertEqual(deny["decision"], "deny")
-            self.assertIn("625 MB", deny["reason"])
+            self.assertIn("546 MB", deny["reason"])
             allow = check_memory_guard("npx playwright test", min_free_ram_mb=256)
             self.assertIsNone(allow)
 

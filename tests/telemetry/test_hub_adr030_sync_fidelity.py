@@ -238,6 +238,24 @@ class TestHubADR030SyncFidelity(unittest.TestCase):
         self.assertIn("MAX(COALESCE(sessions.quota_429_count, 0)", _session_upsert_sql("?", is_postgres=False))
         self.assertIn("GREATEST(COALESCE(sessions.quota_429_count, 0)", _session_upsert_sql("%s", is_postgres=True))
 
+        # Stale pulled session preserves higher quota_429_count via MAX merge
+        from harness.telemetry.sync.pull import _upsert_pulled_session
+
+        pconn = get_db_connection(self.alice_db)
+        pcur = pconn.cursor()
+        pcur.execute(
+            "INSERT INTO sessions (session_id, start_time, total_steps, quota_429_count) VALUES ('stale-429', '2026-12-28T00:00:00Z', 50, 1)"
+        )
+        _upsert_pulled_session(
+            pcur,
+            {"session_id": "stale-429", "start_time": "2026-12-28T00:00:00Z", "total_steps": 10, "quota_429_count": 4},
+            "kuasha420",
+            "2026-12-28T01:00:00Z",
+        )
+        merged_429 = pcur.execute("SELECT quota_429_count FROM sessions WHERE session_id = 'stale-429'").fetchone()[0]
+        self.assertEqual(merged_429, 4)
+        pconn.close()
+
     def test_push_server_pull_roundtrip_preserves_metadata_and_subagent_lineage(self) -> None:
         """Full push -> hub -> pull preserves origin_machine, all tokens, subagent lineage, and server_seq."""
         conn = get_db_connection(self.alice_db)

@@ -265,7 +265,8 @@ def _parse_macos_vm_stat_available_mb(raw_vm_stat: str) -> Optional[int]:
     page_size = int(ps_match.group(1)) if ps_match else 4096
     avail_pages = 0
     matched_any = False
-    for key in ("Pages free", "Pages inactive", "Pages speculative", "Pages purgeable"):
+    # macOS `Pages free` already includes speculative pages; avoid double-counting.
+    for key in ("Pages free", "Pages inactive", "Pages purgeable"):
         m = re.search(rf"^{re.escape(key)}:\s+(\d+)", raw_vm_stat, re.MULTILINE)
         if m:
             avail_pages += int(m.group(1))

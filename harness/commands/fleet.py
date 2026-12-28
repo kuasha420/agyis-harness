@@ -248,6 +248,7 @@ def _register_ops_fleet_subparsers(fleet_sub: argparse._SubParsersAction) -> Non
     p_rt.add_argument("--no-nested-swarm", action="store_true", help="Disable nested_swarm lead recommendations in workflow plan")
     p_rt.add_argument("--tags", type=str, default=None, help="Comma-separated required capability tags")
     p_rt.add_argument("--prefer-local", action="store_true", help="Prefer local coordinator host when matched")
+    p_rt.add_argument("--transport", choices=["headless_stream", "visible", "local"], default=None, help="Filter nodes by supported transport capability (e.g. headless_stream requires agy)")
     p_rt.add_argument("--snapshot", type=Path, default=None, help="Override fleet_nodes.json telemetry snapshot path")
     p_rt.add_argument("--manifest", type=Path, default=None, help="Manifest path override")
 
@@ -573,6 +574,7 @@ def _handle_route_command(args: argparse.Namespace, as_json: bool) -> int:
         offload=bool(getattr(args, "offload", False)),
         exclude_nodes=excludes,
         include_offline=bool(getattr(args, "include_offline", False)),
+        transport=getattr(args, "transport", None),
         manifest_path=args.manifest,
         snapshot_path=getattr(args, "snapshot", None),
     )

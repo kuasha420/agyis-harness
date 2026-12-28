@@ -25,11 +25,10 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
-import re
 import shutil
 import subprocess
 import sys
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Optional, Tuple
 
 from harness.runtime.engine_checks import check_package_engines
 from harness.runtime.healing import heal_environment
@@ -53,7 +52,7 @@ from harness.runtime.tool_checks import (
     find_rea_binary,
     parse_version,
 )
-from harness.runtime.doctor_report import _format_status_row, print_cli_report
+from harness.runtime.doctor_report import print_cli_report
 from harness.runtime.tool_checks_common import register_cua_flags, register_rea_flags
 from harness.runtime.tool_checks_cua import check_cua_tooling
 from harness.utils import theme
@@ -308,8 +307,9 @@ def _workspace_config_has_rea(workspace_root: Optional[Path] = None) -> bool:
 
 
 from harness.runtime.surface_checks import (
-    _read_json_version,
-    _read_macos_bundle_version,
+    _read_json_version,  # noqa: F401 — backward-compatible re-export for tests
+    _read_macos_bundle_version,  # noqa: F401 — backward-compatible re-export for tests
+    check_fleet_and_optional_capabilities,
     detect_antigravity_surface_binaries as _detect_antigravity_surface_binaries,
     probe_antigravity_surface_versions as _probe_antigravity_surface_versions,
 )
@@ -339,6 +339,7 @@ def _summarize_subsystem_warnings(
         "database_port_conflicts",
         "cloned_plugins",
         "feature_flags",
+        "fleet_capabilities",
         "telemetry_db_split_brain",
         "telemetry_hub_capabilities",
     ):
@@ -502,6 +503,10 @@ def run_doctor(
         "canonical_config": (Path.home() / ".gemini" / "config" / "config.json").is_file(),
         "cli_settings": (Path.home() / ".gemini" / "antigravity-cli" / "settings.json").is_file(),
     }
+    fleet_capabilities = check_fleet_and_optional_capabilities(
+        antigravity_surfaces,
+        feature_flags=feature_flags,
+    )
 
     results: Dict[str, Any] = {
         "os_family": os_family,
@@ -526,6 +531,7 @@ def run_doctor(
         "architectural_fitness": architectural_fitness,
         "plugin_validation": plugin_validation,
         "antigravity_surfaces": antigravity_surfaces,
+        "fleet_capabilities": fleet_capabilities,
         "rea": rea_active,
         "cua": cua,
         "re_toolchain": re_active,

@@ -23,6 +23,7 @@ from harness.automation.templates import (
     validate_sidecar_config,
 )
 from harness.fleet.board_client import resolve_nodes_snapshot_path
+from harness.fleet.capabilities import node_supports_transport
 from harness.fleet.manifest import FleetManifest, FleetNode, VirtualTarget, load_manifest
 from harness.policy.loader import load_policy_safe
 from harness.policy.models import AgyisPolicy
@@ -409,6 +410,10 @@ def _score_live_node_telemetry(
         "latency_ms": round(latency_ms, 1) if latency_ms is not None else None,
         "gpu": gpu_str or "none",
     }
+    if isinstance(live.get("agy_cli_available"), bool):
+        summary["agy_cli_available"] = bool(live["agy_cli_available"])
+    if isinstance(live.get("supported_transports"), list):
+        summary["supported_transports"] = list(live["supported_transports"])
     if not reachable:
         return -50.0, ["offline_included"], summary
 
@@ -456,13 +461,17 @@ def _score_physical_node(
     offload: bool,
     include_offline: bool,
     live: Optional[Mapping[str, Any]],
-) -> Tuple[Optional[Dict[str, Any]], bool]:
-    """Score one physical node; returns `(candidate_or_None, was_excluded_offline)`."""
+    transport: Optional[str] = None,
+) -> Tuple[Optional[Dict[str, Any]], bool, bool]:
+    """Score one physical node; returns `(candidate_or_None, was_excluded_offline, was_excluded_unsupported)`."""
     node_tags = {t.lower() for t in node.hardware_tags}
     if req_tags and not req_tags.issubset(node_tags):
-        return None, False
+        return None, False, False
     if live is not None and live.get("reachable") is False and not include_offline:
-        return None, True
+        return None, True, False
+    tr_ok = node_supports_transport(live, transport)
+    if tr_ok is False and not include_offline:
+        return None, False, True
 
     is_anchor = node.is_local or node.role.lower() == "anchor" or (bool(anchor_low) and node.alias.lower() == anchor_low)
     score = 0.0
@@ -494,16 +503,19 @@ def _score_physical_node(
             reasons.append("offload_worker")
 
     if norm_type in _VIRTUAL_ONLY_TASKS and score <= 0:
-        return None, False
+        return None, False, False
 
     telemetry: Optional[Dict[str, Any]] = None
     if live is not None:
         t_delta, t_reasons, telemetry = _score_live_node_telemetry(live, norm_type)
         score += t_delta
         reasons.extend(t_reasons)
+    if tr_ok is False:
+        score -= 45.0
+        reasons.append(f"unsupported_transport={str(transport).strip().lower()}")
 
     if score <= 0 and desired_tags and not (live is not None and include_offline):
-        return None, False
+        return None, False, False
     return {
         "target": node.alias,
         "surface": "ring3_local" if node.is_local else "ring3_ssh",
@@ -512,7 +524,7 @@ def _score_physical_node(
         "score": round(score, 1),
         "reasons": reasons or ["fallback_physical"],
         "telemetry": telemetry,
-    }, False
+    }, False, False
 
 
 def _score_virtual_target(
@@ -566,6 +578,7 @@ def route_task(
     exclude_nodes: Union[str, Sequence[str]] = (),
     include_offline: bool = False,
     offload: bool = False,
+    transport: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Match a task type & capability tags across physical Ring 3 nodes and virtual targets with live telemetry."""
     eff_manifest = manifest or load_manifest(
@@ -594,6 +607,7 @@ def route_task(
 
     candidates: List[Dict[str, Any]] = []
     excluded_offline: List[str] = []
+    excluded_unsupported: List[str] = []
     matched_live = False
     anchor_low = (eff_manifest.anchor or "").strip().lower()
 
@@ -603,13 +617,15 @@ def route_task(
         live = live_by_alias.get(node.alias.lower())
         if live is not None:
             matched_live = True
-        cand, was_offline = _score_physical_node(
+        cand, was_offline, was_unsupported = _score_physical_node(
             node, norm_type=norm_type, req_tags=req_tags, desired_tags=desired_tags,
             profile_roles=profile_roles, anchor_low=anchor_low, prefer_local=prefer_local,
-            offload=offload, include_offline=include_offline, live=live,
+            offload=offload, include_offline=include_offline, live=live, transport=transport,
         )
         if was_offline:
             excluded_offline.append(node.alias)
+        elif was_unsupported:
+            excluded_unsupported.append(node.alias)
         elif cand is not None:
             candidates.append(cand)
 
@@ -630,6 +646,8 @@ def route_task(
         "offload": bool(offload),
         "exclude_nodes": sorted(exclude_set),
         "excluded_offline": excluded_offline,
+        "excluded_unsupported": excluded_unsupported,
+        "transport": str(transport).strip().lower() if transport else None,
         "live_telemetry_used": matched_live,
         "snapshot_age_s": _compute_snapshot_age_s(snapshot) if matched_live else None,
         "recommended": candidates[0] if candidates else None,

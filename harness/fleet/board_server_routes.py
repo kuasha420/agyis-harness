@@ -13,10 +13,8 @@ while preserving a strictly acyclic import graph (ZERO imports from `board_serve
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import time
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union
@@ -322,7 +320,8 @@ def _create_via_ls_or_agentapi(prompt: str, *, title: str, project_id: str, mode
             if cid := str((conv or {}).get("id") or data.get("conversationId") or "").strip():
                 return 200, {"ok": True, "conversation_id": cid, "transport_used": "ls_connect", "result": data}
         ls_err = str(rpc_res.get("error") or "CreateConversation RPC failed")
-    exe = (os.environ.get("ANTIGRAVITY_AGENTAPI_EXE") or "").strip() or shutil.which("agentapi")
+    from harness.runtime.surface_checks import find_agentapi_binary
+    exe = find_agentapi_binary()
     if exe:
         is_ls = Path(exe).stem.lower().startswith("language_server") or "language_server" in Path(exe).name.lower()
         cmd = [exe, *(("agentapi", "new-conversation") if is_ls else ("new-conversation",)), "--", prompt]

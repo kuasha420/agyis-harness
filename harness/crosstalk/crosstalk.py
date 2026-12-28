@@ -14,19 +14,15 @@ and Tier-1 `.agents/artifacts/crosstalk/` baton persistence.
 
 from __future__ import annotations
 
-import json
-import os
 from pathlib import Path
-import shutil
 import subprocess
-from typing import Any, Callable, Dict, List, Optional, Sequence, Union
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 from harness.crosstalk.crosstalk_baton import (
     CROSSTALK_LEDGER_SUBDIR,
     CROSSTALK_TAG_PREFIX,
     HARD_MAX_CROSSTALK_HOPS,
     MAX_CROSSTALK_HOPS,
-    _persist_crosstalk_ledger,
     has_explicit_role_marker,
     load_checkpoint_attachment as _load_checkpoint_attachment,
     parse_crosstalk_envelope,
@@ -584,12 +580,9 @@ def handoff_conversation(
 
 
 def _resolve_agentapi_exe(explicit_exe: Optional[str] = None) -> Optional[str]:
-    if explicit_exe and str(explicit_exe).strip():
-        return str(explicit_exe).strip()
-    env_exe = os.environ.get("ANTIGRAVITY_AGENTAPI_EXE")
-    if env_exe and env_exe.strip():
-        return env_exe.strip()
-    return shutil.which("agentapi")
+    from harness.runtime.surface_checks import find_agentapi_binary
+
+    return find_agentapi_binary(explicit_exe)
 
 
 def _build_agentapi_send_cmd(

@@ -149,6 +149,25 @@ def _render_antigravity_surfaces(audit: Dict[str, Any]) -> None:
         else:
             _format_status_row("Antigravity Surfaces:", "INFO", "No Antigravity binaries detected on PATH")
 
+    fleet_caps = audit.get("fleet_capabilities")
+    if isinstance(fleet_caps, dict):
+        fc_st = str(fleet_caps.get("status") or "INFO").upper()
+        fc_kind = "PASS" if fc_st in ("OK", "PASS") else ("WARN" if fc_st == "WARNING" else "INFO")
+        _format_status_row(
+            "Fleet Readiness:",
+            fc_kind,
+            str(fleet_caps.get("details") or ""),
+            fleet_caps.get("remediation") if fc_kind != "PASS" else None,
+        )
+        opt_bins = fleet_caps.get("optional_binaries") or []
+        if opt_bins:
+            parts = []
+            for entry in opt_bins:
+                name = str(entry.get("name") or "")
+                mark = "ok" if entry.get("available") else "missing"
+                parts.append(f"{name}={mark}")
+            _format_status_row("Optional Runtimes:", "INFO", " · ".join(parts))
+
 
 def _render_telemetry_section(audit: Dict[str, Any]) -> None:
     """Render telemetry daemon, split-brain DB, and hub capability rows."""

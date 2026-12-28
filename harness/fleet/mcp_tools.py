@@ -25,7 +25,8 @@ from harness.fleet.board_client import (
     resolve_nodes_snapshot_path, resolve_remote_board_env,
 )
 from harness.fleet.board_db import FleetBoardDB, MAX_LIMIT
-from harness.fleet.board_driver import FleetBoardDriver, dispatch_visible_worker
+from harness.fleet.board_driver import FleetBoardDriver, _REAL_POPEN, dispatch_visible_worker
+from harness.fleet.capabilities import check_mcp_add_preflight
 from harness.fleet.board_server import _touch_board_wake_sentinel
 from harness.fleet.board_wakeups import has_desktop_ls_env, should_wake_coordinator
 from harness.fleet.cloud import CliRunner, check_cloud_cleanroom, dispatch_cloud_4b
@@ -355,7 +356,7 @@ def _launch_worker_transport(
             driver.spawn_headless_stream_worker(
                 fid, w_name, node_alias, brief=post_body, workspace_path=wt_path, branch_name=branch_name,
                 model=model, effort=eff_effort, manifest=ctx.manifest, manifest_path=ctx.manifest_path,
-                nested_swarm=nested_swarm, role=role,
+                nested_swarm=nested_swarm, role=role, skip_preflight=True,
             )
         return None
     except (OSError, RuntimeError, ValueError) as exc:
@@ -365,8 +366,10 @@ def _launch_worker_transport(
 def _check_add_gates(
     ctx: FleetToolsContext, repo_root: Path, eff_policy: AgyisPolicy, *,
     effort: Optional[str], force: bool, is_cloud: bool, model: Optional[str] = None,
+    transport: str = "headless_stream", node_alias: str = "local",
+    driver: Any = None, fallback_state_dir: Optional[Path] = None,
 ) -> Tuple[Any, Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
-    """Enforce D8 shared quota gate and D11 cleanroom quarantine gate before worker spawn."""
+    """Enforce D8 quota, D11 cleanroom quarantine, and node transport capability preflight."""
     quota_gate = evaluate_quota_gate(
         policy=eff_policy, workspace_root=repo_root, requested_effort=effort,
         model=model, force=force, runner=ctx.usage_runner,
@@ -377,16 +380,19 @@ def _check_add_gates(
             "structuredContent": {"ok": False, "blocked": True, "gate": "quota_d8", "quota": quota_gate.to_dict()},
             "isError": True,
         }
-    if not is_cloud:
-        return quota_gate, None, None
-    cleanroom = check_cloud_cleanroom(repo_root, policy=eff_policy, git_runner=ctx.git_runner)
-    cleanroom_dict = cleanroom.to_dict()
-    if not cleanroom.allowed:
-        return quota_gate, cleanroom_dict, {
-            "content": [{"type": "text", "text": "Hard Cloud Cleanroom Quarantine Gate (D11) blocked cloud worker dispatch."}],
-            "structuredContent": {"ok": False, "blocked": True, "gate": "cleanroom_d11", "cleanroom": cleanroom_dict},
-            "isError": True,
-        }
+    cleanroom_dict: Optional[Dict[str, Any]] = None
+    if is_cloud:
+        cleanroom = check_cloud_cleanroom(repo_root, policy=eff_policy, git_runner=ctx.git_runner)
+        cleanroom_dict = cleanroom.to_dict()
+        if not cleanroom.allowed:
+            return quota_gate, cleanroom_dict, {
+                "content": [{"type": "text", "text": "Hard Cloud Cleanroom Quarantine Gate (D11) blocked cloud worker dispatch."}],
+                "structuredContent": {"ok": False, "blocked": True, "gate": "cleanroom_d11", "cleanroom": cleanroom_dict},
+                "isError": True,
+            }
+    pf_err = check_mcp_add_preflight(ctx, driver, node_alias, transport, real_popen=_REAL_POPEN, fallback_state_dir=fallback_state_dir)
+    if pf_err is not None:
+        return quota_gate, cleanroom_dict, pf_err
     return quota_gate, cleanroom_dict, None
 
 
@@ -472,9 +478,11 @@ def _handle_add(server: Any, args: Dict[str, Any], tool_error: ToolErrorFn) -> D
     if route_err or not node_alias:
         return tool_error(route_err or "Failed to resolve target node.")
 
+    fallback_sd = ctx.state_dir or getattr(server, "state_dir", None)
     quota_gate, cleanroom_dict, gate_err = _check_add_gates(
         ctx, repo_root, eff_policy, effort=effort, force=bool(args.get("force", False)),
-        is_cloud=is_cloud, model=model or None,
+        is_cloud=is_cloud, model=model or None, transport=transport, node_alias=node_alias,
+        driver=driver, fallback_state_dir=fallback_sd,
     )
     if gate_err is not None:
         return gate_err
@@ -485,10 +493,9 @@ def _handle_add(server: Any, args: Dict[str, Any], tool_error: ToolErrorFn) -> D
         if ch != "main":
             board_db.create_channel(fid, ch, creator="coordinator")
 
-    post_channel = ch_list[0] if ch_list else "main"
-    eff_effort = quota_gate.recommended_effort or effort or ""
+    post_channel, eff_effort = (ch_list[0] if ch_list else "main"), (quota_gate.recommended_effort or effort or "")
     is_nested = bool(args.get("nested_swarm", False)) or role == "lead"
-    provision = bool(args["provision"]) if ("provision" in args and args["provision"] is not None) else (ws_mode == "share")
+    provision = (ws_mode == "share") if args.get("provision") is None else bool(args.get("provision"))
     added_members: List[Dict[str, Any]] = []
     brief_posts: List[Dict[str, Any]] = []
     for w_name, w_brief in shards:
