@@ -1801,6 +1801,54 @@ class TestFleetOpsAndSkillConsolidation(unittest.TestCase):
             self.assertTrue((dst / "fleet-monitor" / "SKILL.md").is_file())
             self.assertTrue((dst / "fleet-ops" / "SKILL.md").is_file())
 
+    def test_cmd_skills_groups_by_provenance_and_stays_compact_single_line(self) -> None:
+        """agyis skills groups by Workspace/Plugin/Global/Built-in, collapses multiline bullets, and stays <10KB."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            ws = root / "ws"
+            cfg = root / "cfg"
+            (ws / ".agents" / "skills" / "ws-skill").mkdir(parents=True)
+            (ws / ".agents" / "skills" / "ws-skill" / "SKILL.md").write_text(
+                "---\nname: ws-skill\ndescription: >-\n  Line one\n  - Bullet A\n  - Bullet B\n---\n# ws\n",
+                encoding="utf-8",
+            )
+            (cfg / "skills" / "global-skill").mkdir(parents=True)
+            (cfg / "skills" / "global-skill" / "SKILL.md").write_text(
+                "---\nname: global-skill\ndescription: Global user skill\n---\n# global\n",
+                encoding="utf-8",
+            )
+            for i in range(60):
+                pdir = cfg / "plugins" / "demo-plug" / "skills" / f"plug-skill-{i:02d}"
+                pdir.mkdir(parents=True)
+                (pdir / "SKILL.md").write_text(
+                    f"---\nname: plug-skill-{i:02d}\ndescription: |\n  Multi line {i}\n  - item one\n  - item two with very long prose {'x' * 150}\n---\n# p\n",
+                    encoding="utf-8",
+                )
+
+            args = argparse.Namespace(
+                prune_duplicates=False,
+                sync=False,
+                name=None,
+                json=False,
+                workspace=str(ws),
+                config_dir=str(cfg),
+            )
+            buf = io.StringIO()
+            with patch("sys.stdout", buf), patch("harness.subagents.liveness.get_app_data_dir", return_value=root / "app"):
+                rc = cmd_skills(args)
+            self.assertEqual(rc, 0)
+            out = buf.getvalue()
+            self.assertLess(len(out.encode("utf-8")), 10240)
+            self.assertIn("Workspace (1):", out)
+            self.assertIn("Plugin (60):", out)
+            self.assertIn("Global (1):", out)
+            self.assertIn("Built-in (", out)
+            for line in out.splitlines():
+                if line.startswith("  • "):
+                    self.assertNotIn("\n", line)
+                    if "plug-skill-" in line:
+                        self.assertIn("...", line)
+
 
 if __name__ == "__main__":
     unittest.main()

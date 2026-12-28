@@ -288,8 +288,14 @@ def _project_transcript_step(
 
     raw_content = s.get("content", "")
     content_str = str(raw_content)
+    err_parts = [
+        val.get("message") or val.get("error") or json.dumps(val) if isinstance(val, dict) else str(val)
+        for val in (s.get("error"), s.get("error_message"), s.get("errorMessage"))
+        if val
+    ]
+    s_error_text = "\n".join(p.strip() for p in err_parts if str(p).strip())
     content_length = len(content_str)
-    content_snippet = content_str[:200] if raw_content else None
+    content_snippet = content_str[:200] if content_str.strip() else (s_error_text[:200] if s_error_text else None)
 
     s_model = _extract_step_model(s)
     s_content_model = None if s_model else _detect_content_model(s_type, content_str)
@@ -321,7 +327,8 @@ def _project_transcript_step(
         "int_idx": raw_idx if has_int_idx else None, "raw_step_index": raw_step_index,
         "sort_key": raw_idx if has_int_idx else 0, "type": s_type, "source": source,
         "status": status, "created_at_iso": created_at_iso, "content_length": content_length,
-        "content_snippet": content_snippet, "has_thinking": 1 if s.get("thinking") else 0,
+        "content_snippet": content_snippet, "s_error_text": s_error_text,
+        "has_thinking": 1 if s.get("thinking") else 0,
         "thinking_length": len(str(s.get("thinking", ""))), "tool_count": tool_count,
         "usage": _extract_step_usage_and_model(s), "is_cp_step": is_cp_step,
         "s_model": s_model, "s_content_model": s_content_model, "s_workspace": s_workspace,

@@ -17,9 +17,6 @@ from typing import Any, Dict, FrozenSet, List, Optional, Tuple
 
 from harness.telemetry.config import infer_client_surface, resolve_machine_id
 from harness.telemetry.extractor_steps import (
-    _extract_step_model,
-    _extract_step_usage_and_model,
-    _project_transcript_step,
     extract_tool_call_from_step,
     is_corrupted_parent,
     read_projected_steps,
@@ -34,6 +31,7 @@ from harness.telemetry.lineage_repair import (
 )
 from harness.telemetry.models import (
     calculate_duration,
+    derive_workspace_slug,
     normalize_session_row_timestamps,
     normalize_utc_iso,
     parse_iso_ts,
@@ -149,7 +147,7 @@ def classify_intervention(
 
     err_lower = (preceding_error or "").lower()
     if (
-        (preceding_failed and _RE_QUOTA_ERR.search(err_lower) and _RE_RETRY_CONTINUE.search(lower))
+        (_RE_QUOTA_ERR.search(err_lower) and _RE_RETRY_CONTINUE.search(lower))
         or (_RE_QUOTA_ERR.search(lower) and _RE_RETRY_CONTINUE.search(lower))
     ):
         return "QUOTA_RECOVERY"
@@ -382,8 +380,8 @@ def _apply_existing_session_merge(
 
 _SESSION_COLS = (
     "session_id", "start_time", "end_time", "duration_seconds", "total_steps",
-    "model", "workspace_path", "transcript_path", "file_size_bytes", "has_errors",
-    "tool_call_count", "tool_error_count", "intervention_count",
+    "model", "workspace_path", "workspace_slug", "transcript_path", "file_size_bytes", "has_errors",
+    "tool_call_count", "tool_error_count", "intervention_count", "quota_429_count",
     "origin_developer", "remote_synced_at",
     "origin_machine", "client_surface", "source_kind",
     "model_slug", "model_display_name", "max_context_tokens",
@@ -393,17 +391,17 @@ _SESSION_COLS = (
 )
 _SESSION_DEFAULTS = {
     "has_errors": 0, "tool_call_count": 0, "tool_error_count": 0,
-    "intervention_count": 0, "origin_developer": "local", "local_dirty": 1,
+    "intervention_count": 0, "quota_429_count": 0, "origin_developer": "local", "local_dirty": 1,
     "is_subagent": 0, "nesting_depth": 0,
 }
 _COALESCE_COLS = {
-    "origin_machine", "client_surface", "source_kind", "workspace_path",
+    "origin_machine", "client_surface", "source_kind", "workspace_path", "workspace_slug",
     "model_slug", "model_display_name", "max_context_tokens",
     "total_input_tokens", "total_cache_read_tokens", "total_output_tokens",
     "total_thought_tokens", "peak_context_tokens", "server_seq",
     "parent_conversation_id",
 }
-_MAX_INT_COLS = {"is_subagent", "nesting_depth"}
+_MAX_INT_COLS = {"is_subagent", "nesting_depth", "quota_429_count"}
 
 
 def upsert_session_telemetry(
@@ -421,7 +419,7 @@ def upsert_session_telemetry(
 
     cur.execute("PRAGMA table_info(sessions)")
     existing_cols = {r[1] for r in cur.fetchall()}
-    if not {"local_dirty", "parent_conversation_id", "is_subagent", "nesting_depth"}.issubset(existing_cols):
+    if not {"local_dirty", "parent_conversation_id", "is_subagent", "nesting_depth", "workspace_slug", "quota_429_count"}.issubset(existing_cols):
         ensure_sync_columns(conn)
 
     early_exit, overwrite_lineage, eff_parent = _apply_existing_session_merge(cur, conn, s_id, s_row, commit)
@@ -432,6 +430,8 @@ def upsert_session_telemetry(
     if ws_clean is None and eff_parent:
         ws_clean = resolve_parent_workspace_path(cur, eff_parent, child_id=s_id)
     s_row["workspace_path"] = ws_clean
+    if not str(s_row.get("workspace_slug") or "").strip():
+        s_row["workspace_slug"] = derive_workspace_slug(ws_clean)
     if ws_clean and not s_row.get("origin_machine"):
         s_row["origin_machine"] = resolve_machine_id(ws_clean)
 
@@ -473,7 +473,7 @@ def _collect_steps_telemetry(
 ) -> Tuple[
     str, Optional[str], Optional[str],
     int, int, int, int, int, int, int,
-    str, List[Dict[str, Any]], List[Dict[str, Any]], bool, int,
+    str, List[Dict[str, Any]], List[Dict[str, Any]], bool, int, int,
 ]:
     """Iterates projected steps to accumulate model, token, tool_call, and intervention records."""
     model_detected = "Unknown"
@@ -484,13 +484,14 @@ def _collect_steps_telemetry(
     tool_calls_extracted: List[Dict[str, Any]] = []
     interventions_extracted: List[Dict[str, Any]] = []
     seen_intervention_steps: set[int] = set()
-    has_errors, tool_error_count = False, 0
+    has_errors, tool_error_count, quota_429_count = False, 0, 0
     res_by_idx = {
         s["int_idx"]: s["res_meta"]
         for s in steps
         if s["int_idx"] is not None and s["res_meta"] is not None
     }
     turn_tool_failed, turn_failed_tool_name, turn_failed_error_snippet = False, "", ""
+    turn_step_quota_snippet, saw_429_in_turn = "", False
     last_tool_failed = False
     last_tool_sig, repeated_tool_count = None, 0
     fail_tracker: Dict[Tuple[Any, Any], int] = {}
@@ -522,25 +523,39 @@ def _collect_steps_telemetry(
         if not workspace_detected and s["s_workspace"]:
             workspace_detected = s["s_workspace"]
 
+        if s_type == "ERROR_MESSAGE" or s["status"] == "ERROR":
+            step_err_txt = str(s.get("s_error_text") or s.get("content_snippet") or "")
+            if step_err_txt and _RE_QUOTA_ERR.search(step_err_txt):
+                turn_step_quota_snippet = step_err_txt[:500]
+                if not saw_429_in_turn:
+                    quota_429_count += 1
+                    saw_429_in_turn = True
+
         if s_idx > 0 and (s_type == "USER_INPUT" or source == "USER_EXPLICIT"):
             clean_prompt = s["clean_prompt"]
             if clean_prompt and s_idx not in seen_intervention_steps:
                 seen_intervention_steps.add(s_idx)
+                eff_err = turn_failed_error_snippet or turn_step_quota_snippet
+                eff_failed = turn_tool_failed or bool(turn_step_quota_snippet)
+                itype = classify_intervention(
+                    clean_prompt,
+                    eff_failed,
+                    preceding_error=eff_err,
+                    last_tool_failed=last_tool_failed if turn_tool_failed else (True if turn_step_quota_snippet else None),
+                )
+                if itype == "QUOTA_RECOVERY" and not saw_429_in_turn:
+                    quota_429_count += 1
                 interventions_extracted.append({
                     "session_id": session_id, "step_index": s_idx,
                     "created_at": s["created_at_iso"],
                     "prompt_text": clean_prompt, "prompt_length": len(clean_prompt),
-                    "preceding_tool_failed": 1 if turn_tool_failed else 0,
+                    "preceding_tool_failed": 1 if eff_failed else 0,
                     "preceding_tool_name": turn_failed_tool_name,
-                    "preceding_error_snippet": turn_failed_error_snippet[:500],
-                    "intervention_type": classify_intervention(
-                        clean_prompt,
-                        turn_tool_failed,
-                        preceding_error=turn_failed_error_snippet,
-                        last_tool_failed=last_tool_failed,
-                    ),
+                    "preceding_error_snippet": eff_err[:500],
+                    "intervention_type": itype,
                 })
             turn_tool_failed, turn_failed_tool_name, turn_failed_error_snippet = False, "", ""
+            turn_step_quota_snippet, saw_429_in_turn = "", False
             last_tool_failed = False
 
         for tool_offset, tool_tuple in enumerate(s["tools"] or ()):
@@ -556,6 +571,9 @@ def _collect_steps_telemetry(
                 turn_tool_failed = True
                 turn_failed_tool_name = step_tool_name
                 turn_failed_error_snippet = step_err_snippet
+                if step_err_snippet and _RE_QUOTA_ERR.search(step_err_snippet) and not saw_429_in_turn:
+                    quota_429_count += 1
+                    saw_429_in_turn = True
             if had_err:
                 has_errors = True
                 tool_error_count += 1
@@ -566,7 +584,7 @@ def _collect_steps_telemetry(
         step_in_tot, step_cache_tot, step_out_tot, step_thought_tot,
         step_max_ctx, step_peak_ctx, cp_peak_ctx,
         workspace_detected, tool_calls_extracted, interventions_extracted,
-        has_errors, tool_error_count,
+        has_errors, tool_error_count, quota_429_count,
     )
 
 
@@ -593,7 +611,7 @@ def extract_session(
         step_in_tot, step_cache_tot, step_out_tot, step_thought_tot,
         step_max_ctx, step_peak_ctx, cp_peak_ctx,
         workspace_detected, tool_calls_extracted, interventions_extracted,
-        has_errors, tool_error_count,
+        has_errors, tool_error_count, quota_429_count,
     ) = _collect_steps_telemetry(session_id, steps)
 
     gen_meta = read_sibling_gen_metadata(find_sibling_conversation_db(transcript_path, session_id))
@@ -634,10 +652,13 @@ def extract_session(
     session_row = {
         "session_id": session_id, "start_time": start_time, "end_time": end_time,
         "duration_seconds": duration_s, "total_steps": len(steps), "model": model_detected,
-        "workspace_path": workspace_detected, "transcript_path": str(transcript_path),
+        "workspace_path": workspace_detected,
+        "workspace_slug": derive_workspace_slug(workspace_detected),
+        "transcript_path": str(transcript_path),
         "file_size_bytes": raw_size, "has_errors": 1 if has_errors else 0,
         "tool_call_count": len(tool_calls_extracted), "tool_error_count": tool_error_count,
-        "intervention_count": len(interventions_extracted), "origin_developer": "local", "remote_synced_at": None,
+        "intervention_count": len(interventions_extracted), "quota_429_count": quota_429_count,
+        "origin_developer": "local", "remote_synced_at": None,
         "origin_machine": resolve_machine_id(workspace_detected or None),
         "client_surface": infer_client_surface(transcript_path),
         "source_kind": source_kind,

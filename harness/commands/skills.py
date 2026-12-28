@@ -13,7 +13,7 @@ import argparse
 import json
 from pathlib import Path
 import sys
-from typing import List
+from typing import Any, List, Optional
 
 from harness.delivery.skill_dedup import (
     canonical_skill_key,
@@ -229,6 +229,27 @@ def _handle_sync_skills(args: argparse.Namespace) -> int:
     return 0
 
 
+def _resolve_skill_provenance(tier: str) -> tuple[str, Optional[str]]:
+    """Map registry tier string into (provenance_group, plugin_name)."""
+    t = str(tier or "").strip()
+    if t in ("workspace", "workspace_alt"):
+        return "Workspace", None
+    if t.startswith("plugin:"):
+        plug = t.split(":", 1)[1].strip() or None
+        return "Plugin", plug
+    if t == "user":
+        return "Global", None
+    return "Built-in", None
+
+
+def _truncate_single_line(text: str, max_chars: int = 64) -> str:
+    """Collapse multiline whitespace/bullets and truncate cleanly to one line."""
+    single = " ".join(str(text or "").split())
+    if len(single) <= max_chars:
+        return single
+    return single[: max(1, max_chars - 3)].rstrip() + "..."
+
+
 def cmd_skills(args: argparse.Namespace) -> int:
     """Lists, inspects, or synchronizes modular product skills."""
     if getattr(args, "prune_duplicates", False):
@@ -262,7 +283,9 @@ def cmd_skills(args: argparse.Namespace) -> int:
         print(spec.body.strip())
         return 0
 
-    skills = list_skills(include_external=True)
+    ws_root = _resolve_workspace_arg(args)
+    cfg_dir = _resolve_config_arg(args)
+    skills = list_skills(include_external=True, workspace_root=ws_root, config_dir=cfg_dir)
     if getattr(args, "json", False):
         print(
             json.dumps(
@@ -272,6 +295,7 @@ def cmd_skills(args: argparse.Namespace) -> int:
                         "description": s.description,
                         "path": str(s.path),
                         "tier": s.tier,
+                        "provenance": _resolve_skill_provenance(s.tier)[0],
                     }
                     for s in skills
                 ],
@@ -280,14 +304,32 @@ def cmd_skills(args: argparse.Namespace) -> int:
         )
         return 0
 
+    grouped: dict[str, list[tuple[Any, Optional[str]]]] = {
+        "Workspace": [],
+        "Plugin": [],
+        "Global": [],
+        "Built-in": [],
+    }
+    for s in skills:
+        group, plug = _resolve_skill_provenance(s.tier)
+        grouped[group].append((s, plug))
+
     print(theme.style(f"Agyis Modular Skills ({len(skills)} available):", "ink", bold=True))
     print(theme.rule())
-    for s in skills:
-        print(f"  • {theme.pad_display(s.name, 24)} {s.description}")
+    for group in ("Workspace", "Plugin", "Global", "Built-in"):
+        items = grouped[group]
+        if not items:
+            continue
+        print(theme.style(f"{group} ({len(items)}):", "ink", bold=True))
+        for s, plug in items:
+            desc_budget = 50 if plug else 64
+            prefix = f"[{plug}] " if plug else ""
+            desc_line = prefix + _truncate_single_line(s.description, max_chars=desc_budget)
+            print(f"  • {theme.pad_display(s.name, 24)} {desc_line}")
 
     dup_report = detect_duplicate_skills(
-        workspace_root=_resolve_workspace_arg(args),
-        config_dir=_resolve_config_arg(args),
+        workspace_root=ws_root,
+        config_dir=cfg_dir,
     )
     if dup_report.get("status") == "WARNING":
         dups = dup_report.get("duplicates") or []

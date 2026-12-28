@@ -35,12 +35,14 @@ _ADDITIVE_COLUMNS: Tuple[Tuple[str, str, str], ...] = (
     ("parent_conversation_id", "TEXT", "TEXT"),
     ("is_subagent", "INTEGER DEFAULT 0", "INTEGER DEFAULT 0"),
     ("nesting_depth", "INTEGER DEFAULT 0", "INTEGER DEFAULT 0"),
+    ("workspace_slug", "TEXT", "TEXT"),
+    ("quota_429_count", "INTEGER DEFAULT 0", "INTEGER DEFAULT 0"),
 )
 
 _SESSION_COLS: Tuple[str, ...] = (
     "session_id", "start_time", "end_time", "duration_seconds", "total_steps",
-    "model", "workspace_path", "transcript_path", "file_size_bytes", "has_errors",
-    "tool_call_count", "tool_error_count", "intervention_count",
+    "model", "workspace_path", "workspace_slug", "transcript_path", "file_size_bytes", "has_errors",
+    "tool_call_count", "tool_error_count", "intervention_count", "quota_429_count",
     "origin_developer", "remote_synced_at",
     "origin_machine", "client_surface", "source_kind",
     "model_slug", "model_display_name", "max_context_tokens",
@@ -211,8 +213,9 @@ _SOURCE_KIND_RANK: Dict[str, int] = {
 }
 
 
-def _session_upsert_sql(ph: str) -> str:
+def _session_upsert_sql(ph: str, *, is_postgres: bool) -> str:
     placeholders = ", ".join([ph] * len(_SESSION_COLS))
+    max_fn = "GREATEST" if is_postgres else "MAX"
     return f"""
         INSERT INTO sessions ({', '.join(_SESSION_COLS)}) VALUES ({placeholders})
         ON CONFLICT(session_id) DO UPDATE SET
@@ -226,6 +229,7 @@ def _session_upsert_sql(ph: str) -> str:
                 WHEN excluded.model IS NOT NULL AND excluded.model != 'Unknown'
                 THEN excluded.model ELSE COALESCE(sessions.model, excluded.model) END,
             workspace_path = COALESCE(NULLIF(TRIM(excluded.workspace_path), ''), sessions.workspace_path),
+            workspace_slug = COALESCE(NULLIF(TRIM(excluded.workspace_slug), ''), sessions.workspace_slug),
             transcript_path = COALESCE(excluded.transcript_path, sessions.transcript_path),
             file_size_bytes = CASE
                 WHEN excluded.file_size_bytes IS NOT NULL AND (sessions.file_size_bytes IS NULL OR excluded.file_size_bytes >= sessions.file_size_bytes)
@@ -240,6 +244,7 @@ def _session_upsert_sql(ph: str) -> str:
             intervention_count = CASE
                 WHEN excluded.intervention_count IS NOT NULL AND (sessions.intervention_count IS NULL OR excluded.intervention_count >= sessions.intervention_count)
                 THEN excluded.intervention_count ELSE sessions.intervention_count END,
+            quota_429_count = {max_fn}(COALESCE(sessions.quota_429_count, 0), COALESCE(excluded.quota_429_count, 0)),
             origin_developer = CASE
                 WHEN sessions.origin_developer IS NULL OR sessions.origin_developer IN ('', 'local')
                 THEN excluded.origin_developer ELSE sessions.origin_developer END,
@@ -371,7 +376,7 @@ def execute_upsert_batch(
     stale_sids: Set[str] = set()
     replace_sids: List[str] = []
     max_seq_assigned = 0
-    upsert_sql = _session_upsert_sql(ph)
+    upsert_sql = _session_upsert_sql(ph, is_postgres=is_postgres)
     fill_nulls_sql = _session_fill_nulls_sql(ph)
 
     for s in norm_s:

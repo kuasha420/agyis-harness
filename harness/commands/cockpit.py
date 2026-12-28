@@ -23,7 +23,7 @@ from pathlib import Path
 import subprocess
 import sys
 import time
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any, Dict, List, Optional, Tuple
 
 _logger = logging.getLogger(__name__)
 
@@ -33,7 +33,6 @@ from harness.trajectory.compaction_checkpoint import (
 )
 from harness.utils.context import (
     get_active_brain_dir,
-    get_active_conversation_id,
     is_in_live_home_gemini,
     is_in_temp_dir,
 )
@@ -49,11 +48,10 @@ from harness.subagents.routing import (
     build_stage_transition_payload,
     format_route_briefing,
     get_route,
-    list_routes,
 )
 from harness.subagents.stage_role import read_stage_role
 from harness.utils import theme
-from harness.utils.plan_parser import find_active_plan, resolve_active_plan
+from harness.utils.plan_parser import resolve_active_plan
 
 
 def _classify_token_horizon(tokens: int, max_context_tokens: Optional[int] = None) -> Tuple[str, str]:
@@ -316,7 +314,6 @@ def _audit_inv5_subagent_health(
     brain_dir = get_active_brain_dir()
     if active_conv and not (brain_dir / active_conv).is_dir():
         active_conv = None
-
     raw_subagents = collect_active_subagents(workspace)
     subagents = []
     for s in raw_subagents:
@@ -407,8 +404,9 @@ def _audit_flight_director_invariants(
     inv4_res = _audit_inv4_checkpoint_availability(workspace, active_conv)
     inv5_ok, inv5_res = _audit_inv5_subagent_health(workspace, active_conv, allow_dirty)
 
-    overall_pass = inv1_ok and inv2_ok and inv3_ok and inv5_ok
-    return overall_pass, [inv1_res, inv2_res, inv3_res, inv4_res, inv5_res]
+    results = [inv1_res, inv2_res, inv3_res, inv4_res, inv5_res]
+    overall_pass = all(bool(r.get("passed")) for r in results)
+    return overall_pass, results
 
 
 def _cockpit_status(workspace: Path, is_json: bool) -> int:
@@ -557,7 +555,11 @@ def _cockpit_status(workspace: Path, is_json: bool) -> int:
     return 0
 
 
-def _cockpit_route(args: argparse.Namespace, is_json: bool) -> int:
+def _cockpit_route(
+    args: argparse.Namespace,
+    is_json: bool,
+    workspace: Optional[Path] = None,
+) -> int:
     """Handles `agyis cockpit route <letter|alias>` across 12 workflows and 4-Ring aliases."""
     query = getattr(args, "workflow", "") or ""
     task_id = getattr(args, "task_id", "TASK-001")
@@ -599,6 +601,7 @@ def _cockpit_route(args: argparse.Namespace, is_json: bool) -> int:
             plan_path=route.default_artifacts.get("plan_path"),
             reproduction_script=route.default_artifacts.get("reproduction_script"),
             report_path=route.default_artifacts.get("report_path"),
+            workspace=workspace,
         )
         data = {
             "status": "ok",
@@ -620,7 +623,7 @@ def _cockpit_route(args: argparse.Namespace, is_json: bool) -> int:
         print(json.dumps(data, indent=2))
         return 0
 
-    briefing = format_route_briefing(route, task_id=task_id)
+    briefing = format_route_briefing(route, task_id=task_id, workspace=workspace)
     print(briefing)
     return 0
 
@@ -675,7 +678,7 @@ def cmd_cockpit(args: argparse.Namespace) -> int:
     if action == "status":
         return _cockpit_status(workspace, is_json)
     if action == "route":
-        return _cockpit_route(args, is_json)
+        return _cockpit_route(args, is_json, workspace=workspace)
     if action == "verify":
         return _cockpit_verify(args, workspace, is_json)
 

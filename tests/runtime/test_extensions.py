@@ -190,6 +190,48 @@ class TestWorkspaceExtensions(unittest.TestCase):
         sig_rc = execute_extension_command(cmds["sig_cmd"], [], timeout=5.0)
         self.assertEqual(sig_rc, 143)
 
+    def test_manifest_per_command_timeout_override_and_null_unlimited(self):
+        """Manifest per-command timeout (numeric or null) overrides DEFAULT_EXTENSION_TIMEOUT."""
+        from harness.runtime.extensions import DEFAULT_EXTENSION_TIMEOUT
+
+        fast_cmd = self.cmd_dir / "fast_batch.py"
+        fast_cmd.write_text("import time\ntime.sleep(0.08)\nprint('ok')\n", encoding="utf-8")
+        long_cmd = self.cmd_dir / "long_batch.py"
+        long_cmd.write_text("print('unlimited')\n", encoding="utf-8")
+        default_cmd = self.cmd_dir / "default_batch.py"
+        default_cmd.write_text("print('default')\n", encoding="utf-8")
+
+        manifest = {
+            "fast_batch": {
+                "entrypoint": ".agents/commands/fast_batch.py",
+                "type": "python",
+                "description": "Short timeout command",
+                "timeout": 0.02,
+            },
+            "long_batch": {
+                "entrypoint": ".agents/commands/long_batch.py",
+                "type": "python",
+                "description": "Unlimited timeout command",
+                "timeout": None,
+            },
+            "default_batch": {
+                "entrypoint": ".agents/commands/default_batch.py",
+                "type": "python",
+                "description": "Default timeout command",
+            },
+        }
+        (self.cmd_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+        cmds = discover_workspace_commands(self.workspace)
+        self.assertEqual(cmds["fast_batch"].timeout, 0.02)
+        self.assertIsNone(cmds["long_batch"].timeout)
+        self.assertEqual(cmds["default_batch"].timeout, DEFAULT_EXTENSION_TIMEOUT)
+
+        with patch("sys.stderr", new_callable=io.StringIO):
+            self.assertEqual(execute_extension_command(cmds["fast_batch"], []), 124)
+        self.assertEqual(execute_extension_command(cmds["fast_batch"], [], timeout=5.0), 0)
+        self.assertEqual(execute_extension_command(cmds["long_batch"], []), 0)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -409,7 +409,11 @@ def cmd_audit(args: argparse.Namespace) -> int:
             print(json.dumps(result, indent=2))
         else:
             print_integrity_summary(result, db_path)
-        return 0
+        audit = result.get("audit_after") or result.get("audit_before") or result
+        is_healthy = audit.get("healthy")
+        if is_healthy is None:
+            is_healthy = audit.get("ok", False)
+        return 0 if bool(is_healthy) else 1
     elif sub == "deduplicate":
         from harness.telemetry.integrity import deduplicate_telemetry_db
 

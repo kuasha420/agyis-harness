@@ -33,14 +33,14 @@ _TOOL_CALL_TS_COLS = ("started_at", "completed_at")
 
 _MAX_NUMERIC_SESSION_COLS = frozenset({
     "total_steps", "tool_call_count", "tool_error_count", "intervention_count",
-    "file_size_bytes", "duration_seconds", "max_context_tokens",
+    "quota_429_count", "file_size_bytes", "duration_seconds", "max_context_tokens",
     "total_input_tokens", "total_cache_read_tokens", "total_output_tokens",
     "total_thought_tokens", "peak_context_tokens", "has_errors",
     "is_subagent", "nesting_depth", "server_seq",
 })
 
 _METADATA_SESSION_COLS = frozenset({
-    "model", "workspace_path", "transcript_path", "origin_machine",
+    "model", "workspace_path", "workspace_slug", "transcript_path", "origin_machine",
     "client_surface", "source_kind", "model_slug", "model_display_name",
     "parent_conversation_id",
 })

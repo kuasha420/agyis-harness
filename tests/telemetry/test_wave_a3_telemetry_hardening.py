@@ -487,6 +487,18 @@ class TestWaveA3LineageAndWorkspaceInheritance(unittest.TestCase):
         )
 
         # Query paths resolve NULL subagent workspace_path recursively with bounded hop depth
+        # Verify propagate_workspace_to_descendants populates child workspace_slug alongside workspace_path
+        from harness.telemetry.lineage_repair import propagate_workspace_to_descendants
+
+        self.conn.execute("UPDATE sessions SET workspace_path = NULL, workspace_slug = NULL WHERE session_id IN ('child', 'grandchild')")
+        self.conn.commit()
+        propagated = propagate_workspace_to_descendants(self.conn.cursor(), "root", ws)
+        self.assertGreaterEqual(propagated, 2)
+        self.assertEqual(
+            self.conn.execute("SELECT workspace_slug FROM sessions WHERE session_id = 'child'").fetchone()[0],
+            Path(ws).name.lower(),
+        )
+
         self.conn.execute("UPDATE sessions SET workspace_path = NULL WHERE session_id IN ('child', 'grandchild')")
         self.conn.commit()
         self.assertEqual(resolve_effective_workspace_path(self.conn, "grandchild", max_hops=4), ws)
