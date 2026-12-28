@@ -37,6 +37,12 @@ from pipeline.audit_v2_helpers import (
 )
 
 
+_QUOTA_TOKS = (
+    "resource_exhausted", "http 429", "code 429", "status 429",
+    "quota exceeded", "individual quota", "exhausted your capacity", "rate limit",
+)
+
+
 def _compute_db_error_classification(c: sqlite3.Cursor) -> Dict[str, Any]:
     """Computes separated safety filter, 429 quota, and pre-tool hook denial metrics from telemetry.db."""
     c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='steps'")
@@ -47,6 +53,8 @@ def _compute_db_error_classification(c: sqlite3.Cursor) -> Dict[str, Any]:
     safety_max_streak = 0
     safety_exhausted_episodes = 0
     quota_429_errors = 0
+    quota_step_sids: set[str] = set()
+    quota_step_turns: set[Tuple[str, int]] = set()
 
     if has_steps:
         c.execute("""
@@ -63,6 +71,7 @@ def _compute_db_error_classification(c: sqlite3.Cursor) -> Dict[str, Any]:
         cur_saw_zero = False
         cur_exhausted = False
         pending_safety_planner = False
+        cur_turn_idx = 0
 
         def _flush_ep(recovered: bool) -> None:
             nonlocal cur_streak, cur_saw_zero, cur_exhausted, safety_exhausted_episodes, pending_safety_planner
@@ -73,15 +82,17 @@ def _compute_db_error_classification(c: sqlite3.Cursor) -> Dict[str, Any]:
             cur_exhausted = False
             pending_safety_planner = False
 
-        for sid, _sidx, stype, status, snippet in c.fetchall():
+        for sid, sidx, stype, status, snippet in c.fetchall():
             if sid != cur_sid:
                 _flush_ep(recovered=False)
                 cur_sid = sid
+                cur_turn_idx = 0
             low = snippet.lower()
             stype_u = str(stype or "").upper()
             status_u = str(status or "").upper()
             if stype_u == "USER_INPUT":
                 _flush_ep(recovered=False)
+                cur_turn_idx = int(sidx or 0)
                 continue
             if stype_u == "PLANNER_RESPONSE" and status_u != "ERROR":
                 _flush_ep(recovered=True)
@@ -103,14 +114,43 @@ def _compute_db_error_classification(c: sqlite3.Cursor) -> Dict[str, Any]:
                         cur_saw_zero = True
                     continue
                 pending_safety_planner = False
-                if any(tok in low for tok in ("resource_exhausted", "http 429", "code 429", "status 429", "quota exceeded", "individual quota", "exhausted your capacity", "rate limit")):
+                if any(tok in low for tok in _QUOTA_TOKS):
                     quota_429_errors += 1
+                    quota_step_sids.add(str(sid))
+                    quota_step_turns.add((str(sid), cur_turn_idx))
                     continue
                 if cur_streak > 0 and cur_saw_zero:
                     cur_exhausted = True
             else:
                 _flush_ep(recovered=True)
         _flush_ep(recovered=False)
+
+    # Also capture HTTP 429 quota events surfaced via QUOTA_RECOVERY interventions when no
+    # explicit 429 error step was recorded in that preceding turn.
+    c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='user_interventions'")
+    if c.fetchone() is not None:
+        ui_cols = {r[1] for r in c.execute("PRAGMA table_info(user_interventions)").fetchall()}
+        has_step = "step_index" in ui_cols
+        step_expr = "step_index" if has_step else "0"
+        order_expr = "step_index" if has_step else "rowid"
+        c.execute(
+            f"SELECT session_id, {step_expr} FROM user_interventions "
+            f"WHERE intervention_type = 'QUOTA_RECOVERY' ORDER BY session_id, {order_expr}"
+        )
+        ui_rows = c.fetchall()
+        if ui_rows:
+            prev_ui_turn_by_sid: Dict[str, int] = {}
+            for sid, ui_sidx in ui_rows:
+                sid_s = str(sid)
+                ui_step = int(ui_sidx or 0)
+                prev_turn = prev_ui_turn_by_sid.get(sid_s, 0)
+                has_step_429 = any(
+                    t_sid == sid_s and prev_turn <= t_turn <= ui_step
+                    for (t_sid, t_turn) in quota_step_turns
+                )
+                if not has_step_429 and (sid_s not in quota_step_sids or prev_turn > 0):
+                    quota_429_errors += 1
+                prev_ui_turn_by_sid[sid_s] = ui_step
 
     c.execute("""
         SELECT COUNT(*) FROM tool_calls

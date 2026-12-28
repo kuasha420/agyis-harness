@@ -23,7 +23,7 @@ from harness import __version__
 from harness.telemetry import config
 from harness.telemetry.config import infer_client_surface, resolve_db_path, resolve_machine_id
 from harness.telemetry.db import get_db_connection
-from harness.telemetry.models import normalize_utc_iso
+from harness.telemetry.models import derive_workspace_slug, normalize_utc_iso
 from harness.telemetry.redaction import (
     anonymize_paths,
     sanitize_intervention,
@@ -43,6 +43,7 @@ from harness.telemetry.sync.ui import interactive_select_sessions
 
 _ADDITIVE_SESSION_KEYS = (
     "origin_machine", "client_surface", "source_kind",
+    "workspace_slug", "quota_429_count",
     "model_slug", "model_display_name", "max_context_tokens",
     "total_input_tokens", "total_cache_read_tokens", "total_output_tokens",
     "total_thought_tokens", "peak_context_tokens",
@@ -272,6 +273,8 @@ def _sanitize_batch_sessions(
         for add_key in _ADDITIVE_SESSION_KEYS:
             s_clean.setdefault(add_key, None)
         roots = session_ws_roots.get(s["session_id"], ())
+        if not str(s_clean.get("workspace_slug") or "").strip():
+            s_clean["workspace_slug"] = derive_workspace_slug(raw_ws)
         if s_clean.get("workspace_path"):
             s_clean["workspace_path"] = _anonymize_for_roots(s_clean["workspace_path"], roots)
         if s_clean.get("transcript_path"):

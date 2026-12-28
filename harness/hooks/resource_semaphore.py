@@ -298,10 +298,10 @@ def get_available_ram_mb(meminfo_path: Optional[Path] = None) -> Optional[int]:
         target = meminfo_path
         if not target.is_file():
             return None
-    elif DEFAULT_MEMINFO_PATH.is_file():
-        target = DEFAULT_MEMINFO_PATH
     elif sys.platform == "darwin":
         return _get_darwin_available_ram_mb()
+    elif DEFAULT_MEMINFO_PATH.is_file():
+        target = DEFAULT_MEMINFO_PATH
     else:
         return None
     try:

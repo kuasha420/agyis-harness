@@ -477,7 +477,9 @@ class TestTelemetryDedupV2(unittest.TestCase):
             ):
                 plan_rows = conn.execute(f"EXPLAIN QUERY PLAN {sql}", params).fetchall()
                 plan_text = " | ".join(str(r[3]) for r in plan_rows)
-                self.assertIn("COVERING INDEX idx_tool_calls_uniq", plan_text, f"{label}: {plan_text}")
+                # Newer SQLite releases (e.g., Python 3.14) report USING INDEX rather than
+                # USING COVERING INDEX for expression indexes; both use the unique index directly.
+                self.assertIn("INDEX idx_tool_calls_uniq", plan_text, f"{label}: {plan_text}")
                 self.assertNotIn("idx_tools_name", plan_text, f"{label}: {plan_text}")
                 self.assertNotIn("SCAN ", plan_text, f"{label}: {plan_text}")
 

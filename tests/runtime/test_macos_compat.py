@@ -26,7 +26,6 @@ from harness.fleet.ops import keepawake_node
 from harness.fleet.manifest import FleetManifest, FleetNode
 from harness.fleet.status import build_node_probe_command, parse_node_probe_output
 from harness.hooks.command_safety_hook import sanitize_command
-from harness.hooks.drift_auditor import check_auditor_write_block
 from harness.hooks.drift_shell_guard import _is_mutating_shell_command
 from harness.hooks.resource_semaphore import (
     _parse_macos_vm_stat_available_mb,
@@ -260,12 +259,16 @@ class TestMacosLaunchdAndBootstrap(unittest.TestCase):
             # P1-2: Direct _has_shell_metacharacters checks + run_targeted_test_cmd rewrite execution
             self.assertTrue(_has_shell_metacharacters("pytest 'unclosed"))
             self.assertFalse(_has_shell_metacharacters('pytest "a;b"'))
-            with patch("harness.mutation.probe_safety.subprocess.run") as mock_run:
+            fake_py = str(clean_proj / "isolated_bin" / "python3")
+            with (
+                patch("harness.mutation.probe_safety.sys.executable", fake_py),
+                patch("harness.mutation.probe_safety.subprocess.run") as mock_run,
+            ):
                 mock_run.return_value = subprocess.CompletedProcess([], 0, stdout="OK\n", stderr="")
                 run_targeted_test_cmd("pytest ut_only_tests", env={}, cwd=clean_proj, timeout=5.0)
                 self.assertEqual(
                     mock_run.call_args.args[0],
-                    [sys.executable, "-m", "unittest", "discover", "-s", "ut_only_tests"],
+                    [fake_py, "-m", "unittest", "discover", "-s", "ut_only_tests"],
                 )
             # P2-3: env={} blocks host PATH even if shutil.which would find pytest on host PATH
             host_bin = clean_proj / "host_bin"
@@ -463,6 +466,7 @@ class TestMacosProbesSecurityAndPaths(unittest.TestCase):
         fake_vm = subprocess.CompletedProcess(args=["vm_stat"], returncode=0, stdout=sample, stderr="")
         with (
             patch("harness.hooks.resource_semaphore.sys.platform", "darwin"),
+            patch("harness.hooks.resource_semaphore.shutil.which", return_value="/usr/bin/vm_stat"),
             patch("harness.hooks.resource_semaphore.subprocess.run", return_value=fake_vm),
         ):
             deny = check_memory_guard("npx playwright test", min_free_ram_mb=1536)

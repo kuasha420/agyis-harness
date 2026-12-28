@@ -263,6 +263,7 @@ class TestG01AReviewRegressions(unittest.TestCase):
         idxs = {r[0] for r in c2.execute("SELECT name FROM sqlite_master WHERE type='index'").fetchall()}
         self.assertIn("idx_sessions_machine", idxs)
         self.assertIn("idx_sessions_server_seq", idxs)
+        self.assertIn("idx_sessions_workspace_slug", idxs)
         c2.close()
 
     def test_claude_opus_4_6_taxonomy_and_pull_signature(self) -> None:

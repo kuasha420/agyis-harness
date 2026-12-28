@@ -20,7 +20,7 @@ from harness.telemetry import config
 from harness.telemetry.config import resolve_db_path
 from harness.telemetry.db import get_db_connection, get_sync_watermark, set_sync_watermark
 from harness.telemetry.integrity_dedup import compute_canonical_args_hash
-from harness.telemetry.models import normalize_utc_iso
+from harness.telemetry.models import derive_workspace_slug, normalize_utc_iso
 from harness.telemetry.schema import ensure_sync_columns, upsert_tool_call_rows
 from harness.telemetry.sync.client import validate_sync_endpoint, verify_auth_token
 from harness.telemetry.sync.constants import _get_retry_backoff
@@ -133,15 +133,15 @@ _SOURCE_KIND_RANK: Dict[str, int] = {
 _PULL_INSERT_SQL = """
     INSERT INTO sessions (
         session_id, start_time, end_time, duration_seconds, total_steps,
-        model, workspace_path, transcript_path, file_size_bytes, has_errors,
-        tool_call_count, tool_error_count, intervention_count,
+        model, workspace_path, workspace_slug, transcript_path, file_size_bytes, has_errors,
+        tool_call_count, tool_error_count, intervention_count, quota_429_count,
         origin_developer, remote_synced_at,
         origin_machine, client_surface, source_kind,
         model_slug, model_display_name, max_context_tokens,
         total_input_tokens, total_cache_read_tokens, total_output_tokens,
         total_thought_tokens, peak_context_tokens, server_seq,
         parent_conversation_id, is_subagent, nesting_depth, local_dirty
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
 """
 
 _PULL_STALE_UPDATE_SQL = """
@@ -153,6 +153,7 @@ _PULL_STALE_UPDATE_SQL = """
             WHEN model IS NULL OR model = 'Unknown'
             THEN COALESCE(?, model) ELSE model END,
         workspace_path = COALESCE(workspace_path, ?),
+        workspace_slug = COALESCE(NULLIF(TRIM(workspace_slug), ''), ?),
         transcript_path = COALESCE(transcript_path, ?),
         has_errors = COALESCE(has_errors, ?),
         origin_developer = CASE
@@ -186,6 +187,7 @@ _PULL_FRESH_UPDATE_SQL = """
             WHEN ? IS NOT NULL AND ? != 'Unknown'
             THEN ? ELSE COALESCE(model, ?) END,
         workspace_path = COALESCE(workspace_path, ?),
+        workspace_slug = COALESCE(NULLIF(TRIM(workspace_slug), ''), ?),
         transcript_path = COALESCE(transcript_path, ?),
         file_size_bytes = CASE
             WHEN ? IS NOT NULL AND (file_size_bytes IS NULL OR ? >= file_size_bytes)
@@ -200,6 +202,7 @@ _PULL_FRESH_UPDATE_SQL = """
         intervention_count = CASE
             WHEN ? IS NOT NULL AND (intervention_count IS NULL OR ? >= intervention_count)
             THEN ? ELSE intervention_count END,
+        quota_429_count = MAX(COALESCE(quota_429_count, 0), COALESCE(?, 0)),
         origin_developer = CASE
             WHEN origin_developer IS NULL OR origin_developer IN ('', 'remote')
             THEN COALESCE(?, origin_developer) ELSE origin_developer END,
@@ -262,15 +265,17 @@ def _upsert_pulled_session(
         (s_id,),
     )
     existing_row = cur.fetchone()
+    ws_slug = str(s.get("workspace_slug") or "").strip() or derive_workspace_slug(s.get("workspace_path"))
+    q429 = int(s.get("quota_429_count") or 0)
     if existing_row is None:
         cur.execute(
             _PULL_INSERT_SQL,
             (
                 s_id, s_start, s_end,
                 s.get("duration_seconds"), s.get("total_steps"), s.get("model"),
-                s.get("workspace_path"), s.get("transcript_path"), s.get("file_size_bytes"),
+                s.get("workspace_path"), ws_slug, s.get("transcript_path"), s.get("file_size_bytes"),
                 s.get("has_errors"), s.get("tool_call_count"), s.get("tool_error_count"),
-                s.get("intervention_count"), origin_val, remote_sync_time,
+                s.get("intervention_count"), q429, origin_val, remote_sync_time,
                 s.get("origin_machine"), s.get("client_surface"), s.get("source_kind"),
                 s.get("model_slug"), s.get("model_display_name"), s.get("max_context_tokens"),
                 s.get("total_input_tokens"), s.get("total_cache_read_tokens"),
@@ -299,7 +304,7 @@ def _upsert_pulled_session(
             _PULL_STALE_UPDATE_SQL,
             (
                 s_start, s_end, s.get("duration_seconds"),
-                s_model, s.get("workspace_path"), s.get("transcript_path"),
+                s_model, s.get("workspace_path"), ws_slug, s.get("transcript_path"),
                 s.get("has_errors"), origin_val,
                 s.get("origin_machine"), s.get("client_surface"), incoming_sk,
                 s.get("model_slug"), s.get("model_display_name"), s.get("max_context_tokens"),
@@ -317,12 +322,13 @@ def _upsert_pulled_session(
             s_start, s_end, s.get("duration_seconds"),
             incoming_steps, incoming_steps, incoming_steps,
             s_model, s_model, s_model, s_model,
-            s.get("workspace_path"), s.get("transcript_path"),
+            s.get("workspace_path"), ws_slug, s.get("transcript_path"),
             s.get("file_size_bytes"), s.get("file_size_bytes"), s.get("file_size_bytes"),
             s.get("has_errors"),
             s.get("tool_call_count"), s.get("tool_call_count"), s.get("tool_call_count"),
             s.get("tool_error_count"), s.get("tool_error_count"), s.get("tool_error_count"),
             s.get("intervention_count"), s.get("intervention_count"), s.get("intervention_count"),
+            q429,
             origin_val,
             s.get("origin_machine"), s.get("client_surface"), s.get("source_kind"),
             s.get("model_slug"), s.get("model_display_name"), s.get("max_context_tokens"),

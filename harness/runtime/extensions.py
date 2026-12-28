@@ -11,14 +11,17 @@ Allows downstream projects (e.g. Project Immortal) to emerge bespoke features cl
 without bloating product core, while providing a seamless upstreaming runway.
 """
 
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 import json
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 from typing import Any, Dict, List, Optional
+
+
+DEFAULT_EXTENSION_TIMEOUT = 300.0
+_UNSET_TIMEOUT = object()
 
 
 @dataclass
@@ -30,6 +33,7 @@ class ExtensionCommand:
     description: str
     workspace_root: Path
     origin: str  # "file" or "manifest"
+    timeout: Optional[float] = DEFAULT_EXTENSION_TIMEOUT
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -39,7 +43,20 @@ class ExtensionCommand:
             "description": self.description,
             "workspace_root": str(self.workspace_root),
             "origin": self.origin,
+            "timeout": self.timeout,
         }
+
+
+def _parse_manifest_timeout(spec: Dict[str, Any]) -> Optional[float]:
+    """Parses optional per-command manifest timeout (positive number or null for unlimited)."""
+    if "timeout" not in spec:
+        return DEFAULT_EXTENSION_TIMEOUT
+    raw = spec.get("timeout")
+    if raw is None:
+        return None
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool) and raw > 0:
+        return float(raw)
+    return DEFAULT_EXTENSION_TIMEOUT
 
 
 def get_workspace_root(start_path: Optional[Path] = None) -> Path:
@@ -98,6 +115,7 @@ def discover_workspace_commands(
                                 description=spec.get("description", "Workspace extension command"),
                                 workspace_root=ws,
                                 origin="manifest",
+                                timeout=_parse_manifest_timeout(spec),
                             )
             except (OSError, json.JSONDecodeError, ValueError):
                 continue
@@ -150,16 +168,19 @@ def discover_workspace_commands(
     return commands
 
 
-DEFAULT_EXTENSION_TIMEOUT = 300.0
-
-
 def execute_extension_command(
     cmd: ExtensionCommand,
     args: List[str],
-    timeout: Optional[float] = DEFAULT_EXTENSION_TIMEOUT,
+    timeout: Any = _UNSET_TIMEOUT,
 ) -> int:
     """Executes a discovered workspace extension command cleanly with ADR-034 isolation."""
     from harness import __version__ as agyis_version
+
+    effective_timeout: Optional[float] = (
+        getattr(cmd, "timeout", DEFAULT_EXTENSION_TIMEOUT)
+        if timeout is _UNSET_TIMEOUT
+        else timeout
+    )
 
     env = os.environ.copy()
     workspace_str = str(cmd.workspace_root)
@@ -184,13 +205,13 @@ def execute_extension_command(
         exec_args = [str(cmd.entrypoint)] + args
 
     try:
-        proc = subprocess.run(exec_args, env=env, timeout=timeout, check=False)
+        proc = subprocess.run(exec_args, env=env, timeout=effective_timeout, check=False)
         if proc.returncode < 0:
             return 128 + (-proc.returncode)
         return proc.returncode
     except subprocess.TimeoutExpired:
         print(
-            f"[!] Extension command '{cmd.name}' timed out after {timeout}s",
+            f"[!] Extension command '{cmd.name}' timed out after {effective_timeout}s",
             file=sys.stderr,
         )
         return 124

@@ -628,6 +628,31 @@ class TestCliAndDoctorAffIntegration(unittest.TestCase):
         kept_after = filter_gitignored_paths(sub, [real_test])
         self.assertEqual(kept_after, [])
 
+    def test_aff_test_discovery_scans_dot_agents_commands_tests(self) -> None:
+        """_discover_aff_test_files and audit_test_fitness scan .agents/commands/tests/ while skipping .agents/artifacts/."""
+        repo = self.workspace / "dot_agents_repo"
+        cmd_tests = repo / ".agents" / "commands" / "tests"
+        cmd_tests.mkdir(parents=True)
+        (repo / ".agents" / "commands" / "runner.py").write_text("print('not a test')\n", encoding="utf-8")
+        (repo / ".agents" / "artifacts").mkdir(parents=True)
+        (repo / ".agents" / "artifacts" / "test_ignored.py").write_text("def test_x(): assert True\n", encoding="utf-8")
+
+        t1 = cmd_tests / "test_cmd_suite.py"
+        t1.write_text("def test_one():\n    assert 1 + 1 == 2\n", encoding="utf-8")
+        t2 = cmd_tests / "helpers_suite.py"
+        t2.write_text("def test_two():\n    assert 2 + 2 == 4\n", encoding="utf-8")
+
+        found = _discover_aff_test_files(repo)
+        rels = {p.relative_to(repo).as_posix() for p in found}
+        self.assertIn(".agents/commands/tests/test_cmd_suite.py", rels)
+        self.assertIn(".agents/commands/tests/helpers_suite.py", rels)
+        self.assertNotIn(".agents/commands/runner.py", rels)
+        self.assertNotIn(".agents/artifacts/test_ignored.py", rels)
+
+        rep = audit_test_fitness(repo)
+        self.assertEqual(rep["scanned_files"], 2)
+        self.assertEqual(rep["scanned_tests"], 2)
+
 
 if __name__ == "__main__":
     unittest.main()

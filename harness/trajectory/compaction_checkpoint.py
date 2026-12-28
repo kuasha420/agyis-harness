@@ -197,7 +197,14 @@ def collect_active_subagents(
     """Collects active subagent statuses strictly via SSOT trajectory discovery."""
     ws = Path(workspace_dir)
     b_dir = Path(brain_dir) if brain_dir is not None else None
-    eff_parent = session_id if b_dir is not None else get_active_conversation_id(session_id, check_presence=True)
+    if session_id is not None and str(session_id).strip():
+        eff_parent: Optional[str] = str(session_id).strip()
+    elif b_dir is not None:
+        eff_parent = None
+    else:
+        from harness.subagents.liveness import resolve_active_root_conversation_id
+
+        eff_parent = resolve_active_root_conversation_id(brain_dir=b_dir)
 
     heartbeat_meta: Optional[Dict[str, Any]] = None
     try:

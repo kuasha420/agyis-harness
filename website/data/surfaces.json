@@ -95,7 +95,7 @@
       "mode": "LADDER",
       "critical_invariants": "Strict Read-Only on Code: Author scratch/reproduce_*.py before writing any fix.",
       "primary_deliverable": "rca_report.md + reproduce_bug.py",
-      "empirical_precedent": "Live debugging of /compact interceptor bug (Steps 3580–3634)",
+      "empirical_precedent": "Root-cause reproduction before patching silent regressions",
       "stage_sequence": [
         "INVESTIGATION",
         "PLANNING",
@@ -127,7 +127,7 @@
       "mode": "LADDER",
       "critical_invariants": "Zero Speculative Code: Evaluates contracts and imports without touching source code.",
       "primary_deliverable": "implementation_plan.md",
-      "empirical_precedent": "Epic #51 Phase 3.1 & Phase 3.3 planning",
+      "empirical_precedent": "Contract and boundary evaluation prior to multi-file execution",
       "stage_sequence": [
         "PLANNING",
         "EXECUTION",
@@ -158,7 +158,7 @@
       "mode": "LADDER",
       "critical_invariants": "Implementation Builder: Single contiguous replacements (edit_file). Zero scope creep.",
       "primary_deliverable": "In-flight diff + local test pass",
-      "empirical_precedent": "Native slash command bypass patch (f13e63f)",
+      "empirical_precedent": "Focused single-phase edit with contiguous diff and local test pass",
       "stage_sequence": [
         "EXECUTION",
         "CODE_REVIEW",
@@ -188,7 +188,7 @@
       "mode": "LADDER",
       "critical_invariants": "Deep Hybrid Orchestration: Combines implementation with delegation to prevent context bloating past 50k tokens.",
       "primary_deliverable": "Clean multi-module pull request / diff",
-      "empirical_precedent": "Issue #87 Subagent Ladder domain decoupling (a71c104)",
+      "empirical_precedent": "Cross-module refactor decomposed into bounded delegate slices",
       "stage_sequence": [
         "PLANNING",
         "EXECUTION",
@@ -280,7 +280,7 @@
       "mode": "PARALLEL_FANOUT",
       "critical_invariants": "Context Preservation (ADR-025): Independent research tracks run in parallel contexts without cross-contamination.",
       "primary_deliverable": "research_synthesis.md / track_*.md",
-      "empirical_precedent": "Epic Research Kickoff (Steps 5–17: 4 parallel research tracks)",
+      "empirical_precedent": "Parallel independent exploration tracks synthesized by coordinator",
       "stage_sequence": [
         "PLANNING",
         "INVESTIGATION",
@@ -307,7 +307,7 @@
       "mode": "LADDER",
       "critical_invariants": "Zero Production Mutation: Evaluates baseline line-by-line against formal ACs. Documents gaps in COMPLETION_LEDGER.md.",
       "primary_deliverable": "COMPLETION_LEDGER.md",
-      "empirical_precedent": "Issue #83 Route C Baseline Audit (Step 2488)",
+      "empirical_precedent": "Line-by-line baseline specification audit into COMPLETION_LEDGER.md",
       "stage_sequence": [
         "INVESTIGATION",
         "PLANNING",
@@ -334,7 +334,7 @@
       "mode": "LADDER",
       "critical_invariants": "Hermetic Worktree Isolation: Reconciles divergent branches in dedicated worktree. Runs cross-test matrix.",
       "primary_deliverable": "Golden commit on unified feature branch",
-      "empirical_precedent": "Epic #51 Phase 3.1 Route A vs Route B Golden Merge (Steps 1505 & 1603)",
+      "empirical_precedent": "Hermetic worktree reconciliation across divergent implementation branches",
       "stage_sequence": [
         "EXECUTION",
         "CODE_REVIEW",
@@ -363,7 +363,7 @@
       "mode": "LADDER",
       "critical_invariants": "Dual-Auditor Gate: Never trust in-band self-certification. Independent auditors evaluate clean committed revision on HEAD.",
       "primary_deliverable": "victory_audit_report.md",
-      "empirical_precedent": "Route A, B, and C Victory Audits (Steps 993, 2106, 3634, 3781)",
+      "empirical_precedent": "Dual-auditor Gate 2 sign-off on clean committed HEAD revision",
       "stage_sequence": [
         "CODE_REVIEW",
         "QA_AUDIT",
@@ -392,7 +392,7 @@
       "mode": "LADDER",
       "critical_invariants": "Zero Repository Document Pollution (AC5): Strictly zero scratch notes in git tree; deterministic CLI execution via gh.",
       "primary_deliverable": "GitHub Issues + Parent Epic Tracking Comment",
-      "empirical_precedent": "Phase 3.3 GitHub Issue Harmonizer (Step 2095: Created #83, #84, #85 and synced Epic #51)",
+      "empirical_precedent": "Structured issue formulation and epic checklist synchronization via gh CLI",
       "stage_sequence": [
         "PLANNING",
         "PROMOTION"
@@ -418,7 +418,7 @@
       "mode": "LADDER",
       "critical_invariants": "Zero Error Swallowing & Sub-Second SLA: Concurrency lock timeout <=0.5s, schema corruption tests must fail-open cleanly.",
       "primary_deliverable": "tests/test_*_adversarial.py",
-      "empirical_precedent": "Route C Carrier-Grade Hardening (Step 2990: 4 adversarial hardening vectors)",
+      "empirical_precedent": "Adversarial fault-injection and concurrency stress hardening",
       "stage_sequence": [
         "INVESTIGATION",
         "EXECUTION",

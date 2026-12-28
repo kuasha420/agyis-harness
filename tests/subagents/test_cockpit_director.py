@@ -584,5 +584,108 @@ class TestStalePlanExclusionIssue94(unittest.TestCase):
         self.assertTrue(_is_plan_filename("wave4.plan.json"))
 
 
+class TestCockpitAuditHandoffRemediations(unittest.TestCase):
+    """Tests false-green exit gating, status-parity subagent discovery, and workspace-generic routes."""
+
+    def test_cockpit_verify_exits_nonzero_on_invariant4_fail(self) -> None:
+        """Missing or stale checkpoint causes overall_pass=False and exit code 1."""
+        import subprocess
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp)
+            subprocess.run(["git", "init", "-q"], cwd=str(ws), check=True)
+            app_dir = ws / "app"
+            (app_dir / "brain").mkdir(parents=True)
+
+            parser = build_parser()
+            args = parser.parse_args(["cockpit", "verify", "--workspace", str(ws), "--json"])
+            out = io.StringIO()
+            with patch.dict(os.environ, {"ANTIGRAVITY_APP_DATA_DIR": str(app_dir)}, clear=False), \
+                 patch("sys.stdout", out):
+                rc = cmd_cockpit(args)
+            self.assertEqual(rc, 1)
+            payload = json.loads(out.getvalue())
+            self.assertEqual(payload["status"], "fail")
+            inv4 = next(r for r in payload["invariants"] if r["invariant"] == "Active Checkpoint Availability")
+            self.assertFalse(inv4["passed"])
+
+    def test_cockpit_status_and_verify_match_agyis_status_subagents_via_child_cid(self) -> None:
+        """When env points to a child subagent CID, cockpit status & verify climb to root like agyis status."""
+        from harness.commands.status import _collect_status_report
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp)
+            app_dir = ws / "app"
+            brain = app_dir / "brain"
+            root_cid = "root-session-001"
+            child_a = "child-sub-001"
+            child_b = "child-sub-002"
+            for cid in (root_cid, child_a, child_b):
+                (brain / cid / ".system_generated" / "logs").mkdir(parents=True)
+            (brain / root_cid / ".system_generated" / "logs" / "transcript.jsonl").write_text(
+                json.dumps({"type": "USER_INPUT", "conversation_id": root_cid, "content": "Coordinate"}) + "\n",
+                encoding="utf-8",
+            )
+            for child, role in ((child_a, "investigator"), (child_b, "builder")):
+                (brain / child / ".system_generated" / "logs" / "transcript.jsonl").write_text(
+                    json.dumps({
+                        "type": "USER_INPUT",
+                        "conversation_id": child,
+                        "parent_conversation_id": root_cid,
+                        "role": role,
+                        "content": f"[AGYIS-ROLE: {role}]",
+                    }) + "\n",
+                    encoding="utf-8",
+                )
+            art_dir = ws / ".agents" / "artifacts" / "checkpoints"
+            art_dir.mkdir(parents=True)
+            (art_dir / f"{root_cid}.md").write_text("# Checkpoint\n", encoding="utf-8")
+
+            env = {
+                "ANTIGRAVITY_APP_DATA_DIR": str(app_dir),
+                "ANTIGRAVITY_BRAIN_DIR": str(brain),
+                "ANTIGRAVITY_CONVERSATION_ID": child_a,
+            }
+            parser = build_parser()
+            with patch.dict(os.environ, env, clear=False):
+                _, status_subs = _collect_status_report(argparse.Namespace(workspace_dir=str(ws)))
+                out_c = io.StringIO()
+                with patch("sys.stdout", out_c):
+                    rc_c = cmd_cockpit(parser.parse_args(["cockpit", "status", "--workspace", str(ws), "--json"]))
+                self.assertEqual(rc_c, 0)
+                c_payload = json.loads(out_c.getvalue())
+
+                out_v = io.StringIO()
+                with patch("sys.stdout", out_v):
+                    rc_v = cmd_cockpit(parser.parse_args(["cockpit", "verify", "--workspace", str(ws), "--allow-dirty", "--json"]))
+                self.assertEqual(rc_v, 0)
+                v_payload = json.loads(out_v.getvalue())
+
+            self.assertEqual(len(status_subs), 2)
+            self.assertEqual(c_payload["subagents_active_count"], len(status_subs))
+            inv5 = next(r for r in v_payload["invariants"] if r["invariant"] == "Subagent Cognitive Health")
+            self.assertIn("2 active subagents", inv5["details"])
+
+    def test_cockpit_route_templates_are_workspace_generic(self) -> None:
+        """cockpit route templates omit ./agyis test and Epic #51 boilerplate and resolve client runners."""
+        for r in list_routes():
+            brief = format_route_briefing(r, task_id="T-GEN")
+            self.assertNotIn("./agyis test", brief)
+            self.assertNotIn("Epic #51", brief)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            rust_ws = Path(tmp) / "rust_proj"
+            rust_ws.mkdir()
+            (rust_ws / "Cargo.toml").write_text('[package]\nname = "demo"\nversion = "0.1.0"\n', encoding="utf-8")
+            parser = build_parser()
+            out = io.StringIO()
+            with patch("sys.stdout", out):
+                rc = cmd_cockpit(parser.parse_args(["cockpit", "route", "A", "--workspace", str(rust_ws), "--json"]))
+            self.assertEqual(rc, 0)
+            data = json.loads(out.getvalue())
+            self.assertEqual(data["transition_payload_template"]["verification"]["command"], "cargo test")
+            self.assertNotIn("Epic #51", data["empirical_precedent"])
+
+
 if __name__ == "__main__":
     unittest.main()

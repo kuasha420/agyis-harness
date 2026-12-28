@@ -28,6 +28,7 @@ from harness.telemetry.sync.pull import pull_remote_sessions
 from harness.telemetry.sync.push import push_local_sessions
 import server
 from server.storage import Storage
+from server.storage_queries import _session_upsert_sql
 
 try:
     from starlette.testclient import TestClient
@@ -234,6 +235,8 @@ class TestHubADR030SyncFidelity(unittest.TestCase):
         seq = vconn.execute("SELECT server_seq FROM sessions WHERE session_id = 'old-1'").fetchone()[0]
         self.assertGreater(seq, 0)
         vconn.close()
+        self.assertIn("MAX(COALESCE(sessions.quota_429_count, 0)", _session_upsert_sql("?", is_postgres=False))
+        self.assertIn("GREATEST(COALESCE(sessions.quota_429_count, 0)", _session_upsert_sql("%s", is_postgres=True))
 
     def test_push_server_pull_roundtrip_preserves_metadata_and_subagent_lineage(self) -> None:
         """Full push -> hub -> pull preserves origin_machine, all tokens, subagent lineage, and server_seq."""
@@ -282,6 +285,8 @@ class TestHubADR030SyncFidelity(unittest.TestCase):
         bconn.close()
         self.assertEqual(row["origin_developer"], "alice")
         self.assertEqual(row["origin_machine"], "arch-desk")
+        self.assertEqual(row["workspace_path"], "[WORKSPACE_ROOT]")
+        self.assertEqual(row["workspace_slug"], "proj")
         self.assertEqual(row["total_input_tokens"], 12345)
         self.assertEqual(row["total_cache_read_tokens"], 4567)
         self.assertEqual(row["total_output_tokens"], 890)

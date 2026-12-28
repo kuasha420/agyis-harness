@@ -109,6 +109,20 @@ class TestAffV2Ratchet(unittest.TestCase):
             assert entry is not None
             self.assertEqual(entry[4], ret_digest)
 
+        with self.subTest("discover_scans_dot_agents_commands_tests_and_skips_ignored"):
+            from harness.runtime.aff_test_fitness import audit_test_fitness
+
+            sub_ws = self.root / "dot_ws"
+            (sub_ws / ".agents" / "commands" / "tests").mkdir(parents=True)
+            (sub_ws / ".agents" / "commands" / "tests" / "test_ext.py").write_text("def test_a():\n    assert 1 == 1\n", encoding="utf-8")
+            (sub_ws / ".agents" / "artifacts").mkdir(parents=True)
+            (sub_ws / ".agents" / "artifacts" / "test_skip.py").write_text("def test_b():\n    assert True\n", encoding="utf-8")
+            (sub_ws / "node_modules" / "pkg").mkdir(parents=True)
+            (sub_ws / "node_modules" / "pkg" / "test_skip.py").write_text("def test_c():\n    assert True\n", encoding="utf-8")
+            tf_rep = audit_test_fitness(sub_ws)
+            self.assertEqual(tf_rep["scanned_files"], 1)
+            self.assertEqual(tf_rep["scanned_tests"], 1)
+
     def test_unbaselined_loc_and_cc_violations_fail(self) -> None:
         pkg = self.root / "harness"
         pkg.mkdir(parents=True)
