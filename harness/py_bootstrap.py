@@ -32,26 +32,41 @@ _CPYTHON_UV_RE = re.compile(r"^cpython-(\d+)\.(\d+)(?:\.(\d+))?(?:[^0-9].*)?$")
 def _discover_uv_python_candidates(home: Optional[Path] = None) -> List[Path]:
     """Return installed uv CPython >= 3.12 binaries sorted highest-version first."""
     base_home = home if home is not None else Path.home()
-    uv_dir = base_home / ".local" / "share" / "uv" / "python"
-    if not uv_dir.is_dir():
-        return []
+    search_dirs: List[Path] = []
+    if home is None:
+        uv_install_dir = (os.environ.get("UV_PYTHON_INSTALL_DIR") or "").strip()
+        if uv_install_dir:
+            search_dirs.append(Path(uv_install_dir).expanduser())
+        xdg_data = (os.environ.get("XDG_DATA_HOME") or "").strip()
+        if xdg_data:
+            search_dirs.append(Path(xdg_data).expanduser() / "uv" / "python")
+    search_dirs.append(base_home / ".local" / "share" / "uv" / "python")
+
+    seen_dirs = set()
     found: List[Tuple[Tuple[int, int, int], str, Path]] = []
-    try:
-        entries = list(uv_dir.iterdir())
-    except OSError:
-        return []
-    for entry in entries:
-        if not entry.is_dir():
+    for uv_dir in search_dirs:
+        dir_key = str(uv_dir)
+        if dir_key in seen_dirs:
             continue
-        match = _CPYTHON_UV_RE.match(entry.name)
-        if not match:
+        seen_dirs.add(dir_key)
+        if not uv_dir.is_dir():
             continue
-        ver = (int(match.group(1)), int(match.group(2)), int(match.group(3) or 0))
-        if (ver[0], ver[1]) < MIN_PYTHON_VERSION:
+        try:
+            entries = list(uv_dir.iterdir())
+        except OSError:
             continue
-        py_bin = entry / "bin" / "python3"
-        if py_bin.is_file() and os.access(str(py_bin), os.X_OK):
-            found.append((ver, entry.name, py_bin))
+        for entry in entries:
+            if not entry.is_dir():
+                continue
+            match = _CPYTHON_UV_RE.match(entry.name)
+            if not match:
+                continue
+            ver = (int(match.group(1)), int(match.group(2)), int(match.group(3) or 0))
+            if (ver[0], ver[1]) < MIN_PYTHON_VERSION:
+                continue
+            py_bin = entry / "bin" / "python3"
+            if py_bin.is_file() and os.access(str(py_bin), os.X_OK):
+                found.append((ver, entry.name, py_bin))
     found.sort(key=lambda item: (item[0], item[1]), reverse=True)
     return [item[2] for item in found]
 

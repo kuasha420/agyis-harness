@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -m harness.hooks.runner pre-tool-use",
+            "command": "PYTHONPATH=\"${PLUGIN_ROOT:-.}${PYTHONPATH:+:$PYTHONPATH}\" python3 -m harness.hooks.runner pre-tool-use",
             "timeout": 5
           }
         ]
@@ -20,7 +20,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -m harness.hooks.runner post-tool-use",
+            "command": "PYTHONPATH=\"${PLUGIN_ROOT:-.}${PYTHONPATH:+:$PYTHONPATH}\" python3 -m harness.hooks.runner post-tool-use",
             "timeout": 5
           }
         ]
@@ -31,7 +31,7 @@
     "Stop": [
       {
         "type": "command",
-        "command": "python3 -m harness.hooks.runner verification-fence",
+        "command": "PYTHONPATH=\"${PLUGIN_ROOT:-.}${PYTHONPATH:+:$PYTHONPATH}\" python3 -m harness.hooks.runner verification-fence",
         "timeout": 5
       }
     ]
@@ -40,14 +40,14 @@
     "PreInvocation": [
       {
         "type": "command",
-        "command": "python3 -m harness.hooks.runner pre-invocation",
+        "command": "PYTHONPATH=\"${PLUGIN_ROOT:-.}${PYTHONPATH:+:$PYTHONPATH}\" python3 -m harness.hooks.runner pre-invocation",
         "timeout": 5
       }
     ],
     "SessionStart": [
       {
         "type": "command",
-        "command": "python3 -m harness.hooks.runner pre-invocation",
+        "command": "PYTHONPATH=\"${PLUGIN_ROOT:-.}${PYTHONPATH:+:$PYTHONPATH}\" python3 -m harness.hooks.runner pre-invocation",
         "timeout": 5
       }
     ]
@@ -56,7 +56,7 @@
     "PostInvocation": [
       {
         "type": "command",
-        "command": "python3 -m harness.hooks.runner post-invocation",
+        "command": "PYTHONPATH=\"${PLUGIN_ROOT:-.}${PYTHONPATH:+:$PYTHONPATH}\" python3 -m harness.hooks.runner post-invocation",
         "timeout": 5
       }
     ]

@@ -66,6 +66,14 @@ def _resolve_durable_working_dir(
     return Path.home()
 
 
+def _resolve_harness_root() -> Optional[Path]:
+    """Return repository/package root containing `harness/` if present."""
+    harness_root = Path(__file__).resolve().parents[2]
+    if (harness_root / "harness").is_dir():
+        return harness_root
+    return None
+
+
 def _resolve_sync_db_path() -> Path:
     explicit_db = os.environ.get("AGYIS_TELEMETRY_DB", "").strip()
     if explicit_db:
@@ -99,6 +107,10 @@ def render_sync_launchd_plist(
     prog_args, using_agyis = _resolve_agyis_program_args(sub_args, python_bin=python_bin, agyis_bin=agyis_bin)
     work_dir = _resolve_durable_working_dir(working_dir, using_agyis_bin=using_agyis)
     env_vars: Dict[str, str] = {}
+    if not using_agyis:
+        harness_root = _resolve_harness_root()
+        if harness_root is not None:
+            env_vars["PYTHONPATH"] = str(harness_root)
     if working_dir is None:
         env_vars["AGYIS_TELEMETRY_DB"] = str(_resolve_sync_db_path())
     return render_launchd_plist(
@@ -130,6 +142,7 @@ def manage_sync_launchd_service(
     pull_interval: float = 60.0,
     json_output: bool = False,
     launchagents_dir: Optional[Union[str, Path]] = None,
+    start_now: bool = True,
 ) -> int:
     """Manage `com.agyis.sync` LaunchAgent on macOS."""
     plist_path = get_launchd_plist_path(SYNC_LAUNCHD_LABEL, launchagents_dir)
@@ -139,10 +152,10 @@ def manage_sync_launchd_service(
             pull_self=pull_self,
             pull_interval_sec=pull_interval,
         )
-        ok, msg = launchd_install_agent(SYNC_LAUNCHD_LABEL, plist_path, plist_bytes, load_now=False)
+        ok, msg = launchd_install_agent(SYNC_LAUNCHD_LABEL, plist_path, plist_bytes, load_now=start_now)
         return _emit_sync_cli(
             ok,
-            {"service": SYNC_LAUNCHD_LABEL, "backend": "launchd", "action": "install", "installed": ok, "path": str(plist_path)},
+            {"service": SYNC_LAUNCHD_LABEL, "backend": "launchd", "action": "install", "installed": ok, "started": bool(ok and start_now), "path": str(plist_path)},
             msg,
             json_output=json_output,
         )
@@ -269,6 +282,10 @@ def manage_watchtower_launchd_service(
         prog_args, using_agyis = _resolve_agyis_program_args(["gui", "--server", "--server-port", str(int(port))])
         work_dir = _resolve_durable_working_dir(None, using_agyis_bin=using_agyis)
         env_vars: Dict[str, str] = {}
+        if not using_agyis:
+            harness_root = _resolve_harness_root()
+            if harness_root is not None:
+                env_vars["PYTHONPATH"] = str(harness_root)
         if state_dir is not None and str(state_dir).strip():
             env_vars["WATCHTOWER_STATE_DIR"] = str(Path(state_dir).expanduser().resolve())
         plist_bytes = render_launchd_plist(
@@ -325,23 +342,30 @@ def manage_upgrade_launchd_service(
     json_output: bool = False,
     agyis_bin: Optional[str] = None,
     launchagents_dir: Optional[Union[str, Path]] = None,
+    load_now: bool = True,
 ) -> int:
     """Manage daily `com.agyis.upgrade` LaunchAgent on macOS."""
     plist_path = get_launchd_plist_path(UPGRADE_LAUNCHD_LABEL, launchagents_dir)
     if action == "install":
         prog_args, using_agyis = _resolve_agyis_program_args(["upgrade", "--auto", "--plugins"], agyis_bin=agyis_bin)
         work_dir = _resolve_durable_working_dir(None, using_agyis_bin=using_agyis)
+        env_vars: Dict[str, str] = {}
+        if not using_agyis:
+            harness_root = _resolve_harness_root()
+            if harness_root is not None:
+                env_vars["PYTHONPATH"] = str(harness_root)
         plist_bytes = render_launchd_plist(
             UPGRADE_LAUNCHD_LABEL,
             prog_args,
             working_directory=work_dir,
+            env_vars=env_vars,
             keep_alive=False,
             run_at_load=False,
             start_calendar_interval={"Hour": 3, "Minute": 17},
             log_name="agyis-upgrade",
         )
         ok, msg = launchd_install_agent(
-            UPGRADE_LAUNCHD_LABEL, plist_path, plist_bytes, load_now=False, kickstart=False
+            UPGRADE_LAUNCHD_LABEL, plist_path, plist_bytes, load_now=load_now, kickstart=False
         )
         return _emit_sync_cli(
             ok,

@@ -742,8 +742,10 @@ def ensure_trajectory_server(
     if is_server_alive(host=host, port=port):
         return None
 
+    from harness.utils.pythonpath import with_harness_pythonpath
+
     cmd = [sys.executable, "-m", "harness.cli", "gui", "--server", "--server-port", str(port)]
-    env = os.environ.copy()
+    env = with_harness_pythonpath()
     if brain_dir is not None:
         env["ANTIGRAVITY_BRAIN_DIR"] = str(brain_dir)
         env["AGYIS_BRAIN_DIR"] = str(brain_dir)

@@ -21,11 +21,12 @@ on:
 
 jobs:
   verify:
-    name: Verify (Python ${{ matrix.python-version }})
-    runs-on: ubuntu-latest
+    name: Verify (${{ matrix.os }}, Python ${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu-latest, macos-latest]
         python-version: ${{ fromJson(inputs.python_versions) }}
 
     steps:
@@ -146,13 +147,91 @@ jobs:
           test -f "$TMP_SMOKE/plugin-target/sidecars/fleet_board/sidecar.json"
           test -f "$TMP_SMOKE/plugin-target/sidecars/fleet_board/launcher.py"
           test -f "$TMP_SMOKE/plugin-target/themes/phosphor-xray-dark.json"
-          "$TMP_SMOKE/venv/bin/agyis" audit aff
-          "$TMP_SMOKE/venv/bin/agyis" init --yes --stack python
-          "$TMP_SMOKE/venv/bin/agyis" test
-          "$TMP_SMOKE/venv/bin/agyis" audit inventory --json >/dev/null
-          if "$TMP_SMOKE/venv/bin/agyis" audit pipeline-only-stage 2>"$TMP_SMOKE/audit_err.log"; then
+          test -x "$AGYIS_BIN_DIR/agyis"
+          env -i HOME="$TMP_SMOKE/home" PATH="$AGYIS_BIN_DIR:/usr/bin:/bin" TERM=dumb \
+            "$AGYIS_BIN_DIR/agyis" --version
+          env -i HOME="$TMP_SMOKE/home" PATH="$AGYIS_BIN_DIR:/usr/bin:/bin" TERM=dumb \
+            "$AGYIS_BIN_DIR/agyis" audit aff
+          env -i HOME="$TMP_SMOKE/home" PATH="$AGYIS_BIN_DIR:/usr/bin:/bin" TERM=dumb \
+            "$AGYIS_BIN_DIR/agyis" init --yes --stack python
+          env -i HOME="$TMP_SMOKE/home" PATH="$AGYIS_BIN_DIR:/usr/bin:/bin" TERM=dumb \
+            "$AGYIS_BIN_DIR/agyis" test
+          env -i HOME="$TMP_SMOKE/home" PATH="$AGYIS_BIN_DIR:/usr/bin:/bin" TERM=dumb \
+            "$AGYIS_BIN_DIR/agyis" audit inventory --json >/dev/null
+          if env -i HOME="$TMP_SMOKE/home" PATH="$AGYIS_BIN_DIR:/usr/bin:/bin" TERM=dumb \
+            "$AGYIS_BIN_DIR/agyis" audit pipeline-only-stage 2>"$TMP_SMOKE/audit_err.log"; then
             echo "::error::Expected pipeline-only audit stage to exit non-zero in wheel distribution"
             exit 1
           fi
           grep -q "invalid choice" "$TMP_SMOKE/audit_err.log"
           echo "Isolated wheel end-to-end smoke test passed."
+
+      - name: Run clean-room FTUE, upgrade/rollback, and quickstart parity suites
+        run: |
+          set -euo pipefail
+          uv run --frozen python3 -m unittest \
+            tests/cleanroom/test_ftue_cleanroom.py \
+            tests/cleanroom/test_upgrade_rollback_e2e.py \
+            tests/release/test_quickstart_parity.py
+
+      - name: Lint rendered LaunchAgent plists (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          TMP_PLIST="$(mktemp -d)"
+          trap 'rm -rf "$TMP_PLIST"' EXIT
+          uv run --frozen python3 - "$TMP_PLIST" <<'PY'
+          from pathlib import Path
+          import sys
+          from unittest.mock import patch
+
+          out = Path(sys.argv[1])
+          from harness.utils.launchd_services import (
+              manage_sync_launchd_service,
+              manage_upgrade_launchd_service,
+              manage_watchtower_launchd_service,
+          )
+
+          with patch("harness.utils.launchd_services.launchd_install_agent") as mock_inst:
+              captured = []
+              def _save(label, path, plist_bytes, **_kw):
+                  p = out / f"{label}.plist"
+                  p.write_bytes(plist_bytes)
+                  captured.append(p)
+                  return True, "ok"
+              mock_inst.side_effect = _save
+              manage_sync_launchd_service("install", launchagents_dir=out, start_now=False)
+              manage_watchtower_launchd_service("install", launchagents_dir=out, start_now=False)
+              manage_upgrade_launchd_service("install", launchagents_dir=out)
+          assert len(captured) == 3, f"Expected 3 plists, got {len(captured)}"
+          PY
+          for p in "$TMP_PLIST"/*.plist; do
+            plutil -lint "$p"
+          done
+
+      - name: Validate rendered systemd unit syntax (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          TMP_UNIT="$(mktemp -d)"
+          trap 'rm -rf "$TMP_UNIT"' EXIT
+          uv run --frozen python3 - "$TMP_UNIT" <<'PY'
+          from pathlib import Path
+          import sys
+          from harness.telemetry.sync.systemd import generate_systemd_service
+
+          unit_text = generate_systemd_service(python_bin="/usr/bin/python3", agyis_bin="")
+          for section in ("[Unit]", "[Service]", "[Install]"):
+              assert section in unit_text, f"Missing {section} in rendered systemd unit"
+          assert "Environment=" in unit_text and "PYTHONPATH=" in unit_text, (
+              "Missing Environment=PYTHONPATH= in rendered Python fallback systemd unit"
+          )
+          unit_path = Path(sys.argv[1]) / "agyis-sync.service"
+          unit_path.write_text(unit_text, encoding="utf-8")
+          print(f"Rendered {unit_path} ({len(unit_text)} bytes)")
+          PY
+          if command -v systemd-analyze >/dev/null 2>&1; then
+            set +e
+            systemd-analyze verify "$TMP_UNIT/agyis-sync.service" 2>&1
+            set -e
+          fi

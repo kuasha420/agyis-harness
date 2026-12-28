@@ -211,10 +211,11 @@ def discover_tailscale_peers(
 
 def discover_ssh_candidates(
     *, ssh_config_path: Optional[Union[str, Path]] = None, include_tailscale: bool = True,
-    include_forges: bool = False, manifest: Optional[FleetManifest] = None,
+    include_mdns: bool = True, include_forges: bool = False, manifest: Optional[FleetManifest] = None,
     manifest_path: Optional[Union[str, Path]] = None, tailscale_runner: Optional[TailscaleRunner] = None,
+    mdns_runner: Optional[Any] = None,
 ) -> List[Dict[str, Any]]:
-    """Merge SSH config hosts and deduplicated Tailscale peers, marking registered nodes."""
+    """Merge SSH config hosts, deduplicated Tailscale peers, and mDNS candidates."""
     eff_manifest = manifest if manifest is not None else load_manifest(manifest_path, missing_ok=True)
     reg_aliases = {n.alias.lower() for n in eff_manifest.nodes} if eff_manifest else set()
     reg_hosts = {n.ssh_host.lower() for n in eff_manifest.nodes} if eff_manifest else set()
@@ -239,6 +240,16 @@ def discover_ssh_candidates(
             seen_h.add(str(entry["hostname"]).lower())
     if include_tailscale:
         for peer in discover_tailscale_peers(runner=tailscale_runner):
+            a_low, h_low = peer["alias"].lower(), peer["ssh_host"].lower()
+            if a_low in seen_a or h_low in seen_h or a_low in local_ids or h_low in local_ids:
+                continue
+            peer["already_registered"] = a_low in reg_aliases or h_low in reg_hosts
+            candidates.append(peer)
+            seen_a.add(a_low)
+            seen_h.add(h_low)
+    if include_mdns:
+        from harness.fleet.node_discovery import discover_mdns_candidates
+        for peer in discover_mdns_candidates(timeout_s=2.0, runner=mdns_runner):
             a_low, h_low = peer["alias"].lower(), peer["ssh_host"].lower()
             if a_low in seen_a or h_low in seen_h or a_low in local_ids or h_low in local_ids:
                 continue
@@ -411,7 +422,9 @@ def _build_next_steps(alias: str, probe: Mapping[str, Any], *, port: Optional[in
     port_flag = f"-p {int(port)} " if port else ""
     quoted_host = shlex.quote(host)
     if not probe.get("reachable"):
-        return [f"Verify SSH access: ssh {port_flag}-- {quoted_host} echo ok"], None
+        from harness.fleet.node_discovery import diagnose_ssh_failure
+        err_text = str(probe.get("error") or "")
+        return diagnose_ssh_failure(err_text, host, port=int(port) if port else 22), None
     steps: List[str] = []
     bootstrap: Optional[str] = None
     if not probe.get("agyis_cli_available"):

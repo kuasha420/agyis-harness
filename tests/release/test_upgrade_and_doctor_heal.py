@@ -505,7 +505,14 @@ class TestDoctorHealMigrationAndShims(unittest.TestCase):
         with patch.dict(os.environ, {"PATH": str(fake_bin), "XDG_CONFIG_HOME": str(self.root / "xdg")}), \
              patch("harness.telemetry.sync.systemd.install_service", side_effect=lambda *a, **kw: inst_calls.append(a) or 0), \
              patch("harness.telemetry.sync.systemd.start_service", side_effect=lambda *a, **kw: start_calls.append(a) or 0):
-            actions = heal_environment(inactive_audit, matrix_path)
+            # Default with_sync=False must NOT silently auto-install/start when unit is absent
+            actions_default = heal_environment(inactive_audit, matrix_path)
+            self.assertEqual(len(inst_calls), 0)
+            self.assertEqual(len(start_calls), 0)
+            self.assertTrue(any("not installed (optional)" in a for a in actions_default))
+
+            # Explicit with_sync=True installs and starts the service
+            actions = heal_environment(inactive_audit, matrix_path, with_sync=True)
         self.assertEqual(len(inst_calls), 1)
         self.assertEqual(len(start_calls), 1)
         self.assertEqual(len(actions), 1)

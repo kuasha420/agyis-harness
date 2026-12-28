@@ -36,7 +36,11 @@ def prepare_onboard_git_context(
     try:
         topology = onboard_mod.GitTopologyProbe.probe(ws, upstream_remote=upstream_remote, dry_run=dry_run)
     except Exception as exc:
-        return onboard_mod._emit_onboard_error(str(exc), ws, json_output)
+        msg = str(exc)
+        low = msg.lower()
+        if "not a git repository" in low or "no git repository" in low:
+            msg = f"{msg} Run 'git init' first, or pass the root of a git repository."
+        return onboard_mod._emit_onboard_error(msg, ws, json_output)
 
     resolved_base_ref: Optional[str] = None
     if base_branch:
@@ -66,7 +70,7 @@ def prepare_onboard_git_context(
     if topology.is_dirty:
         if not allow_dirty:
             return onboard_mod._emit_onboard_error(
-                "Working tree has uncommitted changes. Stash/commit your changes or use --allow-dirty.",
+                "Working tree has uncommitted changes. Commit/stash first, or run: agyis onboard . --allow-dirty (or --create-branch).",
                 ws,
                 json_output,
                 is_dirty=True,

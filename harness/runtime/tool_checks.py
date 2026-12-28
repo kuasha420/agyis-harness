@@ -9,7 +9,6 @@ Toolchain and binary version checks for Agyis Harness (ADR-014 / Antigravity Imm
 
 from __future__ import annotations
 
-import json
 import os
 from pathlib import Path
 import platform
@@ -411,6 +410,29 @@ def check_tool(
     status, shim_mitigated = _evaluate_tool_status(
         version_str, min_version_str, is_collision, is_shim, hermetic_str
     )
+    hermetic_note: Optional[str] = None
+    system_python_path: Optional[str] = None
+    system_python_version: Optional[str] = None
+    if (
+        status in ("OUTDATED", "MISSING", "UNKNOWN", "UNKNOWN_VERSION")
+        and hermetic_str
+        and (name == "python" or binary in ("python3", "python"))
+        and os.path.realpath(resolved_path) != os.path.realpath(hermetic_str)
+    ):
+        hermetic_ver = _probe_tool_version(binary, hermetic_str, spec)
+        if hermetic_ver and (
+            not min_version_str
+            or not version_less_than(parse_version(hermetic_ver), parse_version(min_version_str))
+        ):
+            system_python_path = resolved_path
+            system_python_version = version_str
+            resolved_path = hermetic_str
+            version_str = hermetic_ver
+            status = "OK"
+            hermetic_note = (
+                f"hermetic uv Python {hermetic_ver} active; "
+                f"system python3 is {system_python_version or 'unknown'}"
+            )
     result_dict: Dict[str, Any] = {
         "name": name,
         "binary": binary,
@@ -428,6 +450,10 @@ def check_tool(
         result_dict["shim_mitigated"] = True
     if hermetic_str:
         result_dict["hermetic_python_path"] = hermetic_str
+    if hermetic_note:
+        result_dict["note"] = hermetic_note
+        result_dict["system_python_path"] = system_python_path
+        result_dict["system_python_version"] = system_python_version
     return result_dict
 
 

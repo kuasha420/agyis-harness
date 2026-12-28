@@ -46,11 +46,11 @@ class TestCompositeHookDispatch(unittest.TestCase):
         self.assertEqual(post_entries, ["agyis-post-tool-use"])
         self.assertEqual(
             cfg["agyis-pre-tool-use"]["PreToolUse"][0]["hooks"][0]["command"],
-            "python3 -m harness.hooks.runner pre-tool-use",
+            'PYTHONPATH="${PLUGIN_ROOT:-.}${PYTHONPATH:+:$PYTHONPATH}" python3 -m harness.hooks.runner pre-tool-use',
         )
         self.assertEqual(
             cfg["agyis-post-tool-use"]["PostToolUse"][0]["hooks"][0]["command"],
-            "python3 -m harness.hooks.runner post-tool-use",
+            'PYTHONPATH="${PLUGIN_ROOT:-.}${PYTHONPATH:+:$PYTHONPATH}" python3 -m harness.hooks.runner post-tool-use',
         )
         self.assertIn("Stop", cfg["agyis-stop-verification-fence"])
         self.assertIn("PreInvocation", cfg["agyis-compaction-advisory"])

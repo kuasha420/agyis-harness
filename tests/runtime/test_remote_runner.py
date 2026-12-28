@@ -91,11 +91,50 @@ class TestRemoteRunner(unittest.TestCase):
         self.assertEqual(cmd[-2], "user@staging.host")
         self.assertEqual(cmd[-1], "uptime")
 
-        # Test login shell wrapping
+        # Test login shell wrapping (POSIX shell whitelist + safe $1 positional arg)
         cmd_login = runner.build_command(
             "user@staging.host", "pm2 restart app", login_shell=True
         )
-        self.assertIn("bash -l -c 'pm2 restart app'", cmd_login[-1])
+        remote_str = cmd_login[-1]
+        self.assertIn('exec "$SHELL" -l -c "$1"', remote_str)
+        self.assertIn("*/zsh|*/bash|*/ksh|*/dash|*/sh", remote_str)
+        self.assertIn("zsh -l -c", remote_str)
+        self.assertIn("bash -l -c", remote_str)
+        self.assertIn("'pm2 restart app'", remote_str)
+
+    def test_login_shell_wrapper_execution_safety(self):
+        """Executes the generated login-shell wrapper via real `sh -c` to prove quote/injection safety."""
+        runner = RemoteRunner()
+        cases = [
+            ("echo 'hello world'", "hello world\n"),
+            ("python3 -c 'print(1 + 2)'", "3\n"),
+            ("echo 'literal $(echo PWNED)'", "literal $(echo PWNED)\n"),
+        ]
+        for remote_cmd, expected in cases:
+            cmd = runner.build_command("user@host", remote_cmd, login_shell=True)
+            proc = subprocess.run(
+                ["/bin/sh", "-c", cmd[-1]],
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, f"cmd={remote_cmd!r} stderr={proc.stderr!r}")
+            self.assertEqual(proc.stdout, expected)
+
+        # Non-POSIX SHELL (e.g., fish) must safely fall back to zsh/bash instead of exec'ing fish -l -c "$1"
+        env_fish = dict(os.environ, SHELL="/usr/bin/fish")
+        cmd_fish = runner.build_command("user@host", "echo 'fish fallback ok'", login_shell=True)
+        proc_fish = subprocess.run(
+            ["/bin/sh", "-c", cmd_fish[-1]],
+            env=env_fish,
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        self.assertEqual(proc_fish.returncode, 0, f"stderr={proc_fish.stderr!r}")
+        self.assertEqual(proc_fish.stdout, "fish fallback ok\n")
 
     @patch("subprocess.run")
     def test_run_hermetic_subprocess_dispatch(self, mock_subproc):

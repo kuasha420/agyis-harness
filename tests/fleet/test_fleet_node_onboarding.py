@@ -245,6 +245,7 @@ class TestSshAndTailscaleDiscovery(unittest.TestCase):
             }
             cands = discover_ssh_candidates(
                 ssh_config_path=cfg,
+                include_mdns=False,
                 manifest=manifest,
                 tailscale_runner=lambda _c, _t: _completed(json.dumps(ts_payload)),
             )
@@ -486,17 +487,19 @@ class TestInteractiveAndAgentCliFlows(unittest.TestCase):
         return rc, buf.getvalue()
 
     def test_agent_cli_dry_run_onboard_and_node_crud_never_write_or_block(self) -> None:
-        rc, out = self._run_cli([
-            "fleet", "onboard", "--dry-run", "--json", "--no-tailscale", "--no-probe",
-            "--ssh-config", str(self.ssh_cfg), "--manifest", str(self.manifest_path),
-        ])
+        with mock.patch("harness.fleet.node_discovery.discover_mdns_candidates", return_value=[]):
+            rc, out = self._run_cli([
+                "fleet", "onboard", "--dry-run", "--json", "--no-tailscale", "--no-probe",
+                "--ssh-config", str(self.ssh_cfg), "--manifest", str(self.manifest_path),
+            ])
         self.assertEqual(rc, 0)
         payload = json.loads(out)
         self.assertTrue(payload["dry_run"])
         self.assertEqual(payload["candidate_count"], 2)
         self.assertFalse(self.manifest_path.exists())
 
-        with mock.patch("harness.fleet.node_onboarding._refresh_snapshot_safe", return_value=None):
+        with mock.patch("harness.fleet.node_onboarding._refresh_snapshot_safe", return_value=None), \
+             mock.patch("harness.fleet.node_discovery.discover_mdns_candidates", return_value=[]):
             rc2, out2 = self._run_cli([
                 "fleet", "onboard", "--all", "--yes", "--json", "--no-tailscale", "--no-probe",
                 "--ssh-config", str(self.ssh_cfg), "--manifest", str(self.manifest_path),
@@ -662,7 +665,8 @@ class TestInteractiveAndAgentCliFlows(unittest.TestCase):
         synced_cfg = self.tmp_path / "synced_ssh"
         synced_cfg.write_text(f"Host {anchor_alias}\n  HostName 192.168.1.9\nHost worker-ok\n  HostName 192.168.1.20\n", encoding="utf-8")
         dry_buf = io.StringIO()
-        with mock.patch.object(sys, "stdout", dry_buf):
+        with mock.patch.object(sys, "stdout", dry_buf), \
+             mock.patch("harness.fleet.node_discovery.discover_mdns_candidates", return_value=[]):
             rc_dry = cmd_fleet(parser.parse_args([
                 "fleet", "onboard", "--dry-run", "--json", "--no-tailscale", "--no-probe",
                 "--ssh-config", str(synced_cfg), "--manifest", str(self.manifest_path),

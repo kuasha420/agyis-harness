@@ -104,8 +104,13 @@ class RemoteRunner:
 
         if remote_cmd:
             if login_shell:
-                escaped = remote_cmd.replace("'", "'\\''")
-                cmd.append(f"bash -l -c '{escaped}'")
+                quoted = shlex.quote(remote_cmd)
+                cmd.append(
+                    'sh -c \'case "${SHELL:-}" in */zsh|*/bash|*/ksh|*/dash|*/sh) '
+                    '[ -x "$SHELL" ] && exec "$SHELL" -l -c "$1" ;; esac; '
+                    'if command -v zsh >/dev/null 2>&1; then exec zsh -l -c "$1"; '
+                    'else exec bash -l -c "$1"; fi\' _ ' + quoted
+                )
             else:
                 cmd.append(remote_cmd)
 

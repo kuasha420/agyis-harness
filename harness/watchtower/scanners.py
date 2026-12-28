@@ -566,6 +566,7 @@ def _probe_telemetry_db(
     if lag < TELEMETRY_LAG_WARN_S:
         return None
     health_info["telemetry_db_ok"], lag_str = False, fmt_age(lag)
+    service_label = "com.agyis.sync LaunchAgent" if sys.platform == "darwin" else "agyis-sync.service"
     return {
         "id": "health:telemetry_db_stall", "kind": "health", "tier": "p0", "badge": "P0 · HEALTH",
         "title": "agyis telemetry.db ingestion stalled", "sub": f"Last session row {lag_str} behind latest transcript",
@@ -574,7 +575,7 @@ def _probe_telemetry_db(
             "eligible": True, "target_project": default_target_project, "role": "investigator",
             "title": "Auto-Heal: agyis telemetry.db ingestion stalled",
             "summary": f"Watchtower v2 detected telemetry.db MAX(end_time) lagging {lag_str} behind active transcripts.",
-            "task": "Investigate why agyis-sync.service is not ingesting recent transcripts into local telemetry.db; preserve dirty WIP and verify fresh ingestion.",
+            "task": f"Investigate why {service_label} is not ingesting recent transcripts into local telemetry.db; preserve dirty WIP and verify fresh ingestion.",
         },
     }
 
@@ -643,11 +644,25 @@ def _probe_disk_pressure(home_dir: Path | None, default_target_project: str, hea
     health_info["disk_free_gb"], health_info["disk_free_pct"] = free_gb, free_pct
     if free_gb >= DISK_MIN_FREE_GB and free_pct >= DISK_MIN_FREE_PCT:
         return None
-    cache_hint = (
-        "Run bounded storage-ops triage (Homebrew cache `brew cleanup`, ~/Library/Caches, docker/podman/build caches) and perform safe non-destructive cache hygiene."
-        if sys.platform == "darwin"
-        else "Run bounded storage-ops triage (pacman cache, journald size, docker/build caches) and perform safe non-destructive cache hygiene."
-    )
+    if sys.platform == "darwin":
+        cache_hint = (
+            "Run bounded storage-ops triage (Homebrew cache `brew cleanup`, ~/Library/Caches, docker/podman/build caches) "
+            "and perform safe non-destructive cache hygiene."
+        )
+    else:
+        import shutil as _shutil
+        if _shutil.which("pacman"):
+            pkg_hint = "pacman cache"
+        elif _shutil.which("apt-get") or _shutil.which("apt"):
+            pkg_hint = "apt cache"
+        elif _shutil.which("dnf"):
+            pkg_hint = "dnf cache"
+        else:
+            pkg_hint = "package manager cache"
+        cache_hint = (
+            f"Run bounded storage-ops triage ({pkg_hint}, journald size, docker/build caches) "
+            "and perform safe non-destructive cache hygiene."
+        )
     return {
         "id": "env:disk_pressure", "kind": "env", "tier": "p0", "badge": "P0 · ENV",
         "title": f"Low disk space on home ({free_gb} GB / {free_pct}% free)",
@@ -665,7 +680,7 @@ def _probe_disk_pressure(home_dir: Path | None, default_target_project: str, hea
 def scan_health(
     now_ts: float, newest_tx_ts: float, telemetry_db: Path | None, errors: list[str], *,
     enable_systemd_probe: bool = True, enable_disk_probe: bool = True,
-    home_dir: Path | None = None, default_target_project: str = "agyis-harness",
+    home_dir: Path | None = None, default_target_project: str = "",
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Run telemetry DB freshness, systemd unit, and home disk pressure probes."""
     del now_ts

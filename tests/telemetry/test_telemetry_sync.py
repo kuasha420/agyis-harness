@@ -327,7 +327,7 @@ class TestConfigManagement(_IsolatedSyncTestCase):
 
     def test_config_load_defaults_and_save(self):
         cfg = config.load_config()
-        self.assertEqual(cfg["endpoint"], "http://localhost:8000")
+        self.assertEqual(cfg["endpoint"], "")
         self.assertEqual(cfg["denylist"], [])
         self.assertEqual(cfg["mode"], "opt-in")
 
@@ -383,8 +383,8 @@ class TestConfigManagement(_IsolatedSyncTestCase):
             self.assertEqual(config.get_auth_token(), "env-token-456")
 
     def test_get_sync_endpoint_precedence(self):
-        # 1. Default endpoint
-        self.assertEqual(config.get_sync_endpoint(), "http://localhost:8000")
+        # 1. Default endpoint (local-only mode)
+        self.assertEqual(config.get_sync_endpoint(), "")
 
         # 2. Configured endpoint
         config.save_config({"endpoint": "https://custom.telemetry.org"})

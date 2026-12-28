@@ -7,7 +7,7 @@
 
 ### **Build at the speed of thought. Stay in the pilot's seat.**
 
-Welcome to the **Agyis Harness** documentation for **Google Antigravity™** (`v2.1`, targeting Antigravity Desktop `v2.43.1` / `v2.34+` compat, `agy v1.6.4`, `IDE v2.10.0`, `REA v6.9.0`, Gemini 4 & Helium `512k`/`1M`). **Agyis Harness** is the flagship deterministic runtime in the broader **Agyis** ecosystem.
+Welcome to the **Agyis Harness** documentation for **Google Antigravity™** (`v2.2`, targeting Antigravity Desktop `v2.43.1` / `v2.34+` compat, `agy v1.6.4`, `IDE v2.10.0`, `REA v6.9.0`, Gemini 4 & Helium `512k`/`1M`). **Agyis Harness** is the flagship deterministic runtime in the broader **Agyis** ecosystem.
 
 Choose your starting point by role or task:
 

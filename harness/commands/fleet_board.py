@@ -143,10 +143,13 @@ def _spawn_detached_stream_supervisor(spec: Dict[str, Any]) -> Dict[str, Any]:
     import subprocess
     import threading
 
+    from harness.utils.pythonpath import with_harness_pythonpath
+
     sup = subprocess.Popen(
         [sys.executable, "-m", "harness.fleet.board_driver"],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
         text=True, start_new_session=True, close_fds=True,
+        env=with_harness_pythonpath(),
     )
     assert sup.stdin is not None and sup.stdout is not None
     try:

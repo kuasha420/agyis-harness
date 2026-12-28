@@ -195,6 +195,39 @@ def cmd_sync(args: argparse.Namespace) -> int:
         direction = "both"
 
     endpoint = getattr(args, "remote", None)
+    from harness.telemetry import config as telem_config
+    resolved_endpoint = telem_config.get_sync_endpoint(endpoint=endpoint)
+    if not resolved_endpoint:
+        resolved_db = telem_config.resolve_db_path(db_path)
+        db_exists = resolved_db.is_file()
+        harvest_ran = False
+        if not getattr(args, "dry_run", False) and not getattr(args, "pull", False):
+            try:
+                from harness.telemetry.extract_runner import run_jsonl_extract
+                run_jsonl_extract(resolved_db, quiet=True)
+                harvest_ran = True
+            except (ImportError, OSError, RuntimeError, TypeError, ValueError):
+                harvest_ran = False
+        db_exists = resolved_db.is_file()
+        if getattr(args, "json", False):
+            print(json.dumps({
+                "status": "local_only",
+                "mode": "local_only",
+                "endpoint": "",
+                "db_path": str(resolved_db),
+                "db_exists": db_exists,
+                "local_harvest_ran": harvest_ran,
+                "hint": "Run 'agyis auth login --endpoint https://<your-hub>' to enable remote Hub sync.",
+            }, indent=2))
+        else:
+            print(theme.badge("INFO", "Local-only mode: no Telemetry Hub endpoint configured."))
+            db_state = f"present ({resolved_db})" if db_exists else f"not initialized yet ({resolved_db})"
+            print(f"  • Local DB: {db_state}")
+            if harvest_ran:
+                print("  • Local transcript harvest completed.")
+            print("  • To enable remote Hub sync: agyis auth login --endpoint https://<your-hub>")
+        return 0
+
     interactive = getattr(args, "interactive", False)
     review = getattr(args, "review", False)
     limit = getattr(args, "limit", None)

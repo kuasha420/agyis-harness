@@ -32,7 +32,7 @@ from harness.hooks.resource_semaphore import (
     check_memory_guard,
     get_available_ram_mb,
 )
-from harness.py_bootstrap import find_python312_executable, maybe_reexec_python312
+from harness.py_bootstrap import _discover_uv_python_candidates, find_python312_executable, maybe_reexec_python312
 from harness.remote.triage import RemoteTriage
 from harness.runtime.surface_checks import (
     _read_macos_bundle_version,
@@ -48,6 +48,7 @@ from harness.utils.launchd import (
     build_launchd_path,
     launchd_agent_status,
     launchd_install_agent,
+    launchd_restart_agent,
     launchd_start_agent,
     launchd_stop_agent,
     list_failed_launchd_agents,
@@ -100,6 +101,16 @@ class TestMacosLaunchdAndBootstrap(unittest.TestCase):
             uv_py.chmod(0o755)
             found = find_python312_executable(home=fake_home)
             self.assertEqual(found, str(uv_py))
+
+            # Mutant #7 (py_bootstrap.py:36): UV_PYTHON_INSTALL_DIR is consulted only when home is None
+            env_uv_dir = fake_home / "env_uv_python"
+            env_uv_py = env_uv_dir / "cpython-3.16.0-linux-x86_64-gnu" / "bin" / "python3"
+            env_uv_py.parent.mkdir(parents=True)
+            env_uv_py.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            env_uv_py.chmod(0o755)
+            with patch.dict(os.environ, {"UV_PYTHON_INSTALL_DIR": str(env_uv_dir), "HOME": str(fake_home)}, clear=False):
+                self.assertNotIn(env_uv_py, _discover_uv_python_candidates(home=fake_home))
+                self.assertIn(env_uv_py, _discover_uv_python_candidates())
 
             # P1-4: extra_candidates are verified and respected before uv discovery
             extra_py = fake_home / "bin" / "custom-py313"
@@ -405,8 +416,7 @@ class TestMacosLaunchdAndBootstrap(unittest.TestCase):
                     load_now=True,
                 )
                 self.assertTrue(ok_re)
-                self.assertEqual(calls[0][0], "bootout")
-                self.assertEqual(calls[1][0], "bootstrap")
+                self.assertEqual([c[0] for c in calls[:3]], ["bootout", "bootout", "bootstrap"])
                 wt_rm = manage_watchtower_launchd_service("remove", launchagents_dir=la_dir)
                 self.assertTrue(wt_rm["success"])
                 self.assertFalse((la_dir / f"{WATCHTOWER_LAUNCHD_LABEL}.plist").exists())
@@ -444,6 +454,61 @@ class TestMacosLaunchdAndBootstrap(unittest.TestCase):
                 with patch("harness.utils.launchd.run_launchctl", side_effect=FileNotFoundError("no launchctl")):
                     self.assertEqual(launchd_start_agent("com.agyis.missing_ctl", dummy_plist), (False, "no launchctl"))
                     self.assertEqual(launchd_stop_agent("com.agyis.missing_ctl", dummy_plist), (False, "no launchctl"))
+
+                # P1-5: headless user/<uid> domain fallback for status, restart, and stop/uninstall
+                uid = os.getuid()
+                headless_calls: list[list[str]] = []
+
+                def _headless_launchctl(args, *, timeout=15.0):
+                    headless_calls.append(list(args))
+                    if args == ["print", f"gui/{uid}/com.agyis.headless"]:
+                        return subprocess.CompletedProcess(["launchctl", *args], 113, stdout="", stderr="Could not find service")
+                    if args == ["print", f"user/{uid}/com.agyis.headless"]:
+                        return subprocess.CompletedProcess(
+                            ["launchctl", *args], 0,
+                            stdout=f"user/{uid}/com.agyis.headless = {{\n\tstate = running\n\tpid = 7777\n\tlast exit code = 0\n}}\n",
+                            stderr="",
+                        )
+                    if args == ["bootout", f"gui/{uid}/com.agyis.headless"]:
+                        return subprocess.CompletedProcess(["launchctl", *args], 113, stdout="", stderr="Could not find service")
+                    return subprocess.CompletedProcess(["launchctl", *args], 0, stdout="", stderr="")
+
+                headless_plist = la_dir / "com.agyis.headless.plist"
+                headless_plist.write_bytes(raw)
+                with patch("harness.utils.launchd.run_launchctl", side_effect=_headless_launchctl):
+                    st_hl = launchd_agent_status("com.agyis.headless", headless_plist)
+                    self.assertTrue(st_hl["loaded"])
+                    self.assertTrue(st_hl["active"])
+                    self.assertEqual(st_hl["domain"], f"user/{uid}")
+                    self.assertEqual(st_hl["pid"], 7777)
+
+                    headless_calls.clear()
+                    ok_rs, _ = launchd_restart_agent("com.agyis.headless", headless_plist)
+                    self.assertTrue(ok_rs)
+                    self.assertIn(["kickstart", "-k", f"user/{uid}/com.agyis.headless"], headless_calls)
+
+                    headless_calls.clear()
+                    ok_st, _ = launchd_stop_agent("com.agyis.headless", headless_plist)
+                    self.assertTrue(ok_st)
+                    self.assertIn(["bootout", f"gui/{uid}/com.agyis.headless"], headless_calls)
+                    self.assertIn(["bootout", f"user/{uid}/com.agyis.headless"], headless_calls)
+
+                # P1-6 & P2-13: watchtower/upgrade inject PYTHONPATH when not using agyis bin,
+                # and upgrade install defaults to load_now=True
+                with patch("harness.utils.launchd_services.shutil.which", return_value=None):
+                    wt_py = manage_watchtower_launchd_service("install", port=40626, launchagents_dir=la_dir)
+                    self.assertTrue(wt_py["success"])
+                    wt_py_pl = plistlib.loads((la_dir / f"{WATCHTOWER_LAUNCHD_LABEL}.plist").read_bytes())
+                    self.assertEqual(wt_py_pl["EnvironmentVariables"].get("PYTHONPATH"), str(REPO_ROOT))
+
+                    calls.clear()
+                    with patch("sys.stdout", new_callable=io.StringIO):
+                        rc_up_py = manage_upgrade_launchd_service("install", json_output=True, launchagents_dir=la_dir)
+                    self.assertEqual(rc_up_py, 0)
+                    up_py_pl = plistlib.loads((la_dir / f"{UPGRADE_LAUNCHD_LABEL}.plist").read_bytes())
+                    self.assertEqual(up_py_pl["EnvironmentVariables"].get("PYTHONPATH"), str(REPO_ROOT))
+                    self.assertIn("bootstrap", [c[0] for c in calls])
+                    self.assertNotIn("kickstart", [c[0] for c in calls])
 
 
 class TestMacosProbesSecurityAndPaths(unittest.TestCase):

@@ -104,7 +104,7 @@ CONCENTRIC_RINGS: Tuple[ConcentricRing, ...] = (
         ring=3,
         slug="local-fleet",
         name="Local Fleet",
-        scope="3 paired physical devices over ControlMaster SSH",
+        scope="Paired physical LAN/Tailscale nodes over SSH (Linux & macOS)",
         primitives=(
             "fleet MCP (fleet_init_session, fleet_add, fleet_post, fleet_read, fleet_status, fleet_plan, fleet_land, fleet_kill)",
             "nested /swarm",

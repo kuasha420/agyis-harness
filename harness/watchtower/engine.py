@@ -303,11 +303,13 @@ class WatchtowerEngine:
         repo_items, repo_heads, commits_24h = scan_repos(roots, now_ts, home_dir=self._home_dir)
         self._repo_heads = repo_heads
         oc_items = scan_opencode(self._opencode_db, now_ts, self._scan_errors, home_dir=self._home_dir)
+        active_project = roots[0].name if roots else (Path.cwd().name or "workspace")
         health_items, health_info = scan_health(
             now_ts, newest_tx_ts, self._telemetry_db, self._scan_errors,
             enable_systemd_probe=self._enable_systemd_probe,
             enable_disk_probe=self._enable_disk_probe,
             home_dir=self._home_dir,
+            default_target_project=active_project,
         )
 
         all_items = health_items + thread_items + repo_items + oc_items

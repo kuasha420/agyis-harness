@@ -302,27 +302,56 @@
 
     <section id="quickstart" class="quickstart-ribbon-band" aria-labelledby="quickstart-heading">
       <div class="container">
-        <div class="quickstart-ribbon" id="install">
-          <div class="quickstart-ribbon-main">
-            <pre class="quickstart-ribbon-code"><code>uv tool install git+https://github.com/kuasha420/agyis-harness.git
-agyis install --global --wheel --all-surfaces
-agyis onboard . --verify</code></pre>
-            <button
-              type="button"
-              class="copy-btn copy-btn-morph"
-              data-copy="uv tool install git+https://github.com/kuasha420/agyis-harness.git&#10;agyis install --global --wheel --all-surfaces&#10;agyis onboard . --verify"
-              aria-label="Copy install commands"
-            >
-              <span class="copy-icon-wrap" aria-hidden="true">
-                <svg class="icon-copy" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-                <svg class="icon-check" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
-              </span>
-              <span data-copy-status>Copy</span>
-            </button>
-          </div>
-          <div class="quickstart-ribbon-foot">
+        <div class="quickstart-ribbon" id="install" data-tabs="quickstart-install">
+          <div class="quickstart-ribbon-head">
             <h2 id="quickstart-heading" class="sr-only">Quickstart installation</h2>
-            <span>Python 3.12+ · zero dependencies · Apache-2.0 · <a href="https://github.com/kuasha420/agyis-harness/releases/tag/v2.2.0-rc5" target="_blank" rel="noopener noreferrer">v2.2.0-rc2</a></span>
+            <div class="quickstart-tabs" focusgroup="tablist nomemory" role="tablist" aria-label="Installation method">
+              <button type="button" class="quickstart-tab" role="tab" id="qs-tab-agent" aria-selected="true" focusgroupstart>Agent</button>
+              <button type="button" class="quickstart-tab" role="tab" id="qs-tab-terminal" aria-selected="false">Terminal</button>
+            </div>
+            <span class="quickstart-mode-hint">Paste into Antigravity, Claude Code, or Codex</span>
+          </div>
+
+          <div class="quickstart-panel" role="tabpanel" aria-labelledby="qs-tab-agent">
+            <div class="quickstart-ribbon-main">
+              <pre class="quickstart-ribbon-code quickstart-ribbon-code--wrap"><code>Install and set up Agyis Harness from https://github.com/kuasha420/agyis-harness following INSTALL.md.</code></pre>
+              <button
+                type="button"
+                class="copy-btn copy-btn-morph"
+                data-copy="Install and set up Agyis Harness from https://github.com/kuasha420/agyis-harness following INSTALL.md."
+                aria-label="Copy agent install prompt"
+              >
+                <span class="copy-icon-wrap" aria-hidden="true">
+                  <svg class="icon-copy" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                  <svg class="icon-check" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                </span>
+                <span data-copy-status>Copy</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="quickstart-panel" role="tabpanel" aria-labelledby="qs-tab-terminal" hidden="until-found">
+            <div class="quickstart-ribbon-main">
+              <pre class="quickstart-ribbon-code"><code>curl -fsSL https://kuasha420.github.io/agyis-harness/install.sh | sh
+agyis doctor
+agyis onboard .</code></pre>
+              <button
+                type="button"
+                class="copy-btn copy-btn-morph"
+                data-copy="curl -fsSL https://kuasha420.github.io/agyis-harness/install.sh | sh&#10;agyis doctor&#10;agyis onboard ."
+                aria-label="Copy terminal install commands"
+              >
+                <span class="copy-icon-wrap" aria-hidden="true">
+                  <svg class="icon-copy" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                  <svg class="icon-check" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                </span>
+                <span data-copy-status>Copy</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="quickstart-ribbon-foot">
+            <span>Linux &amp; macOS · Python 3.12+ (auto-managed via uv) · zero dependencies · Apache-2.0 · <a href="https://github.com/kuasha420/agyis-harness/blob/main/INSTALL.md" target="_blank" rel="noopener noreferrer">INSTALL.md</a> · <a href="https://github.com/kuasha420/agyis-harness/releases/tag/v2.2.0-rc5" target="_blank" rel="noopener noreferrer">v2.2.0-rc5</a></span>
             <a href="./blog/regent-v2-1-field-note/" class="quickstart-notes-link">v2.1.0 Regent Field Note &rarr;</a>
           </div>
         </div>
@@ -557,7 +586,7 @@ rg "legacy_token" src/ || [ $? -eq 1 ]</code></pre>
           </div>
 
           <div class="proof-footer-bar">
-            <p class="proof-ledger-line">Verified locally by <strong>3,846 hermetic tests</strong> across 294 modules.</p>
+            <p class="proof-ledger-line">Verified locally by <strong>3,906 hermetic tests</strong> across 301 modules.</p>
             <a href="./telemetry/" class="text-link">Telemetry proof</a>
           </div>
         </div>

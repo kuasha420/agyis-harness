@@ -26,6 +26,11 @@ def cmd_auth(args: argparse.Namespace) -> int:
     if sub == "login":
         token = getattr(args, "token", None)
         endpoint = getattr(args, "endpoint", None) or config.get_sync_endpoint()
+        if not endpoint:
+            sys.stderr.write(
+                "Error: No Telemetry Hub endpoint configured. Pass --endpoint https://<hub-url>\n"
+            )
+            return 1
 
         if getattr(args, "gh", False):
             token = config.get_gh_cli_token()
@@ -114,7 +119,8 @@ def cmd_auth(args: argparse.Namespace) -> int:
     elif sub == "status":
         creds = config.load_credentials()
         cfg = config.load_config()
-        endpoint = cfg.get("endpoint", "http://localhost:8000")
+        endpoint = cfg.get("endpoint") or ""
+        endpoint_display = endpoint or "Local-only (no endpoint configured)"
         token = creds.get("token")
         username = creds.get("github_username")
         is_auth = bool(token and username)
@@ -136,7 +142,7 @@ def cmd_auth(args: argparse.Namespace) -> int:
         print(f"  Authenticated: {'Yes' if is_auth else 'No'}")
         print(f"  Username:      {username or 'Not logged in'}")
         print(f"  Token:         {masked or 'None'}")
-        print(f"  Hub Endpoint:  {endpoint}")
+        print(f"  Hub Endpoint:  {endpoint_display}")
         print(theme.rule("━"))
         return 0 if is_auth else 1
 

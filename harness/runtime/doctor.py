@@ -260,7 +260,20 @@ def check_telemetry_daemon() -> Optional[Dict[str, Any]]:
             "telemetry_lag": telemetry_lag,
         }
     elif output == "inactive":
-        remediation = "agyis-sync.service is inactive. Run 'agyis sync --service install' / 'start' to enable background sync."
+        from harness.telemetry.sync import systemd as sync_systemd
+        if not sync_systemd.get_service_unit_path().exists():
+            msg = "agyis-sync.service not installed (optional; run 'agyis sync --service install' to enable background telemetry harvest)"
+            return {
+                "status": "INFO",
+                "service": "agyis-sync.service",
+                "state": "not_installed",
+                "message": msg,
+                "details": msg,
+                "remediation": "Run 'agyis sync --service install' to enable background telemetry harvest.",
+                "sync_health": sync_health,
+                "telemetry_lag": telemetry_lag,
+            }
+        remediation = "agyis-sync.service is inactive. Run 'agyis sync --service start' to enable background sync."
         return {
             "status": "WARNING",
             "service": "agyis-sync.service",
@@ -272,6 +285,19 @@ def check_telemetry_daemon() -> Optional[Dict[str, Any]]:
             "telemetry_lag": telemetry_lag,
         }
     else:
+        from harness.telemetry.sync import systemd as sync_systemd
+        if not sync_systemd.get_service_unit_path().exists():
+            msg = "agyis-sync.service not installed (optional; run 'agyis sync --service install' to enable background telemetry harvest)"
+            return {
+                "status": "INFO",
+                "service": "agyis-sync.service",
+                "state": "not_installed",
+                "message": msg,
+                "details": msg,
+                "remediation": "Run 'agyis sync --service install' to enable background telemetry harvest.",
+                "sync_health": sync_health,
+                "telemetry_lag": telemetry_lag,
+            }
         remediation = f"agyis-sync.service is {output}. Run 'agyis sync --service install' / 'start' to enable background sync."
         return {
             "status": "WARNING",

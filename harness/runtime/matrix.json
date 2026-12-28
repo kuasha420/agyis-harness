@@ -39,6 +39,7 @@
         },
         "node": {
           "binary": "node",
+          "optional": true,
           "min_version": "20.0.0",
           "recommended": "22.0.0",
           "manager": "pnpm",
@@ -53,6 +54,7 @@
         },
         "pnpm": {
           "binary": "pnpm",
+          "optional": true,
           "min_version": "9.0.0",
           "recommended": "9.15.0",
           "version_command": "pnpm --version",
@@ -86,6 +88,7 @@
         },
         "gh": {
           "binary": "gh",
+          "optional": true,
           "min_version": "2.30.0",
           "version_command": "gh --version",
           "version_regex": "gh version\\s+([0-9]+\\.[0-9]+\\.[0-9]+)",
@@ -102,6 +105,7 @@
         },
         "ripgrep": {
           "binary": "rg",
+          "optional": true,
           "min_version": "13.0.0",
           "version_command": "rg --version",
           "version_regex": "ripgrep\\s+([0-9]+\\.[0-9]+\\.[0-9]+)",
@@ -118,6 +122,7 @@
         },
         "fd": {
           "binary": "fd",
+          "optional": true,
           "fallback_binary": "fdfind",
           "min_version": "8.7.0",
           "version_command": "fd --version",
@@ -140,6 +145,7 @@
       "tools": {
         "ssh": {
           "binary": "ssh",
+          "optional": true,
           "min_version": "8.9",
           "version_command": "ssh -V",
           "version_regex": "OpenSSH_([0-9]+\\.[0-9]+)",

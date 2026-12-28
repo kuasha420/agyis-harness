@@ -26,9 +26,21 @@ def get_config_dir(
     *,
     respect_plugins_env: bool = False,
 ) -> Path:
-    """Resolves canonical config directory (~/.gemini/config) with env overrides."""
+    """Resolves canonical Antigravity config directory (~/.gemini/config) with env overrides.
+
+    Precedence:
+    1. Explicit ``config_dir`` argument
+    2. ``AGYIS_GEMINI_CONFIG_DIR`` (preferred non-colliding override for ``~/.gemini/config``)
+    3. ``AGYIS_CONFIG_DIR`` (legacy backward-compatible fallback; note ``harness.telemetry.config``
+       also reads ``AGYIS_CONFIG_DIR`` for ``~/.config/agyis``)
+    4. ``AGYIS_PLUGINS_DIR`` parent derivation when ``respect_plugins_env=True``
+    5. ``Path.home() / ".gemini" / "config"``
+    """
     if config_dir is not None and str(config_dir).strip():
         return Path(str(config_dir).strip()).expanduser().resolve()
+    env_gemini_cfg = os.environ.get("AGYIS_GEMINI_CONFIG_DIR")
+    if env_gemini_cfg and env_gemini_cfg.strip():
+        return Path(env_gemini_cfg.strip()).expanduser().resolve()
     env_cfg = os.environ.get("AGYIS_CONFIG_DIR")
     if env_cfg and env_cfg.strip():
         return Path(env_cfg.strip()).expanduser().resolve()

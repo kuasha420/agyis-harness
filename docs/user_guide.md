@@ -18,14 +18,24 @@
 
 ## 1. Install & Verify Your Workstation
 
-Install **Agyis Harness** globally as a zero-dependency CLI and Antigravity plugin, then audit your machine:
+Install **Agyis Harness** globally as a zero-dependency CLI and Antigravity plugin, then audit your machine.
+
+**Option A — Guided Agent Install (recommended)**: paste this into Antigravity, Claude Code, Codex, or OpenCode:
+
+```text
+Install and set up Agyis Harness from https://github.com/kuasha420/agyis-harness following INSTALL.md.
+```
+
+**Option B — Terminal 1-Liner** (POSIX fail-closed installer, verifies `SHA256SUMS.txt` and auto-manages CPython `>=3.12` via `uv`):
 
 ```bash
-# Option A: Standalone zero-clone install (recommended for daily users)
-uv tool install git+https://github.com/kuasha420/agyis-harness.git
-agyis install --global
+curl -fsSL https://kuasha420.github.io/agyis-harness/install.sh | sh
 
-# Option B: Frozen release wheel from a local checkout (all surfaces)
+# Or manual uv fallback (zero curl | sh)
+uv tool install --python ">=3.12" git+https://github.com/kuasha420/agyis-harness.git
+agyis install --global --all-surfaces
+
+# Option C: Frozen release wheel from a local checkout (all surfaces)
 ./agyis install --global --wheel --all-surfaces
 
 # Verify runtimes, hook runners, feature flags & database port 5432 collisions
@@ -35,6 +45,8 @@ agyis doctor --rea           # Optional: audit Reverse Engineer Anything (REA v6
 agyis doctor --cua           # Optional: audit Cua Driver desktop QA prerequisites
 agyis status --widget        # Live readiness, runway gauge, skills & active delegates
 ```
+
+> **Reload Antigravity Desktop** (`Cmd/Ctrl+Shift+P` → **Reload Window**, or restart Desktop) after install so newly installed hooks, skills, themes, sidecar, and MCP tools load.
 
 ### How Agyis Layers Stay Clean (3-Tier Precedence)
 1. **Workspace Local (`.agents/`)** — Highest precedence: project-specific stack rules (`AGENTS.md`), project-only skills, and local workspace CLI extensions (`agyis ext`).
@@ -223,7 +235,7 @@ agyis upgrade --check            # Check verified GitHub releases (SHA256SUMS.tx
 agyis upgrade                    # Upgrade on active channel (--channel auto|stable|rc|dev, --plugins)
 agyis upgrade --rollback         # Instant rollback to prior known-good version in upgrade_history.json
 agyis upgrade --auto             # Non-interactive upgrade (skips active sessions <600s or dirty checkouts)
-agyis upgrade --service install  # Optional daily background upgrade systemd user timer
+agyis upgrade --service install  # Optional daily background upgrade timer (Linux systemd user timer / macOS LaunchAgent com.agyis.upgrade)
 ```
 
 ### Local & Optional Self-Hosted Telemetry

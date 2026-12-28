@@ -24,7 +24,7 @@ from typing import Any, Dict, Optional, Union
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 
 DEFAULT_CONFIG: Dict[str, Any] = {
-    "endpoint": "http://localhost:8000",
+    "endpoint": "",
     "denylist": [],
     "mode": "opt-in",
 }
@@ -55,14 +55,15 @@ def get_config_dir(ws: Optional[Union[str, Path]] = None) -> Path:
     """Returns the configuration directory path.
 
     If ws is provided, returns <ws>/.agyis.
-    Otherwise, evaluates AGYIS_CONFIG_DIR or AGYIS_HARNESS_STATE_DIR,
-    falling back to ~/.config/agyis.
+    Otherwise, evaluates AGYIS_TELEMETRY_CONFIG_DIR, AGYIS_CONFIG_DIR,
+    or AGYIS_HARNESS_STATE_DIR, falling back to ~/.config/agyis.
     """
     if ws is not None:
         return Path(ws).resolve() / ".agyis"
 
     custom = (
-        os.environ.get("AGYIS_CONFIG_DIR")
+        os.environ.get("AGYIS_TELEMETRY_CONFIG_DIR")
+        or os.environ.get("AGYIS_CONFIG_DIR")
         or os.environ.get("AGYIS_HARNESS_STATE_DIR")
     )
     if custom and custom.strip():
@@ -232,7 +233,7 @@ def get_sync_endpoint(
     2. Environment variable AGYIS_SYNC_ENDPOINT.
     3. Workspace configuration (<workspace_root>/.agyis/config.json).
     4. Global configuration (~/.config/agyis/config.json).
-    5. Default: http://localhost:8000.
+    5. Default: "" (local-only mode; no remote Hub configured).
     """
     if isinstance(endpoint, Path):
         workspace_root = endpoint
@@ -262,7 +263,7 @@ def get_sync_endpoint(
         if g_data.get("endpoint"):
             return str(g_data["endpoint"]).strip()
 
-    return DEFAULT_CONFIG.get("endpoint", "http://localhost:8000")
+    return DEFAULT_CONFIG.get("endpoint", "")
 
 
 def resolve_db_path(

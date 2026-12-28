@@ -660,7 +660,7 @@ class TestWatchtowerScanners(unittest.TestCase):
 
             self.assertIn("env:disk_pressure", by_id)
             self.assertTrue(by_id["env:disk_pressure"]["remediation"]["eligible"])
-            self.assertEqual(by_id["env:disk_pressure"]["remediation"]["target_project"], "agyis-harness")
+            self.assertEqual(by_id["env:disk_pressure"]["remediation"]["target_project"], "")
             self.assertEqual(info["disk_free_gb"], 5.0)
             self.assertEqual(info["disk_free_pct"], 5.0)
 

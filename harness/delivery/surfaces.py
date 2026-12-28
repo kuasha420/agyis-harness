@@ -25,6 +25,7 @@ from harness.delivery.skill_dedup import (
     get_global_shadowed_skill_keys,
     get_plugin_provided_skills,
 )
+from harness.delivery.surface_merge import migrate_surface_regular_file
 
 
 def find_workspace_root(start_dir: Optional[Path] = None) -> Path:
@@ -278,6 +279,10 @@ def sync_surfaces_impl(
             if surface_resolved == cfg_root:
                 continue
 
+            merged = False
+            backup_path: Optional[str] = None
+            skipped_reason: Optional[str] = None
+
             if surface_link.is_symlink():
                 try:
                     if surface_link.resolve() == canonical_item.resolve():
@@ -302,18 +307,44 @@ def sync_surfaces_impl(
                                 shutil.move(str(child), str(dest))
                         shutil.rmtree(surface_link)
                 else:
-                    if not dry_run:
-                        surface_link.unlink()
+                    mig = migrate_surface_regular_file(
+                        surface_link,
+                        canonical_item,
+                        item,
+                        dry_run=dry_run,
+                    )
+                    merged = bool(mig.get("merged"))
+                    backup_path = mig.get("backup")
+                    skipped_reason = mig.get("skipped_reason")
+                    if not mig.get("should_link"):
+                        entry: Dict[str, Any] = {
+                            "surface": str(surface_resolved),
+                            "item": item,
+                            "status": "skipped_parse_error",
+                            "target": str(canonical_item),
+                            "merged": False,
+                        }
+                        if backup_path:
+                            entry["backup"] = backup_path
+                        if skipped_reason:
+                            entry["skipped_reason"] = skipped_reason
+                        results.append(entry)
+                        continue
 
             if not dry_run:
                 surface_link.symlink_to(canonical_item)
 
-            results.append({
+            link_entry: Dict[str, Any] = {
                 "surface": str(surface_resolved),
                 "item": item,
                 "status": "linked",
                 "target": str(canonical_item),
-            })
+            }
+            if merged:
+                link_entry["merged"] = True
+            if backup_path:
+                link_entry["backup"] = backup_path
+            results.append(link_entry)
 
     return results
 

@@ -18,11 +18,15 @@ from typing import Any, Dict, List, Optional
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 
 
-def _resolve_default_plugin_dir() -> Path:
+def get_default_plugin_dir() -> Path:
+    """Resolve the default global plugin directory dynamically at call time."""
     env_dir = os.environ.get("AGYIS_PLUGINS_DIR")
     if env_dir and env_dir.strip():
         return Path(env_dir.strip())
     return Path.home() / ".gemini" / "config" / "plugins" / "agyis-harness"
+
+
+_resolve_default_plugin_dir = get_default_plugin_dir
 
 
 def is_packaged_wheel_install(source_dir: Optional[Path] = None) -> bool:
@@ -66,7 +70,7 @@ def detect_cwd_source_checkout(start_dir: Optional[Path] = None) -> Optional[Pat
     return None
 
 
-DEFAULT_PLUGIN_DIR = _resolve_default_plugin_dir()
+DEFAULT_PLUGIN_DIR = get_default_plugin_dir()
 
 DEFAULT_SURFACE_NAMES: tuple[str, ...] = (
     "antigravity",

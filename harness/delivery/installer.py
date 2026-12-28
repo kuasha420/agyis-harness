@@ -21,19 +21,21 @@ import zipfile
 
 from harness.delivery.bin_launcher import (
     install_launchers,
+    is_agyis_launcher_file,
     resolve_bin_config,
     resolve_effective_aux_bin_dirs,
 )
 from harness.delivery.constants import (
-    DEFAULT_PLUGIN_DIR,
     DEFAULT_SURFACE_NAMES,
     REPO_ROOT,
     SYNC_SURFACE_ITEMS,
     DeliveryMode,
     DeliveryResult,
+    get_default_plugin_dir,
     is_packaged_wheel_install,
 )
 from harness.delivery.copy_install import build_frozen_wheel, copy_distributable_tree
+from harness.delivery.surface_merge import verify_target_path_safety
 from harness.delivery.surfaces import (
     enforce_single_source_agents_impl,
     enforce_single_source_skills as enforce_single_source_skills_impl,
@@ -67,11 +69,11 @@ class PluginInstaller:
             env_val = os.environ["AGYIS_PLUGINS_DIR"]
             self.default_target_dir = Path(env_val)
         else:
-            self.default_target_dir = DEFAULT_PLUGIN_DIR
+            self.default_target_dir = get_default_plugin_dir()
 
         from harness.utils.context import get_config_dir
 
-        env_config_dir = os.environ.get("AGYIS_CONFIG_DIR")
+        env_config_dir = os.environ.get("AGYIS_GEMINI_CONFIG_DIR") or os.environ.get("AGYIS_CONFIG_DIR")
         if config_dir is not None or (env_config_dir and env_config_dir.strip()):
             self.config_dir = get_config_dir(config_dir)
             self._config_dir_explicit = True
@@ -112,7 +114,7 @@ class PluginInstaller:
         ) = resolve_bin_config(bin_dir, aux_bin_dirs)
 
         # Verify safety guard on default target directory
-        self._verify_path_safety(self.default_target_dir)
+        self._verify_path_safety(self.default_target_dir, allow_self_target=True)
 
     def _effective_aux_bin_dirs(self, target: Path) -> List[Path]:
         return resolve_effective_aux_bin_dirs(
@@ -120,7 +122,7 @@ class PluginInstaller:
             target,
             aux_bin_dirs_explicit=self._aux_bin_dirs_explicit,
             bin_dir_explicit=self._bin_dir_explicit,
-            default_plugin_dir=DEFAULT_PLUGIN_DIR,
+            default_plugin_dir=get_default_plugin_dir(),
         )
 
     def _install_bin(self, target: Path) -> Path:
@@ -155,21 +157,9 @@ class PluginInstaller:
                 sys.stderr.write(f"Warning: Failed to remove legacy plugin directory {legacy_dir}: {exc}\n")
         return str(legacy_dir)
 
-    def _verify_path_safety(self, target_dir: Path) -> None:
-        """
-        Critical safety invariant: target path must NEVER equal or contain source repository root.
-        """
-        resolved_source = self.source_dir.resolve()
-
-        if target_dir.is_symlink():
-            symlink_location = target_dir.parent.resolve() / target_dir.name
-            if symlink_location == resolved_source or resolved_source.is_relative_to(symlink_location):
-                raise ValueError("Target cannot be or contain source repository root")
-            return
-
-        resolved_target = target_dir.resolve()
-        if resolved_target == resolved_source or resolved_source.is_relative_to(resolved_target):
-            raise ValueError("Target cannot be or contain source repository root")
+    def _verify_path_safety(self, target_dir: Path, *, allow_self_target: bool = False) -> None:
+        """Critical safety invariant: target path must NEVER equal or contain source repository root."""
+        verify_target_path_safety(self.source_dir, target_dir, allow_self_target=allow_self_target)
 
     _HARNESS_FALLBACKS: Dict[str, tuple[str, ...]] = {
         "plugin.json": ("harness", "plugin.json"),
@@ -247,7 +237,7 @@ class PluginInstaller:
             return self.config_dir
         resolved_target = target.resolve()
         live_plugins = (Path.home() / ".gemini" / "config" / "plugins").resolve()
-        if resolved_target != DEFAULT_PLUGIN_DIR.resolve() and resolved_target.parent != live_plugins:
+        if resolved_target != get_default_plugin_dir().resolve() and resolved_target.parent != live_plugins:
             if resolved_target.parent.name == "plugins":
                 return resolved_target.parent.parent.resolve()
             return (resolved_target.parent / "config").resolve()
@@ -595,7 +585,7 @@ class PluginInstaller:
         without touching the resolved source path.
         """
         target = Path(target_dir) if target_dir is not None else self.default_target_dir
-        self._verify_path_safety(target)
+        self._verify_path_safety(target, allow_self_target=True)
         eff_config = self._effective_config_dir(target)
         eff_surfaces = self._effective_surfaces(eff_config)
 
@@ -608,7 +598,9 @@ class PluginInstaller:
                 + [d / "psl" for d in eff_aux]
             )
             for target_bin in targets_to_unlink:
-                if target_bin.is_symlink() or target_bin.exists():
+                if (target_bin.is_symlink() or target_bin.exists()) and is_agyis_launcher_file(
+                    target_bin
+                ):
                     try:
                         target_bin.unlink()
                     except (PermissionError, OSError):

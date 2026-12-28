@@ -20,6 +20,7 @@ from harness.delivery import DeliveryMode, PluginInstaller
 from harness.delivery.constants import (
     DEFAULT_PLUGIN_DIR,
     detect_cwd_source_checkout,
+    get_default_plugin_dir,
     is_agyis_source_checkout,
     is_packaged_wheel_install,
 )
@@ -54,8 +55,16 @@ def cmd_install(args: argparse.Namespace) -> int:
     installer = PluginInstaller(source_dir=resolved_source_dir, bin_dir=bin_dir)
     is_wheel_pkg = is_packaged_wheel_install(installer.source_dir)
 
+    wheel_fallback_notice: Optional[str] = None
     if getattr(args, "wheel", False):
-        mode = DeliveryMode.WHEEL
+        if is_wheel_pkg:
+            mode = DeliveryMode.COPY
+            wheel_fallback_notice = (
+                "Already running from a packaged wheel install; "
+                "falling back from --wheel to --copy mode."
+            )
+        else:
+            mode = DeliveryMode.WHEEL
     elif getattr(args, "copy", False):
         mode = DeliveryMode.COPY
     elif getattr(args, "symlink", False):
@@ -91,9 +100,10 @@ def cmd_install(args: argparse.Namespace) -> int:
         rea_skill_provisioned = bool(prov)
 
     env_plugin_override = (os.environ.get("AGYIS_PLUGINS_DIR") or "").strip()
+    live_targets = {get_default_plugin_dir().resolve(), DEFAULT_PLUGIN_DIR.resolve()}
     is_live_plugin_target = (
         (target_dir is None and not env_plugin_override)
-        or (target_dir is not None and target_dir.expanduser().resolve() == DEFAULT_PLUGIN_DIR.resolve())
+        or (target_dir is not None and target_dir.expanduser().resolve() in live_targets)
     )
     daemon_restart: Optional[Dict[str, Any]] = None
     if (
@@ -122,12 +132,16 @@ def cmd_install(args: argparse.Namespace) -> int:
             payload["rea_skill_provisioned"] = rea_skill_provisioned
         if rea_mcp_errors:
             payload["rea_mcp_errors"] = rea_mcp_errors
+        if wheel_fallback_notice:
+            payload["notice"] = wheel_fallback_notice
         if daemon_restart is not None:
             payload["daemon_restart"] = daemon_restart
         print(json.dumps(payload, indent=2))
         return 0 if result.success else 1
 
     if result.success:
+        if wheel_fallback_notice:
+            print(theme.badge("INFO", wheel_fallback_notice))
         print(theme.badge("PASS", result.message))
         if daemon_restart and daemon_restart.get("restarted"):
             print("  • Sync Daemon: Restarted agyis-sync.service")
@@ -139,6 +153,12 @@ def cmd_install(args: argparse.Namespace) -> int:
             else:
                 err_detail = f" ({'; '.join(rea_mcp_errors)})" if rea_mcp_errors else ""
                 print(f"  • REA: Failed to configure MCP server{err_detail}")
+        if not getattr(args, "dry_run", False):
+            print(
+                "  • Next Step: Reload Antigravity Desktop "
+                "(Cmd/Ctrl+Shift+P -> Reload Window, or restart Desktop) "
+                "so newly installed hooks, skills, themes, sidecar, and MCP tools activate."
+            )
         return 0
     else:
         sys.stderr.write(theme.badge("FAIL", f"Error: {result.message}", stream=sys.stderr) + "\n")

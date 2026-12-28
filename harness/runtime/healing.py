@@ -523,6 +523,10 @@ def _heal_tier_tools(audit: Dict[str, Any]) -> List[str]:
                             actions.append(f"Failed to install Python 3.14 via uv: {proc.stderr.strip()}")
                     except subprocess.TimeoutExpired:
                         actions.append(f"Timed out installing Python 3.14 via uv ({DEFAULT_PKG_MANAGER_TIMEOUT:.0f}s limit).")
+            elif st == "MISSING" and heal_strat.get("type") == "script":
+                install_cmd = heal_strat.get("install_command")
+                if install_cmd:
+                    actions.append(f"Manual install required for '{name}':\n    {install_cmd}")
             elif st == "MISSING" and heal_strat.get("type") == "distro_package":
                 pkg_map = heal_strat.get("package_names", {})
                 pkg_name = pkg_map.get(os_family) or pkg_map.get("debian")
@@ -657,7 +661,7 @@ def _heal_duplicates_hooks_and_db(
     return actions
 
 
-def _heal_telemetry_daemon(audit: Dict[str, Any]) -> List[str]:
+def _heal_telemetry_daemon(audit: Dict[str, Any], *, with_sync: bool = False) -> List[str]:
     """Auto-heal agyis-sync.service (Linux) or com.agyis.sync LaunchAgent (macOS) on drift/inactive/failed states."""
     telem = audit.get("telemetry_daemon") or {}
     if not isinstance(telem, dict) or telem.get("status") != "WARNING":
@@ -690,6 +694,11 @@ def _heal_telemetry_daemon(audit: Dict[str, Any]) -> List[str]:
         unit_path = sync_systemd.get_service_unit_path()
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             if not unit_path.exists():
+                if not with_sync:
+                    return [
+                        "agyis-sync.service is not installed (optional). "
+                        "Run 'agyis sync --service install' to enable background telemetry harvest."
+                    ]
                 rc_inst = sync_systemd.install_service(json_output=True)
                 rc_start = sync_systemd.start_service(json_output=True) if rc_inst == 0 else 1
                 if rc_inst == 0 and rc_start == 0:
@@ -717,6 +726,7 @@ def heal_environment(
     rea: bool = False,
     cua: bool = False,
     config_dir: Optional[Path] = None,
+    with_sync: bool = False,
 ) -> List[str]:
     """Execute non-destructive user-space repairs and return manual instructions."""
     actions_taken: List[str] = []
@@ -725,7 +735,7 @@ def heal_environment(
     actions_taken.extend(_heal_duplicates_hooks_and_db(audit, workspace_dir, config_dir=config_dir))
     actions_taken.extend(_migrate_legacy_psl_telemetry_config())
     actions_taken.extend(_check_stale_psl_ssh_cache())
-    actions_taken.extend(_heal_telemetry_daemon(audit))
+    actions_taken.extend(_heal_telemetry_daemon(audit, with_sync=with_sync))
 
     if rea or audit.get("rea"):
         actions_taken.extend(heal_rea_tooling(audit))

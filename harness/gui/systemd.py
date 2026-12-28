@@ -75,6 +75,10 @@ def render_watchtower_unit(
     )
 
     env_lines = [format_systemd_env("PYTHONUNBUFFERED", "1")]
+    if not using_agyis_bin:
+        from harness.utils.pythonpath import resolve_harness_root
+
+        env_lines.append(format_systemd_env("PYTHONPATH", str(resolve_harness_root())))
     if state_dir is not None and str(state_dir).strip():
         env_lines.append(
             format_systemd_env("WATCHTOWER_STATE_DIR", str(Path(state_dir).expanduser().resolve()))

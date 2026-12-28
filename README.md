@@ -9,7 +9,7 @@
 
 [![Version](https://img.shields.io/badge/Version-v2.2.0-rc5-brightgreen.svg)](https://github.com/kuasha420/agyis-harness/releases/tag/v2.2.0-rc5)
 [![Platform](https://img.shields.io/badge/Platform-Google_Antigravity_v2.43.1-4285F4.svg)](https://antigravity.google)
-[![Tests](https://img.shields.io/badge/Tests-3846_Hermetic_Passing-brightgreen.svg)](docs/official-specs/testing-contracts.md)
+[![Tests](https://img.shields.io/badge/Tests-3906_Hermetic_Passing-brightgreen.svg)](docs/official-specs/testing-contracts.md)
 [![AFF](https://img.shields.io/badge/AFF-100%2F100-brightgreen.svg)](docs/taxonomy/project-ledger.md)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 
@@ -22,23 +22,51 @@
 
 ## 30-Second Quickstart
 
+### Option 1 — Guided Agent Install (Recommended)
+
+Paste this single sentence into any coding agent (Google Antigravity, Claude Code, Codex, OpenCode):
+
+```text
+Install and set up Agyis Harness from https://github.com/kuasha420/agyis-harness following INSTALL.md.
+```
+
+Your agent reads [`INSTALL.md`](INSTALL.md), runs read-only preflight checks, installs the SHA-256-verified CLI, registers the global plugin safely (with `.bak` backups), runs `agyis doctor --json`, and asks before enabling optional features.
+
+### Option 2 — Terminal 1-Liner
+
 ```bash
-# 1. Install the standalone zero-dependency CLI via uv
-uv tool install git+https://github.com/kuasha420/agyis-harness.git
+# Verified POSIX installer (auto-bootstraps uv, checks SHA256SUMS.txt, registers surfaces, runs doctor)
+curl -fsSL https://kuasha420.github.io/agyis-harness/install.sh | sh
 
-# 2. Register the Agyis plugin, hooks, and modular skills globally
-agyis install --global
-
-# 3. Onboard any repository (auto-detects stack, purges stale caches, deduplicates skills)
+# Verify runtimes & onboard any repository
+agyis doctor
 cd /path/to/your-project && agyis onboard .
+```
 
-# 4. Verify runtimes, hook runners, and port 5432 collisions
+<details>
+<summary>Manual <code>uv</code> fallback (no <code>curl | sh</code>)</summary>
+
+```bash
+uv tool install --python ">=3.12" git+https://github.com/kuasha420/agyis-harness.git
+agyis install --global --all-surfaces
 agyis doctor
 ```
 
-*Developing from a local clone? Run `./agyis install --global --wheel --all-surfaces`. Want isolated onboarding on a feature branch? Pass `agyis onboard . --create-branch`.*
+*Developing from a local checkout? Run `./agyis install --global --wheel --all-surfaces`. Want isolated onboarding on a feature branch? Pass `agyis onboard . --create-branch`. Need RC or dev channels? Pass `--channel rc` or `--channel dev` to `install.sh`.*
+</details>
 
-Once installed, open your project in **Google Antigravity** and run:
+> **Reload Antigravity Desktop** (`Cmd/Ctrl+Shift+P` → **Reload Window**, or restart Desktop) after install so newly registered hooks, skills, themes, sidecar, and MCP tools load.
+
+### Platform & Requirements
+
+| Component | Support |
+| :--- | :--- |
+| **OS & Arch** | Linux (`x86_64`, `arm64`) · macOS (Apple Silicon `arm64`, Intel `x86_64`) |
+| **Runtime** | CPython `>=3.12` (`3.14` recommended; auto-managed via `uv` — system Python untouched) |
+| **Surfaces** | Google Antigravity Desktop `v2.43.1` (`v2.34+` compat) & `agy` CLI `v1.6.4` |
+| **Dependencies** | Zero third-party Python dependencies (`dependencies = []`, Apache-2.0) |
+
+Once installed and reloaded, run inside your project:
 
 ```bash
 agyis cockpit status     # Live runway gauge, active delegates & git state
@@ -114,7 +142,7 @@ Whether you are hardening a zero-dependency library or rescuing a fast-moving vi
 | 6 | `agyis checkpoint prep --note "..."` · `agyis crosstalk handoff --reset-custody` | Write zero-pause pre-compaction wake-up envelopes (`.wakeup_<cid>.json`) or launch fresh sanitized handoff waves. |
 | 7 | `agyis gui` · `agyis gui --mcp` | Launch the localhost Trajectory Playback & Watchtower v2 server (:40624) or stdio MCP App (`interactive_cockpit_mcp`, default-ON). |
 | 8 | `agyis flags [list\|enable\|disable\|reset]` | Inspect and toggle channel-gated runtime feature flags (`stable` / `rc` / `dev`, global or workspace scope). |
-| 9 | `agyis upgrade [--check\|--rollback\|--auto\|--service install]` | Verified `SHA256SUMS.txt` self-upgrade, instant prior-version `--rollback`, or opt-in daily timer. |
+| 9 | `agyis upgrade [--check\|--rollback\|--auto\|--service install]` | Verified `SHA256SUMS.txt` self-upgrade, instant prior-version `--rollback`, or opt-in daily timer (Linux systemd / macOS LaunchAgent `com.agyis.upgrade`). |
 | 10 | `agyis re <subcmd>` | Cleanroom reverse-engineering suite (`16` subcommands incl. `scan`, `pre-analyze`, `daemon`, `decompile`, `prime`). |
 
 Explore the **[Documentation Hub](docs/README.md)** or the complete **[34-Command CLI Palette](docs/official-specs/cli-palette.md)**.
@@ -171,10 +199,10 @@ Global skills and rules stay in one place so your repositories never pay duplica
 </details>
 
 <details>
-<summary><strong>Empirical Proof & Live Surface Inventory (4,815 Sessions · 15 Eras · 3,846 Hermetic Tests)</strong></summary>
+<summary><strong>Empirical Proof & Live Surface Inventory (4,815 Sessions · 15 Eras · 3,906 Hermetic Tests)</strong></summary>
 
 - **Audited Corpus (`2026-05-24`–`2026-12-15`)**: **`4,815` sessions** (`4,509` IDE / `306` CLI) spanning **`15 eras`**, `865,799` steps, `462,965` deduplicated tool calls (`3.20%` raw / `2.88%` adjusted error rate), `62.31%` `>2KB` output compaction savings (`0` error-truncation violations), and **`92.11%`** prompt-cache hit rate across **`11.89B`** protobuf-instrumented input+cache tokens. Zero background telemetry leaves your machine unless you explicitly opt in and authenticate to a self-hosted hub.
-- **Live Surface Inventory**: **`3,846` hermetic tests** across **`294` test modules** (`285` `<domain>/test_*.py` + `9` `e2e/test_*.py`), **`31` modular skills** (`5` `agyis-*` core/stack/test + `26` operational incl. `fleet` & `fleet-monitor`), **`1` sidecar** (`sidecar://agyis-harness/fleet_board/`), **`0` custom `.md` agents** (`9` built-in role-pinned playbooks), **`5` `hooks.json` blocks** (`8` Python hook modules / `9` member checks), **`34` logical CLI commands** (`34` CLI subparsers), **`1` MCP server** (`agyis gui --mcp`), **`6` opt-in Desktop themes** across `3` paired eras (`Orbital Aegis`, `Crimson Regent`, `Phosphor X-Ray`), **`100.0/100` AFF** (`--strict-no-baseline`, `387` Py / `24` JS), and **Agyis Codex v2** (`PSL-INV-001`–`008` + on-demand `PSL-RE-001`).
+- **Live Surface Inventory**: **`3,906` hermetic tests** across **`301` test modules** (`292` `<domain>/test_*.py` + `9` `e2e/test_*.py`), **`31` modular skills** (`5` `agyis-*` core/stack/test + `26` operational incl. `fleet` & `fleet-monitor`), **`1` sidecar** (`sidecar://agyis-harness/fleet_board/`), **`0` custom `.md` agents** (`9` built-in role-pinned playbooks), **`5` `hooks.json` blocks** (`8` Python hook modules / `9` member checks), **`34` logical CLI commands** (`34` CLI subparsers), **`1` MCP server** (`agyis gui --mcp`), **`6` opt-in Desktop themes** across `3` paired eras (`Orbital Aegis`, `Crimson Regent`, `Phosphor X-Ray`), **`100.0/100` AFF** (`--strict-no-baseline`, `387` Py / `24` JS), and **Agyis Codex v2** (`PSL-INV-001`–`008` + on-demand `PSL-RE-001`).
 - **Deep References**: [Empirical Baselines](docs/taxonomy/empirical-baselines.md) · [Project Ledger](docs/taxonomy/project-ledger.md) · [Roadmap](roadmap.md) · [Changelog](CHANGELOG.md) · [ADR Registry](docs/adr/README.md)
 
 </details>

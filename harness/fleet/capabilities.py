@@ -44,8 +44,8 @@ def build_capability_probe_snippet() -> str:
     agy_probe = (
         '_AGY=""; '
         'if command -v agy >/dev/null 2>&1; then _AGY=$(command -v agy); '
-        'else for _p in "$HOME/.gemini/antigravity/bin/agy" "$HOME/.local/bin/agy" '
-        '"/opt/homebrew/bin/agy" "/usr/local/bin/agy"; do '
+        'else for _p in "$HOME/.gemini/antigravity/bin/agy" "$HOME/.gemini/antigravity-cli/bin/agy" '
+        '"$HOME/.local/bin/agy" "$HOME/.cargo/bin/agy" "/opt/homebrew/bin/agy" "/usr/local/bin/agy"; do '
         '[ -f "$_p" ] && [ -x "$_p" ] && _AGY="$_p" && break; done; fi; '
         'if [ -n "$_AGY" ]; then '
         '_AV=$(if command -v timeout >/dev/null 2>&1; then timeout 2 "$_AGY" --version 2>&1; '

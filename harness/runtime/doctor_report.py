@@ -337,6 +337,8 @@ def _render_tiers_and_summary(audit: Dict[str, Any]) -> None:
             if tool.get("is_shim"):
                 shim_kind = "INFO" if tool.get("status") == "OK" else "WARN"
                 shim_note = f" {theme.badge(shim_kind, shim_kind, bracketed=True)} {tool['shim_details']}"
+            elif tool.get("note"):
+                shim_note = f" {theme.badge('INFO', 'INFO', bracketed=True)} {tool['note']}"
             else:
                 shim_note = ""
             print(

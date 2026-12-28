@@ -49,7 +49,7 @@ from harness.utils.paths import safe_cwd
 from harness.utils.state import atomic_write_text, utc_now_iso
 
 MAX_FANOUT_WORKERS = 8
-REMOTE_PATH_EXPORT = 'export PATH="$HOME/.local/bin:$HOME/.gemini/antigravity/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"'
+REMOTE_PATH_EXPORT = 'export PATH="$HOME/.local/bin:$HOME/.gemini/antigravity/bin:$HOME/.gemini/antigravity-cli/bin:$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"'
 SleepFn = Callable[[float], None]
 LocalExecRunner = Callable[[str, Optional[str], float], subprocess.CompletedProcess[str]]
 

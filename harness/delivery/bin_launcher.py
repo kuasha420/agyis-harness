@@ -103,8 +103,11 @@ def _build_launcher_content(
         "    if plugin_dir.exists() and str(plugin_dir) not in sys.path:\n"
         "        sys.path.insert(0, str(plugin_dir))\n\n"
         f"source_dir = Path({source_resolved!r})\n"
-        "if source_dir.exists() and str(source_dir) not in sys.path:\n"
-        "    sys.path.insert(0, str(source_dir))\n\n"
+        "if source_dir.exists() and source_dir != target_dir:\n"
+        "    _source_dir_str = str(source_dir)\n"
+        "    if _source_dir_str in sys.path:\n"
+        "        sys.path.remove(_source_dir_str)\n"
+        "    sys.path.insert(0, _source_dir_str)\n\n"
         "_cwd_repo = _detect_cwd_checkout()\n"
         "if _cwd_repo is not None:\n"
         "    _cwd_repo_str = str(_cwd_repo)\n"
@@ -112,6 +115,13 @@ def _build_launcher_content(
         "        sys.path.remove(_cwd_repo_str)\n"
         "    sys.path.insert(0, _cwd_repo_str)\n\n"
         f"{reexec_block}"
+        "_active_root = str(_cwd_repo) if _cwd_repo is not None else (\n"
+        "    str(source_dir) if source_dir.exists() else str(target_dir)\n"
+        ")\n"
+        "if _active_root:\n"
+        "    _pp_parts = [p for p in os.environ.get('PYTHONPATH', '').split(os.pathsep) if p]\n"
+        "    if _active_root not in _pp_parts:\n"
+        "        os.environ['PYTHONPATH'] = os.pathsep.join([_active_root, *_pp_parts])\n\n"
         "if sys.version_info < (3, 12):\n"
         "    from harness.py_bootstrap import maybe_reexec_python312\n"
         "    maybe_reexec_python312()\n\n"
@@ -244,3 +254,24 @@ def resolve_effective_aux_bin_dirs(
     if resolved_target == default_plugin_dir.resolve() or resolved_target.is_relative_to(live_plugins_dir):
         return list(aux_bin_dirs)
     return []
+
+
+def is_agyis_launcher_file(path: Path) -> bool:
+    """Return True only when ``path`` appears to be an Agyis-installed launcher script or symlink."""
+    if path.is_symlink():
+        try:
+            raw_target = os.readlink(path)
+        except OSError:
+            return False
+        low_target = raw_target.lower()
+        return "agyis" in low_target or "harness" in low_target
+    if not path.is_file():
+        return False
+    try:
+        content = path.read_text(encoding="utf-8", errors="replace")[:4096]
+    except OSError:
+        return False
+    low = content.lower()
+    return "harness" in low and (
+        "agyis" in low or "from harness.cli import main" in low or "harness.cli" in low
+    )

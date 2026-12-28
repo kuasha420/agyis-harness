@@ -108,18 +108,35 @@ class TestDoctorDiagnostics(unittest.TestCase):
             "duplicate_agents": {"status": "OK", "details": "none"},
             "node_script_hygiene": {"status": "OK", "details": "clean"},
             "hooks_health": {"status": "OK", "checked_hooks": ["anti-drift"], "hooks_path": "hooks.json"},
-            "tiers": {},
+            "tiers": {
+                "tier_1_languages": {
+                    "description": "Core Languages",
+                    "tools": [
+                        {
+                            "name": "python",
+                            "status": "OK",
+                            "version": "3.14.2",
+                            "min_version": "3.12.0",
+                            "path": "/fake/uv/python3",
+                            "is_shim": False,
+                            "note": "hermetic uv Python active",
+                        }
+                    ],
+                }
+            },
             "summary": {"ok": 5, "warning": 0, "outdated": 0, "missing": 0, "total_tools": 5},
         }
         with patch("sys.stdout", new_callable=io.StringIO) as mock_out:
             print_cli_report(sample_audit)
             output = mock_out.getvalue()
 
-        # Assert subtle backronym and header presence
+        # Assert subtle backronym, bracketed [INFO] note badge (Mutant #8: doctor_report.py:341), and header presence
         self.assertIn("Antigravity Immune System", output)
         self.assertIn("AGYIS WORKSTATION DOCTOR", output)
         self.assertIn("Agyis Launcher", output)
         self.assertIn("Summary: 5 OK", output)
+        self.assertIn("[INFO]", output)
+        self.assertIn("hermetic uv Python active", output)
 
     def test_run_doctor_audit_structure(self):
         """Verifies run_doctor returns all expected keys including cli_binary and stale_psl_shims."""
@@ -559,7 +576,7 @@ class TestTelemetryDaemonDoctor(unittest.TestCase):
             self.assertEqual(result["state"], "inactive")
             self.assertEqual(
                 result["remediation"],
-                "agyis-sync.service is inactive. Run 'agyis sync --service install' / 'start' to enable background sync.",
+                "agyis-sync.service is inactive. Run 'agyis sync --service start' to enable background sync.",
             )
 
     def test_check_telemetry_daemon_failed(self):

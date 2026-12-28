@@ -39,6 +39,12 @@ def launchd_domain() -> str:
     return f"gui/{uid}"
 
 
+def launchd_domains() -> Tuple[str, ...]:
+    """Return ordered launchd domains (`gui/<uid>` then headless `user/<uid>` fallback)."""
+    uid = os.getuid() if hasattr(os, "getuid") else 0
+    return (f"gui/{uid}", f"user/{uid}")
+
+
 def get_user_launchagents_dir(custom_dir: Optional[Union[str, Path]] = None) -> Path:
     """Return user LaunchAgents directory (`~/Library/LaunchAgents`, overridable via env)."""
     if custom_dir is not None:
@@ -189,17 +195,25 @@ def launchd_start_agent(
     """Bootstrap (if needed) and optionally kickstart a macOS LaunchAgent via `launchctl`."""
     if not plist_path.is_file():
         return False, f"LaunchAgent plist not found: {plist_path}"
-    domain = launchd_domain()
-    target = f"{domain}/{label}"
-    try:
-        res_boot = run_launchctl(["bootstrap", domain, str(plist_path)])
-    except (FileNotFoundError, subprocess.TimeoutExpired, OSError) as exc:
-        return False, str(exc)
-    err_boot = (res_boot.stderr or res_boot.stdout or "").strip()
-    if res_boot.returncode != 0 and not _is_already_loaded_err(err_boot):
-        return False, err_boot or f"launchctl bootstrap exited {res_boot.returncode}"
+    last_err = ""
+    chosen_domain = launchd_domain()
+    boot_ok = False
+    for domain in launchd_domains():
+        try:
+            res_boot = run_launchctl(["bootstrap", domain, str(plist_path)])
+        except (FileNotFoundError, subprocess.TimeoutExpired, OSError) as exc:
+            return False, str(exc)
+        err_boot = (res_boot.stderr or res_boot.stdout or "").strip()
+        if res_boot.returncode == 0 or _is_already_loaded_err(err_boot):
+            chosen_domain = domain
+            boot_ok = True
+            break
+        last_err = err_boot or f"launchctl bootstrap exited {res_boot.returncode}"
+    if not boot_ok:
+        return False, last_err
     if not kickstart:
         return True, f"Loaded {label}"
+    target = f"{chosen_domain}/{label}"
     try:
         res_kick = run_launchctl(["kickstart", target])
     except (FileNotFoundError, subprocess.TimeoutExpired, OSError) as exc:
@@ -211,16 +225,23 @@ def launchd_start_agent(
 
 
 def launchd_stop_agent(label: str, plist_path: Optional[Path] = None) -> Tuple[bool, str]:
-    """Stop and unload a macOS LaunchAgent via `launchctl bootout`."""
+    """Stop and unload a macOS LaunchAgent across all candidate domains (`gui/<uid>`, `user/<uid>`)."""
     del plist_path
-    target = f"{launchd_domain()}/{label}"
-    try:
-        res = run_launchctl(["bootout", target])
-    except (FileNotFoundError, subprocess.TimeoutExpired, OSError) as exc:
-        return False, str(exc)
-    err = (res.stderr or res.stdout or "").strip()
-    if res.returncode != 0 and not _is_not_loaded_err(err):
-        return False, err or f"launchctl bootout exited {res.returncode}"
+    booted_any = False
+    real_errors: List[str] = []
+    for domain in launchd_domains():
+        target = f"{domain}/{label}"
+        try:
+            res = run_launchctl(["bootout", target])
+        except (FileNotFoundError, subprocess.TimeoutExpired, OSError) as exc:
+            return False, str(exc)
+        err = (res.stderr or res.stdout or "").strip()
+        if res.returncode == 0:
+            booted_any = True
+        elif not _is_not_loaded_err(err):
+            real_errors.append(err or f"launchctl bootout exited {res.returncode}")
+    if real_errors and not booted_any:
+        return False, real_errors[-1]
     return True, f"Stopped {label}"
 
 
@@ -234,7 +255,6 @@ def launchd_restart_agent(
     """Restart a macOS LaunchAgent via `launchctl kickstart -k` (or clean bootout+bootstrap if `kickstart=False`)."""
     if not plist_path.is_file():
         return False, f"LaunchAgent plist not found: {plist_path}"
-    target = f"{launchd_domain()}/{label}"
     status = launchd_agent_status(label, plist_path)
     if not status.get("loaded"):
         if only_if_loaded:
@@ -245,6 +265,8 @@ def launchd_restart_agent(
         if not stop_ok:
             return False, stop_msg
         return launchd_start_agent(label, plist_path, kickstart=False)
+    target_domain = status.get("domain") or launchd_domain()
+    target = f"{target_domain}/{label}"
     try:
         res = run_launchctl(["kickstart", "-k", target])
     except (FileNotFoundError, subprocess.TimeoutExpired, OSError) as exc:
@@ -269,7 +291,7 @@ def launchd_uninstall_agent(label: str, plist_path: Path) -> Tuple[bool, str]:
 
 
 def launchd_agent_status(label: str, plist_path: Path) -> Dict[str, Any]:
-    """Inspect a macOS LaunchAgent via `launchctl print gui/<uid>/<label>`."""
+    """Inspect a macOS LaunchAgent via `launchctl print` across `gui/<uid>` and `user/<uid>`."""
     installed = plist_path.is_file()
     if not installed:
         return {
@@ -280,60 +302,62 @@ def launchd_agent_status(label: str, plist_path: Path) -> Dict[str, Any]:
             "state": "not_installed",
             "pid": None,
             "last_exit_code": None,
+            "domain": None,
             "path": str(plist_path),
             "output": "",
         }
-    target = f"{launchd_domain()}/{label}"
-    try:
-        res = run_launchctl(["print", target], timeout=5.0)
-    except (FileNotFoundError, subprocess.TimeoutExpired, OSError) as exc:
+    last_raw = ""
+    had_exc = False
+    had_non_exc = False
+    for domain in launchd_domains():
+        target = f"{domain}/{label}"
+        try:
+            res = run_launchctl(["print", target], timeout=5.0)
+        except (FileNotFoundError, subprocess.TimeoutExpired, OSError) as exc:
+            had_exc = True
+            last_raw = str(exc)
+            continue
+        had_non_exc = True
+        raw = (res.stdout or res.stderr or "").strip()
+        if res.returncode != 0:
+            last_raw = raw
+            continue
+        m_state = _LAUNCHD_STATE_RE.search(raw)
+        m_pid = _LAUNCHD_PID_RE.search(raw)
+        m_exit = _LAUNCHD_EXIT_RE.search(raw)
+        pid = int(m_pid.group(1)) if m_pid else None
+        last_exit = int(m_exit.group(1)) if m_exit else None
+        raw_state = (m_state.group(1).lower() if m_state else "")
+        active = raw_state == "running" or (pid is not None and pid > 0)
+        if active:
+            norm_state = "active"
+        elif last_exit is not None and last_exit != 0:
+            norm_state = "failed"
+        else:
+            norm_state = "loaded"
         return {
             "service": label,
             "installed": True,
-            "loaded": False,
-            "active": False,
-            "state": "unknown",
-            "pid": None,
-            "last_exit_code": None,
-            "path": str(plist_path),
-            "output": str(exc),
-        }
-    raw = (res.stdout or res.stderr or "").strip()
-    if res.returncode != 0:
-        return {
-            "service": label,
-            "installed": True,
-            "loaded": False,
-            "active": False,
-            "state": "inactive",
-            "pid": None,
-            "last_exit_code": None,
+            "loaded": True,
+            "active": active,
+            "state": norm_state,
+            "pid": pid,
+            "last_exit_code": last_exit,
+            "domain": domain,
             "path": str(plist_path),
             "output": raw,
         }
-    m_state = _LAUNCHD_STATE_RE.search(raw)
-    m_pid = _LAUNCHD_PID_RE.search(raw)
-    m_exit = _LAUNCHD_EXIT_RE.search(raw)
-    pid = int(m_pid.group(1)) if m_pid else None
-    last_exit = int(m_exit.group(1)) if m_exit else None
-    raw_state = (m_state.group(1).lower() if m_state else "")
-    active = raw_state == "running" or (pid is not None and pid > 0)
-    if active:
-        norm_state = "active"
-    elif last_exit is not None and last_exit != 0:
-        norm_state = "failed"
-    else:
-        norm_state = "loaded"
     return {
         "service": label,
         "installed": True,
-        "loaded": True,
-        "active": active,
-        "state": norm_state,
-        "pid": pid,
-        "last_exit_code": last_exit,
+        "loaded": False,
+        "active": False,
+        "state": "unknown" if (had_exc and not had_non_exc) else "inactive",
+        "pid": None,
+        "last_exit_code": None,
+        "domain": None,
         "path": str(plist_path),
-        "output": raw,
+        "output": last_raw,
     }
 
 
@@ -377,6 +401,7 @@ __all__ = [
     "is_launchd_available",
     "launchd_agent_status",
     "launchd_domain",
+    "launchd_domains",
     "launchd_install_agent",
     "launchd_restart_agent",
     "launchd_start_agent",

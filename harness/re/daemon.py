@@ -274,10 +274,12 @@ def start_daemon(
         code = _run_worker(root)
         return {"success": code == 0, "foreground": True, "exit_code": code}
 
+    from harness.utils.pythonpath import with_harness_pythonpath
+
     # Spawn supervisor worker detached
     cmd = [sys.executable, "-m", "harness.re.daemon", "--worker"]
     log_p = get_log_file(root)
-    spawn_env = os.environ.copy()
+    spawn_env = with_harness_pythonpath()
     if root:
         spawn_env["AGYIS_DIRTYROOM"] = str(root)
 

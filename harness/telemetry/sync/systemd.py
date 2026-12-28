@@ -114,6 +114,10 @@ def generate_systemd_service(
     work_dir = _quote_systemd_token(str(resolved_work_dir))
 
     env_lines = ["Environment=PYTHONUNBUFFERED=1"]
+    if not using_agyis_bin:
+        harness_root = Path(__file__).resolve().parents[3]
+        if (harness_root / "harness").is_dir():
+            env_lines.append(_format_systemd_env("PYTHONPATH", str(harness_root)))
     if not working_dir:
         db_path = _resolve_daemon_telemetry_db_path()
         env_lines.append(_format_systemd_env("AGYIS_TELEMETRY_DB", str(db_path)))
@@ -211,8 +215,9 @@ def install_service(
     service_path: Optional[Union[str, Path]] = None,
     pull_self: bool = True,
     pull_interval: float = DEFAULT_PULL_INTERVAL_SEC,
+    start_now: bool = True,
 ) -> int:
-    """Installs and enables the systemd user service."""
+    """Installs, enables, and (by default) starts the systemd user service."""
     if not shutil.which("systemctl"):
         sys.stderr.write(
             theme.badge("FAIL", "systemctl command not found.", stream=sys.stderr) + "\n"
@@ -223,6 +228,7 @@ def install_service(
         return 1
 
     target = get_service_unit_path(unit_path or service_path)
+    started = False
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
         content = generate_systemd_service(
@@ -235,10 +241,12 @@ def install_service(
         if res_reload.returncode != 0:
             _handle_systemctl_error(res_reload.stderr)
             return 1
-        res = _run_systemctl(["enable", SERVICE_NAME])
+        enable_args = ["enable", "--now", SERVICE_NAME] if start_now else ["enable", SERVICE_NAME]
+        res = _run_systemctl(enable_args)
         if res.returncode != 0:
             _handle_systemctl_error(res.stderr)
             return 1
+        started = bool(start_now)
     except subprocess.TimeoutExpired:
         sys.stderr.write(theme.badge("FAIL", "Timed out: operation timed out communicating with systemd daemon (15s limit).", stream=sys.stderr) + "\n")
         return 1
@@ -247,12 +255,15 @@ def install_service(
         return 1
 
     if json_output:
-        print(json.dumps({"service": SERVICE_NAME, "action": "install", "installed": True, "path": str(target)}, indent=2))
+        print(json.dumps({"service": SERVICE_NAME, "action": "install", "installed": True, "started": started, "path": str(target)}, indent=2))
     else:
         print(theme.badge("PASS", f"Installed systemd user service unit: {target}"))
         print(theme.badge("PASS", "Executed systemctl --user daemon-reload"))
-        print(theme.badge("PASS", f"Enabled {SERVICE_NAME}"))
-        print("  • To start the service: agyis sync --service start")
+        if started:
+            print(theme.badge("PASS", f"Enabled and started {SERVICE_NAME}"))
+        else:
+            print(theme.badge("PASS", f"Enabled {SERVICE_NAME}"))
+            print("  • To start the service: agyis sync --service start")
         print("  • To check status: agyis sync --service status")
     return 0
 

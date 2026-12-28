@@ -542,8 +542,8 @@ class TestPluginDelivery(unittest.TestCase):
         self.assertIn("from harness.cli import main", agyis_content)
         self.assertIn("sys.exit(main())", agyis_content)
 
-        # Uninstall removes agyis launcher and any stale psl shim
-        psl_bin.write_text("#!/bin/sh\n# stale psl shim\n", encoding="utf-8")
+        # Uninstall removes agyis launcher and any genuine legacy Agyis psl shim
+        psl_bin.write_text("#!/usr/bin/env python3\n# legacy agyis-harness psl launcher\nfrom harness.cli import main\n", encoding="utf-8")
         res_un = installer.uninstall()
         self.assertTrue(res_un.success)
         self.assertFalse(agyis_bin.exists())

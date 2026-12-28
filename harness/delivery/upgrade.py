@@ -11,19 +11,20 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 from pathlib import Path
 import shutil
 import subprocess
-import sys
 import tempfile
-import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from harness import __version__
-from harness.delivery.constants import DEFAULT_PLUGIN_DIR, DeliveryMode
 from harness.delivery.copy_install import build_frozen_wheel
 from harness.delivery.installer import PluginInstaller
+from harness.delivery.upgrade_dev import (
+    detect_dev_symlink_checkout,
+    sync_dev_checkout_and_restart as _dev_sync_checkout_and_restart,
+    upgrade_dev_checkout as _upgrade_dev_checkout_impl,
+)
 from harness.delivery.upgrade_history import (
     get_latest_rollback_target,
     git_current_branch as _git_current_branch,
@@ -48,34 +49,8 @@ from harness.delivery.upgrade_release import (
 from harness.delivery.upgrade_systemd import resolve_preferred_agyis_binary
 from harness.runtime.hygiene_checks import check_cloned_plugins
 from harness.runtime.tool_checks_common import find_uv_binary
-from harness.utils.context import get_config_dir
-from harness.utils.state import get_state_dir
 
 _logger = logging.getLogger(__name__)
-
-
-def detect_dev_symlink_checkout(plugin_dir: Optional[Path] = None) -> Optional[Path]:
-    """Return resolved git checkout path if active agyis-harness plugin is a dev symlink."""
-    candidates: List[Path] = []
-    if plugin_dir is not None:
-        candidates.append(Path(plugin_dir))
-    else:
-        env_plugins = (os.environ.get("AGYIS_PLUGINS_DIR") or "").strip()
-        if env_plugins:
-            candidates.append(Path(env_plugins))
-        else:
-            candidates.append(get_config_dir() / "plugins" / "agyis-harness")
-            candidates.append(DEFAULT_PLUGIN_DIR)
-
-    for cand in candidates:
-        if cand.is_symlink():
-            try:
-                resolved = cand.resolve()
-            except OSError:
-                continue
-            if (resolved / ".git").exists() and (resolved / "pyproject.toml").is_file():
-                return resolved
-    return None
 
 
 def _resolve_uv_binary() -> str:
@@ -168,29 +143,13 @@ def _install_wheel_and_sync(
 
 def _sync_dev_checkout_and_restart(checkout_dir: Path, *, no_restart: bool = False) -> Tuple[Any, Dict[str, Any]]:
     """Build frozen wheel if uv available, install via symlink mode, and optionally restart sync daemon."""
-    with tempfile.TemporaryDirectory() as tmpdir:
-        wheel_path = build_frozen_wheel(checkout_dir, Path(tmpdir))
-        uv_bin = find_uv_binary()
-        if uv_bin:
-            inst_proc = subprocess.run(
-                [uv_bin, "tool", "install", "--force", str(wheel_path)],
-                capture_output=True,
-                text=True,
-                timeout=120.0,
-                check=False,
-            )
-            if inst_proc.returncode != 0:
-                err = (inst_proc.stderr or inst_proc.stdout or "").strip()
-                raise RuntimeError(f"Local wheel install failed: {err}")
-
-    installer = PluginInstaller(source_dir=checkout_dir)
-    deliv = installer.install(mode=DeliveryMode.SYMLINK, all_surfaces=True)
-    if not no_restart and (sys.platform.startswith("linux") or sys.platform == "darwin"):
-        from harness.telemetry.sync.systemd import try_restart_service
-
-        try_restart_service()
-
-    return deliv, _run_post_upgrade_doctor()
+    return _dev_sync_checkout_and_restart(
+        checkout_dir,
+        no_restart=no_restart,
+        doctor_fn=_run_post_upgrade_doctor,
+        build_wheel_fn=build_frozen_wheel,
+        installer_cls=PluginInstaller,
+    )
 
 
 def upgrade_dev_checkout(
@@ -202,155 +161,14 @@ def upgrade_dev_checkout(
     auto: bool = False,
 ) -> Dict[str, Any]:
     """Guard dirty dev symlink checkouts and perform clean ff-only pull + rebuild + sync."""
-    st_proc = subprocess.run(
-        ["git", "-C", str(checkout_dir), "status", "--porcelain"],
-        capture_output=True,
-        text=True,
-        timeout=10.0,
-        check=False,
+    return _upgrade_dev_checkout_impl(
+        checkout_dir,
+        check=check,
+        dry_run=dry_run,
+        no_restart=no_restart,
+        auto=auto,
+        sync_fn=_sync_dev_checkout_and_restart,
     )
-    if st_proc.returncode != 0:
-        err = (st_proc.stderr or st_proc.stdout or "git status --porcelain failed").strip()
-        return {
-            "success": False,
-            "mode": "dev_symlink",
-            "status": "error",
-            "installed_version": __version__,
-            "checkout_dir": str(checkout_dir),
-            "dirty": True,
-            "message": f"Failed to inspect git working tree at {checkout_dir}: {err}",
-        }
-    is_dirty = bool(st_proc.stdout.strip())
-
-    if check:
-        behind = 0
-        upstream: Optional[str] = None
-        up_proc = subprocess.run(
-            ["git", "-C", str(checkout_dir), "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"],
-            capture_output=True, text=True, timeout=5.0, check=False,
-        )
-        if up_proc.returncode == 0 and up_proc.stdout.strip():
-            upstream = up_proc.stdout.strip()
-            subprocess.run(
-                ["git", "-C", str(checkout_dir), "fetch", "--quiet"],
-                capture_output=True, text=True, timeout=15.0, check=False,
-            )
-            cnt_proc = subprocess.run(
-                ["git", "-C", str(checkout_dir), "rev-list", "--left-right", "--count", f"HEAD...{upstream}"],
-                capture_output=True, text=True, timeout=5.0, check=False,
-            )
-            parts = cnt_proc.stdout.strip().split()
-            if cnt_proc.returncode == 0 and len(parts) == 2 and parts[1].isdigit():
-                behind = int(parts[1])
-        return {
-            "success": True,
-            "mode": "dev_symlink",
-            "status": "update_available" if behind > 0 else "up_to_date",
-            "installed_version": __version__,
-            "checkout_dir": str(checkout_dir),
-            "dirty": is_dirty,
-            "upstream": upstream,
-            "behind": behind,
-            "update_available": behind > 0,
-        }
-
-    if is_dirty:
-        if auto:
-            return {
-                "success": True,
-                "mode": "dev_symlink",
-                "status": "skipped_dirty",
-                "installed_version": __version__,
-                "checkout_dir": str(checkout_dir),
-                "dirty": True,
-                "message": (
-                    f"Skipped auto-upgrade: dev symlink checkout at {checkout_dir} has uncommitted changes."
-                ),
-            }
-        return {
-            "success": False,
-            "mode": "dev_symlink",
-            "status": "blocked_dirty",
-            "installed_version": __version__,
-            "checkout_dir": str(checkout_dir),
-            "dirty": True,
-            "message": (
-                f"Refusing to mutate dirty dev symlink checkout at {checkout_dir}. "
-                "Commit or stash local changes first."
-            ),
-        }
-
-    if dry_run:
-        return {
-            "success": True,
-            "mode": "dev_symlink",
-            "status": "dry_run",
-            "installed_version": __version__,
-            "checkout_dir": str(checkout_dir),
-            "dirty": False,
-            "planned_actions": [
-                f"git -C {checkout_dir} pull --ff-only",
-                "rebuild local wheel & install via uv tool install --force",
-                "sync Antigravity surfaces",
-            ],
-        }
-
-    from_ref = _git_rev_parse_head(checkout_dir)
-    branch = _git_current_branch(checkout_dir)
-    pull_proc = subprocess.run(
-        ["git", "-C", str(checkout_dir), "pull", "--ff-only"],
-        capture_output=True, text=True, timeout=60.0, check=False,
-    )
-    if pull_proc.returncode != 0:
-        err = (pull_proc.stderr or pull_proc.stdout or "git pull --ff-only failed").strip()
-        return {
-            "success": False,
-            "mode": "dev_symlink",
-            "status": "error",
-            "installed_version": __version__,
-            "checkout_dir": str(checkout_dir),
-            "message": f"Clean checkout pull failed: {err}",
-        }
-
-    to_ref = _git_rev_parse_head(checkout_dir)
-    if from_ref and to_ref and from_ref == to_ref:
-        return {
-            "success": True,
-            "mode": "dev_symlink",
-            "status": "up_to_date",
-            "installed_version": __version__,
-            "checkout_dir": str(checkout_dir),
-            "from_ref": from_ref,
-            "to_ref": to_ref,
-            "branch": branch,
-            "update_available": False,
-            "message": f"Dev symlink checkout at {checkout_dir} is already up to date ({to_ref[:12]}).",
-        }
-    try:
-        deliv, doctor_summary = _sync_dev_checkout_and_restart(checkout_dir, no_restart=no_restart)
-    except RuntimeError as exc:
-        return {
-            "success": False,
-            "mode": "dev_symlink",
-            "status": "error",
-            "installed_version": __version__,
-            "checkout_dir": str(checkout_dir),
-            "message": str(exc),
-        }
-
-    return {
-        "success": deliv.success,
-        "mode": "dev_symlink",
-        "status": "upgraded" if deliv.success else "error",
-        "installed_version": __version__,
-        "checkout_dir": str(checkout_dir),
-        "from_ref": from_ref,
-        "to_ref": to_ref,
-        "branch": branch,
-        "surfaces_synced": len(deliv.surfaces_synced),
-        "doctor": doctor_summary,
-        "message": f"Updated dev symlink checkout at {checkout_dir} and synced surfaces.",
-    }
 
 
 def upgrade_cloned_plugins(
@@ -647,6 +465,12 @@ def run_upgrade(
         result = upgrade_dev_checkout(
             dev_checkout, check=check, dry_run=dry_run, no_restart=no_restart, auto=auto
         )
+        if channel and channel != "auto":
+            result["channel_warning"] = (
+                f"--channel '{channel}' applies to release wheel installs, not dev git checkouts. "
+                "Switch git branches (e.g. 'git checkout develop && git pull') or reinstall via "
+                "'agyis install --copy' to follow a release channel."
+            )
     else:
         releases = fetch_github_releases(repo=repo)
         selected, eff_channel = select_target_release(

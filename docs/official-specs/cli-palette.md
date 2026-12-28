@@ -97,7 +97,7 @@ agyis [-h] [-v]
 
 ### 3. `test`
 * **Syntax**: `agyis test [-v] [-s <dir>] [--diff] [--branch <ref>] [--affected] [--pkg <name>] [--full] [--harmonize] [--dry-run] [--mutation] [--staged] [--working-tree] [--files <path>] [--max-mutants <N>] [--sample {stratified,none}] [--strict-cap] [--timeout <sec>] [--no-buffer] [--allow-no-tests] [--json]`
-* **Purpose**: Executes diff-aware or full project test suites (`--full` macro sweep across **285** `tests/<domain>/test_*.py` + **9** `tests/e2e/test_*.py` modules = `294` total, **3,846** tests, while targeted component modules satisfy the `<1.0s` sub-second benchmark invariant), consults `.agyis/test_manifest.json` before `packageManager`/lockfile runner detection, rejects non-Python repos lacking executable runners (`no_executable_runner`, exit `1`) unless `--allow-no-tests` is passed, and clears verification fence flags on success.
+* **Purpose**: Executes diff-aware or full project test suites (`--full` macro sweep across **292** `tests/<domain>/test_*.py` + **9** `tests/e2e/test_*.py` modules = `301` total, **3,906** tests, while targeted component modules satisfy the `<1.0s` sub-second benchmark invariant), consults `.agyis/test_manifest.json` before `packageManager`/lockfile runner detection, rejects non-Python repos lacking executable runners (`no_executable_runner`, exit `1`) unless `--allow-no-tests` is passed, and clears verification fence flags on success.
 * **Flags**:
   - `-v`, `--verbose`: Enables detailed individual test case reporting.
   - `-s`, `--start-dir <path>`: Directory containing test suites (defaults to `tests/`).
@@ -259,6 +259,8 @@ agyis [-h] [-v]
   - `--dry-run`: Preview all onboarding operations without filesystem or git mutations (preserves true `current_branch` and exposes `planned_branch`).
   - `--json`: Output machine-readable structured JSON report.
   - `--rea`: Provision Reverse Engineer Anything config, ledgers, and `re-ops` skill.
+  - `--remote-agent`: Configure repository for Ring 4 Antigravity Cloud Remote Agents (`.agents/environment.json` + cleanroom gate).
+  - `--emit-4b-hooks`: With `--remote-agent`, also emit Surface 4B snake_case `.agents/hooks.json` for managed cloud sandboxes.
 * **Exit Codes**: `0` on success; `1` on dirty tree without `--allow-dirty`, invalid git repository, verification failure, or missing path.
 
 ### 15. `install`

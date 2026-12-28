@@ -86,7 +86,7 @@ class TestSessionStartAndUserMarkdown(unittest.TestCase):
         self.assertIn("SessionStart", hooks_map["agyis-compaction-advisory"])
         self.assertEqual(
             hooks_map["agyis-compaction-advisory"]["SessionStart"][0]["command"],
-            "python3 -m harness.hooks.runner pre-invocation",
+            'PYTHONPATH="${PLUGIN_ROOT:-.}${PYTHONPATH:+:$PYTHONPATH}" python3 -m harness.hooks.runner pre-invocation',
         )
         self.assertTrue(runner.is_pre_invocation_context("session-start"))
         self.assertTrue(runner.is_pre_invocation_context("SessionStart"))

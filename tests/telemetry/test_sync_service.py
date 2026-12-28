@@ -294,7 +294,7 @@ class TestSyncServiceLifecycle(unittest.TestCase):
             timeout=15.0,
         )
         mock_run.assert_any_call(
-            ["systemctl", "--user", "enable", "agyis-sync.service"],
+            ["systemctl", "--user", "enable", "--now", "agyis-sync.service"],
             capture_output=True,
             text=True,
             timeout=15.0,
