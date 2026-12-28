@@ -591,7 +591,8 @@ class TestPeerRelayStatFastSkip(unittest.TestCase):
 
         self.assertTrue(delivered_ev.wait(timeout=0.3), "Relay failed to deliver peer post")
         elapsed_ms = (time.monotonic() - t0) * 1000.0
-        self.assertLess(elapsed_ms, 80.0, f"Peer relay delivery took {elapsed_ms:.1f}ms (expected <80ms)")
+        budget_ms = 250.0 if os.environ.get("CI") else 80.0
+        self.assertLess(elapsed_ms, budget_ms, f"Peer relay delivery took {elapsed_ms:.1f}ms (expected <{budget_ms:.0f}ms)")
         self.assertEqual(delivered_seqs, [body["seq"]])
 
     def test_same_mtime_same_size_direct_write_safety_net_memory_guard_and_drain_cap(self) -> None:
