@@ -194,7 +194,19 @@ def detect_installed_ghidra_version(ghidra_dir: Optional[str] = None) -> Optiona
         path_cls("/opt/ghidra"),
         path_cls("/usr/share/ghidra"),
         path_cls("/usr/local/opt/ghidra"),
+        path_cls("/opt/homebrew/opt/ghidra"),
     ])
+    hb_cask = path_cls("/opt/homebrew/Caskroom/ghidra")
+    if hb_cask.is_dir():
+        try:
+            for ver_dir in sorted(hb_cask.iterdir(), reverse=True):
+                if ver_dir.is_dir():
+                    candidates.append(ver_dir)
+                    for sub in ver_dir.glob("ghidra_*"):
+                        if sub.is_dir():
+                            candidates.append(sub)
+        except OSError:
+            pass
     fallback_ver: Optional[str] = None
     for base in candidates:
         for prop in [
@@ -242,6 +254,13 @@ def find_jdk21_path() -> Optional[Path]:
         path_cls("/usr/lib/jvm"),
         path_cls("/Library/Java/JavaVirtualMachines"),
     ]
+    for hb_jdk in (
+        path_cls("/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home"),
+        path_cls("/opt/homebrew/opt/openjdk/libexec/openjdk.jdk/Contents/Home"),
+        path_cls("/usr/local/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home"),
+    ):
+        if hb_jdk.is_dir() and jdk_check(hb_jdk):
+            discovered.append((_read_jdk_major(hb_jdk), hb_jdk))
     for root in jvm_roots:
         try:
             if not root.is_dir():

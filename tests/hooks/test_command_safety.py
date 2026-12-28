@@ -221,17 +221,22 @@ class TestCommandSafety(unittest.TestCase):
         for s in shims:
             self.assertTrue(Path(s).is_dir())
 
-        # Test discovery with mocked directories
-        with patch("pathlib.Path.is_dir") as mock_is_dir:
-            # All 5 candidate dirs exist
-            mock_is_dir.return_value = True
-            mocked_shims = get_user_path_shims()
-            self.assertEqual(len(mocked_shims), 5)
-            self.assertTrue(any(".local/bin" in s for s in mocked_shims))
-            self.assertTrue(any(".cargo/bin" in s for s in mocked_shims))
-            self.assertTrue(any(".local/share/pnpm" in s for s in mocked_shims))
-            self.assertTrue(any(".npm-global/bin" in s for s in mocked_shims))
-            self.assertTrue(any(".pyenv/shims" in s for s in mocked_shims))
+        # Test discovery with mocked directories on Linux (5 shims) and macOS (8 shims incl. Homebrew/pnpm/bun)
+        with patch("pathlib.Path.is_dir", return_value=True):
+            with patch("harness.hooks.command_safety_hook.sys.platform", "linux"):
+                mocked_shims = get_user_path_shims()
+                self.assertEqual(len(mocked_shims), 5)
+                self.assertTrue(any(".local/bin" in s for s in mocked_shims))
+                self.assertTrue(any(".cargo/bin" in s for s in mocked_shims))
+                self.assertTrue(any(".local/share/pnpm" in s for s in mocked_shims))
+                self.assertTrue(any(".npm-global/bin" in s for s in mocked_shims))
+                self.assertTrue(any(".pyenv/shims" in s for s in mocked_shims))
+            with patch("harness.hooks.command_safety_hook.sys.platform", "darwin"):
+                mac_shims = get_user_path_shims()
+                self.assertEqual(len(mac_shims), 8)
+                self.assertIn("/opt/homebrew/bin", mac_shims)
+                self.assertTrue(any("Library/pnpm" in s for s in mac_shims))
+                self.assertLess(mac_shims.index("/opt/homebrew/bin"), mac_shims.index(str(Path.home() / ".pyenv/shims")))
 
     def test_user_path_shim_injection(self):
         # Candidate toolchains

@@ -18,6 +18,10 @@ def _bootstrap() -> int:
     root_str = str(plugin_root)
     if root_str not in sys.path:
         sys.path.insert(0, root_str)
+    if sys.version_info < (3, 12):  # agyis: no-mutant py39 bootstrap guard unreachable on CPython >=3.12
+        from harness.py_bootstrap import maybe_reexec_python312
+
+        maybe_reexec_python312()  # agyis: no-mutant py39 bootstrap guard unreachable on CPython >=3.12
     os.environ.setdefault("AGYIS_PLUGIN_ROOT", root_str)
     from harness.fleet.board_server import main
 

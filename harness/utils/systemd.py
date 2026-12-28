@@ -40,13 +40,13 @@ def format_systemd_env(key: str, value: str) -> str:
 
 
 def is_transient_working_dir(path: Path) -> bool:
-    """Return True if path resides inside a transient worktree, site-packages, plugin, or /tmp dir."""
+    """Return True if path resides inside a transient worktree, site-packages, plugin, or temp dir."""
     parts = {p.lower() for p in path.parts}
     norm = path.as_posix().lower()
     return (
         bool(parts.intersection({"worktrees", "site-packages", "dist-packages", "plugins"}))
         or "/.gemini/config/plugins" in norm
-        or norm.startswith("/tmp/")
+        or norm.startswith(("/tmp/", "/private/tmp/", "/var/folders/", "/private/var/folders/"))
     )
 
 

@@ -180,7 +180,7 @@ class TestSkillsDedupGate(unittest.TestCase):
     def test_enforce_single_source_skills_prunes_standalone_global_shadows(self) -> None:
         """enforce_single_source_skills prunes workspace copies/symlinks shadowing <config_dir>/skills/* even with 0 plugins."""
         with tempfile.TemporaryDirectory() as tmpdir:
-            root = Path(tmpdir)
+            root = Path(tmpdir).resolve()
             cfg = root / "config"
             ws = root / "consumer_ws"
 

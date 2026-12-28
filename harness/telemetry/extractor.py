@@ -201,11 +201,11 @@ _COMMAND_PREFIX_CATS: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
     ("file_search", ("find ", "fd ", "ls ", "tree ", "locate ")),
     ("package_manager", (
         "pnpm ", "npm ", "yarn ", "bun ", "pip ", "pip3 ", "uv ", "pacman ", "yay ",
-        "apt ", "apt-get ", "cargo add", "cargo install",
+        "apt ", "apt-get ", "brew ", "cargo add", "cargo install",
     )),
     ("build_compile", ("tsc", "esbuild", "cargo build", "go build", "make", "gcc", "g++", "clang", "vite build", "webpack", "next build", "ninja")),
     ("python_exec", ("python ", "python3 ", "python3.12 ", "ipython ")),
-    ("system_probe", ("which ", "command -v", "ps ", "top ", "htop ", "uname", "uptime", "whoami", "id ", "df ", "du ", "systemctl ", "journalctl ")),
+    ("system_probe", ("which ", "command -v", "ps ", "top ", "htop ", "uname", "uptime", "whoami", "id ", "df ", "du ", "systemctl ", "journalctl ", "launchctl ", "sw_vers", "sysctl ", "vm_stat", "lsof ", "caffeinate ")),
     ("network", ("curl ", "wget ", "ping ", "ssh ", "scp ", "rsync ", "nc ")),
     ("file_system", ("cat ", "head ", "tail ", "mkdir ", "cp ", "mv ", "rm ", "touch ", "chmod ", "chown ", "sed ", "awk ")),
 )

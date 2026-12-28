@@ -1755,6 +1755,22 @@ class TestPslDoctor(unittest.TestCase):
             self.assertEqual(res_surfaces["desktop_version"], "9.7.6")
             self.assertIsNone(res_surfaces["cli_version"])
 
+        # check_telemetry_daemon delegates to LaunchAgent check when systemctl is absent
+        from harness.runtime.doctor import check_telemetry_daemon
+
+        sentinel_doc = {"status": "OK", "backend": "launchd", "service": "com.agyis.sync"}
+        with (
+            patch("harness.runtime.doctor.shutil.which", return_value=None),
+            patch("harness.utils.launchd.is_launchd_available", return_value=True),
+            patch(
+                "harness.utils.launchd_services.check_sync_launchd_daemon",
+                return_value=sentinel_doc,
+            ) as mock_ld_check,
+        ):
+            ld_res = check_telemetry_daemon()
+        mock_ld_check.assert_called_once()
+        self.assertIs(ld_res, sentinel_doc)
+
         # _render_antigravity_surfaces returns None cleanly on missing/non-dict surfaces and renders dict surfaces
         buf_empty = io.StringIO()
         with contextlib.redirect_stdout(buf_empty):

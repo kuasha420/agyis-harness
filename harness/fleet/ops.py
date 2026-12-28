@@ -27,6 +27,11 @@ from harness.fleet.manifest import FleetManifest, FleetNode, VirtualTarget, load
 from harness.policy.loader import load_policy_safe
 from harness.policy.models import AgyisPolicy
 from harness.remote.runner import RemoteRunner
+from harness.utils.macos_probes import (
+    MACOS_DAEMON_ACTIVE_SH,
+    MACOS_LS_COUNT_SH,
+    build_macos_ram_probe_sh,
+)
 from harness.utils.paths import safe_cwd
 from harness.utils.state import atomic_write_json
 
@@ -137,9 +142,12 @@ def keepawake_node(
 
     seconds = eff_minutes * 60
     cmd = (
-        "if ! command -v systemd-inhibit >/dev/null 2>&1; then echo NO_SYSTEMD_INHIBIT >&2; exit 127; fi; "
+        "if command -v systemd-inhibit >/dev/null 2>&1; then "
         f"nohup systemd-inhibit --what=idle:sleep --who=agyis-fleet "
-        f"--why='Agyis fleet session ({eff_minutes}m)' sleep {seconds} >/dev/null 2>&1 & echo $!"
+        f"--why='Agyis fleet session ({eff_minutes}m)' sleep {seconds} >/dev/null 2>&1 & echo $!; "
+        "elif command -v caffeinate >/dev/null 2>&1; then "
+        f"nohup caffeinate -di -t {seconds} >/dev/null 2>&1 & echo $!; "
+        "else echo NO_SYSTEMD_INHIBIT >&2; exit 127; fi"
     )
     if dry_run:
         return {
@@ -225,7 +233,11 @@ def recover_node(
     # Stage 2: Host health (uptime, memory, disk)
     s2 = _run_shell(
         node,
-        "uptime 2>/dev/null; free -m 2>/dev/null | awk '/^Mem:/ {print \"MEM=\"$3\"/\"$2}'; df -h / 2>/dev/null | awk 'NR==2 {print \"DISK=\"$5}'",
+        "uptime 2>/dev/null; "
+        "if command -v free >/dev/null 2>&1; then free -m 2>/dev/null | awk '/^Mem:/ {print \"MEM=\"$3\"/\"$2}'; "
+        "elif command -v vm_stat >/dev/null 2>&1 && command -v sysctl >/dev/null 2>&1; then "
+        f"{build_macos_ram_probe_sh()}; fi; "
+        "df -h / 2>/dev/null | awk 'NR==2 {print \"DISK=\"$5}'",
         runner=eff_runner,
         local_runner=local_runner,
         timeout=timeout,
@@ -282,9 +294,10 @@ def recover_node(
         node,
         "if systemctl --user is-active agy-remote-control >/dev/null 2>&1 "
         "|| systemctl --user is-active antigravity-cli-daemon >/dev/null 2>&1 "
+        f"|| {MACOS_DAEMON_ACTIVE_SH} "
         "|| pgrep -f '[a]gy remote-control' >/dev/null 2>&1; "
         "then echo DAEMON=active; else echo DAEMON=inactive; fi; "
-        "LS_VAL=$(pgrep -fc '[l]anguage_server' 2>/dev/null); echo LS=${LS_VAL:-0}",
+        f"{MACOS_LS_COUNT_SH}; echo LS=${{LS_VAL:-0}}",
         runner=eff_runner,
         local_runner=local_runner,
         timeout=timeout,

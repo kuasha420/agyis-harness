@@ -81,12 +81,16 @@ def parse_semver_tag(
     return (major, minor, patch, 0, tuple(pre_parts))
 
 
-def _read_tag_records(repo_path: Path) -> List[Tuple[str, int]]:
-    """Read `(tag_name, creatordate_unix)` pairs across all local git tags."""
+def _read_tag_metadata(repo_path: Path) -> List[Tuple[str, int, str, str]]:
+    """Read `(tag_name, creatordate_unix, creatordate_short, peeled_commit_sha)` in one git call."""
     from harness.utils.git import run_git_stdout
 
     stdout = run_git_stdout(
-        ["for-each-ref", "--format=%(refname:short)\t%(creatordate:unix)", "refs/tags"],
+        [
+            "for-each-ref",
+            "--format=%(refname:short)\t%(creatordate:unix)\t%(creatordate:short)\t%(*objectname)\t%(objectname)",
+            "refs/tags",
+        ],
         cwd=repo_path,
         timeout=5.0,
         strip=False,
@@ -94,20 +98,29 @@ def _read_tag_records(repo_path: Path) -> List[Tuple[str, int]]:
     if stdout is None:
         return []
 
-    records: List[Tuple[str, int]] = []
+    records: List[Tuple[str, int, str, str]] = []
     for line in stdout.splitlines():
         if not line.strip():
             continue
-        name, _, ts_raw = line.partition("\t")
-        name = name.strip()
+        parts = line.split("\t")
+        name = parts[0].strip() if len(parts) >= 1 else ""
         if not name:
             continue
+        ts_raw = parts[1].strip() if len(parts) >= 2 else ""
+        date_str = parts[2].strip() if len(parts) >= 3 else ""
+        peeled = parts[3].strip() if len(parts) >= 4 else ""
+        obj = parts[4].strip() if len(parts) >= 5 else ""
         try:
-            ts = int(ts_raw.strip()) if ts_raw.strip() else 0
+            ts = int(ts_raw) if ts_raw else 0
         except ValueError:
             ts = 0
-        records.append((name, ts))
+        records.append((name, ts, date_str, peeled or obj))
     return records
+
+
+def _read_tag_records(repo_path: Path) -> List[Tuple[str, int]]:
+    """Read `(tag_name, creatordate_unix)` pairs across all local git tags."""
+    return [(name, ts) for name, ts, _, _ in _read_tag_metadata(repo_path)]
 
 
 def list_release_tags(
@@ -183,6 +196,9 @@ def _git_tags_query(repo_path: Path, args: List[str]) -> List[str]:
 def find_previous_tag(
     repo_dir: Union[Path, str],
     target_ref: str = "HEAD",
+    *,
+    ordered_tags: Optional[List[str]] = None,
+    tag_commits: Optional[dict[str, str]] = None,
 ) -> Optional[str]:
     """
     Find the highest-precedence ancestor release tag prior to target_ref.
@@ -194,18 +210,21 @@ def find_previous_tag(
     (falling back to `git describe --tags --abbrev=0` only when needed).
     """
     repo_path = Path(repo_dir).resolve()
-    commit_sha = resolve_git_ref(repo_path, target_ref)
-    if commit_sha is None:
-        return None
-
-    merged_tags = _git_tags_query(repo_path, ["--merged", commit_sha])
-    co_located = set(_git_tags_query(repo_path, ["--points-at", commit_sha]))
-
     target_name = (
         target_ref[len("refs/tags/"):]
         if target_ref.startswith("refs/tags/")
         else target_ref
     ).strip()
+
+    commit_sha = (tag_commits or {}).get(target_name) or resolve_git_ref(repo_path, target_ref)
+    if commit_sha is None:
+        return None
+
+    merged_tags = _git_tags_query(repo_path, ["--merged", commit_sha])
+    if tag_commits is not None:
+        co_located = {t for t, sha in tag_commits.items() if sha == commit_sha}
+    else:
+        co_located = set(_git_tags_query(repo_path, ["--points-at", commit_sha]))
 
     excluded = {target_name}
     if target_name in co_located:
@@ -224,10 +243,8 @@ def find_previous_tag(
 
     remaining = {tag for tag in merged_tags if tag not in excluded}
     if remaining:
-        ordered = [
-            tag for tag in list_release_tags(repo_path, semver_only=False)
-            if tag in remaining
-        ]
+        all_ordered = ordered_tags if ordered_tags is not None else list_release_tags(repo_path, semver_only=False)
+        ordered = [tag for tag in all_ordered if tag in remaining]
         semver_ordered = [tag for tag in ordered if parse_semver_tag(tag) is not None]
         if semver_ordered:
             return semver_ordered[-1]

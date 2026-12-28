@@ -51,7 +51,7 @@ def build_rea_subprocess_env(
     env = dict(base_env) if base_env is not None else os.environ.copy()
 
     if detect_ghidra_install and not env.get("GHIDRA_INSTALL_DIR"):
-        for cand in (Path("/opt/ghidra"), Path("/usr/local/opt/ghidra"), Path.home() / "ghidra"):
+        for cand in (Path("/opt/ghidra"), Path("/opt/homebrew/opt/ghidra"), Path("/usr/local/opt/ghidra"), Path.home() / "ghidra"):
             if cand.is_dir():
                 env["GHIDRA_INSTALL_DIR"] = str(cand)
                 break

@@ -5,6 +5,12 @@
 # Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
 
 import sys
+
+if sys.version_info < (3, 12):  # agyis: no-mutant py39 bootstrap guard unreachable on CPython >=3.12
+    from harness.py_bootstrap import maybe_reexec_python312
+
+    maybe_reexec_python312()  # agyis: no-mutant py39 bootstrap guard unreachable on CPython >=3.12
+
 from harness.cli import main
 
 if __name__ == "__main__":

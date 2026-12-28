@@ -300,6 +300,18 @@ class TestResourceSemaphoreHookIntegration(unittest.TestCase):
                 self.assertIn("[PSL Memory Guard]", denied_out["reason"])
                 self.assertIn("256 MB < 1536 MB", denied_out["reason"])
 
+            from harness.hooks.resource_semaphore import _parse_macos_vm_stat_available_mb
+
+            sample_vm = (
+                "Mach Virtual Memory Statistics: (page size of 16384 bytes)\n"
+                "Pages free:                               10000.\n"
+                "Pages inactive:                           20000.\n"
+                "Pages speculative:                         5000.\n"
+                "Pages purgeable:                           5000.\n"
+            )
+            self.assertEqual(_parse_macos_vm_stat_available_mb(sample_vm), 625)
+            self.assertIsNone(_parse_macos_vm_stat_available_mb(""))
+
 
 if __name__ == "__main__":
     unittest.main()

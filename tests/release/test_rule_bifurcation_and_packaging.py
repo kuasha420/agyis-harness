@@ -234,7 +234,7 @@ class TestSingleSourceRuleDeduplication(unittest.TestCase):
 
     def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
-        self.workspace = Path(self.temp_dir.name) / "test_workspace"
+        self.workspace = (Path(self.temp_dir.name) / "test_workspace").resolve()
         self.workspace.mkdir(parents=True, exist_ok=True)
         self.agents_rules = self.workspace / ".agents" / "rules" / "AGENTS.md"
         self.agents_rules.parent.mkdir(parents=True, exist_ok=True)

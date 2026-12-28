@@ -120,7 +120,7 @@ class TestJDK21DiscoveryAndMCPConfig(unittest.TestCase):
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.tmp_path = Path(self.tmp.name)
+        self.tmp_path = Path(self.tmp.name).resolve()
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -347,7 +347,7 @@ class TestCleanroomObligationSchema(unittest.TestCase):
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.tmp_path = Path(self.tmp.name)
+        self.tmp_path = Path(self.tmp.name).resolve()
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -461,7 +461,7 @@ class TestCompletionFenceAndVerifyCLI(unittest.TestCase):
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.ws = Path(self.tmp.name)
+        self.ws = Path(self.tmp.name).resolve()
 
     def tearDown(self):
         self.tmp.cleanup()

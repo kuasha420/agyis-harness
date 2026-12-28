@@ -16,11 +16,17 @@ Guarantees fail-open execution for Antigravity lifecycle hooks:
 
 from __future__ import annotations
 
+import sys
+
+if __name__ == "__main__" and sys.version_info < (3, 12):  # agyis: no-mutant py39 bootstrap guard unreachable on CPython >=3.12
+    from harness.py_bootstrap import maybe_reexec_python312
+
+    maybe_reexec_python312(module_name="harness.hooks.runner")  # agyis: no-mutant py39 bootstrap guard unreachable on CPython >=3.12
+
 import importlib
 import io
 import json
 from pathlib import Path
-import sys
 import traceback
 from typing import Dict, List, Optional
 

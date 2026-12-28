@@ -57,7 +57,7 @@ class TestDeliveryWorkspaceInit(unittest.TestCase):
 
     def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
-        self.isolated_base = Path(self.temp_dir.name)
+        self.isolated_base = Path(self.temp_dir.name).resolve()
         # Always install strictly to a subfolder inside temp
         self.target_dir = self.isolated_base / "installed_plugin"
         self.bin_dir = self.isolated_base / "bin"

@@ -319,6 +319,10 @@ class TestFleetStatusAndDispatch(unittest.TestCase):
             fake_to = gpu_bin / "timeout"
             fake_to.write_text(f"#!/bin/sh\nprintf '%s\\n' \"$*\" >> {timeout_log}\nexit 124\n", encoding="utf-8")
             fake_to.chmod(stat.S_IRWXU)
+            for mac_tool in ("ioreg", "system_profiler"):
+                stub = gpu_bin / mac_tool
+                stub.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+                stub.chmod(stat.S_IRWXU)
             gpu_env = {**os.environ, "PATH": f"{gpu_bin}:{os.environ.get('PATH', '')}"}
             missing_drm = str(self.root / "missing_drm")
 
@@ -704,8 +708,9 @@ class TestFleetStatusAndDispatch(unittest.TestCase):
             dead_port = sock.getsockname()[1]
         node = FleetNode(alias="gpu-1", ssh_host="dev@gpu-1.example.test", agentapi_port=dead_port)
         cmd = _build_visible_dispatch_cmd(node)
+        py_dir = str(Path(os.path.dirname(os.path.realpath("/usr/bin/python3"))))
         clean_env = {
-            "PATH": str(Path(os.path.dirname(os.path.realpath("/usr/bin/python3")))),
+            "PATH": os.pathsep.join(dict.fromkeys([py_dir, "/bin", "/usr/bin"])),
             "ANTIGRAVITY_LS_ADDRESS": f"127.0.0.1:{dead_port}",
             "ANTIGRAVITY_CSRF_TOKEN": "tok-dead",
         }

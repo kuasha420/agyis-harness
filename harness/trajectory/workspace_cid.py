@@ -24,12 +24,29 @@ from harness.utils.context import (
 )
 
 
+def _workspace_path_variants(ws_str: str, ws_uri: str) -> Tuple[str, ...]:
+    """Build lowercase path/URI match variants including macOS /private/{tmp,var} aliases."""
+    cands: List[str] = [ws_uri.lower(), ws_str.lower()]
+    for prefix in ("/private/var/", "/private/tmp/"):
+        short = prefix[len("/private"):]
+        low_s = ws_str.lower()
+        if low_s.startswith(prefix):
+            alt_s = short + low_s[len(prefix):]
+            cands.append(alt_s)
+            cands.append("file://" + alt_s)
+        elif low_s.startswith(short):
+            alt_s = prefix + low_s[len(short):]
+            cands.append(alt_s)
+            cands.append("file://" + alt_s)
+    return tuple(dict.fromkeys(c for c in cands if c))
+
+
 def workspace_matches_text(raw_text: str, ws_str: str, ws_uri: str) -> bool:
     """Returns True if raw_text mentions the workspace path or URI (case-insensitive)."""
     if not raw_text:
         return False
     low = raw_text.lower()
-    return ws_uri.lower() in low or ws_str.lower() in low
+    return any(tok in low for tok in _workspace_path_variants(ws_str, ws_uri))
 
 
 def _append_app_dir(app_dirs: List[Path], brain_dirs: List[Path], app_dir: Path) -> None:

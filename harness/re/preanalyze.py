@@ -46,11 +46,19 @@ def find_ghidra_headless() -> Optional[Path]:
 
     for base in [
         Path("/opt/ghidra/support/analyzeHeadless"),
+        Path("/opt/homebrew/opt/ghidra/support/analyzeHeadless"),
+        Path("/usr/local/opt/ghidra/support/analyzeHeadless"),
         Path("/usr/share/ghidra/support/analyzeHeadless"),
         Path.home() / ".local" / "share" / "ghidra" / "support" / "analyzeHeadless",
     ]:
         if base.is_file() and os.access(base, os.X_OK):
             return base.resolve()
+
+    hb_cask = Path("/opt/homebrew/Caskroom/ghidra")
+    if hb_cask.is_dir():
+        for cand_bin in sorted(hb_cask.glob("**/support/analyzeHeadless"), reverse=True):
+            if cand_bin.is_file() and os.access(cand_bin, os.X_OK):
+                return cand_bin.resolve()
 
     for cand_dir in Path.home().glob("ghidra_*"):
         if cand_dir.is_dir():

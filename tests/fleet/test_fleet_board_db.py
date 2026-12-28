@@ -135,7 +135,7 @@ class TestBoardMentions(unittest.TestCase):
 class TestFleetBoardDBAndCLI(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
-        self.root = Path(self.tmp.name)
+        self.root = Path(self.tmp.name).resolve()
         self._orig_env = os.environ.get("AGYIS_FLEET_BOARD_DB")
         os.environ.pop("AGYIS_FLEET_BOARD_DB", None)
 

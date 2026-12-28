@@ -185,7 +185,7 @@ class TestStatusWidgetAndHtml(unittest.TestCase):
         self.assertEqual(payload["active_subagents"][1]["id"], "sub-good-01")
         uris = [lnk["uri"] for lnk in payload["links"]]
         self.assertIn("conversation://sub-good-01", uris)
-        self.assertIn("file:///tmp/cp.md", uris)
+        self.assertIn(Path("/tmp/cp.md").resolve().as_uri(), uris)
         self.assertNotIn("javascript:alert(1)", uris)
 
     def test_status_widget_desktop_vs_cli_surfaces(self) -> None:
@@ -229,7 +229,7 @@ class TestStatusWidgetAndHtml(unittest.TestCase):
             self.assertEqual(d_res["suggested_filename"], "status_board.html")
             self.assertEqual(d_res["embed_hint"], f'<agent-embed src="{expected_uri}"></agent-embed>')
             self.assertIn("[builder (conv-sub-123)](conversation://conv-sub-1234)", d_res["fallback_markdown"])
-            self.assertIn("[Status Board](file:///tmp/art/status_board.html)", d_res["fallback_markdown"])
+            self.assertIn(f"[Status Board]({Path('/tmp/art/status_board.html').resolve().as_uri()})", d_res["fallback_markdown"])
 
             c_res = render_status_widget(view, artifact_dir=Path(td), surface="cli")
             self.assertFalse(c_res["is_desktop"])

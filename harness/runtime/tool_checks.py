@@ -22,6 +22,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from .tool_checks_common import (
     check_node_toolchain,
     find_hermetic_uv_python,
+    find_uv_binary,
     is_rea_node_compatible,
     parse_version,
     version_less_than,
@@ -278,10 +279,7 @@ def _resolve_tool_binary(
             binary = fallback
 
     if not resolved_path and (name == "uv" or binary == "uv"):
-        for cand in (Path.home() / ".local/bin/uv", Path.home() / ".cargo/bin/uv"):
-            if cand.exists() and os.access(cand, os.X_OK):
-                resolved_path = str(cand)
-                break
+        resolved_path = find_uv_binary()
 
     hermetic_str: Optional[str] = None
     if hermetic_python_path is not None and (name == "python" or binary in ("python3", "python")):

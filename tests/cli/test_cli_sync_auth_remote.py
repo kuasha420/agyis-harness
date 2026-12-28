@@ -622,7 +622,7 @@ class TestCliSyncAuthRemote(unittest.TestCase):
             self.assertNotIn("daemon_restart", json.loads(mock_out.getvalue()))
             self.assertEqual(mock_run.call_count, 0)
 
-        with patch("harness.commands.install.sys.platform", "darwin"), \
+        with patch("harness.commands.install.sys.platform", "win32"), \
              patch.dict(os.environ, clean_env, clear=True), \
              patch("harness.delivery.PluginInstaller.install", return_value=ok_res), \
              patch("subprocess.run") as mock_run, \

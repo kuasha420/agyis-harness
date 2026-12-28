@@ -17,7 +17,8 @@ import os
 from pathlib import Path
 import re
 import shlex
-from typing import List, Optional, Sequence, Set, Tuple
+import shutil
+from typing import List, Mapping, Optional, Sequence, Set, Tuple
 
 _IGNORED_DIRS: frozenset[str] = frozenset({
     ".git",
@@ -274,3 +275,157 @@ def build_unittest_cmd(quoted_tests: str) -> str:
         )
     _flush_normal()
     return " && ".join(segments)
+
+
+_PYTEST_IMPORT_RE = re.compile(
+    r"^\s*(?:from\s+pytest\b|import\s+(?:[^\n#]*,\s*)?pytest\b)",
+    re.MULTILINE,
+)
+_PYTEST_SKIP_VALUE_FLAGS = frozenset({"-k", "-m", "-c", "-o", "--maxfail", "--tb", "--rootdir", "--override-ini"})
+_PYTEST_SHELL_META_TOKENS = frozenset({";", "|", "||", "&", "&&", ">", ">>", "<", "<<", "`"})
+_PYTEST_DIR_SCAN_CAP = 2000
+
+
+def _pytest_file_imports_pytest(cwd: Path, rel_or_abs: str) -> bool:
+    p = Path(rel_or_abs)
+    fpath = p if p.is_absolute() else (cwd / p)
+    if not fpath.is_file():
+        return False
+    try:
+        return bool(_PYTEST_IMPORT_RE.search(fpath.read_text(encoding="utf-8", errors="replace")))
+    except OSError:
+        return False
+
+
+def _pytest_dir_requires_pytest(start_path: Path) -> bool:
+    """Return True if `start_path` contains conftest.py, pytest-importing tests, or exceeds scan cap."""
+    scanned = 0
+    for dirpath, dirnames, filenames in os.walk(start_path):
+        dirnames[:] = [d for d in dirnames if d not in _IGNORED_DIRS]
+        for fname in filenames:
+            if fname == "conftest.py":
+                return True
+            if not _is_python_test_filename(fname):
+                continue
+            scanned += 1
+            if scanned > _PYTEST_DIR_SCAN_CAP:
+                return True
+            fpath = Path(dirpath) / fname
+            try:
+                if _PYTEST_IMPORT_RE.search(fpath.read_text(encoding="utf-8", errors="replace")):
+                    return True
+            except OSError:
+                return True
+    return False
+
+
+def _has_shell_metacharacters(segment: str) -> bool:
+    """Return True if a command segment contains forbidden shell metacharacters."""
+    try:
+        lexer = shlex.shlex(segment, posix=True, punctuation_chars=True)
+        lexer.whitespace_split = True
+        tokens = list(lexer)
+    except ValueError:
+        return True
+    return any(tok in _PYTEST_SHELL_META_TOKENS or "$(" in tok or "`" in tok for tok in tokens)
+
+
+def _translate_single_pytest_segment(
+    segment: str,
+    cwd: Path,
+    eff_path: Optional[str],
+    python_executable: Optional[str],
+) -> str:
+    if _has_shell_metacharacters(segment):
+        return segment
+    try:
+        tokens = shlex.split(segment)
+    except ValueError:
+        return segment
+    if not tokens:
+        return segment
+    head = tokens[0]
+    if Path(head).name.lower() not in ("pytest", "pytest.exe"):
+        return segment
+    if shutil.which(head, path=eff_path):
+        return segment
+
+    venv_candidates: List[Path] = [Path(cwd) / ".venv" / "bin" / "pytest"]
+    if python_executable:
+        venv_candidates.append(Path(python_executable).parent / "pytest")
+    for cand in venv_candidates:
+        if cand.is_file() and os.access(str(cand), os.X_OK):
+            return " ".join([shlex.quote(str(cand))] + [shlex.quote(t) for t in tokens[1:]])
+
+    py_targets: List[str] = []
+    dir_targets: List[str] = []
+    fail_fast = False
+    i = 1
+    while i < len(tokens):
+        tok = tokens[i]
+        if tok in ("-x", "--exitfirst", "--maxfail=1"):
+            fail_fast = True
+        elif tok == "--maxfail" and i + 1 < len(tokens):
+            if tokens[i + 1] == "1":
+                fail_fast = True
+            i += 1
+        elif tok.startswith(("--tb=", "--maxfail=")) or tok in ("-q", "-v", "-vv"):
+            pass
+        elif tok in _PYTEST_SKIP_VALUE_FLAGS or tok.startswith("-"):
+            return segment
+        elif tok.endswith(".py"):
+            py_targets.append(tok)
+        else:
+            cand_dir = Path(tok) if Path(tok).is_absolute() else (Path(cwd) / tok)
+            if cand_dir.is_dir():
+                dir_targets.append(tok)
+            else:
+                return segment
+        i += 1
+
+    py_q = shlex.quote(python_executable) if python_executable else "python3"
+    if py_targets and not dir_targets:
+        if any(_pytest_file_imports_pytest(cwd, tp) for tp in py_targets):
+            return segment
+        raw_ut = build_unittest_cmd(" ".join(shlex.quote(tp) for tp in py_targets))
+        out_segs: List[str] = []
+        prefix = "python3 -m unittest"
+        for ut_seg in raw_ut.split(" && "):
+            if ut_seg.startswith(prefix):
+                rest = ut_seg[len(prefix):]
+                if fail_fast:
+                    if rest.startswith(" discover "):
+                        ut_seg = f"{py_q} -m unittest{rest} -f"
+                    else:
+                        ut_seg = f"{py_q} -m unittest -f{rest}"
+                else:
+                    ut_seg = f"{py_q} -m unittest{rest}"
+            out_segs.append(ut_seg)
+        return " && ".join(out_segs)
+
+    if not py_targets and len(dir_targets) <= 1:
+        start_dir = dir_targets[0] if dir_targets else "tests"
+        start_path = Path(start_dir) if Path(start_dir).is_absolute() else (Path(cwd) / start_dir)
+        if not start_path.is_dir() or _pytest_dir_requires_pytest(start_path):
+            return segment
+        ff = " -f" if fail_fast else ""
+        return f"{py_q} -m unittest discover -s {shlex.quote(start_dir)}{ff}"
+
+    return segment
+
+
+def resolve_runnable_pytest_fallback_cmd(
+    cmd: str,
+    cwd: Path,
+    env: Optional[Mapping[str, str]] = None,
+    python_executable: Optional[str] = None,
+) -> str:
+    """Translate unavailable `pytest` command segments to venv pytest or stdlib `unittest`."""
+    raw = str(cmd or "").strip()
+    if not raw or "pytest" not in raw:
+        return cmd
+    eff_path = env.get("PATH", "") if env is not None else os.environ.get("PATH", "")
+    return " && ".join(
+        _translate_single_pytest_segment(seg.strip(), Path(cwd), eff_path, python_executable)
+        for seg in raw.split(" && ")
+    )

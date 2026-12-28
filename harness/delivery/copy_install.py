@@ -16,6 +16,8 @@ import subprocess
 import sys
 from typing import Callable, List, Optional
 
+from harness.runtime.tool_checks_common import find_uv_binary
+
 
 def build_frozen_wheel(source_dir: Path, output_dir: Path) -> Path:
     """Builds a binary wheel distribution using uv build (with pip fallback)."""
@@ -24,19 +26,21 @@ def build_frozen_wheel(source_dir: Path, output_dir: Path) -> Path:
             f"Cannot build frozen wheel: pyproject.toml not found in {source_dir}. "
             "Use --copy mode when installing from a packaged wheel."
         )
-    if shutil.which("uv"):
-        cmd = ["uv", "build", "--wheel", "--out-dir", str(output_dir)]
+    pip_cmd = [
+        sys.executable,
+        "-m",
+        "pip",
+        "wheel",
+        "--no-deps",
+        "-w",
+        str(output_dir),
+        str(source_dir),
+    ]
+    uv_bin = find_uv_binary()
+    if uv_bin:
+        cmd = [uv_bin, "build", "--wheel", "--out-dir", str(output_dir)]
     else:
-        cmd = [
-            sys.executable,
-            "-m",
-            "pip",
-            "wheel",
-            "--no-deps",
-            "-w",
-            str(output_dir),
-            str(source_dir),
-        ]
+        cmd = pip_cmd
 
     res = subprocess.run(
         cmd,
@@ -44,6 +48,13 @@ def build_frozen_wheel(source_dir: Path, output_dir: Path) -> Path:
         capture_output=True,
         text=True,
     )
+    if res.returncode != 0 and uv_bin and "pyenv:" in (res.stderr or ""):
+        res = subprocess.run(
+            pip_cmd,
+            cwd=str(source_dir),
+            capture_output=True,
+            text=True,
+        )
     if res.returncode != 0:
         raise RuntimeError(
             f"Release wheel build failed (exit code {res.returncode}): {res.stderr or res.stdout}"

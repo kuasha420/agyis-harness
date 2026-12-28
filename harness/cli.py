@@ -20,12 +20,18 @@ Primary console entrypoint for the Agyis Harness runtime:
 
 from __future__ import annotations
 
+import sys
+
+if __name__ == "__main__" and sys.version_info < (3, 12):  # agyis: no-mutant py39 bootstrap guard unreachable on CPython >=3.12
+    from harness.py_bootstrap import maybe_reexec_python312
+
+    maybe_reexec_python312(module_name="harness.cli")  # agyis: no-mutant py39 bootstrap guard unreachable on CPython >=3.12
+
 import argparse
 import importlib
 import io
 import os
 from pathlib import Path
-import sys
 from typing import Any, Dict, List, Optional, Tuple
 
 import harness

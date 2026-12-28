@@ -404,8 +404,12 @@ def restart_service(
 
 
 def try_restart_service(timeout: float = 5.0) -> Dict[str, Any]:
-    """Safely runs systemctl --user try-restart agyis-sync.service without failing on bus-less hosts."""
+    """Safely runs systemctl --user try-restart agyis-sync.service (or macOS launchd kickstart)."""
     if not shutil.which("systemctl"):
+        from harness.utils.launchd import is_launchd_available
+        if is_launchd_available():
+            from harness.utils.launchd_services import try_restart_sync_launchd_service
+            return try_restart_sync_launchd_service()
         return {"service": SERVICE_NAME, "attempted": False, "restarted": False, "reason": "systemctl_not_found"}
     try:
         if ensure_unit_pins_telemetry_db():
@@ -463,8 +467,19 @@ def manage_service(
     pull_self: bool = True,
     pull_interval: float = DEFAULT_PULL_INTERVAL_SEC,
 ) -> int:
-    """Central dispatcher for systemd user service management."""
+    """Central dispatcher for systemd user service (Linux) or LaunchAgent (macOS) management."""
     target_path = unit_path or service_path
+    if target_path is None and not shutil.which("systemctl"):
+        from harness.utils.launchd import is_launchd_available
+        if is_launchd_available():
+            from harness.utils.launchd_services import manage_sync_launchd_service
+            return manage_sync_launchd_service(
+                action,
+                interval=interval,
+                pull_self=pull_self,
+                pull_interval=pull_interval,
+                json_output=json_output,
+            )
     dispatch = {
         "install": lambda: install_service(
             interval=interval,

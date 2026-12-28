@@ -290,14 +290,22 @@ def _evaluate_shell_tool_block(
         )
         scratch_roots = _extract_scratch_roots(payload) if allow_scratch else None
         ws_raw = payload.get("workspacePaths") or payload.get("workspace_paths") or []
-        denied_roots = [
-            str(Path(os.path.expanduser(s.strip())))
+        raw_denied = [
+            Path(os.path.expanduser(s.strip()))
             for s in (
                 *(item.get("path") if isinstance(item, dict) else item for item in (ws_raw if isinstance(ws_raw, (list, tuple)) else ())),
                 *(payload.get(k) for k in ("workspacePath", "workspace", "cwd")),
             )
             if isinstance(s, str) and s.strip()
-        ] or None
+        ]
+        denied_list = []
+        for p in raw_denied:
+            denied_list.append(str(p))
+            try:
+                denied_list.append(str(p.resolve()))
+            except OSError:
+                pass
+        denied_roots = list(dict.fromkeys(denied_list)) or None
         if _is_mutating_shell_command(cmd, allow_scratch=allow_scratch, scratch_roots=scratch_roots, denied_roots=denied_roots):
             return {
                 "decision": "deny",

@@ -680,6 +680,51 @@ class TestNotifierConsumersAndInstallUx(unittest.TestCase):
         self.assertTrue(target_auto.is_symlink())
         self.assertEqual(target_auto.resolve(), checkout.resolve())
 
+        # Platform guard: cmd_install invokes try_restart_service on darwin and skips it on win32
+        from harness.delivery.installer import DeliveryResult
+
+        fake_ok = DeliveryResult(
+            success=True,
+            mode="symlink",
+            target_dir=delivery_constants.DEFAULT_PLUGIN_DIR,
+            source_dir=checkout,
+            items_installed=[],
+            message="ok",
+        )
+        live_args = argparse.Namespace(
+            workspace=None,
+            bin_dir=self.root / "bin",
+            source_dir=checkout,
+            wheel=False,
+            copy=False,
+            symlink=True,
+            global_install=False,
+            dry_run=False,
+            no_restart=False,
+            all_surfaces=False,
+            target=delivery_constants.DEFAULT_PLUGIN_DIR,
+            rea=False,
+            json=True,
+        )
+        with patch.dict(os.environ, {"AGYIS_PLUGINS_DIR": ""}, clear=False), \
+             patch.object(PluginInstaller, "install", return_value=fake_ok), \
+             patch("harness.telemetry.sync.systemd.try_restart_service", return_value={"restarted": True}) as mock_restart:
+            for plat, expect_restart in (("darwin", True), ("win32", False)):
+                mock_restart.reset_mock()
+                out_buf = io.StringIO()
+                with patch("harness.commands.install.is_packaged_wheel_install", return_value=True), \
+                     patch("harness.commands.install.sys.platform", plat), \
+                     patch("sys.stdout", out_buf):
+                    self.assertEqual(cmd_install(live_args), 0)
+                payload = json.loads(out_buf.getvalue())
+                if expect_restart:
+                    mock_restart.assert_called_once()
+                    self.assertIn("daemon_restart", payload)
+                    self.assertTrue(payload["daemon_restart"]["restarted"])
+                else:
+                    mock_restart.assert_not_called()
+                    self.assertNotIn("daemon_restart", payload)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -153,7 +153,7 @@ class TestCockpitCliCommands(unittest.TestCase):
 
     def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
-        self.workspace = Path(self.temp_dir.name)
+        self.workspace = Path(self.temp_dir.name).resolve()
         self._orig_env = {
             k: os.environ.get(k)
             for k in (
@@ -444,7 +444,7 @@ class TestStalePlanExclusionIssue94(unittest.TestCase):
 
     def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
-        self.workspace = Path(self.temp_dir.name)
+        self.workspace = Path(self.temp_dir.name).resolve()
         self._orig_env = {
             k: os.environ.get(k)
             for k in (

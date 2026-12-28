@@ -21,6 +21,7 @@ import threading
 import time
 from typing import Any, Callable, Dict, Iterator, List, Optional, Set, Tuple
 
+from harness.discovery_py_imports import resolve_runnable_pytest_fallback_cmd
 from harness.discovery_subpkg import is_ambient_declaration_file
 from harness.utils.git import find_git_root
 
@@ -314,13 +315,8 @@ def resolve_repo_target(repo_root: Path, rel_or_abs: str | Path) -> Optional[Pat
     return resolved
 
 
-def run_targeted_test_cmd(
-    cmd: str,
-    env: Dict[str, str],
-    cwd: Path,
-    timeout: float,
-) -> subprocess.CompletedProcess[str]:
-    """Executes a targeted test command with shell=False, supporting unquoted && chains safely."""
+def _parse_targeted_test_segments(cmd: str) -> List[List[str]]:
+    """Lex and validate a targeted test command into shell=False argv segments."""
     lexer = shlex.shlex(cmd, posix=True, punctuation_chars=True)
     lexer.whitespace_split = True
     tokens = list(lexer)
@@ -341,6 +337,25 @@ def run_targeted_test_cmd(
             curr.append(tok)
     if curr:
         segments.append(curr)
+    return segments
+
+
+def run_targeted_test_cmd(
+    cmd: str,
+    env: Dict[str, str],
+    cwd: Path,
+    timeout: float,
+) -> subprocess.CompletedProcess[str]:
+    """Executes a targeted test command with shell=False, supporting unquoted && chains safely."""
+    segments = _parse_targeted_test_segments(cmd)
+    resolved_cmd = resolve_runnable_pytest_fallback_cmd(
+        cmd,
+        cwd=cwd,
+        env=env,
+        python_executable=sys.executable,
+    )
+    if resolved_cmd != cmd:
+        segments = _parse_targeted_test_segments(resolved_cmd)
 
     deadline = time.monotonic() + timeout
     last_proc: Optional[subprocess.CompletedProcess[str]] = None

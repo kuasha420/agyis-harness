@@ -354,13 +354,24 @@ def run_diff_affected_step(
         if cand_cwd.is_relative_to(cwd.resolve()) and cand_cwd.is_dir():
             exec_cwd = cand_cwd
 
+    is_dry_run = bool(getattr(args, "dry_run", False))
+    runner_cmd = resolved.runner_cmd
+    if not is_dry_run:
+        from harness.discovery_py_imports import resolve_runnable_pytest_fallback_cmd
+
+        runner_cmd = resolve_runnable_pytest_fallback_cmd(
+            runner_cmd,
+            cwd=exec_cwd,
+            python_executable=sys.executable,
+        )
+
     return test_mod._run_guarded_shell_runner(
-        runner_cmd=resolved.runner_cmd,
+        runner_cmd=runner_cmd,
         cwd=exec_cwd,
         as_json=as_json,
         mode=out_mode,
         tier=tier_to_record,
-        dry_run=bool(getattr(args, "dry_run", False)),
+        dry_run=is_dry_run,
         dry_run_label=test_mod.theme.badge("PASS", f"[DRY-RUN] Would execute: {resolved.runner_cmd} (Tier {resolved.tier}: {resolved.tier_name})"),
     )
 
@@ -468,27 +479,28 @@ def run_unittest_discovery(
             sys.stderr.write(f"{err_msg}\n")
         return 1
 
+    resolved_cwd = cwd.resolve()
     resolved_test_dir = test_dir.resolve()
     has_pkg_init = (resolved_test_dir / "__init__.py").is_file()
-    top_dir = cwd if (resolved_test_dir == (cwd / "tests").resolve() and has_pkg_init) else resolved_test_dir
+    top_dir = resolved_cwd if (resolved_test_dir == (resolved_cwd / "tests").resolve() and has_pkg_init) else resolved_test_dir
 
     orig_sys_path = list(sys.path)
     try:
-        if str(cwd) in sys.path:
-            sys.path.remove(str(cwd))
-        sys.path.insert(0, str(cwd))
-        if str(top_dir) != str(cwd) and str(top_dir) not in sys.path:
+        if str(resolved_cwd) in sys.path:
+            sys.path.remove(str(resolved_cwd))
+        sys.path.insert(0, str(resolved_cwd))
+        if str(top_dir) != str(resolved_cwd) and str(top_dir) not in sys.path:
             sys.path.insert(1, str(top_dir))
 
         loader = test_mod.unittest.TestLoader()
         suite = loader.discover(
-            start_dir=str(test_dir),
+            start_dir=str(resolved_test_dir),
             pattern="test_*.py",
             top_level_dir=str(top_dir),
         )
-        if str(cwd) in sys.path:
-            sys.path.remove(str(cwd))
-        sys.path.insert(0, str(cwd))
+        if str(resolved_cwd) in sys.path:
+            sys.path.remove(str(resolved_cwd))
+        sys.path.insert(0, str(resolved_cwd))
 
         verbosity = 2 if getattr(args, "verbose", False) else 1
         buffer_output = not getattr(args, "no_buffer", False)

@@ -413,7 +413,7 @@ class TestShellGuardScratchSymmetryAndAdversarial(unittest.TestCase):
 
     def test_auditor_review_defects_1_through_6_hard_denied(self) -> None:
         """Regression suite for all 6 drift_auditor security defects reproduced by ta-auditor (#412)."""
-        with tempfile.TemporaryDirectory() as td:
+        with tempfile.TemporaryDirectory(dir="/tmp") as td:
             root = Path(td)
             art, ws = root / "art", root / "ws"
             art.mkdir(); ws.mkdir()

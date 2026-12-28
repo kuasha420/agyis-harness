@@ -154,7 +154,10 @@ class TestCuaToolChecks(unittest.TestCase):
                 json.dumps({"mcpServers": {"cua-driver": {"command": "/old/cua", "env": {"FOO": "bar"}}}}),
                 encoding="utf-8",
             )
-            with patch.dict(os.environ, {"XDG_SESSION_TYPE": "wayland", "WAYLAND_DISPLAY": "wayland-0"}, clear=False):
+            with (
+                patch("harness.runtime.tool_checks_cua.platform.system", return_value="Linux"),
+                patch.dict(os.environ, {"XDG_SESSION_TYPE": "wayland", "WAYLAND_DISPLAY": "wayland-0"}, clear=False),
+            ):
                 res = configure_cua_mcp_server(cua_bin="/home/u/.local/bin/cua-driver", mcp_config_path=cfg)
             self.assertTrue(res["configured"])
             self.assertTrue(res["wayland_enabled"])
@@ -168,7 +171,10 @@ class TestCuaToolChecks(unittest.TestCase):
                 json.dumps({"mcpServers": {"cua-driver": {"command": "/old/cua", "env": {CUA_WAYLAND_ENV_KEY: "0"}}}}),
                 encoding="utf-8",
             )
-            with patch.dict(os.environ, {"XDG_SESSION_TYPE": "wayland", "WAYLAND_DISPLAY": "wayland-0"}, clear=False):
+            with (
+                patch("harness.runtime.tool_checks_cua.platform.system", return_value="Linux"),
+                patch.dict(os.environ, {"XDG_SESSION_TYPE": "wayland", "WAYLAND_DISPLAY": "wayland-0"}, clear=False),
+            ):
                 res_optout = configure_cua_mcp_server(cua_bin="/home/u/.local/bin/cua-driver", mcp_config_path=cfg_optout)
             self.assertFalse(res_optout["wayland_enabled"])
             self.assertEqual(get_cua_mcp_wayland_setting(mcp_config_path=cfg_optout), "0")
@@ -182,6 +188,7 @@ class TestCuaToolChecks(unittest.TestCase):
             )
             proc_ok = MagicMock(stdout="cua-driver 0.73.1\n", stderr="")
             with (
+                patch("harness.runtime.tool_checks_cua.platform.system", return_value="Linux"),
                 patch.dict(os.environ, {"XDG_SESSION_TYPE": "wayland", "WAYLAND_DISPLAY": "wayland-0", "DISPLAY": ":0"}, clear=False),
                 patch("harness.runtime.tool_checks_cua.find_cua_binary", return_value="/home/u/.local/bin/cua-driver"),
                 patch("harness.runtime.tool_checks_cua.subprocess.run", return_value=proc_ok),
@@ -460,6 +467,7 @@ class TestCuaToolChecks(unittest.TestCase):
                 )
                 proc_ok = MagicMock(stdout="cua-driver 0.73.1\n", stderr="")
                 with (
+                    patch("harness.runtime.tool_checks_cua.platform.system", return_value="Linux"),
                     patch("harness.runtime.tool_checks_cua.find_cua_binary", return_value="/usr/bin/cua-driver"),
                     patch("harness.runtime.tool_checks_cua.subprocess.run", return_value=proc_ok),
                     patch("harness.runtime.tool_checks_cua.Path.home", return_value=Path(tmp)),

@@ -221,7 +221,18 @@ def manage_watchtower_service(
     start_now: bool = False,
     state_dir: str | Path | None = None,
 ) -> dict[str, Any]:
-    """Central dispatcher for ``agyis gui --watchtower-service <action>``."""
+    """Central dispatcher for ``agyis gui --watchtower-service <action>`` (systemd on Linux, launchd on macOS)."""
+    if systemd_dir is None and not shutil.which("systemctl"):
+        from harness.utils.launchd import is_launchd_available
+        if is_launchd_available():
+            from harness.utils.launchd_services import manage_watchtower_launchd_service
+            return manage_watchtower_launchd_service(
+                action,
+                port=port,
+                enable=enable,
+                start_now=start_now,
+                state_dir=state_dir,
+            )
     norm = str(action or "").strip().lower()
     if norm == "install":
         return install_watchtower_service(

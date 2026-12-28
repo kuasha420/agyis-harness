@@ -78,13 +78,13 @@ def provision_rea_skill(
             home / ".local" / "share" / "pnpm" / "global" / "5" / "node_modules" / "rea-agents" / "skills" / "reverse-engineer-anything",
             home / ".npm-global" / "lib" / "node_modules" / "rea-agents" / "skills" / "reverse-engineer-anything",
         ]
-        # Check pnpm global store glob if present
-        pnpm_global = home / ".local" / "share" / "pnpm" / "global"
-        if pnpm_global.is_dir():
-            for p in pnpm_global.glob("**/node_modules/rea-agents/skills/reverse-engineer-anything"):
-                if (p / "SKILL.md").is_file():
-                    candidates.append(p)
-                    break
+        # Check pnpm global store glob if present (Linux XDG + macOS ~/Library/pnpm)
+        for pnpm_global in (home / ".local" / "share" / "pnpm" / "global", home / "Library" / "pnpm" / "global"):
+            if pnpm_global.is_dir():
+                for p in pnpm_global.glob("**/node_modules/rea-agents/skills/reverse-engineer-anything"):
+                    if (p / "SKILL.md").is_file():
+                        candidates.append(p)
+                        break
 
         for cand in candidates:
             if (cand / "SKILL.md").is_file() and cand.resolve() != dest_dir.resolve():
@@ -286,7 +286,7 @@ def heal_rea_tooling(audit: Dict[str, Any]) -> List[str]:
     discovered_jdk = find_jdk21_path()
     ghidra_dir = os.environ.get("GHIDRA_INSTALL_DIR")
     if not ghidra_dir:
-        for cand in [Path("/opt/ghidra"), Path("/usr/local/opt/ghidra"), Path.home() / "ghidra"]:
+        for cand in [Path("/opt/ghidra"), Path("/opt/homebrew/opt/ghidra"), Path("/usr/local/opt/ghidra"), Path.home() / "ghidra"]:
             if cand.is_dir():
                 ghidra_dir = str(cand)
                 break
@@ -658,12 +658,24 @@ def _heal_duplicates_hooks_and_db(
 
 
 def _heal_telemetry_daemon(audit: Dict[str, Any]) -> List[str]:
-    """Auto-heal agyis-sync.service on version_drift, inactive, or failed states."""
+    """Auto-heal agyis-sync.service (Linux) or com.agyis.sync LaunchAgent (macOS) on drift/inactive/failed states."""
     telem = audit.get("telemetry_daemon") or {}
     if not isinstance(telem, dict) or telem.get("status") != "WARNING":
         return []
     state = str(telem.get("state") or "").strip().lower()
     if not shutil.which("systemctl"):
+        from harness.utils.launchd import is_launchd_available
+        if telem.get("backend") == "launchd" and is_launchd_available():
+            from harness.utils.launchd_services import manage_sync_launchd_service, try_restart_sync_launchd_service
+            if state == "version_drift":
+                res = try_restart_sync_launchd_service()
+                if res.get("restarted"):
+                    return ["Restarted com.agyis.sync LaunchAgent to resolve daemon version drift."]
+            elif state in ("inactive", "failed", "loaded", "unknown"):
+                act = "restart" if state == "failed" else "start"
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                    if manage_sync_launchd_service(act, json_output=True) == 0:
+                        return [f"{act.title()}ed com.agyis.sync LaunchAgent."]
         return [f"Telemetry Daemon Remediation:\n    {telem['remediation']}"] if telem.get("remediation") else []
 
     from harness.telemetry.sync import systemd as sync_systemd

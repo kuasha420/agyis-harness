@@ -112,6 +112,9 @@ def _build_launcher_content(
         "        sys.path.remove(_cwd_repo_str)\n"
         "    sys.path.insert(0, _cwd_repo_str)\n\n"
         f"{reexec_block}"
+        "if sys.version_info < (3, 12):\n"
+        "    from harness.py_bootstrap import maybe_reexec_python312\n"
+        "    maybe_reexec_python312()\n\n"
         f"{import_line}\n"
         "if __name__ == '__main__':\n"
         f"{call_line}"
@@ -158,8 +161,11 @@ def install_launchers(
     for aux_dir in aux_bin_dirs:
         if aux_dir == bin_dir:
             continue
-        # Skip unwritable /usr/local/bin unless elevated
-        if str(aux_dir).startswith("/usr/local/bin") or aux_dir == Path("/usr/local/bin"):
+        # Skip unwritable system/homebrew bin dirs unless elevated/writable
+        if (
+            str(aux_dir).startswith("/usr/local/bin")
+            or str(aux_dir).startswith("/opt/homebrew/bin")
+        ):
             try:
                 if not aux_dir.exists() or not os.access(aux_dir, os.W_OK):
                     continue
@@ -211,6 +217,10 @@ def resolve_bin_config(
             (home / ".gemini" / "antigravity-ide" / "bin").resolve(),
             Path("/usr/local/bin").resolve(),
         ]
+        if sys.platform == "darwin":
+            hb_bin = Path("/opt/homebrew/bin")
+            if hb_bin.is_dir():
+                resolved_aux.append(hb_bin.resolve())
         aux_explicit = False
 
     return resolved_bin, bin_explicit, resolved_aux, aux_explicit

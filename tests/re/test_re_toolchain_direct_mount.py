@@ -85,7 +85,7 @@ class TestGlobalReaDirectMountAndRegistry(unittest.TestCase):
     def setUp(self):
         self.registry_path = _isolate_registry(self)
         self.temp_dir = tempfile.TemporaryDirectory()
-        self.root = Path(self.temp_dir.name)
+        self.root = Path(self.temp_dir.name).resolve()
 
     def tearDown(self):
         self.temp_dir.cleanup()

@@ -63,7 +63,7 @@ DANGEROUS_PATTERNS = [
     r"\bgit\s+reset\s+--hard\b",
     r"\bgit\s+checkout\s+--\s+\.",
     r"\bgit\s+clean\s+-[a-zA-Z]*f",
-    r"\bmkfs\b", r"\bdd\s+if=.*?of=/dev/[sh]d[a-z]\b",
+    r"\bmkfs\b", r"\bdd\s+if=.*?of=/dev/(?:[sh]d[a-z]|nvme\d+n\d+|r?disk\d+)\b",
 ]
 INTERACTIVE_COMMANDS = ["nano", "vim", "vi", "emacs", "less", "more", "top", "htop", "glances"]
 USER_TOOLCHAINS = ("agyis", "psl", "uv", "pnpm", "npm", "npx", "cargo", "rustc", "pytest", "ruff", "black", "mypy", "flake8", "tsc", "rea")
@@ -223,9 +223,22 @@ def check_preflight_tool_availability(cmd: str) -> Dict[str, Any]:
 
 
 def get_user_path_shims() -> List[str]:
-    """Discovers existing user bin directories on the host."""
-    cands = (".local/bin", ".cargo/bin", ".local/share/pnpm", ".npm-global/bin", ".pyenv/shims")
-    return [str(Path.home() / rel) for rel in cands if (Path.home() / rel).is_dir()]
+    """Discovers existing user bin directories on the host (prioritizing real toolchains over pyenv shims)."""
+    home = Path.home()
+    cands: List[Path] = [
+        home / ".local/bin",
+        home / ".cargo/bin",
+        home / ".local/share/pnpm",
+        home / ".npm-global/bin",
+    ]
+    if sys.platform == "darwin":
+        cands.extend([
+            Path("/opt/homebrew/bin"),
+            home / "Library/pnpm",
+            home / ".bun/bin",
+        ])
+    cands.append(home / ".pyenv/shims")
+    return [str(p) for p in cands if p.is_dir()]
 
 
 def inject_path_shims(cmd: str) -> Tuple[str, bool]:
@@ -234,7 +247,7 @@ def inject_path_shims(cmd: str) -> Tuple[str, bool]:
     if not cmd.strip() or has_path or not USER_TOOLCHAIN_REGEX.search(cmd):
         return cmd, False
     shims = get_user_path_shims()
-    cand_names = (".local/bin", ".cargo/bin", ".local/share/pnpm", ".npm-global/bin", ".pyenv/shims")
+    cand_names = (".local/bin", ".cargo/bin", ".local/share/pnpm", ".npm-global/bin", "/opt/homebrew/bin", "Library/pnpm", ".bun/bin", ".pyenv/shims")
     if not shims or any(s in cmd for s in shims) or any(c in cmd for c in cand_names):
         return cmd, False
     path_parts = [p for p in os.environ.get("PATH", "").split(os.pathsep) if p]

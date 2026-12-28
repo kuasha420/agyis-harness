@@ -68,7 +68,7 @@ def _write_sample_jsonl(brain_dir: Path, session_id: str, cmd: str = "pytest -q"
 class TestExtractRunner(unittest.TestCase):
     def setUp(self) -> None:
         self.td = tempfile.TemporaryDirectory()
-        self.root = Path(self.td.name)
+        self.root = Path(self.td.name).resolve()
         self.brain_dir = self.root / "brain"
         self.db_path = self.root / "telemetry.db"
 

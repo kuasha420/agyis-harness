@@ -175,6 +175,15 @@ def _norm_posix_path(path_str: str) -> Optional[str]:
     return norm
 
 
+def _macos_private_alias(norm: str) -> str:
+    """Canonicalizes macOS /private/tmp and /private/var symlink aliases for prefix checks."""
+    if norm == "/private/tmp" or norm.startswith("/private/tmp/"):
+        return norm[len("/private"):]
+    if norm == "/private/var" or norm.startswith("/private/var/"):
+        return norm[len("/private"):]
+    return norm
+
+
 def _is_under_scratch_roots(target_norm: str, scratch_roots: Optional[List[str]]) -> bool:
     if scratch_roots is None:
         return True
@@ -183,11 +192,13 @@ def _is_under_scratch_roots(target_norm: str, scratch_roots: Optional[List[str]]
     norm = _norm_posix_path(target_norm)
     if norm is None:
         return False
+    norm_alias = _macos_private_alias(norm)
     for root in scratch_roots:
         r_norm = _norm_posix_path(root)
         if not r_norm:
             continue
-        if norm == r_norm or norm.startswith(r_norm + "/"):
+        r_alias = _macos_private_alias(r_norm)
+        if norm == r_norm or norm.startswith(r_norm + "/") or norm_alias == r_alias or norm_alias.startswith(r_alias + "/"):
             return True
     return False
 
@@ -209,7 +220,8 @@ def _is_exempt_redir_norm(
         return True
     if allow_scratch and (norm.startswith("scratch/") or "/scratch/" in norm) and _is_under_scratch_roots(norm, scratch_roots):
         return True
-    return norm.startswith("/tmp/") and not (denied_roots and _is_under_scratch_roots(norm, denied_roots))
+    eff = _macos_private_alias(norm)
+    return eff.startswith("/tmp/") and not (denied_roots and _is_under_scratch_roots(norm, denied_roots))
 
 
 def _is_exempt_scratch_dir_norm(target_norm: str, scratch_roots: Optional[List[str]] = None) -> bool:
@@ -235,7 +247,8 @@ def _is_exempt_scratch_target_norm(
         return False
     if _is_exempt_scratch_dir_norm(norm, scratch_roots=scratch_roots):
         return True
-    if norm == "/tmp" or not norm.startswith("/tmp/"):
+    eff = _macos_private_alias(norm)
+    if eff == "/tmp" or not eff.startswith("/tmp/"):
         return False
     if scratch_roots is not None and not _is_under_scratch_roots(norm, scratch_roots):
         return False
@@ -427,8 +440,16 @@ def _extract_scratch_roots(payload: dict) -> List[str]:
         *(item.get("path") if isinstance(item, dict) else item for item in (ws_raw if isinstance(ws_raw, (list, tuple)) else ())),
         *(payload.get(k) for k in ("workspacePath", "workspace", "cwd")),
     ]
-    roots = [str(Path(os.path.expanduser(r.strip())) / "scratch") for r in raw_dirs if isinstance(r, str) and r.strip()]
-    roots.extend(("scratch", "/tmp"))
+    roots: List[str] = []
+    for r in raw_dirs:
+        if isinstance(r, str) and r.strip():
+            base = Path(os.path.expanduser(r.strip()))
+            roots.append(str(base / "scratch"))
+            try:
+                roots.append(str(base.resolve() / "scratch"))
+            except OSError:
+                pass
+    roots.extend(("scratch", "/tmp", "/private/tmp"))
     return list(dict.fromkeys(roots))
 
 

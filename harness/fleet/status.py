@@ -28,6 +28,11 @@ from harness.fleet.quota import QuotaGateResult, UsageRunner, evaluate_quota_gat
 from harness.policy.loader import load_policy_safe
 from harness.policy.models import AgyisPolicy
 from harness.remote.runner import RemoteRunner
+from harness.utils.macos_probes import (
+    MACOS_DAEMON_ACTIVE_SH,
+    MACOS_LS_COUNT_SH,
+    build_macos_ram_probe_sh,
+)
 from harness.utils.state import atomic_write_json, utc_now_iso
 
 LocalProbeRunner = Callable[[str, float], subprocess.CompletedProcess[str]]
@@ -90,6 +95,16 @@ def _build_gpu_probe_snippet() -> str:
                 'case "$_vid" in 0x1002|0x1002*) _vn=AMD;; 0x10de|0x10DE*) _vn=NVIDIA;; 0x8086|0x8086*) _vn=Intel;; *) _vn="$_vid";; esac; '
                 'GPU_OUT="${_vn}${_did:+ DRM $_did}"; break; done; fi'
             ),
+            (
+                'if [ -z "$GPU_OUT" ] && command -v ioreg >/dev/null 2>&1; then '
+                'GPU_OUT=$(ioreg -r -d 1 -c AGXAccelerator 2>/dev/null | '
+                r"""awk -F'"' '/"model" =/{m=$4} /"gpu-core-count" =/{sub(/^.*= */,""); c=$1+0} END{if(m!="") print (c>0 ? m " (" c "-core GPU)" : m)}'); fi"""
+            ),
+            (
+                'if [ -z "$GPU_OUT" ] && command -v system_profiler >/dev/null 2>&1; then '
+                'GPU_OUT=$(system_profiler SPDisplaysDataType 2>/dev/null | '
+                r"""awk -F': ' '/Chipset Model:/{v=$2; gsub(/^[ \t]+|[ \t\r]+$/,"",v); if(v!=""){print v; exit}}'); fi"""
+            ),
             r"""[ -n "$GPU_OUT" ] && GPU_OUT=$(printf '%s\n' "$GPU_OUT" | awk '{gsub(/[\r\n\t ]+/," "); sub(/^ /,""); sub(/ $/,""); if($0!="") out=(out ? out " " : "") $0} END{print substr(out,1,120)}')""",
             'echo "GPU=${GPU_OUT:-none}"',
         ]
@@ -102,17 +117,24 @@ def build_node_probe_command(repo_roots: Sequence[str] = ()) -> str:
         "set +e",
         "read -r _h < /proc/sys/kernel/hostname 2>/dev/null || _h=$(hostname 2>/dev/null || uname -n); echo HOST=$_h",
         "echo CPU_CORES=$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 0)",
-        "read -r _la _ < /proc/loadavg 2>/dev/null || _la=$(uptime | awk -F'load average:' '{print $2}' | awk -F',' '{gsub(/ /,\"\"); print $1}'); echo LOADAVG=$_la",
-        "free -m 2>/dev/null | awk '/^Mem:/ {print \"MEM=\"$3\"/\"$2; f=1} END{if(!f) print \"MEM=unknown\"}'",
+        "read -r _la _ < /proc/loadavg 2>/dev/null || _la=$(sysctl -n vm.loadavg 2>/dev/null | awk '{print $2}'); [ -z \"$_la\" ] && _la=$(uptime 2>/dev/null | awk -F'load averages?:' '{print $2}' | awk -F'[ ,]+' '{for(i=1;i<=NF;i++) if($i!=\"\"){print $i; exit}}'); echo LOADAVG=$_la",
+        (
+            "if command -v free >/dev/null 2>&1; then "
+            "free -m 2>/dev/null | awk '/^Mem:/ {print \"MEM=\"$3\"/\"$2; f=1} END{if(!f) print \"MEM=unknown\"}'; "
+            "elif command -v vm_stat >/dev/null 2>&1 && command -v sysctl >/dev/null 2>&1; then "
+            f"{build_macos_ram_probe_sh(fallback_unknown=True)}; "
+            "else echo MEM=unknown; fi"
+        ),
         "df -h / 2>/dev/null | awk 'NR==2 {print \"DISK=\"$3\"/\"$2\" (\"$5\")\"; f=1} END{if(!f) print \"DISK=unknown\"}'",
         _build_gpu_probe_snippet(),
         (
             "if systemctl --user is-active agy-remote-control >/dev/null 2>&1 "
             "|| systemctl --user is-active antigravity-cli-daemon >/dev/null 2>&1 "
+            f"|| {MACOS_DAEMON_ACTIVE_SH} "
             "|| pgrep -f '[a]gy remote-control' >/dev/null 2>&1; "
             "then echo RC_DAEMON=active; else echo RC_DAEMON=inactive; fi"
         ),
-        "LS_VAL=$(pgrep -fc '[l]anguage_server' 2>/dev/null); echo LS_COUNT=${LS_VAL:-0}",
+        f"{MACOS_LS_COUNT_SH}; echo LS_COUNT=${{LS_VAL:-0}}",
     ]
     for root in list(repo_roots)[:MAX_PROBED_REPO_ROOTS]:
         if root == "~":

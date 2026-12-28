@@ -512,6 +512,15 @@ class TestInlineScriptHygieneHook(unittest.TestCase):
         self.assertIn("toolongworkernameexceedi", err["reason"])
         self.assertIsNone(validate_swarm_add_args({"action": "add", "name": "valid-worker-1"}))
 
+        # get_user_path_shims includes /opt/homebrew/bin only on darwin
+        from harness.hooks.command_safety_hook import get_user_path_shims
+
+        with patch.object(Path, "is_dir", return_value=True):
+            with patch("harness.hooks.command_safety_hook.sys.platform", "darwin"):
+                self.assertIn("/opt/homebrew/bin", get_user_path_shims())
+            with patch("harness.hooks.command_safety_hook.sys.platform", "linux"):
+                self.assertNotIn("/opt/homebrew/bin", get_user_path_shims())
+
     def test_workspace_paths_preference_and_plugin_cwd_brain_fallback(self):
         """workspacePaths picks <ws>/scratch/ or onboarded <ws>/.agents/scratch/, else artifact/brain/state."""
         from harness.hooks.command_safety_hook import resolve_scratch_target_path

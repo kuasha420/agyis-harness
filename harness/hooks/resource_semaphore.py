@@ -257,13 +257,52 @@ def is_heavy_verification_command(cmd: str) -> bool:
     return any(_is_segment_heavy(seg) for seg in _split_command_segments(cmd))
 
 
+def _parse_macos_vm_stat_available_mb(raw_vm_stat: str) -> Optional[int]:
+    """Parse macOS `vm_stat` output into reclaimable/available RAM in MB."""
+    if not raw_vm_stat:
+        return None
+    ps_match = re.search(r"page size of (\d+) bytes", raw_vm_stat, re.IGNORECASE)
+    page_size = int(ps_match.group(1)) if ps_match else 4096
+    avail_pages = 0
+    matched_any = False
+    for key in ("Pages free", "Pages inactive", "Pages speculative", "Pages purgeable"):
+        m = re.search(rf"^{re.escape(key)}:\s+(\d+)", raw_vm_stat, re.MULTILINE)
+        if m:
+            avail_pages += int(m.group(1))
+            matched_any = True
+    if not matched_any:
+        return None
+    return (avail_pages * page_size) // (1024 * 1024)
+
+
+def _get_darwin_available_ram_mb() -> Optional[int]:
+    """Probe macOS available RAM via `vm_stat` with bounded timeout, failing open on errors."""
+    vm_stat_bin = shutil.which("vm_stat")
+    if not vm_stat_bin:
+        return None
+    try:
+        proc = subprocess.run([vm_stat_bin], capture_output=True, text=True, timeout=1.0, check=False)
+        if proc.returncode != 0:
+            return None
+        return _parse_macos_vm_stat_available_mb(proc.stdout or "")
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
 def get_available_ram_mb(meminfo_path: Optional[Path] = None) -> Optional[int]:
     """
-    Reads `MemAvailable` from `/proc/meminfo` in megabytes.
-    Fails open (returns `None`) on non-Linux hosts or unreadable/missing procfs.
+    Reads `MemAvailable` from `/proc/meminfo` (Linux) or `vm_stat` (macOS) in megabytes.
+    Fails open (returns `None`) when explicit `meminfo_path` is absent or probes fail.
     """
-    target = meminfo_path if meminfo_path is not None else DEFAULT_MEMINFO_PATH
-    if not target.is_file():
+    if meminfo_path is not None:
+        target = meminfo_path
+        if not target.is_file():
+            return None
+    elif DEFAULT_MEMINFO_PATH.is_file():
+        target = DEFAULT_MEMINFO_PATH
+    elif sys.platform == "darwin":
+        return _get_darwin_available_ram_mb()
+    else:
         return None
     try:
         raw = target.read_text(encoding="utf-8", errors="replace")

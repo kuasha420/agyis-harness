@@ -166,7 +166,11 @@ class TestWarmDaemonRouting1B(unittest.TestCase):
             try:
                 out = io.StringIO()
                 args = argparse.Namespace(procedure="fn", binary=str(bin_p), no_cache=True, timeout=5.0)
-                with patch("sys.stdout", out), patch("subprocess.run") as mock_sub:
+                with (
+                    patch.dict(os.environ, {"AGYIS_DIRTYROOM_REGISTRY": str(root / "reg.json")}),
+                    patch("sys.stdout", out),
+                    patch("subprocess.run") as mock_sub,
+                ):
                     code = execute_cmd_decompile(args, conn=None, root=None)
                 th.join(timeout=2.0)
                 self.assertEqual(code, 0)
@@ -186,7 +190,8 @@ class TestWarmDaemonRouting1B(unittest.TestCase):
                 captured_env.update(env or {})
                 return MagicMock(returncode=0, stdout="void cli() {}", stderr="")
 
-            with patch("shutil.which", return_value="/usr/bin/rea"), \
+            with patch.dict(os.environ, {"AGYIS_DIRTYROOM_REGISTRY": str(root / "reg.json")}), \
+                 patch("shutil.which", return_value="/usr/bin/rea"), \
                  patch("subprocess.run", side_effect=_fake_run), \
                  patch("harness.re.decompile.resolve_nondot_ghidra_dir", return_value=nondot), \
                  patch("sys.stdout", io.StringIO()):

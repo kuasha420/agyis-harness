@@ -60,7 +60,7 @@ class TestPluginDelivery(unittest.TestCase):
 
     def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
-        self.isolated_base = Path(self.temp_dir.name)
+        self.isolated_base = Path(self.temp_dir.name).resolve()
         # Always install strictly to a subfolder inside temp
         self.target_dir = self.isolated_base / "installed_plugin"
         self.bin_dir = self.isolated_base / "bin"
@@ -353,6 +353,41 @@ class TestPluginDelivery(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             installer.uninstall(target_dir=REPO_ROOT)
+
+        # build_frozen_wheel falls back to pip wheel on pyenv shim error, skips fallback on uv success
+        import subprocess
+        from harness.delivery.copy_install import build_frozen_wheel
+
+        with tempfile.TemporaryDirectory() as td:
+            src_d = Path(td) / "src"
+            out_d = Path(td) / "out"
+            src_d.mkdir()
+            out_d.mkdir()
+            (src_d / "pyproject.toml").write_text('[project]\nname = "demo"\n', encoding="utf-8")
+            (out_d / "demo-1.0.0-py3-none-any.whl").write_bytes(b"whl")
+            with (
+                patch("harness.delivery.copy_install.find_uv_binary", return_value="/fake/uv"),
+                patch(
+                    "harness.delivery.copy_install.subprocess.run",
+                    side_effect=[
+                        subprocess.CompletedProcess([], 1, stdout="", stderr="pyenv: uv: command not found"),
+                        subprocess.CompletedProcess([], 0, stdout="", stderr=""),
+                    ],
+                ) as mock_sub,
+            ):
+                build_frozen_wheel(src_d, out_d)
+                self.assertEqual(mock_sub.call_count, 2)
+                self.assertEqual(mock_sub.call_args_list[1].args[0][1:3], ["-m", "pip"])
+
+            with (
+                patch("harness.delivery.copy_install.find_uv_binary", return_value="/fake/uv"),
+                patch(
+                    "harness.delivery.copy_install.subprocess.run",
+                    return_value=subprocess.CompletedProcess([], 0, stdout="", stderr=""),
+                ) as mock_sub_ok,
+            ):
+                build_frozen_wheel(src_d, out_d)
+                self.assertEqual(mock_sub_ok.call_count, 1)
 
     def test_product_vs_project_exclusions(self) -> None:
         """Project files (pipeline/, tests/, data/, docs/) are strictly excluded from package."""

@@ -69,7 +69,7 @@ class TestDirtyroomScaffolding(unittest.TestCase):
     def setUp(self):
         self.registry_path = _isolate_registry(self)
         self.temp_dir = tempfile.TemporaryDirectory()
-        self.workspace = Path(self.temp_dir.name)
+        self.workspace = Path(self.temp_dir.name).resolve()
 
     def tearDown(self):
         self.temp_dir.cleanup()
@@ -602,7 +602,7 @@ class TestCmdDecompilePSLINV009(unittest.TestCase):
     def setUp(self):
         self.registry_path = _isolate_registry(self)
         self.temp_dir = tempfile.TemporaryDirectory()
-        self.workspace = Path(self.temp_dir.name)
+        self.workspace = Path(self.temp_dir.name).resolve()
 
     def tearDown(self):
         self.temp_dir.cleanup()
@@ -993,7 +993,7 @@ class TestDirtyroomSeeding(unittest.TestCase):
     def setUp(self):
         self.registry_path = _isolate_registry(self)
         self.temp_dir = tempfile.TemporaryDirectory()
-        self.workspace = Path(self.temp_dir.name)
+        self.workspace = Path(self.temp_dir.name).resolve()
         scaffold_dirtyroom(self.workspace, project_name="SeedTest")
         self.dr = self.workspace / ".dirtyroom"
 
@@ -1323,7 +1323,7 @@ class TestDirtyroomPriming(unittest.TestCase):
     def setUp(self):
         self.registry_path = _isolate_registry(self)
         self.temp_dir = tempfile.TemporaryDirectory()
-        self.workspace = Path(self.temp_dir.name)
+        self.workspace = Path(self.temp_dir.name).resolve()
         scaffold_dirtyroom(self.workspace, project_name="PrimeTest")
         self.dr = self.workspace / ".dirtyroom"
 
@@ -1601,7 +1601,7 @@ class TestDirtyroomHygiene(unittest.TestCase):
     def setUp(self):
         self.registry_path = _isolate_registry(self)
         self.temp_dir = tempfile.TemporaryDirectory()
-        self.workspace = Path(self.temp_dir.name)
+        self.workspace = Path(self.temp_dir.name).resolve()
         scaffold_dirtyroom(self.workspace, project_name="HygieneTest")
         self.dr = self.workspace / ".dirtyroom"
 
@@ -1993,7 +1993,7 @@ class TestAddressInspectionAndToolchainHardening(unittest.TestCase):
     def setUp(self):
         self.registry_path = _isolate_registry(self)
         self.temp_dir = tempfile.TemporaryDirectory()
-        self.workspace = Path(self.temp_dir.name)
+        self.workspace = Path(self.temp_dir.name).resolve()
         self.cwd_patch = patch("os.getcwd", return_value=str(self.workspace))
         self.cwd_patch.start()
 
@@ -2704,6 +2704,32 @@ class TestAddressInspectionAndToolchainHardening(unittest.TestCase):
             )
         finally:
             sym_conn.close()
+
+        # Homebrew Caskroom discovery picks newest Ghidra version (reverse=True)
+        from harness.re.preanalyze import find_ghidra_headless
+
+        with tempfile.TemporaryDirectory() as td:
+            cask_root = Path(td)
+            old_bin = cask_root / "11.1" / "ghidra_11.1" / "support" / "analyzeHeadless"
+            new_bin = cask_root / "11.3" / "ghidra_11.3" / "support" / "analyzeHeadless"
+            nonexec_bin = cask_root / "11.4" / "ghidra_11.4" / "support" / "analyzeHeadless"
+            for b in (old_bin, new_bin, nonexec_bin):
+                b.parent.mkdir(parents=True)
+                b.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+                b.chmod(0o644 if b == nonexec_bin else 0o755)
+            def _map_path(arg):
+                if str(arg) == "/opt/homebrew/Caskroom/ghidra":
+                    return cask_root
+                return cask_root / "__absent__"
+
+            with (
+                patch("harness.re.preanalyze.shutil.which", return_value=None),
+                patch("harness.re.preanalyze.os.environ.get", return_value=""),
+                patch("harness.re.preanalyze.Path", side_effect=_map_path) as mock_path,
+            ):
+                mock_path.home.return_value = cask_root / "__home__"
+                found_gh = find_ghidra_headless()
+            self.assertEqual(found_gh, new_bin.resolve())
 
 
 if __name__ == "__main__":

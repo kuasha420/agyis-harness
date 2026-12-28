@@ -46,7 +46,7 @@ from harness.subagents import (
 class TestLadderHeartbeat(unittest.TestCase):
     def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
-        self.tmp = Path(self.temp_dir.name)
+        self.tmp = Path(self.temp_dir.name).resolve()
 
     def tearDown(self) -> None:
         self.temp_dir.cleanup()

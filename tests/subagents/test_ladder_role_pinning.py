@@ -80,7 +80,7 @@ class TestStageRoleMaterializationAndSchema(unittest.TestCase):
 
     def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
-        self.workspace_dir = Path(self.temp_dir.name)
+        self.workspace_dir = Path(self.temp_dir.name).resolve()
 
     def tearDown(self) -> None:
         self.temp_dir.cleanup()
@@ -224,7 +224,7 @@ class TestPillar3ExplicitRoleResolution(unittest.TestCase):
 
     def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
-        self.workspace_dir = Path(self.temp_dir.name)
+        self.workspace_dir = Path(self.temp_dir.name).resolve()
 
     def tearDown(self) -> None:
         self.temp_dir.cleanup()
@@ -262,7 +262,7 @@ class TestRolePinningDualAnchorAndReAnchor(unittest.TestCase):
 
     def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
-        self.workspace_dir = Path(self.temp_dir.name)
+        self.workspace_dir = Path(self.temp_dir.name).resolve()
         os.environ.pop("AGYIS_ROLE_PINNING_CADENCE", None)
 
     def tearDown(self) -> None:

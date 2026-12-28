@@ -12,6 +12,7 @@ from pathlib import Path
 import re
 import sqlite3
 import subprocess
+import sys
 from typing import Any, Iterable
 
 from harness.delivery.projects import _uri_to_local_path, list_registered_projects
@@ -579,8 +580,25 @@ def _probe_telemetry_db(
 
 
 def _probe_systemd_units(default_target_project: str, health_info: dict[str, Any]) -> list[dict[str, Any]]:
-    """Inspect failed critical systemd --user service units."""
+    """Inspect failed critical systemd --user service units (Linux) or LaunchAgents (macOS)."""
     items: list[dict[str, Any]] = []
+    if sys.platform == "darwin":
+        from harness.utils.launchd import CRITICAL_LAUNCHD_PREFIXES, list_failed_launchd_agents
+        for label, code in list_failed_launchd_agents(CRITICAL_LAUNCHD_PREFIXES):
+            health_info["failed_critical_units"].append(label)
+            items.append({
+                "id": f"env:launchd_failed:{label}", "kind": "env", "tier": "p0", "badge": "P0 · ENV",
+                "title": f"launchd agent failed: {label} (exit {code})",
+                "sub": "Critical macOS LaunchAgent exited non-zero — auto-heal eligible",
+                "age_s": 0, "age": "now", "href": "",
+                "remediation": {
+                    "eligible": True, "target_project": default_target_project,
+                    "role": "investigator", "title": f"Auto-Heal: failed macOS LaunchAgent {label}",
+                    "summary": f"Watchtower v2 detected critical LaunchAgent {label} exited with status {code}.",
+                    "task": f"Inspect `launchctl print gui/$(id -u)/{label}` and ~/Library/Logs/agyis/, remediate non-destructively, restart and verify healthy state.",
+                },
+            })
+        return items
     try:
         failed_raw = subprocess.check_output(
             ["systemctl", "--user", "list-units", "--type=service", "--state=failed", "--no-pager", "--no-legend"],
@@ -625,6 +643,11 @@ def _probe_disk_pressure(home_dir: Path | None, default_target_project: str, hea
     health_info["disk_free_gb"], health_info["disk_free_pct"] = free_gb, free_pct
     if free_gb >= DISK_MIN_FREE_GB and free_pct >= DISK_MIN_FREE_PCT:
         return None
+    cache_hint = (
+        "Run bounded storage-ops triage (Homebrew cache `brew cleanup`, ~/Library/Caches, docker/podman/build caches) and perform safe non-destructive cache hygiene."
+        if sys.platform == "darwin"
+        else "Run bounded storage-ops triage (pacman cache, journald size, docker/build caches) and perform safe non-destructive cache hygiene."
+    )
     return {
         "id": "env:disk_pressure", "kind": "env", "tier": "p0", "badge": "P0 · ENV",
         "title": f"Low disk space on home ({free_gb} GB / {free_pct}% free)",
@@ -634,7 +657,7 @@ def _probe_disk_pressure(home_dir: Path | None, default_target_project: str, hea
             "eligible": True, "target_project": default_target_project, "role": "investigator",
             "title": f"Auto-Heal: disk space triage ({free_gb} GB free)",
             "summary": f"Watchtower v2 detected low free disk space ({free_gb} GB / {free_pct}% free).",
-            "task": "Run bounded storage-ops triage (pacman cache, journald size, docker/build caches) and perform safe non-destructive cache hygiene.",
+            "task": cache_hint,
         },
     }
 

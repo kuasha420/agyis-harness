@@ -624,6 +624,7 @@ class TestWatchtowerScanners(unittest.TestCase):
             fake_vfs = SimpleNamespace(f_blocks=100, f_bavail=5, f_frsize=1024**3)
             errors: list[str] = []
             with (
+                patch("harness.watchtower.scanners.sys.platform", "linux"),
                 patch(
                     "harness.watchtower.scanners.subprocess.check_output",
                     return_value="● agyis-sync.service loaded failed failed Agyis Telemetry Sync\n",
@@ -643,6 +644,7 @@ class TestWatchtowerScanners(unittest.TestCase):
 
             # Optional WATCHTOWER_CRITICAL_SYSTEMD_PREFIXES extension routes cleanly to default_target_project
             with (
+                patch("harness.watchtower.scanners.sys.platform", "linux"),
                 patch.dict(os.environ, {"WATCHTOWER_CRITICAL_SYSTEMD_PREFIXES": "custom-"}, clear=False),
                 patch(
                     "harness.watchtower.scanners.subprocess.check_output",

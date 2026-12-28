@@ -99,7 +99,7 @@ def cmd_install(args: argparse.Namespace) -> int:
     if (
         result.success
         and not getattr(args, "dry_run", False)
-        and sys.platform.startswith("linux")
+        and (sys.platform.startswith("linux") or sys.platform == "darwin")
         and not getattr(args, "no_restart", False)
         and is_live_plugin_target
     ):

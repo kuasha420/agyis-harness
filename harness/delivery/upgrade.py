@@ -47,6 +47,7 @@ from harness.delivery.upgrade_release import (
 )
 from harness.delivery.upgrade_systemd import resolve_preferred_agyis_binary
 from harness.runtime.hygiene_checks import check_cloned_plugins
+from harness.runtime.tool_checks_common import find_uv_binary
 from harness.utils.context import get_config_dir
 from harness.utils.state import get_state_dir
 
@@ -79,14 +80,10 @@ def detect_dev_symlink_checkout(plugin_dir: Optional[Path] = None) -> Optional[P
 
 def _resolve_uv_binary() -> str:
     """Resolve uv executable path or raise RuntimeError."""
-    uv_bin = shutil.which("uv")
-    if not uv_bin:
-        cand = Path.home() / ".local" / "bin" / "uv"
-        if cand.is_file() and os.access(cand, os.X_OK):
-            uv_bin = str(cand)
-    if not uv_bin:
-        raise RuntimeError("'uv' executable not found on PATH or ~/.local/bin/uv.")
-    return uv_bin
+    uv_bin = find_uv_binary()
+    if uv_bin:
+        return uv_bin
+    raise RuntimeError("'uv' executable not found on PATH or ~/.local/bin/uv.")
 
 
 def _resolve_agyis_binary() -> str:
@@ -173,11 +170,7 @@ def _sync_dev_checkout_and_restart(checkout_dir: Path, *, no_restart: bool = Fal
     """Build frozen wheel if uv available, install via symlink mode, and optionally restart sync daemon."""
     with tempfile.TemporaryDirectory() as tmpdir:
         wheel_path = build_frozen_wheel(checkout_dir, Path(tmpdir))
-        uv_bin = shutil.which("uv") or (
-            str(Path.home() / ".local" / "bin" / "uv")
-            if (Path.home() / ".local" / "bin" / "uv").is_file()
-            else None
-        )
+        uv_bin = find_uv_binary()
         if uv_bin:
             inst_proc = subprocess.run(
                 [uv_bin, "tool", "install", "--force", str(wheel_path)],
@@ -192,7 +185,7 @@ def _sync_dev_checkout_and_restart(checkout_dir: Path, *, no_restart: bool = Fal
 
     installer = PluginInstaller(source_dir=checkout_dir)
     deliv = installer.install(mode=DeliveryMode.SYMLINK, all_surfaces=True)
-    if not no_restart and sys.platform.startswith("linux"):
+    if not no_restart and (sys.platform.startswith("linux") or sys.platform == "darwin"):
         from harness.telemetry.sync.systemd import try_restart_service
 
         try_restart_service()

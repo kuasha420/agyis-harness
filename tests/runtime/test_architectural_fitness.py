@@ -340,7 +340,7 @@ class TestCliAndDoctorAffIntegration(unittest.TestCase):
 
     def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
-        self.workspace = Path(self.temp_dir.name)
+        self.workspace = Path(self.temp_dir.name).resolve()
 
         # Scaffolding clean project
         app_dir = self.workspace / "harness"
