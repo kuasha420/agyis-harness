@@ -17,6 +17,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.2.0-rc4] - 2026-12-28
+
+### macOS / Apple Silicon Parity (PR #188)
+- Native macOS `launchd` LaunchAgent lifecycle (`com.agyis.sync`, `com.agyis.watchtower`, `com.agyis.upgrade`) via pure-stdlib `plistlib`/`launchctl` (`0226ffcb`)
+- Apple Python 3.9 -> CPython `>=3.12` re-exec bootstrap (`harness/py_bootstrap.py`) across CLI, hooks, launchers, and Fleet Board sidecar (`0226ffcb`)
+- Apple Silicon hardware probes (`vm_stat`+`sysctl` RAM, `AGXAccelerator`/`system_profiler` GPU, `caffeinate` keepawake, `/Applications/Antigravity.app` bundle version, `/private/{tmp,var}` drift alias defense, and non-overlapping `vm_stat` memory guard) (`0226ffcb`, `3f8ac7b9`)
+- Execution-time pure-stdlib `unittest` fallback for hosts without `pytest`, plus `/opt/homebrew/bin` & `/usr/local/bin` in remote SSH `REMOTE_PATH_EXPORT` (`0226ffcb`, `3f8ac7b9`)
+
+### Governance Gates, Telemetry & CLI UX Hardening (PR #189)
+- Remediated false-green governance gates (`agyis cockpit verify` exit gating & subagent parity, `agyis audit aff --tests` `.agents/` scan, `agyis audit db-integrity` non-zero exit on `NEEDS_REPAIR`) (`de334cb8`)
+- Added per-command extension `timeout` support, sanitized `workspace_slug` + `quota_429_count` telemetry across client/hub (including stale-pull `MAX` merge), grouped compact `agyis skills` provenance output, and workspace-generic `agyis cockpit route` templates (`de334cb8`, `3f8ac7b9`)
+- Fixed Python 3.14 SQLite `EXPLAIN QUERY PLAN` `INDEX idx_tool_calls_uniq` compatibility (`af91e42e`)
+
+### Fleet Capability Preflight & Doctor Readiness (Issue #187)
+- Added per-node POSIX `sh` `agy`/`agentapi` probes and derived `supported_transports` in `agyis fleet status --json` (`3f8ac7b9`)
+- Added transport-aware routing (`--transport` on `agyis fleet route`, `route_task`, `resolve_auto_node`) and fail-fast preflight before worktree provisioning/member upsert across MCP `fleet_add`, CLI `agyis fleet add`, `FleetBoardDriver`, and `dispatch_task` (suggesting `--visible` on Desktop-only hosts) (`3f8ac7b9`)
+- Added `~/.gemini/antigravity/bin/agentapi` + `~/.local/bin/agentapi` fallbacks across `crosstalk`, `board_server_routes`, `visible_dispatch`, and `surface_checks` (`3f8ac7b9`)
+- Added `Fleet Readiness` (`agy` Desktop-only notice / fleet-configured warning) and `Optional Runtimes` (`agentapi`, `gemini-api`, `litert-lm`, `gpg`) probes to `agyis doctor` (`3f8ac7b9`)
+
+### Verification
+- `3,829` hermetic tests across `293` modules (`20/20` staged micro-mutants killed), `AFF 100.0/100` (`385` Py / `24` JS, `MDI 0.105`)
+
+---
+
 ## [2.2.0-rc3] - 2026-12-28
 
 ### Telemetry Hub v2 & SQLite Performance
@@ -1314,7 +1338,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial release candidate for Agyis Harness for Google Antigravity™.
 - Autonomous agent runtime harness, empirical audit telemetry pipeline, and lifecycle hooks immune system.
 
-[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc3...HEAD
+[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc4...HEAD
+[2.2.0-rc4]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc3...v2.2.0-rc4
 [2.2.0-rc3]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc2...v2.2.0-rc3
 [2.2.0-rc2]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc1...v2.2.0-rc2
 [2.2.0-rc1]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc0...v2.2.0-rc1
