@@ -1254,6 +1254,39 @@ class TestFleetSidecarBoard(unittest.TestCase):
                     css_file.unlink()
                     st4, _, _ = _http_request(srv.port, "GET", "/styles.css")
                     self.assertEqual(st4, 404)
+
+                    # Loopback address_string skips reverse DNS (getfqdn)
+                    dummy_handler = type("_DummyH", (), {"client_address": ("127.0.0.1", 54321)})()
+                    with mock.patch("socket.getfqdn", side_effect=AssertionError("must not call getfqdn")):
+                        self.assertEqual(
+                            board_server_mod._BoardRequestHandler.address_string(dummy_handler),
+                            "127.0.0.1",
+                        )
+
+                    # _run_bg_nodes_refresh snapshot_path routing: explicit / default / reassigned
+                    seen_snap_paths = []
+                    with mock.patch(
+                        "harness.fleet.status.collect_fleet_status",
+                        side_effect=lambda **kw: seen_snap_paths.append(kw.get("snapshot_path")),
+                    ):
+                        orig_explicit = srv._nodes_file_explicit
+                        orig_nodes = srv.nodes_file
+                        orig_initial = srv._initial_nodes_file
+                        try:
+                            srv._nodes_file_explicit = True
+                            srv.nodes_file = orig_initial
+                            board_server_mod._run_bg_nodes_refresh(srv)
+                            srv._nodes_file_explicit = False
+                            srv.nodes_file = orig_initial
+                            board_server_mod._run_bg_nodes_refresh(srv)
+                            reassigned = self.base / "reassigned_nodes.json"
+                            srv._nodes_file_explicit = False
+                            srv.nodes_file = reassigned
+                            board_server_mod._run_bg_nodes_refresh(srv)
+                        finally:
+                            srv._nodes_file_explicit = orig_explicit
+                            srv.nodes_file = orig_nodes
+                    self.assertEqual(seen_snap_paths, [orig_initial, None, reassigned])
         finally:
             with board_server_mod._ASSET_CACHE_LOCK:
                 board_server_mod._ASSET_CACHE.clear()

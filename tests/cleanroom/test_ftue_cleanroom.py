@@ -467,7 +467,7 @@ class TestFTUECleanRoom(unittest.TestCase):
         )
         try:
             url = f"http://127.0.0.1:{port}/health"
-            deadline = time.monotonic() + 5.0
+            deadline = time.monotonic() + 10.0
             last_err: Optional[Exception] = None
             status_code = 0
             while time.monotonic() < deadline:
@@ -481,7 +481,15 @@ class TestFTUECleanRoom(unittest.TestCase):
                 except (urllib.error.URLError, OSError) as exc:
                     last_err = exc
                     time.sleep(0.05)
-            self.assertEqual(status_code, 200, f"Sidecar /health did not return 200 (last_err={last_err})")
+            if status_code != 200:
+                stderr_out = ""
+                if proc.stderr is not None and not proc.stderr.closed:
+                    try:
+                        proc.terminate()
+                        _, stderr_out = proc.communicate(timeout=3)
+                    except (subprocess.TimeoutExpired, OSError, ValueError):
+                        stderr_out = "<stderr unavailable>"
+                self.fail(f"Sidecar /health did not return 200 (last_err={last_err}, stderr={stderr_out!r})")
         finally:
             for stream in (proc.stdout, proc.stderr):
                 if stream is not None and not stream.closed:

@@ -114,24 +114,26 @@ class TestNodeDiscovery(unittest.TestCase):
                 "=;eth0;IPv4;mac-mini;_ssh._tcp;local;mac-mini.local;192.168.1.42;22;",
                 "=;eth0;IPv4;worker;_ssh._tcp;local;worker.local;192.168.1.55;22;",
             ])
-            cands = no.discover_ssh_candidates(
-                ssh_config_path=cfg,
-                include_tailscale=False,
-                include_mdns=True,
-                mdns_runner=lambda _cmd, _t: (0, avahi_out),
-            )
-            hosts = [c["ssh_host"] for c in cands]
-            self.assertIn("mac-mini", hosts)
-            self.assertIn("worker.local", hosts)
-            self.assertEqual(len([c for c in cands if "mac-mini" in c["alias"]]), 1)
+            with patch("harness.fleet.node_discovery.sys.platform", "linux"), \
+                 patch("harness.fleet.node_discovery.shutil.which", side_effect=lambda b: "/usr/bin/avahi-browse" if b == "avahi-browse" else None):
+                cands = no.discover_ssh_candidates(
+                    ssh_config_path=cfg,
+                    include_tailscale=False,
+                    include_mdns=True,
+                    mdns_runner=lambda _cmd, _t: (0, avahi_out),
+                )
+                hosts = [c["ssh_host"] for c in cands]
+                self.assertIn("mac-mini", hosts)
+                self.assertIn("worker.local", hosts)
+                self.assertEqual(len([c for c in cands if "mac-mini" in c["alias"]]), 1)
 
-            # Mutant #6 (node_onboarding.py:214): include_mdns defaults to True
-            default_cands = no.discover_ssh_candidates(
-                ssh_config_path=cfg,
-                include_tailscale=False,
-                mdns_runner=lambda _cmd, _t: (0, avahi_out),
-            )
-            self.assertIn("worker.local", [c["ssh_host"] for c in default_cands])
+                # Mutant #6 (node_onboarding.py:214): include_mdns defaults to True
+                default_cands = no.discover_ssh_candidates(
+                    ssh_config_path=cfg,
+                    include_tailscale=False,
+                    mdns_runner=lambda _cmd, _t: (0, avahi_out),
+                )
+                self.assertIn("worker.local", [c["ssh_host"] for c in default_cands])
 
     def test_remote_runner_login_shell_detects_shell(self) -> None:
         runner = RemoteRunner()

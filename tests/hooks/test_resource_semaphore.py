@@ -260,7 +260,8 @@ class TestResourceSemaphoreHookIntegration(unittest.TestCase):
                 "state_dir": str(state_dir),
                 "toolCall": {"name": "run_command", "args": {"CommandLine": "npx playwright test"}},
             }
-            with patch("harness.hooks.resource_semaphore.DEFAULT_MEMINFO_PATH", meminfo):
+            with patch("harness.hooks.resource_semaphore.sys.platform", "linux"), \
+                 patch("harness.hooks.resource_semaphore.DEFAULT_MEMINFO_PATH", meminfo):
                 out = _invoke_hook_main(anti_drift_hook, payload)
                 self.assertEqual(out["decision"], "deny")
                 self.assertIn("[PSL Memory Guard]", out["reason"])
@@ -284,7 +285,8 @@ class TestResourceSemaphoreHookIntegration(unittest.TestCase):
                 "workspacePaths": [tmp],
                 "toolCall": {"name": "run_command", "args": {"CommandLine": "npx playwright test"}},
             }
-            with patch("harness.hooks.resource_semaphore.DEFAULT_MEMINFO_PATH", high_mem), patch.dict(
+            with patch("harness.hooks.resource_semaphore.sys.platform", "linux"), \
+                 patch("harness.hooks.resource_semaphore.DEFAULT_MEMINFO_PATH", high_mem), patch.dict(
                 os.environ, {"AGYIS_SEMAPHORE_LOCK_FILE": str(lock_file)},
             ):
                 out = _invoke_hook_main(command_safety_hook, payload)
@@ -294,7 +296,8 @@ class TestResourceSemaphoreHookIntegration(unittest.TestCase):
                 self.assertIn("AGYIS_SEMAPHORE_LOCKED=1", cmd_out)
                 self.assertIn(str(lock_file), cmd_out)
 
-            with patch("harness.hooks.resource_semaphore.DEFAULT_MEMINFO_PATH", low_mem):
+            with patch("harness.hooks.resource_semaphore.sys.platform", "linux"), \
+                 patch("harness.hooks.resource_semaphore.DEFAULT_MEMINFO_PATH", low_mem):
                 denied_out = _invoke_hook_main(command_safety_hook, payload)
                 self.assertEqual(denied_out["decision"], "deny")
                 self.assertIn("[PSL Memory Guard]", denied_out["reason"])

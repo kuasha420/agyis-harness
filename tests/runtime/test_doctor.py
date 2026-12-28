@@ -566,18 +566,23 @@ class TestTelemetryDaemonDoctor(unittest.TestCase):
     def test_check_telemetry_daemon_inactive(self):
         """Returns WARNING with remediation guidance when agyis-sync.service is inactive."""
         proc = MagicMock(stdout="inactive\n", stderr="", returncode=3)
-        with patch("shutil.which", return_value="/usr/bin/systemctl"), \
-             patch("subprocess.run", return_value=proc), \
-             patch("harness.telemetry.sync.daemon.read_sync_status", return_value={}), \
-             patch("harness.telemetry.sync.daemon.compute_telemetry_lag", return_value={}):
-            result = check_telemetry_daemon()
-            self.assertIsNotNone(result)
-            self.assertEqual(result["status"], "WARNING")
-            self.assertEqual(result["state"], "inactive")
-            self.assertEqual(
-                result["remediation"],
-                "agyis-sync.service is inactive. Run 'agyis sync --service start' to enable background sync.",
-            )
+        with tempfile.TemporaryDirectory() as td:
+            unit_path = Path(td) / "agyis-sync.service"
+            unit_path.write_text("[Unit]\nDescription=test\n", encoding="utf-8")
+            with patch("sys.platform", "linux"), \
+                 patch("shutil.which", return_value="/usr/bin/systemctl"), \
+                 patch("subprocess.run", return_value=proc), \
+                 patch("harness.telemetry.sync.systemd.get_service_unit_path", return_value=unit_path), \
+                 patch("harness.telemetry.sync.daemon.read_sync_status", return_value={}), \
+                 patch("harness.telemetry.sync.daemon.compute_telemetry_lag", return_value={}):
+                result = check_telemetry_daemon()
+                self.assertIsNotNone(result)
+                self.assertEqual(result["status"], "WARNING")
+                self.assertEqual(result["state"], "inactive")
+                self.assertEqual(
+                    result["remediation"],
+                    "agyis-sync.service is inactive. Run 'agyis sync --service start' to enable background sync.",
+                )
 
     def test_check_telemetry_daemon_failed(self):
         """Returns WARNING with status inspection guidance when agyis-sync.service is failed."""
@@ -598,25 +603,35 @@ class TestTelemetryDaemonDoctor(unittest.TestCase):
     def test_check_telemetry_daemon_unknown(self):
         """Returns WARNING when state is unknown or command times out."""
         proc = MagicMock(stdout="unknown\n", stderr="", returncode=4)
-        with patch("shutil.which", return_value="/usr/bin/systemctl"), \
-             patch("subprocess.run", return_value=proc), \
-             patch("harness.telemetry.sync.daemon.read_sync_status", return_value={}), \
-             patch("harness.telemetry.sync.daemon.compute_telemetry_lag", return_value={}):
-            result = check_telemetry_daemon()
-            self.assertIsNotNone(result)
-            self.assertEqual(result["status"], "WARNING")
-            self.assertEqual(result["state"], "unknown")
-            self.assertIn("Run 'agyis sync --service install' / 'start'", result["remediation"])
+        with tempfile.TemporaryDirectory() as td:
+            unit_path = Path(td) / "agyis-sync.service"
+            unit_path.write_text("[Unit]\nDescription=test\n", encoding="utf-8")
+            with patch("sys.platform", "linux"), \
+                 patch("shutil.which", return_value="/usr/bin/systemctl"), \
+                 patch("subprocess.run", return_value=proc), \
+                 patch("harness.telemetry.sync.systemd.get_service_unit_path", return_value=unit_path), \
+                 patch("harness.telemetry.sync.daemon.read_sync_status", return_value={}), \
+                 patch("harness.telemetry.sync.daemon.compute_telemetry_lag", return_value={}):
+                result = check_telemetry_daemon()
+                self.assertIsNotNone(result)
+                self.assertEqual(result["status"], "WARNING")
+                self.assertEqual(result["state"], "unknown")
+                self.assertIn("Run 'agyis sync --service install' / 'start'", result["remediation"])
 
     def test_check_telemetry_daemon_timeout_exception(self):
         """Handles subprocess TimeoutExpired safely returning WARNING."""
-        with patch("shutil.which", return_value="/usr/bin/systemctl"), \
-             patch("subprocess.run", side_effect=subprocess.TimeoutExpired(cmd="systemctl", timeout=0.5)), \
-             patch("harness.telemetry.sync.daemon.read_sync_status", return_value={}), \
-             patch("harness.telemetry.sync.daemon.compute_telemetry_lag", return_value={}):
-            result = check_telemetry_daemon()
-            self.assertIsNotNone(result)
-            self.assertEqual(result["status"], "WARNING")
+        with tempfile.TemporaryDirectory() as td:
+            unit_path = Path(td) / "agyis-sync.service"
+            unit_path.write_text("[Unit]\nDescription=test\n", encoding="utf-8")
+            with patch("sys.platform", "linux"), \
+                 patch("shutil.which", return_value="/usr/bin/systemctl"), \
+                 patch("subprocess.run", side_effect=subprocess.TimeoutExpired(cmd="systemctl", timeout=0.5)), \
+                 patch("harness.telemetry.sync.systemd.get_service_unit_path", return_value=unit_path), \
+                 patch("harness.telemetry.sync.daemon.read_sync_status", return_value={}), \
+                 patch("harness.telemetry.sync.daemon.compute_telemetry_lag", return_value={}):
+                result = check_telemetry_daemon()
+                self.assertIsNotNone(result)
+                self.assertEqual(result["status"], "WARNING")
 
     def test_run_doctor_checks_includes_telemetry_daemon(self):
         """Verifies run_doctor_checks registers telemetry_daemon in output."""

@@ -19,7 +19,7 @@ from unittest.mock import patch
 
 from harness import __version__
 from harness.fleet.board_db import FleetBoardDB
-from harness.gui.server import _ALLOWED_PLAYBACK_ASSETS, TrajectoryServer
+from harness.gui.server import _ALLOWED_PLAYBACK_ASSETS, TrajectoryRequestHandler, TrajectoryServer
 from harness.gui.watchtower_data import (
     MAX_RE_ARTIFACT_BYTES,
     load_cockpit_prefs,
@@ -167,6 +167,11 @@ class TestWatchtowerV2Server(unittest.TestCase):
                     # mcp_app_hud.html never served via /assets/
                     code, _, _ = self._request(port, "GET", "/assets/mcp_app_hud.html")
                     self.assertEqual(code, 404)
+
+                    # Loopback address_string skips reverse DNS (getfqdn)
+                    dummy_handler = type("_DummyH", (), {"client_address": ("127.0.0.1", 54321)})()
+                    with patch("socket.getfqdn", side_effect=AssertionError("must not call getfqdn")):
+                        self.assertEqual(TrajectoryRequestHandler.address_string(dummy_handler), "127.0.0.1")
                 finally:
                     srv.shutdown()
                     srv.server_close()

@@ -215,6 +215,10 @@ class TrajectoryRequestHandler(http.server.BaseHTTPRequestHandler):
     state_dir: Optional[Path] = None
     watchtower_engine: Any = None
 
+    def address_string(self) -> str:
+        """Avoid reverse DNS lookup on loopback request handling."""
+        return str(self.client_address[0])
+
     def log_message(self, format: str, *args: Any) -> None:
         """Suppress standard stderr request noise."""
         pass
@@ -691,6 +695,10 @@ class TrajectoryServer(http.server.ThreadingHTTPServer):
             watchtower_engine = self.watchtower_engine
 
         super().__init__(server_address, ConfiguredHandler)
+
+    def server_bind(self) -> None:
+        super(http.server.HTTPServer, self).server_bind()
+        self.server_name, self.server_port = self.server_address[:2]
 
     def shutdown(self) -> None:
         self._stop_event.set()

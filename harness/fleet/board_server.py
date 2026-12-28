@@ -11,7 +11,7 @@ import argparse
 from collections import OrderedDict
 import hashlib
 import hmac
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 import importlib.resources
 import json
 import os
@@ -233,11 +233,7 @@ def _run_bg_nodes_refresh(srv: FleetBoardServer) -> None:
         else:
             from harness.fleet.status import collect_fleet_status
 
-            snap_path = (
-                srv.nodes_file
-                if (srv._nodes_file_explicit or srv.nodes_file != srv._initial_nodes_file)
-                else None
-            )
+            snap_path = srv.nodes_file if (srv._nodes_file_explicit or srv.nodes_file != srv._initial_nodes_file) else None
             collect_fleet_status(write_snapshot=True, timeout=5.0, snapshot_path=snap_path)
         if not srv._stopped:
             fid = ""
@@ -261,10 +257,17 @@ class _LoopbackHTTPServer(ThreadingHTTPServer):
         self.board_server = board_server
         super().__init__(server_address, _BoardRequestHandler)
 
+    def server_bind(self) -> None:
+        super(HTTPServer, self).server_bind()
+        self.server_name, self.server_port = self.server_address[:2]
+
 
 class _BoardRequestHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     server: _LoopbackHTTPServer
+
+    def address_string(self) -> str:
+        return str(self.client_address[0])
 
     def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
         if os.environ.get("AGYIS_FLEET_SERVER_DEBUG") == "1":

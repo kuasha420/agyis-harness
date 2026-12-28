@@ -739,7 +739,8 @@ class TestInlineScriptGuardPosixScannerV112(unittest.TestCase):
                 py_bin.parent.mkdir(parents=True, exist_ok=True)
                 py_bin.write_text("#!/bin/sh\n", encoding="utf-8")
                 py_bin.chmod(0o755)
-            with patch.object(Path, "home", return_value=root):
+            with patch.dict(os.environ, {"UV_PYTHON_INSTALL_DIR": "", "XDG_DATA_HOME": ""}), \
+                 patch.object(Path, "home", return_value=root):
                 resolved = find_hermetic_uv_python_bin()
         self.assertIsNotNone(resolved)
         self.assertIn("cpython-3.14.0", str(resolved))

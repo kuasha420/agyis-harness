@@ -359,7 +359,7 @@ class TestManifestBootstrapAndCrud(unittest.TestCase):
             local_runner=lambda _c, _t: _completed(_linux_cuda_probe_stdout()),
         )
         self.assertTrue(created)
-        self.assertEqual(path, self.manifest_path)
+        self.assertEqual(path.resolve(), self.manifest_path.resolve())
         if os.name != "nt":
             self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
         self.assertEqual(manifest.nodes[0].role, "anchor")

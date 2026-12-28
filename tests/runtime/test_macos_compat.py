@@ -684,6 +684,30 @@ class TestMacosProbesSecurityAndPaths(unittest.TestCase):
             desk, _, _ = detect_antigravity_surface_binaries()
             self.assertIsNotNone(desk)
 
+        from harness.fleet.board_server import FleetBoardServer
+        from harness.gui.server import TrajectoryServer
+
+        with tempfile.TemporaryDirectory() as td, patch("socket.getfqdn", side_effect=AssertionError("must not call getfqdn")):
+            td_path = Path(td)
+            fb_srv = FleetBoardServer(
+                port=0,
+                mode="ephemeral",
+                db_path=td_path / "board.db",
+                brain_root=td_path / "brain",
+                broker_file=td_path / "broker.json",
+                token_file=td_path / "tokens.json",
+                nodes_file=td_path / "nodes.json",
+            )
+            try:
+                self.assertGreater(fb_srv.port, 0)
+            finally:
+                fb_srv.stop()
+            tr_srv = TrajectoryServer(("127.0.0.1", 0))
+            try:
+                self.assertGreater(tr_srv.server_port, 0)
+            finally:
+                tr_srv.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -273,7 +273,7 @@ class TestUpgradeHistoryAutoAndRollback(unittest.TestCase):
         self.tmpdir.cleanup()
 
     def test_bounded_history_and_target_selection(self) -> None:
-        self.assertEqual(upgrade_history.get_upgrade_history_path(), self.state_dir / "upgrade_history.json")
+        self.assertEqual(upgrade_history.get_upgrade_history_path().resolve(), (self.state_dir / "upgrade_history.json").resolve())
         custom_hist_dir = self.root / "custom_hist"
         self.assertEqual(
             upgrade_history.get_upgrade_history_path(state_dir=custom_hist_dir),

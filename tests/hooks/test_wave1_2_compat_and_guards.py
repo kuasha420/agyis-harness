@@ -98,7 +98,8 @@ class TestWave12CompatAndGuards(unittest.TestCase):
             bin_p.parent.mkdir(parents=True, exist_ok=True)
             bin_p.write_text("#!/bin/sh\n", encoding="utf-8")
             bin_p.chmod(0o755)
-        with patch.object(Path, "home", return_value=self.root):
+        with patch.dict(os.environ, {"UV_PYTHON_INSTALL_DIR": "", "XDG_DATA_HOME": ""}), \
+             patch.object(Path, "home", return_value=self.root):
             found = find_hermetic_uv_python()
             found_bin = find_hermetic_uv_python_bin()
         self.assertIsNotNone(found)
