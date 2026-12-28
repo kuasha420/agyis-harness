@@ -22,6 +22,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -367,6 +368,18 @@ class TestVerifyAuditAffAndFenceIntegration(unittest.TestCase):
         smelly_src = "def test_x():\n    assert True          \n"
         self.assertEqual(len(clean_src.encode("utf-8")), len(smelly_src.encode("utf-8")))
         target.write_text(clean_src, encoding="utf-8")
+
+        # Age initial fixture mtimes past the 50ms racy-mtime guard so rep_warm hits cache deterministically
+        past_ts = time.time() - 2.0
+        for p in (
+            self.ws / ".gitignore",
+            self.ws / ".git" / "info" / "exclude",
+            tests_dir,
+            target,
+            *(tests_dir / f"test_ok_{idx}.py" for idx in range(8)),
+        ):
+            if p.exists():
+                os.utime(p, (past_ts, past_ts))
 
         with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": str(self.state_dir)}, clear=False):
             rep1 = audit_test_fitness(workspace_root=self.ws)

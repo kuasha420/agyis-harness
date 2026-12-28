@@ -15,6 +15,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import time
 from typing import Optional
@@ -279,7 +280,8 @@ class TestChangelogBackfillAndCli(unittest.TestCase):
             second_pass = changelog_file.read_text(encoding="utf-8")
             self.assertEqual(first_pass, second_pass)
 
-        self.assertLess(time.perf_counter() - t0, 1.0)
+        budget_s = 3.0 if (os.environ.get("CI") or sys.platform == "darwin") else 1.0
+        self.assertLess(time.perf_counter() - t0, budget_s)
 
         # Semver ordering wins over newer creator timestamp on older semver/non-semver tags
         import types

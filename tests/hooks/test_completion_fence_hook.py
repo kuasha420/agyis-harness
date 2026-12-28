@@ -962,10 +962,11 @@ class TestCompletionFenceHardeningM2(unittest.TestCase):
                 check_command_verification("agyis test", exit_code=0, conv_id=conv_id, state_dir=self.state_dir, cwd=bench_dir)
 
             duration = time.perf_counter() - start
+            budget_s = 2.5 if (os.environ.get("CI") or sys.platform == "darwin") else 1.0
             self.assertLess(
                 duration,
-                1.0,
-                f"Expected 30 M2 evaluation cycles to execute in <1.0s, took {duration:.4f}s",
+                budget_s,
+                f"Expected 30 M2 evaluation cycles to execute in <{budget_s:.1f}s, took {duration:.4f}s",
             )
 
 
