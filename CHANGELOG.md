@@ -17,6 +17,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.2.0-rc8] - 2026-12-28
+
+### Maintenance & Release
+- test(ci): stabilize macOS APFS timing & racy-mtime checks
+
+---
+
 ## [2.2.0-rc7] - 2026-12-28
 
 ### Bug Fixes & Hardening
@@ -1376,7 +1383,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial release candidate for Agyis Harness for Google Antigravity™.
 - Autonomous agent runtime harness, empirical audit telemetry pipeline, and lifecycle hooks immune system.
 
-[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc7...HEAD
+[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc8...HEAD
+[2.2.0-rc8]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc7...v2.2.0-rc8
 [2.2.0-rc7]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc6...v2.2.0-rc7
 [2.2.0-rc6]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc5...v2.2.0-rc6
 [2.2.0-rc5]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc4...v2.2.0-rc5
