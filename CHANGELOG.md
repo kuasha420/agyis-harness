@@ -17,6 +17,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.2.0-rc6] - 2026-12-28
+
+### Features & Architecture
+- feat(ftue): guided 30s install, cold-start hardening & clean-room CI pyramid
+  - Phase A: non-destructive surface merge + .bak backups (0600), --wheel packaged fallback, uninstall libpsl/self-plugin safety, persistent upgrade rollback history, dev-symlink branch/channel/dirty hygiene, PYTHONPATH propagation & hook hardening, AGYIS_GEMINI_CONFIG_DIR separation, Desktop reload guidance.
+  - Phase B: blood-lang.org-style Agent | Terminal dual-tab quickstart (website/index.html, README.md), root INSTALL.md agentic setup contract, fail-closed POSIX SHA-256 install.sh + website/install.sh mirror, docs/package parity fixes.
+  - Phase C: optionalized non-core matrix.json tools, hermetic uv Python doctor recognition, opt-in agyis-sync.service heal, local-only sync default, macOS launchd user/<uid> fallback + PYTHONPATH, Watchtower/Cockpit de-hardcoding, POSIX $1 SSH login-shell wrapper, fail-open LAN mDNS/Bonjour + SSH failure diagnostics.
+  - Phase D: Tier-1 env -i clean-room FTUE subprocess suite, real loopback HTTP upgrade/rollback E2E, quickstart parity gate, macos-latest CI matrix + plutil -lint + systemd check, E2E HOME & ANTIGRAVITY_* isolation.
+
+### Documentation & Usability
+- docs(website): unify onboarding guides, README, specs & v2.2 website copy
+  - Onboarding & Docs: add non-TTY --yes guidance to INSTALL.md; add missing §§31-34 (automation, workflow, code, fleet) and live flags/stages to cli-palette.md; document standalone agyis fleet onboard/node, local-only sync, macOS LaunchAgents (com.agyis.sync user/<uid> fallback, com.agyis.upgrade), core-vs-optional doctor, AGYIS_GEMINI_CONFIG_DIR/AGYIS_TELEMETRY_CONFIG_DIR, and non-destructive merge across README.md, user_guide.md, onboard/SKILL.md, and runbooks; retire stale Drive logo mirror in platform-surface-mapping.md; fix broken links in v2_1_0_plan.md.
+  - Website: bump ?v=2.1.0 -> ?v=2.2.0-rc5 across all 16 HTML pages; wire dynamic #qs-mode-hint + WAI-ARIA aria-controls + reload notice + v2.2 Field Note link in #quickstart; fix hud-re copy payload & expand RE_SUBCOMMANDS (16 -> 26); update 8 -> 9 fleet_* MCP tools, 34/29 -> 31 skills (+ dynamic cognitive search placeholder), 3-Device Fleet -> Multi-Node Fleet with agyis fleet onboard, 3,125 -> 3,906 in app.js, Phosphor X-Ray emblem & manifest colors, and synced noscript fallbacks.
+
+---
+
 ## [2.2.0-rc5] - 2026-12-28
 
 ### Standalone Automated Fleet Node Onboarding (Issue #190)
@@ -1350,7 +1366,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial release candidate for Agyis Harness for Google Antigravity™.
 - Autonomous agent runtime harness, empirical audit telemetry pipeline, and lifecycle hooks immune system.
 
-[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc5...HEAD
+[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc6...HEAD
+[2.2.0-rc6]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc5...v2.2.0-rc6
 [2.2.0-rc5]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc4...v2.2.0-rc5
 [2.2.0-rc4]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc3...v2.2.0-rc4
 [2.2.0-rc3]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc2...v2.2.0-rc3
