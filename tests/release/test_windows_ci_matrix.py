@@ -94,6 +94,14 @@ class TestWindowsCIMatrix(unittest.TestCase):
         self.assertIn("macos-latest", unix_job)
         self.assertIn("astral-sh/setup-uv", unix_job)
 
+        arch_job = _extract_job_block(self.verify_text, "verify-archlinux")
+        self.assertIn("archlinux:latest", arch_job)
+        self.assertIn("pacman -Syu", arch_job)
+        self.assertIn("runuser -u ci", arch_job)
+        self.assertIn("uv sync --frozen --extra dev --python 3.14", arch_job)
+        self.assertIn("harness.cli audit aff --tests", arch_job)
+        self.assertIn("harness.cli test", arch_job)
+
     def test_windows_job_has_required_setup_and_gates(self) -> None:
         win_job = _extract_job_block(self.verify_text, "verify-windows")
         self.assertIn("runs-on: windows-latest", win_job)

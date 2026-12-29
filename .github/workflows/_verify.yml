@@ -236,6 +236,72 @@ jobs:
             set -e
           fi
 
+  verify-archlinux:
+    name: Verify (archlinux:latest, Python 3.14)
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:latest
+    env:
+      LANG: C.UTF-8
+      LC_ALL: C.UTF-8
+      PYTHONUTF8: "1"
+
+    steps:
+      - name: Bootstrap Arch Linux toolchain and non-root CI user
+        run: |
+          set -euo pipefail
+          pacman -Syu --noconfirm --needed \
+            git curl ca-certificates nodejs which procps-ng util-linux tar gzip uv
+          id -u ci >/dev/null 2>&1 || useradd -m -s /bin/bash ci
+
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Prepare non-root workspace ownership
+        run: |
+          set -euo pipefail
+          chown -R ci:ci "$GITHUB_WORKSPACE"
+          runuser -u ci -- env HOME=/home/ci git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Verify lockfile and install frozen dependencies on Arch Linux
+        run: |
+          set -euo pipefail
+          runuser -u ci -- env HOME=/home/ci USER=ci LOGNAME=ci PATH="$PATH" \
+            LANG=C.UTF-8 LC_ALL=C.UTF-8 PYTHONUTF8=1 \
+            bash -euo pipefail -c '
+              cd "$0"
+              uv python install 3.14
+              uv lock --check
+              uv sync --frozen --extra dev --python 3.14
+            ' "$GITHUB_WORKSPACE"
+
+      - name: Verify root symlinks, governance gates, and full suite on Arch Linux
+        run: |
+          set -euo pipefail
+          runuser -u ci -- env HOME=/home/ci USER=ci LOGNAME=ci PATH="$PATH" \
+            LANG=C.UTF-8 LC_ALL=C.UTF-8 PYTHONUTF8=1 \
+            bash -euo pipefail -c '
+              cd "$0"
+              test -L hooks.json
+              test "$(readlink hooks.json)" = "harness/hooks/hooks.json"
+              test -L matrix.json
+              test "$(readlink matrix.json)" = "harness/runtime/matrix.json"
+              uv run --frozen python3 -m harness.cli verify --spec
+              uv run --frozen python3 -m harness.cli agents validate --json
+              uv run --frozen python3 -m harness.cli rules --lint
+              uv run --frozen python3 -m harness.cli audit aff --tests
+              uv run --frozen python3 -m harness.cli verify --anti-synthetic
+              uv run --frozen python3 -m harness.cli audit sync-check --include-site
+              uv run --frozen python3 -m harness.cli test
+              uv run --frozen python3 -m unittest \
+                tests/cleanroom/test_ftue_cleanroom.py \
+                tests/cleanroom/test_upgrade_rollback_e2e.py \
+                tests/release/test_quickstart_parity.py
+            ' "$GITHUB_WORKSPACE"
+
   verify-windows:
     name: Verify (windows-latest, Python 3.14)
     runs-on: windows-latest
