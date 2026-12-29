@@ -560,7 +560,7 @@ def check_in_tree_skills_symlinks(
             else:
                 target = os.readlink(agent_skill)
                 expected_relative = f"../../harness/skills/{skill_name}"
-                if target != expected_relative:
+                if target.replace("\\", "/") != expected_relative:
                     violations.append({
                         "skill": skill_name,
                         "path": str(agent_skill),

@@ -96,7 +96,7 @@ class TestWorkspaceExtensions(unittest.TestCase):
         out_file = self.workspace / "out.txt"
         py_cmd.write_text(
             f'import sys\n'
-            f'with open("{out_file}", "w") as f:\n'
+            f'with open({str(out_file)!r}, "w") as f:\n'
             f'    f.write(" ".join(sys.argv[1:]))\n',
             encoding="utf-8",
         )
@@ -131,7 +131,7 @@ class TestWorkspaceExtensions(unittest.TestCase):
         flag_file = self.workspace / "dispatched.flag"
         py_cmd = self.cmd_dir / "special_action.py"
         py_cmd.write_text(
-            f'with open("{flag_file}", "w") as f:\n'
+            f'with open({str(flag_file)!r}, "w") as f:\n'
             f'    f.write("dispatched successfully")\n',
             encoding="utf-8",
         )
@@ -151,7 +151,7 @@ class TestWorkspaceExtensions(unittest.TestCase):
         out_file = self.workspace / "env.json"
         py_cmd.write_text(
             f'import json, os\n'
-            f'with open("{out_file}", "w", encoding="utf-8") as f:\n'
+            f'with open({str(out_file)!r}, "w", encoding="utf-8") as f:\n'
             f'    json.dump({{\n'
             f'        "AGYIS_WORKSPACE": os.environ.get("AGYIS_WORKSPACE"),\n'
             f'        "AGYIS_EXTENSION_COMMAND": os.environ.get("AGYIS_EXTENSION_COMMAND"),\n'
@@ -188,7 +188,8 @@ class TestWorkspaceExtensions(unittest.TestCase):
         self.assertEqual(timeout_rc, 124)
 
         sig_rc = execute_extension_command(cmds["sig_cmd"], [], timeout=5.0)
-        self.assertEqual(sig_rc, 143)
+        expected_sig_rc = 15 if os.name == "nt" else 143
+        self.assertEqual(sig_rc, expected_sig_rc)
 
     def test_manifest_per_command_timeout_override_and_null_unlimited(self):
         """Manifest per-command timeout (numeric or null) overrides DEFAULT_EXTENSION_TIMEOUT."""

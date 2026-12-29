@@ -111,13 +111,15 @@ class TestUtilsState(unittest.TestCase):
                 trailing_newline=True,
                 mode=0o600,
             )
-            self.assertEqual(target.stat().st_mode & 0o777, 0o600)
+            if os.name != "nt":
+                self.assertEqual(target.stat().st_mode & 0o777, 0o600)
             self.assertTrue(target.read_text(encoding="utf-8").endswith("\n"))
             self.assertEqual(json.loads(target.read_text(encoding="utf-8")), {"a": 1})
 
             target.chmod(0o640)
             state.atomic_write_text(target, "updated", preserve_mode=True)
-            self.assertEqual(target.stat().st_mode & 0o777, 0o640)
+            if os.name != "nt":
+                self.assertEqual(target.stat().st_mode & 0o777, 0o640)
             self.assertEqual(target.read_text(encoding="utf-8"), "updated")
 
             link = tmp_p / "link.txt"

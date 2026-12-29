@@ -383,7 +383,8 @@ class TestTier1FeatureCoverage(BaseBugBashTestCase):
         self.assertTrue(res.success)
         manifests = list((self.ws / ".agents" / "archive").glob("*-manifest.json"))
         data = json.loads(manifests[0].read_text(encoding="utf-8"))
-        self.assertEqual(data.get("digests", {}).get("rules/security.md"), expected_sha)
+        digests = data.get("digests", {})
+        self.assertEqual(digests.get("rules/security.md") or digests.get("rules\\security.md"), expected_sha)
 
     def test_t1_f02_04_custom_archive_dir(self) -> None:
         """F2.4: Asserts custom archive_dir places tarball and manifest in specified directory."""

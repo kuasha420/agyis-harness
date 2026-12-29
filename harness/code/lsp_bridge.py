@@ -16,10 +16,12 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import queue
 import select
 import shutil
 import signal
 import subprocess
+import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 from urllib.parse import unquote
@@ -84,37 +86,93 @@ def _send_lsp_message(proc: subprocess.Popen[bytes], payload: Dict[str, Any]) ->
     proc.stdin.flush()
 
 
-def _read_exact_fd(fd: int, buf: bytearray, count: int, deadline: float) -> Optional[bytes]:
-    while len(buf) < count:
+class _WinPipeReader:
+    """Thread-backed non-blocking reader for subprocess stdout pipes on Windows."""
+
+    def __init__(self, fd: int) -> None:
+        self._fd = fd
+        self._q: queue.Queue[Optional[bytes]] = queue.Queue()
+        self._thread = threading.Thread(target=self._pump, daemon=True)
+        self._thread.start()
+
+    def _pump(self) -> None:
+        try:
+            while True:
+                chunk = os.read(self._fd, 4096)
+                if not chunk:
+                    self._q.put(None)
+                    break
+                self._q.put(chunk)
+        except OSError:
+            self._q.put(None)
+
+    def read(self, deadline: float) -> Optional[bytes]:
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             return None
-        ready, _, _ = select.select([fd], [], [], min(remaining, 0.1))
-        if not ready:
-            continue
-        chunk = os.read(fd, max(4096, count - len(buf)))
-        if not chunk:
+        try:
+            return self._q.get(timeout=min(remaining, 0.1))
+        except queue.Empty:
+            return b""
+
+
+def _poll_read_chunk(
+    fd: int,
+    buf: bytearray,
+    deadline: float,
+    min_size: int = 4096,
+    win_reader: Optional[_WinPipeReader] = None,
+) -> Optional[bool]:
+    """Read available bytes into `buf`. Returns True if data appended, False on poll timeout, None on EOF/deadline."""
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        return None
+    if win_reader is not None:
+        chunk = win_reader.read(deadline)
+        if chunk is None:
             return None
+        if not chunk:
+            return False
         buf.extend(chunk)
+        return True
+    ready, _, _ = select.select([fd], [], [], min(remaining, 0.1))
+    if not ready:
+        return False
+    chunk = os.read(fd, min_size)
+    if not chunk:
+        return None
+    buf.extend(chunk)
+    return True
+
+
+def _read_exact_fd(
+    fd: int,
+    buf: bytearray,
+    count: int,
+    deadline: float,
+    win_reader: Optional[_WinPipeReader] = None,
+) -> Optional[bytes]:
+    while len(buf) < count:
+        state = _poll_read_chunk(fd, buf, deadline, min_size=max(4096, count - len(buf)), win_reader=win_reader)
+        if state is None:
+            return None
     out = bytes(buf[:count])
     del buf[:count]
     return out
 
 
-def _read_lsp_message(fd: int, buf: bytearray, deadline: float) -> Optional[Dict[str, Any]]:
+def _read_lsp_message(
+    fd: int,
+    buf: bytearray,
+    deadline: float,
+    win_reader: Optional[_WinPipeReader] = None,
+) -> Optional[Dict[str, Any]]:
     """Read one JSON-RPC LSP framed message from `fd` before `deadline`."""
     sep = b"\r\n\r\n"
     while sep not in buf:
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
+        state = _poll_read_chunk(fd, buf, deadline, min_size=4096, win_reader=win_reader)
+        if state is None:
             return None
-        ready, _, _ = select.select([fd], [], [], min(remaining, 0.1))
-        if not ready:
-            continue
-        chunk = os.read(fd, 4096)
-        if not chunk:
-            return None
-        buf.extend(chunk)
 
     sep_idx = buf.index(sep)
     header_bytes = bytes(buf[:sep_idx])
@@ -133,7 +191,7 @@ def _read_lsp_message(fd: int, buf: bytearray, deadline: float) -> Optional[Dict
     if content_len is None or content_len < 0 or content_len > 8 * 1024 * 1024:
         return None
 
-    body = _read_exact_fd(fd, buf, content_len, deadline)
+    body = _read_exact_fd(fd, buf, content_len, deadline, win_reader=win_reader)
     if body is None:
         return None
     try:
@@ -281,6 +339,7 @@ def probe_lsp_diagnostics(
         if proc.stdout is None:
             raise OSError("LSP subprocess stdout pipe unavailable")
         out_fd = proc.stdout.fileno()
+        win_reader = _WinPipeReader(out_fd) if os.name == "nt" else None
 
         _send_lsp_message(proc, {
             "jsonrpc": "2.0",
@@ -295,7 +354,7 @@ def probe_lsp_diagnostics(
 
         initialized = False
         while time.monotonic() < deadline:
-            msg = _read_lsp_message(out_fd, buf, deadline)
+            msg = _read_lsp_message(out_fd, buf, deadline, win_reader=win_reader)
             if msg is None:
                 timed_out = True
                 break
@@ -321,7 +380,7 @@ def probe_lsp_diagnostics(
             })
 
             while time.monotonic() < deadline:
-                msg = _read_lsp_message(out_fd, buf, deadline)
+                msg = _read_lsp_message(out_fd, buf, deadline, win_reader=win_reader)
                 if msg is None:
                     timed_out = not got_diagnostics
                     break

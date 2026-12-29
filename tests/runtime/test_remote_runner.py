@@ -48,8 +48,9 @@ class TestRemoteRunner(unittest.TestCase):
         sock_dir = get_socket_dir()
         self.assertTrue(sock_dir.exists())
         self.assertTrue(sock_dir.is_dir())
-        mode = stat.S_IMODE(sock_dir.stat().st_mode)
-        self.assertEqual(mode, 0o700)
+        if os.name != "nt":
+            mode = stat.S_IMODE(sock_dir.stat().st_mode)
+            self.assertEqual(mode, 0o700)
         self.assertTrue(str(sock_dir).startswith(self.temp_dir.name))
 
     def test_socket_dir_resolution_ignores_legacy_psl(self):
@@ -102,6 +103,7 @@ class TestRemoteRunner(unittest.TestCase):
         self.assertIn("bash -l -c", remote_str)
         self.assertIn("'pm2 restart app'", remote_str)
 
+    @unittest.skipIf(os.name == "nt", "Executes /bin/sh directly to test POSIX login-shell wrapper")
     def test_login_shell_wrapper_execution_safety(self):
         """Executes the generated login-shell wrapper via real `sh -c` to prove quote/injection safety."""
         runner = RemoteRunner()
@@ -179,47 +181,51 @@ class TestRemoteRunner(unittest.TestCase):
         """
         self.assertIs(SSHRunner, RemoteRunner)
         runner = SSHRunner()
-        sock = runner.get_target_socket_path("vps")
-        self.assertIsNotNone(sock)
-        sock.touch()
-        self.assertTrue(sock.exists())
+        user_env = {} if ("USER" in os.environ or os.name != "nt") else {"USER": os.environ.get("USERNAME", "")}
+        with patch.dict(os.environ, user_env):
+            sock = runner.get_target_socket_path("vps")
+            self.assertIsNotNone(sock)
+            sock.touch()
+            self.assertTrue(sock.exists())
 
-        mock_proc = subprocess.CompletedProcess(
-            args=["ssh"],
-            returncode=255,
-            stdout="",
-            stderr="ssh: connect to host vps port 22: Connection timed out",
-        )
-        with patch("subprocess.run", return_value=mock_proc):
-            proc = runner.run("vps", "echo test")
-            self.assertEqual(proc.returncode, 255)
-            # Target ControlMaster socket must be automatically purged
-            self.assertFalse(sock.exists())
+            mock_proc = subprocess.CompletedProcess(
+                args=["ssh"],
+                returncode=255,
+                stdout="",
+                stderr="ssh: connect to host vps port 22: Connection timed out",
+            )
+            with patch("subprocess.run", return_value=mock_proc):
+                proc = runner.run("vps", "echo test")
+                self.assertEqual(proc.returncode, 255)
+                # Target ControlMaster socket must be automatically purged
+                self.assertFalse(sock.exists())
 
     def test_ssh_runner_socket_recovery_scoped_target(self):
         """
         Asserts exit-255 socket cleanup only purges target socket and leaves other hosts intact.
         """
         runner = SSHRunner()
-        sock_vps = runner.get_target_socket_path("vps")
-        self.assertIsNotNone(sock_vps)
-        sock_vps.touch()
+        user_env = {} if ("USER" in os.environ or os.name != "nt") else {"USER": os.environ.get("USERNAME", "")}
+        with patch.dict(os.environ, user_env):
+            sock_vps = runner.get_target_socket_path("vps")
+            self.assertIsNotNone(sock_vps)
+            sock_vps.touch()
 
-        sock_other = runner.get_target_socket_path("other-host")
-        self.assertIsNotNone(sock_other)
-        sock_other.touch()
+            sock_other = runner.get_target_socket_path("other-host")
+            self.assertIsNotNone(sock_other)
+            sock_other.touch()
 
-        mock_proc = subprocess.CompletedProcess(
-            args=["ssh"],
-            returncode=255,
-            stdout="",
-            stderr="ssh: connect to host vps: Connection timed out",
-        )
-        with patch("subprocess.run", return_value=mock_proc):
-            proc = runner.run("vps", "uptime")
-            self.assertEqual(proc.returncode, 255)
-            self.assertFalse(sock_vps.exists())
-            self.assertTrue(sock_other.exists())
+            mock_proc = subprocess.CompletedProcess(
+                args=["ssh"],
+                returncode=255,
+                stdout="",
+                stderr="ssh: connect to host vps: Connection timed out",
+            )
+            with patch("subprocess.run", return_value=mock_proc):
+                proc = runner.run("vps", "uptime")
+                self.assertEqual(proc.returncode, 255)
+                self.assertFalse(sock_vps.exists())
+                self.assertTrue(sock_other.exists())
 
     def test_cleanup_target_socket_never_purges_unrelated_sockets(self):
         """

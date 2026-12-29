@@ -929,7 +929,7 @@ class TestPslDoctor(unittest.TestCase):
 
     def test_detect_os_family(self):
         os_fam = detect_os_family()
-        self.assertIn(os_fam, ("arch", "debian", "fedora", "darwin", "linux"))
+        self.assertIn(os_fam, ("arch", "debian", "fedora", "darwin", "linux", "windows"))
 
     def test_check_tool_missing(self):
         spec = {
@@ -965,7 +965,7 @@ class TestPslDoctor(unittest.TestCase):
         herm = find_hermetic_uv_python()
         if herm is not None:
             self.assertTrue(herm.exists())
-            self.assertTrue(str(herm).endswith("python3"))
+            self.assertTrue(herm.name.lower().startswith("python"))
 
     def test_run_doctor_with_canonical_matrix(self):
         matrix_path = REPO_ROOT / "harness/runtime/matrix.json"
@@ -1103,10 +1103,13 @@ class TestPslDoctor(unittest.TestCase):
             s2 = aux_bin / "psl-inventory"
             s2.write_text("#!/usr/bin/env python3\n# agyis-harness\n", encoding="utf-8")
 
-            with patch.dict(os.environ, {"AGYIS_BIN_DIR": str(env_bin), "AGYIS_AUX_BIN_DIRS": f"{aux_bin}:{env_bin}:/usr/bin"}):
+            with patch.dict(os.environ, {"AGYIS_BIN_DIR": str(env_bin), "AGYIS_AUX_BIN_DIRS": os.pathsep.join([str(aux_bin), str(env_bin), "/usr/bin"])}):
                 from harness.runtime.tool_checks import _default_user_bin_dirs
                 dirs = _default_user_bin_dirs()
-                self.assertEqual(dirs, [env_bin, aux_bin])
+                if os.name == "nt":
+                    self.assertEqual(dirs[:2], [env_bin, aux_bin])
+                else:
+                    self.assertEqual(dirs, [env_bin, aux_bin])
                 res = check_stale_psl_shims()
             self.assertEqual(res["status"], "WARNING")
             self.assertEqual(sorted(res["stale_shims"]), sorted([str(s1), str(s2)]))

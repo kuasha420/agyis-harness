@@ -398,8 +398,10 @@ class TestTier1FeatureCoverage(BaseBugBashPhase2TestCase):
     def test_t1_f15_03_socket_dir_permissions_0700(self) -> None:
         """F15.03: Socket directory created with 0700 permissions."""
         d = get_socket_dir()
-        stat = d.stat()
-        self.assertEqual(oct(stat.st_mode & 0o777), "0o700")
+        self.assertTrue(d.is_dir())
+        if os.name != "nt":
+            stat = d.stat()
+            self.assertEqual(oct(stat.st_mode & 0o777), "0o700")
 
     def test_t1_f15_04_cleanup_target_socket_scoped(self) -> None:
         """F15.04: cleanup_target_socket targets only matching socket."""
@@ -626,29 +628,31 @@ class TestTier4RealWorldScenarios(BaseBugBashPhase2TestCase):
         """S03: Edge node network drop (255) -> target socket cleanup -> clean reconnect."""
         runner = RemoteRunner(socket_dir=self.socket_dir)
         target = "edge-node"
-        sock = runner.get_target_socket_path(target)
-        sock.touch()
-        self.assertTrue(sock.exists())
+        user_env = {} if ("USER" in os.environ or os.name != "nt") else {"USER": os.environ.get("USERNAME", "")}
+        with patch.dict(os.environ, user_env):
+            sock = runner.get_target_socket_path(target)
+            sock.touch()
+            self.assertTrue(sock.exists())
 
-        call_count = 0
-        def mock_ssh(cmd, **kwargs):
-            nonlocal call_count
-            call_count += 1
-            if call_count == 1:
-                return subprocess.CompletedProcess(args=cmd, returncode=255, stdout="", stderr="Broken pipe")
-            else:
-                return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="Connected over WireGuard", stderr="")
+            call_count = 0
+            def mock_ssh(cmd, **kwargs):
+                nonlocal call_count
+                call_count += 1
+                if call_count == 1:
+                    return subprocess.CompletedProcess(args=cmd, returncode=255, stdout="", stderr="Broken pipe")
+                else:
+                    return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="Connected over WireGuard", stderr="")
 
-        with patch("subprocess.run", side_effect=mock_ssh), \
-             patch.object(runner, "cleanup_target_socket", wraps=runner.cleanup_target_socket) as spy_cleanup:
-            res1 = runner.run(target, "uptime")
-            self.assertEqual(res1.returncode, 255)
-            spy_cleanup.assert_called_once()
-            self.assertFalse(sock.exists())
+            with patch("subprocess.run", side_effect=mock_ssh), \
+                 patch.object(runner, "cleanup_target_socket", wraps=runner.cleanup_target_socket) as spy_cleanup:
+                res1 = runner.run(target, "uptime")
+                self.assertEqual(res1.returncode, 255)
+                spy_cleanup.assert_called_once()
+                self.assertFalse(sock.exists())
 
-            res2 = runner.run(target, "uptime")
-            self.assertEqual(res2.returncode, 0)
-            self.assertEqual(res2.stdout, "Connected over WireGuard")
+                res2 = runner.run(target, "uptime")
+                self.assertEqual(res2.returncode, 0)
+                self.assertEqual(res2.stdout, "Connected over WireGuard")
 
 
 if __name__ == "__main__":

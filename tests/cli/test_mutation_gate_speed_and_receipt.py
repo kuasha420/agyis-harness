@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import os
 from pathlib import Path
+import sys
 import subprocess
 import tempfile
 import unittest
@@ -165,7 +166,18 @@ class TestPythonImportGraphResolution(unittest.TestCase):
                 "+import unittest\n"
             )
             cfg = MutationConfig(repo_root=root, max_mutants_total=4)
-            res = run_micro_mutation(target_diff=diff_text, config=cfg)
+            if os.name == "nt":
+                _orig_run = subprocess.run
+
+                def _win_run(argv, *args, **kwargs):
+                    if isinstance(argv, list) and argv and argv[0] == "python3":
+                        argv = [sys.executable, *argv[1:]]
+                    return _orig_run(argv, *args, **kwargs)
+
+                with patch("harness.mutation.probe_safety.subprocess.run", side_effect=_win_run):
+                    res = run_micro_mutation(target_diff=diff_text, config=cfg)
+            else:
+                res = run_micro_mutation(target_diff=diff_text, config=cfg)
             self.assertEqual(res.exit_code, 0)
             self.assertGreater(res.killed_mutants, 0)
             self.assertEqual(res.survived_mutants, [])
@@ -256,10 +268,24 @@ class TestPythonImportGraphResolution(unittest.TestCase):
                     "+  return count > 0;\n"
                     " }\n"
                 )
-                mut_res = run_micro_mutation(
-                    target_diff=js_diff,
-                    config=MutationConfig(repo_root=root, max_mutants_total=4),
-                )
+                if os.name == "nt":
+                    _orig_run = subprocess.run
+
+                    def _win_run_js(argv, *args, **kwargs):
+                        if isinstance(argv, list) and argv and argv[0] == "python3":
+                            argv = [sys.executable, *argv[1:]]
+                        return _orig_run(argv, *args, **kwargs)
+
+                    with patch("harness.mutation.probe_safety.subprocess.run", side_effect=_win_run_js):
+                        mut_res = run_micro_mutation(
+                            target_diff=js_diff,
+                            config=MutationConfig(repo_root=root, max_mutants_total=4),
+                        )
+                else:
+                    mut_res = run_micro_mutation(
+                        target_diff=js_diff,
+                        config=MutationConfig(repo_root=root, max_mutants_total=4),
+                    )
                 self.assertEqual(mut_res.exit_code, 0, f"Unexpected error: {mut_res.error_message}")
                 self.assertGreater(mut_res.killed_mutants, 0)
                 self.assertEqual(mut_res.survived_mutants, [])

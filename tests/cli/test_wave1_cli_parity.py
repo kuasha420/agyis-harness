@@ -144,10 +144,17 @@ class TestCliParityAndLaunchers(unittest.TestCase):
              patch.object(sys, "base_prefix", "/usr"), \
              patch.object(sys, "executable", fake_uv_py):
             resolved = _resolve_launcher_python(source_dir)
-            self.assertEqual(resolved, fake_uv_py)
+            if os.name == "nt":
+                self.assertEqual(resolved.replace("\\", "/").endswith(fake_uv_py), True)
+            else:
+                self.assertEqual(resolved, fake_uv_py)
             agyis_bin = install_launchers(bin_dir, [], source_dir, target_dir)
             txt = agyis_bin.read_text(encoding="utf-8")
-            self.assertTrue(txt.startswith(f"#!{fake_uv_py}\n"))
+            if os.name == "nt":
+                first_line = txt.splitlines()[0].replace("\\", "/")
+                self.assertTrue(first_line.startswith("#!") and first_line.endswith(fake_uv_py))
+            else:
+                self.assertTrue(txt.startswith(f"#!{fake_uv_py}\n"))
             self.assertIn("_AGYIS_LAUNCHER_REEXEC", txt)
             self.assertIn("os.environ.pop('_AGYIS_LAUNCHER_REEXEC', None)", txt)
             self.assertIn("os.path.abspath(sys.executable)", txt)
@@ -334,19 +341,39 @@ class TestOnboardWave1Contracts(unittest.TestCase):
         shim_bin = self.ws / "shim_bin"
         shim_bin.mkdir()
         receipt = self.ws / "npm_receipt.txt"
-        npm_shim = shim_bin / "npm"
-        npm_shim.write_text(
-            f"#!/bin/sh\nprintf '%s|%s\\n' \"$*\" \"$CI\" > '{receipt}'\n",
-            encoding="utf-8",
-        )
-        npm_shim.chmod(0o755)
+        if os.name == "nt":
+            npm_shim = shim_bin / "npm.cmd"
+            npm_shim.write_text(
+                f'@echo off\r\n"{sys.executable}" -c "import os, sys, pathlib; pathlib.Path(sys.argv[1]).write_text(\' \'.join(sys.argv[2:]) + \'|\' + os.environ.get(\'CI\',\'\') + \'\\n\', encoding=\'utf-8\')" "{receipt}" %*\r\n',
+                encoding="utf-8",
+            )
+        else:
+            npm_shim = shim_bin / "npm"
+            npm_shim.write_text(
+                f"#!/bin/sh\nprintf '%s|%s\\n' \"$*\" \"$CI\" > '{receipt}'\n",
+                encoding="utf-8",
+            )
+            npm_shim.chmod(0o755)
         (self.repo / "package.json").write_text(json.dumps({"name": "demo", "scripts": {"test": "echo ok"}}), encoding="utf-8")
         subprocess.run(["git", "add", "package.json"], cwd=self.repo, check=True)
         subprocess.run(["git", "commit", "-m", "add package.json"], cwd=self.repo, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
-        with patch.dict(os.environ, {"PATH": f"{shim_bin}{os.pathsep}{os.environ.get('PATH', '')}"}), \
-             patch("sys.stdout", new_callable=io.StringIO) as out_pkg:
-            code_pkg = cmd_onboard(self.repo, verify=True, json_output=True, config_dir=self.cfg)
+        if os.name == "nt":
+            _orig_run = subprocess.run
+
+            def _win_npm_run(cmd, *args, **kwargs):
+                if isinstance(cmd, list) and cmd and cmd[0] == "npm":
+                    cmd = ["cmd.exe", "/c", str(npm_shim), *cmd[1:]]
+                return _orig_run(cmd, *args, **kwargs)
+
+            with patch.dict(os.environ, {"PATH": f"{shim_bin}{os.pathsep}{os.environ.get('PATH', '')}"}), \
+                 patch("harness.commands.onboard_gates.subprocess.run", side_effect=_win_npm_run), \
+                 patch("sys.stdout", new_callable=io.StringIO) as out_pkg:
+                code_pkg = cmd_onboard(self.repo, verify=True, json_output=True, config_dir=self.cfg)
+        else:
+            with patch.dict(os.environ, {"PATH": f"{shim_bin}{os.pathsep}{os.environ.get('PATH', '')}"}), \
+                 patch("sys.stdout", new_callable=io.StringIO) as out_pkg:
+                code_pkg = cmd_onboard(self.repo, verify=True, json_output=True, config_dir=self.cfg)
         self.assertEqual(code_pkg, 0)
         pkg_data = json.loads(out_pkg.getvalue())
         self.assertTrue(pkg_data["verification"]["ran"])

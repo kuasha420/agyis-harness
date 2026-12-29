@@ -105,14 +105,20 @@ class TestPhaseCMartixAndBootstrap(unittest.TestCase):
 
     def test_check_tool_python_promotes_hermetic_uv_when_system_unknown_or_missing(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            stub_sys_py = Path(tmp) / "stub_python3"
-            uv_py = Path(tmp) / "uv_python3"
-            # Case 1 stub prints no version (simulates macOS CLT stub -> UNKNOWN_VERSION)
-            stub_sys_py.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
-            os.chmod(stub_sys_py, 0o755)
-            # Hermetic uv Python reports a valid CPython >=3.12 version for real subprocess probing
-            uv_py.write_text("#!/bin/sh\necho 'Python 3.14.2'\n", encoding="utf-8")
-            os.chmod(uv_py, 0o755)
+            if os.name == "nt":
+                stub_sys_py = Path(tmp) / "stub_python3.cmd"
+                uv_py = Path(tmp) / "uv_python3.cmd"
+                stub_sys_py.write_text("@echo off\nexit /b 1\n", encoding="utf-8")
+                uv_py.write_text("@echo off\necho Python 3.14.2\n", encoding="utf-8")
+            else:
+                stub_sys_py = Path(tmp) / "stub_python3"
+                uv_py = Path(tmp) / "uv_python3"
+                # Case 1 stub prints no version (simulates macOS CLT stub -> UNKNOWN_VERSION)
+                stub_sys_py.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+                os.chmod(stub_sys_py, 0o755)
+                # Hermetic uv Python reports a valid CPython >=3.12 version for real subprocess probing
+                uv_py.write_text("#!/bin/sh\necho 'Python 3.14.2'\n", encoding="utf-8")
+                os.chmod(uv_py, 0o755)
 
             spec = {
                 "binary": "python3",
@@ -254,7 +260,8 @@ class TestPhaseCTelemetrySyncAndLaunchd(unittest.TestCase):
     def test_systemd_unit_injects_pythonpath_and_install_uses_now(self) -> None:
         unit = sync_systemd.generate_systemd_service(python_bin="/usr/bin/python3")
         self.assertIn("PYTHONPATH=", unit)
-        self.assertIn(str(REPO_ROOT), unit)
+        expected_repo = str(REPO_ROOT).replace("\\", "\\\\") if os.name == "nt" else str(REPO_ROOT)
+        self.assertIn(expected_repo, unit)
 
         with tempfile.TemporaryDirectory() as tmp:
             unit_path = Path(tmp) / "agyis-sync.service"
