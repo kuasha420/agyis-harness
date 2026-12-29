@@ -633,6 +633,13 @@ class MCPAppServer:
                 return _jsonrpc_result(req_id, self._handle_tools_call(params))
         except _FeatureFlagConfigError as exc:
             return _jsonrpc_error(req_id, -32603, f"Feature flag configuration error: {exc}")
+        except Exception as exc:  # noqa: BLE001 — keep stdio MCP server alive on unexpected tool/runtime errors
+            tool_name = params.get("name") if method == "tools/call" else method
+            sys.stderr.write(f"[agyis-mcp] Unhandled error in {tool_name}: {type(exc).__name__}: {exc}\n")
+            sys.stderr.flush()
+            if method == "tools/call":
+                return _jsonrpc_result(req_id, _tool_error(f"Internal error in {tool_name}: {type(exc).__name__}: {exc}"))
+            return _jsonrpc_error(req_id, -32603, f"Internal error: {type(exc).__name__}: {exc}")
         return _jsonrpc_error(req_id, -32601, f"Method not found: {method}")
 
     def serve(self, stdin: Optional[TextIO] = None, stdout: Optional[TextIO] = None) -> int:

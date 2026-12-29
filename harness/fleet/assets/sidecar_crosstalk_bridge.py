@@ -42,6 +42,30 @@ def _clamp_timeout(raw: object, default: float = 15.0) -> float:
     return max(0.5, min(300.0, val)) if math.isfinite(val) else default
 
 
+def _is_pid_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    if sys.platform == "win32":
+        import ctypes
+
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        h = k32.OpenProcess(0x1000, False, pid)
+        if not h:
+            return ctypes.get_last_error() == 5
+        try:
+            code = ctypes.c_ulong(0)
+            return bool(k32.GetExitCodeProcess(h, ctypes.byref(code))) and code.value == 259
+        finally:
+            k32.CloseHandle(h)
+    try:
+        os.kill(pid, 0)
+        return True
+    except PermissionError:
+        return True
+    except (OSError, OverflowError):
+        return False
+
+
 def _resolve_broker_path(explicit: str) -> Path:
     if explicit and explicit.strip():
         return Path(explicit.strip()).expanduser()
@@ -87,11 +111,7 @@ def _load_broker(raw_explicit: str) -> tuple[int, str] | int:
         return _not_running("invalid port or pid")
     if str(data.get("host") or "").strip() != "127.0.0.1" or not (1 <= port <= 65535) or pid <= 0:
         return _not_running("invalid loopback broker host/port/pid")
-    try:
-        os.kill(pid, 0)
-    except PermissionError:
-        pass
-    except (OSError, OverflowError):
+    if not _is_pid_alive(pid):
         return _not_running("stale or invalid broker pid")
     raw_token = data.get("operator_token")
     if not isinstance(raw_token, str) or not raw_token or any(ord(ch) <= 32 or ord(ch) >= 127 for ch in raw_token):

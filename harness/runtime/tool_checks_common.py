@@ -37,6 +37,12 @@ def _uv_python_search_dirs() -> list[Path]:
     xdg_data = (os.environ.get("XDG_DATA_HOME") or "").strip()
     if xdg_data:
         dirs.append(Path(xdg_data).expanduser() / "uv" / "python")
+    if sys.platform == "win32":
+        for env_key in ("APPDATA", "LOCALAPPDATA"):
+            base = (os.environ.get(env_key) or "").strip()
+            if base:
+                dirs.append(Path(base) / "uv" / "python")
+        dirs.append(Path.home() / "AppData" / "Roaming" / "uv" / "python")
     dirs.append(Path.home() / ".local" / "share" / "uv" / "python")
     deduped: list[Path] = []
     seen: set[str] = set()
@@ -50,6 +56,11 @@ def _uv_python_search_dirs() -> list[Path]:
 
 def find_hermetic_uv_python() -> Optional[Path]:
     """Find installed CPython 3.12+ in uv's toolchain directory (priority-ordered by env overrides)."""
+    rel_candidates = (
+        (("python.exe",), ("Scripts", "python.exe"), ("bin", "python3"))
+        if sys.platform == "win32"
+        else (("bin", "python3"), ("python.exe",))
+    )
     for uv_python_dir in _uv_python_search_dirs():
         if not uv_python_dir.is_dir():
             continue
@@ -64,9 +75,11 @@ def find_hermetic_uv_python() -> Optional[Path]:
             ver = _parse_cpython_version(entry.name)
             if ver is None or (ver[0], ver[1]) < (3, 12):
                 continue
-            python_bin = entry / "bin" / "python3"
-            if python_bin.is_file() and os.access(python_bin, os.X_OK):
-                candidates.append((ver, entry.name, python_bin))
+            for rel in rel_candidates:
+                python_bin = entry.joinpath(*rel)
+                if python_bin.is_file() and os.access(python_bin, os.X_OK):
+                    candidates.append((ver, entry.name, python_bin))
+                    break
         if candidates:
             candidates.sort(key=lambda item: (item[0], item[1]), reverse=True)
             return candidates[0][2]
@@ -77,12 +90,22 @@ def find_uv_binary(*, allow_pyenv_fallback: bool = True) -> Optional[str]:
     which_uv = shutil.which("uv")
     if which_uv and ".pyenv/shims" not in which_uv.lower():
         return which_uv
-    for cand in (
-        Path.home() / ".local/bin/uv",
-        Path("/opt/homebrew/bin/uv"),
-        Path("/usr/local/bin/uv"),
-        Path.home() / ".cargo/bin/uv",
-    ):
+    cand_paths = (
+        (
+            Path.home() / ".local" / "bin" / "uv.exe",
+            Path.home() / ".local" / "bin" / "uv",
+            Path.home() / ".cargo" / "bin" / "uv.exe",
+            Path.home() / ".cargo" / "bin" / "uv",
+        )
+        if sys.platform == "win32"
+        else (
+            Path.home() / ".local/bin/uv",
+            Path("/opt/homebrew/bin/uv"),
+            Path("/usr/local/bin/uv"),
+            Path.home() / ".cargo/bin/uv",
+        )
+    )
+    for cand in cand_paths:
         if cand.is_file() and os.access(cand, os.X_OK):
             return str(cand)
     if allow_pyenv_fallback and which_uv:

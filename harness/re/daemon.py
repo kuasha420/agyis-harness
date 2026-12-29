@@ -88,13 +88,9 @@ def _read_pid(root: Optional[Path] = None) -> Optional[int]:
 
 
 def _is_pid_alive(pid: int) -> bool:
-    if pid <= 0:
-        return False
-    try:
-        os.kill(pid, 0)
-        return True
-    except (OSError, ProcessLookupError):
-        return False
+    from harness.utils.proc import is_pid_alive
+
+    return is_pid_alive(pid)
 
 
 def _read_status_data(root: Optional[Path] = None) -> Dict[str, Any]:

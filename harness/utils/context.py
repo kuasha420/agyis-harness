@@ -12,13 +12,19 @@ and active workspace across all CLI commands and subagents.
 from __future__ import annotations
 
 import errno
-import fcntl
 import json
 import os
 from pathlib import Path
 import subprocess
 import tempfile
 from typing import Any, Dict, List, Mapping, Optional, Tuple, Union
+
+from harness.utils.file_lock import is_lock_file_held
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - Windows
+    fcntl = None  # type: ignore[assignment]
 
 
 def get_config_dir(
@@ -120,6 +126,14 @@ def detect_presence_conversation_id(
         for lock_file in entries:
             cid = lock_file.stem.strip()
             if not cid:
+                continue
+            if fcntl is None:
+                if is_lock_file_held(lock_file):
+                    try:
+                        mtime = lock_file.stat().st_mtime
+                    except OSError:
+                        mtime = 0.0
+                    locked.append((mtime, cid))
                 continue
             fd = -1
             try:

@@ -11,7 +11,11 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
-from typing import Any, Dict, List
+import sys
+import tempfile
+from typing import Any, Dict, List, Optional
+
+from harness.utils.fs_links import resolve_git_symlink_stub
 
 
 def _is_note_finding(item: Any) -> bool:
@@ -20,6 +24,42 @@ def _is_note_finding(item: Any) -> bool:
         return False
     sev = str(item.get("severity") or "").strip().lower()
     return sev == "note"
+
+
+_STUB_VALIDATED_ITEMS: tuple[str, ...] = (
+    "plugin.json",
+    "hooks.json",
+    "mcp_config.json",
+    "assets",
+    "themes",
+    "skills",
+    "rules",
+    "sidecars",
+)
+
+
+def _has_windows_git_symlink_stubs(root: Path) -> bool:
+    """Return True when top-level plugin entries are Windows Git non-symlink text stubs."""
+    for name in ("hooks.json", "mcp_config.json", "skills", "rules"):
+        cand = root / name
+        if cand.is_file() and not cand.is_symlink():
+            if resolve_git_symlink_stub(cand, base_dir=root) != cand:
+                return True
+    return False
+
+
+def _stage_dereferenced_plugin_tree(root: Path, stage_dir: Path) -> None:
+    """Copy top-level plugin manifest items into ``stage_dir`` with Git text stubs dereferenced."""
+    for name in _STUB_VALIDATED_ITEMS:
+        cand = root / name
+        if not cand.exists():
+            continue
+        eff = resolve_git_symlink_stub(cand, base_dir=root)
+        dst = stage_dir / name
+        if eff.is_dir():
+            shutil.copytree(eff, dst, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+        elif eff.is_file():
+            shutil.copy2(eff, dst)
 
 
 def run_agy_plugin_validate(
@@ -51,12 +91,20 @@ def run_agy_plugin_validate(
             "findings": [],
             "blocking_findings": [],
         }
-    cmd = [agy_bin, "plugin", "validate", str(root), "--json"]
+    tmp_ctx: Optional[tempfile.TemporaryDirectory[str]] = None
+    target_root = root
+    if sys.platform == "win32" and _has_windows_git_symlink_stubs(root):
+        tmp_ctx = tempfile.TemporaryDirectory(prefix="agyis_plugin_validate_")
+        target_root = Path(tmp_ctx.name)
+        _stage_dereferenced_plugin_tree(root, target_root)
+    cmd = [agy_bin, "plugin", "validate", str(target_root), "--json"]
     if strict:
         cmd.insert(4, "--strict")
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)
     except (subprocess.SubprocessError, OSError) as exc:
+        if tmp_ctx is not None:
+            tmp_ctx.cleanup()
         return {
             "status": "FAIL",
             "available": True,
@@ -65,6 +113,9 @@ def run_agy_plugin_validate(
             "findings": [],
             "blocking_findings": [],
         }
+    finally:
+        if tmp_ctx is not None:
+            tmp_ctx.cleanup()
     parsed: Dict[str, Any] = {}
     raw_out = (proc.stdout or "").strip()
     if raw_out:

@@ -412,15 +412,18 @@ def sanitize_command(
         modified_cmd = mod_rea; reasons.extend(rea_reasons)
     segments, is_compound = split_shell_pipes(modified_cmd, split_compound=True)
     cmd_bins = [b for b in (extract_command_binary(seg) for seg in segments) if b]
-    already_has_pager = bool(re.search(r"--no-pager|\bPAGER=", modified_cmd))
+    is_win = sys.platform == "win32"
+    already_has_pager = bool(re.search(r"--no-pager|\bPAGER=|\$env:PAGER\s*=", modified_cmd))
     already_has_systemd_pager = bool(re.search(r"--no-pager|\bSYSTEMD_PAGER=|\bPAGER=", modified_cmd))
     if any(b in ("git", "gh") for b in cmd_bins) and not already_has_pager:
-        if is_compound or first_token not in ("git", "gh"):
+        if is_win:
+            modified_cmd = f"$env:PAGER='cat'; {modified_cmd}"
+        elif is_compound or first_token not in ("git", "gh"):
             modified_cmd = f"export PAGER=cat; {modified_cmd}"
         else:
             modified_cmd = f"PAGER=cat {modified_cmd}"
         reasons.append("enforced non-interactive PAGER=cat")
-    if any(b in ("systemctl", "journalctl", "udevadm") for b in cmd_bins) and not already_has_systemd_pager:
+    if not is_win and any(b in ("systemctl", "journalctl", "udevadm") for b in cmd_bins) and not already_has_systemd_pager:
         if is_compound or first_token not in ("systemctl", "journalctl", "udevadm"):
             modified_cmd = f"export SYSTEMD_PAGER=cat; {modified_cmd}"
         else:
@@ -432,14 +435,14 @@ def sanitize_command(
     mod_remote, remote_injected, remote_reasons = sanitize_ssh_remote_payload(modified_cmd)
     if remote_injected:
         modified_cmd = mod_remote; reasons.extend(remote_reasons)
-    if should_sanitize_grep_or_diff(modified_cmd):
+    if not is_win and should_sanitize_grep_or_diff(modified_cmd):
         modified_cmd = f"{modified_cmd} || [ $? -eq 1 ]"
         reasons.append("sanitized pattern search against benign Exit Code 1")
-    mod_path, path_injected = inject_path_shims(modified_cmd)
-    if path_injected:
-        modified_cmd = mod_path; reasons.append("injected user-space toolchain PATH shims")
-
-    modified_cmd = _inject_hermetic_python_path(modified_cmd, reasons)
+    if not is_win:
+        mod_path, path_injected = inject_path_shims(modified_cmd)
+        if path_injected:
+            modified_cmd = mod_path; reasons.append("injected user-space toolchain PATH shims")
+        modified_cmd = _inject_hermetic_python_path(modified_cmd, reasons)
 
     xt_adv = evaluate_crosstalk_command_advisory(modified_cmd, conv_id=_ACTIVE_CONVO_ID, workspace_dir=workspace_dir)
     if xt_adv is not None:
@@ -503,8 +506,12 @@ def sanitize_run_command_args(tool_args: Dict[str, Any], fallback_cmd: str = "")
     if cwd_val:
         modified = True
         cwd_str = str(cwd_val).strip()
-        base_cmd = f'cd "{cwd_str}" && {base_cmd}' if base_cmd else f'cd "{cwd_str}"'
-        reasons.append(f'prepended directory navigation: cd "{cwd_str}" &&')
+        if sys.platform == "win32":
+            base_cmd = f'Set-Location "{cwd_str}"; {base_cmd}' if base_cmd else f'Set-Location "{cwd_str}"'
+            reasons.append(f'prepended directory navigation: Set-Location "{cwd_str}";')
+        else:
+            base_cmd = f'cd "{cwd_str}" && {base_cmd}' if base_cmd else f'cd "{cwd_str}"'
+            reasons.append(f'prepended directory navigation: cd "{cwd_str}" &&')
     cleaned["CommandLine"] = base_cmd
 
     for key, value in tool_args.items():

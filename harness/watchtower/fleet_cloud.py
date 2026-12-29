@@ -74,6 +74,12 @@ def _scrub(raw: Any, *, home_dir: Path | None = None, max_len: int | None = None
     return cleaned[:max_len].rstrip() if max_len is not None else cleaned
 
 
+def _scrub_path(raw: Any, *, home_dir: Path | None = None, max_len: int | None = None) -> str:
+    """Scrub and normalize a filesystem path for cross-platform `~/...` Watchtower display."""
+    cleaned = _scrub(raw, home_dir=home_dir, max_len=None).replace("\\", "/")
+    return cleaned[:max_len].rstrip() if max_len is not None else cleaned
+
+
 def resolve_fleet_nodes_path(
     watchtower_state_dir: Path,
     *,
@@ -285,7 +291,7 @@ def _normalize_node(raw: Mapping[str, Any], *, home_dir: Path | None = None) -> 
             continue
         dirty_cnt = int(repo.get("dirty_count") or 0)
         repos_out.append({
-            "path": _scrub(repo.get("path"), home_dir=home_dir, max_len=160),
+            "path": _scrub_path(repo.get("path"), home_dir=home_dir, max_len=160),
             "branch": str(repo.get("branch") or "unknown")[:64],
             "head": str(repo.get("head") or "")[:16],
             "dirty_count": dirty_cnt,
@@ -424,7 +430,7 @@ def _normalize_job(row: Mapping[str, Any], *, home_dir: Path | None = None) -> d
         harvest = {
             "status": h_status,
             "gate2_passed": g2_bool,
-            "ledger_path": _scrub(harvest_raw.get("ledger_path"), home_dir=home_dir, max_len=200) or None,
+            "ledger_path": _scrub_path(harvest_raw.get("ledger_path"), home_dir=home_dir, max_len=200) or None,
             "harvested_at": str(harvest_raw.get("harvested_at") or "").strip()[:40] or None,
         }
     elif ring in ("ring4a", "ring4b") and status == "completed":
@@ -674,7 +680,7 @@ def scan_anchor_ledgers(
         if art_dir.is_dir():
             files = sorted(art_dir.glob("harvest_*.md"), key=lambda p: p.stat().st_mtime if p.exists() else 0.0, reverse=True)
             for md_path in files[:MAX_ANCHOR_LEDGERS]:
-                anon_path = _scrub(str(md_path), home_dir=home_dir, max_len=200)
+                anon_path = _scrub_path(str(md_path), home_dir=home_dir, max_len=200)
                 if anon_path in ledgers_by_key:
                     continue
                 try:

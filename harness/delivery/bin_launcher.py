@@ -60,11 +60,12 @@ def _build_launcher_content(
         reexec_target_block = f"target_py_abs = os.path.abspath({python_executable!r})\n"
     else:
         reexec_target_block = (
-            "_cwd_venv_py = _cwd_repo / '.venv' / 'bin' / 'python' if _cwd_repo is not None else None\n"
+            "_venv_rel = ('.venv', 'Scripts', 'python.exe') if sys.platform == 'win32' else ('.venv', 'bin', 'python')\n"
+            "_cwd_venv_py = _cwd_repo.joinpath(*_venv_rel) if _cwd_repo is not None else None\n"
             "target_py_abs = (\n"
             "    os.path.abspath(str(_cwd_venv_py))\n"
             "    if _cwd_venv_py is not None and _cwd_venv_py.is_file() and os.access(str(_cwd_venv_py), os.X_OK)\n"
-            "    else os.path.abspath(str(source_dir / '.venv' / 'bin' / 'python'))\n"
+            "    else os.path.abspath(str(source_dir.joinpath(*_venv_rel)))\n"
             ")\n"
         )
     reexec_block = (
@@ -72,6 +73,9 @@ def _build_launcher_content(
         "if os.path.exists(target_py_abs) and os.path.abspath(sys.executable) != target_py_abs:\n"
         "    if not os.environ.get('_AGYIS_LAUNCHER_REEXEC'):\n"
         "        os.environ['_AGYIS_LAUNCHER_REEXEC'] = '1'\n"
+        "        if sys.platform == 'win32':\n"
+        "            import subprocess\n"
+        "            sys.exit(subprocess.call([target_py_abs] + sys.argv))\n"
         "        os.execv(target_py_abs, [target_py_abs] + sys.argv)\n"
         "os.environ.pop('_AGYIS_LAUNCHER_REEXEC', None)\n\n"
     )
@@ -131,6 +135,25 @@ def _build_launcher_content(
     )
 
 
+def _build_windows_cmd_shim(python_executable: Optional[str]) -> str:
+    """Build a Windows .cmd wrapper invoking the sibling agyis Python launcher."""
+    py = python_executable
+    if not py:
+        uv_py = find_hermetic_uv_python()
+        if uv_py is not None and uv_py.is_file():
+            py = str(uv_py.resolve())
+        elif sys.executable and Path(sys.executable).is_file():
+            py = str(Path(sys.executable).resolve())
+        else:
+            py = "python"
+    return (
+        "@echo off\r\n"
+        "REM Agyis Harness CLI Windows launcher (harness.cli)\r\n"
+        f'"{py}" "%~dp0agyis" %*\r\n'
+        "exit /b %ERRORLEVEL%\r\n"
+    )
+
+
 def install_launchers(
     bin_dir: Path,
     aux_bin_dirs: List[Path],
@@ -139,7 +162,7 @@ def install_launchers(
 ) -> Path:
     """
     Installs the primary 'agyis' launcher into bin_dir and all writable
-    auxiliary bin directories with mode 0o755.
+    auxiliary bin directories with mode 0o755 (plus agyis.cmd on Windows).
     Returns agyis_bin_path.
     """
     bin_dir.mkdir(parents=True, exist_ok=True)
@@ -153,6 +176,7 @@ def install_launchers(
         entrypoint_func="main",
         python_executable=python_executable,
     )
+    cmd_content = _build_windows_cmd_shim(python_executable) if sys.platform == "win32" else None
 
     def _deploy_file(dest: Path, content: str) -> None:
         if dest.is_symlink() or dest.exists():
@@ -161,11 +185,16 @@ def install_launchers(
             except OSError:
                 pass
         dest.write_text(content, encoding="utf-8")
-        dest.chmod(0o755)
+        try:
+            dest.chmod(0o755)
+        except OSError:
+            pass
 
     # 1. Primary directory deployment
     agyis_bin = bin_dir / "agyis"
     _deploy_file(agyis_bin, agyis_content)
+    if cmd_content is not None:
+        _deploy_file(bin_dir / "agyis.cmd", cmd_content)
 
     # 2. Deploy to auxiliary bin directories
     for aux_dir in aux_bin_dirs:
@@ -188,6 +217,8 @@ def install_launchers(
         try:
             aux_dir.mkdir(parents=True, exist_ok=True)
             _deploy_file(aux_dir / "agyis", agyis_content)
+            if cmd_content is not None:
+                _deploy_file(aux_dir / "agyis.cmd", cmd_content)
         except (PermissionError, OSError):
             pass
 
@@ -215,7 +246,7 @@ def resolve_bin_config(
     elif os.environ.get("AGYIS_AUX_BIN_DIRS", "").strip():
         resolved_aux = [
             Path(p).expanduser().resolve()
-            for p in os.environ["AGYIS_AUX_BIN_DIRS"].split(":")
+            for p in os.environ["AGYIS_AUX_BIN_DIRS"].split(os.pathsep)
             if p.strip()
         ]
         aux_explicit = True
@@ -225,8 +256,9 @@ def resolve_bin_config(
             (home / ".gemini" / "antigravity" / "bin").resolve(),
             (home / ".gemini" / "antigravity-cli" / "bin").resolve(),
             (home / ".gemini" / "antigravity-ide" / "bin").resolve(),
-            Path("/usr/local/bin").resolve(),
         ]
+        if sys.platform != "win32":
+            resolved_aux.append(Path("/usr/local/bin").resolve())
         if sys.platform == "darwin":
             hb_bin = Path("/opt/homebrew/bin")
             if hb_bin.is_dir():

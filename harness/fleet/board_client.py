@@ -25,6 +25,7 @@ from typing import Any, Dict, Mapping, Optional, Sequence, Tuple, Union
 from urllib.parse import urlencode, urlparse
 
 from harness.telemetry.config import get_data_dir
+from harness.utils.proc import is_pid_alive
 from harness.utils.state import atomic_write_json, get_state_dir, utc_now_iso
 
 MAX_CACHE = 256
@@ -190,11 +191,7 @@ def discover_active_broker(
         return None
     if host != LOOPBACK_HOST or not (1 <= port <= 65535) or pid <= 0:
         return None
-    try:
-        os.kill(pid, 0)
-    except PermissionError:
-        pass
-    except (OSError, OverflowError):
+    if not is_pid_alive(pid):
         return None
     if verify_health:
         conn: Optional[http.client.HTTPConnection] = None

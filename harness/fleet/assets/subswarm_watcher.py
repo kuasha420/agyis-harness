@@ -16,6 +16,7 @@ import re
 import signal
 import sqlite3
 import stat
+import sys
 import threading
 import time
 from urllib.parse import quote, unquote, urlparse
@@ -49,16 +50,34 @@ def _parse_activity_url(raw_url: str) -> tuple[str, int, str] | None:
     return (host, eff_port, base) if base.endswith("/activity") else (host, eff_port, f"{('/api/board' if (not base or base == '/api') else base)}/activity")
 
 
-def _parent_alive(orig_ppid: int) -> bool:
-    if orig_ppid <= 1 or os.getppid() <= 1 or os.getppid() != orig_ppid:
+def _is_pid_alive(pid: int) -> bool:
+    if pid <= 0:
         return False
+    if sys.platform == "win32":
+        import ctypes
+
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        h = k32.OpenProcess(0x1000, False, pid)
+        if not h:
+            return ctypes.get_last_error() == 5
+        try:
+            code = ctypes.c_ulong(0)
+            return bool(k32.GetExitCodeProcess(h, ctypes.byref(code))) and code.value == 259
+        finally:
+            k32.CloseHandle(h)
     try:
-        os.kill(orig_ppid, 0)
+        os.kill(pid, 0)
         return True
     except PermissionError:
         return True
-    except OSError:
+    except (OSError, OverflowError):
         return False
+
+
+def _parent_alive(orig_ppid: int) -> bool:
+    if orig_ppid <= 1 or os.getppid() <= 1 or os.getppid() != orig_ppid:
+        return False
+    return _is_pid_alive(orig_ppid)
 
 
 def _watched_roots() -> list[Path]:

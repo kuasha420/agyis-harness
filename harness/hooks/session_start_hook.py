@@ -13,7 +13,6 @@ re-exports and fail-open protojson contracts.
 from __future__ import annotations
 
 from datetime import datetime
-import fcntl
 import json
 import os
 from pathlib import Path
@@ -23,6 +22,8 @@ import sys
 import time
 from typing import Any, Dict, List, Optional, Tuple, Union
 from urllib.parse import quote
+
+from harness.utils.file_lock import acquire_file_lock, release_file_lock
 
 from harness.hooks.gate_state import read_pause_gate_status
 from harness.hooks.pre_invocation_steps import _sanitize_wakeup_envelope_for_workspace
@@ -283,7 +284,7 @@ def _consume_inbound_baton(
         lock_path = xt_dir / ".inbound_latest.lock"
         try:
             with lock_path.open("a+", encoding="utf-8") as lf:
-                fcntl.flock(lf.fileno(), fcntl.LOCK_EX)
+                acquire_file_lock(lf.fileno())
                 try:
                     if (data := _read_baton_json(latest_path)) is None:
                         continue
@@ -303,7 +304,7 @@ def _consume_inbound_baton(
                     _mark_baton_consumed(latest_path, data, conv_id)
                     return data, latest_path, ws
                 finally:
-                    fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
+                    release_file_lock(lf.fileno())
         except OSError:
             continue
     return None

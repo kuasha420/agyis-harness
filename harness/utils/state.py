@@ -67,10 +67,11 @@ def get_state_dir(default_name: Optional[str] = None) -> Path:
         path = base / default_name if default_name else (base / "state")
     else:
         uid = os.getuid() if hasattr(os, "getuid") else 0
+        tmp_base = Path(tempfile.gettempdir()) if sys.platform == "win32" else Path("/tmp")
         if default_name:
-            path = Path(f"/tmp/{default_name}")
+            path = tmp_base / default_name
         else:
-            path = Path(f"/tmp/agyis_harness_state_{uid}")
+            path = tmp_base / f"agyis_harness_state_{uid}"
     try:
         path.mkdir(parents=True, exist_ok=True)
     except OSError:
@@ -109,17 +110,28 @@ def atomic_write_bytes(
     fd, tmp_name = tempfile.mkstemp(dir=parent, prefix=f".{target.name}.tmp_")
     fd_closed = False
     try:
-        if mode is not None:
-            os.fchmod(fd, mode)
-        elif preserve_mode and target.exists():
-            os.fchmod(fd, target.stat().st_mode & 0o777)
+        if hasattr(os, "fchmod"):
+            if mode is not None:
+                os.fchmod(fd, mode)
+            elif preserve_mode and target.exists():
+                os.fchmod(fd, target.stat().st_mode & 0o777)
         with os.fdopen(fd, "wb") as tf:
             fd_closed = True
             tf.write(data)
             tf.flush()
             if fsync:
                 os.fsync(tf.fileno())
-        os.replace(tmp_name, target)
+        if sys.platform == "win32":
+            for attempt in range(12):
+                try:
+                    os.replace(tmp_name, target)
+                    break
+                except PermissionError:
+                    if attempt == 11:
+                        raise
+                    time.sleep(0.005 * (attempt + 1))
+        else:
+            os.replace(tmp_name, target)
     except BaseException:
         if not fd_closed:
             try:

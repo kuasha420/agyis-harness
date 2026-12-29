@@ -3,7 +3,7 @@
 # Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL)
 # Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
 
-"""Fast, non-GUI Antigravity Desktop/CLI/IDE surface detection across Linux and macOS."""
+"""Fast, non-GUI Antigravity Desktop/CLI/IDE surface detection across Linux, macOS, and Windows."""
 
 from __future__ import annotations
 
@@ -53,12 +53,20 @@ def find_agentapi_binary(
     if found:
         return found
     eff_home = Path(home) if home is not None else Path.home()
-    return _first_executable(
-        [
-            eff_home / ".gemini" / "antigravity" / "bin" / "agentapi",
-            eff_home / ".local" / "bin" / "agentapi",
+    candidates = [
+        eff_home / ".gemini" / "antigravity" / "bin" / "agentapi",
+        eff_home / ".local" / "bin" / "agentapi",
+    ]
+    if sys.platform == "win32":
+        candidates = [
+            eff_home / ".gemini" / "antigravity" / "bin" / "agentapi.exe",
+            eff_home / ".gemini" / "antigravity" / "bin" / "agentapi.bat",
+            eff_home / ".gemini" / "antigravity" / "bin" / "agentapi.cmd",
+            eff_home / ".local" / "bin" / "agentapi.exe",
+            eff_home / ".local" / "bin" / "agentapi.bat",
+            *candidates,
         ]
-    )
+    return _first_executable(candidates)
 
 
 def find_agy_binary(
@@ -66,7 +74,7 @@ def find_agy_binary(
     env: Optional[Dict[str, str]] = None,
     home: Optional[Path] = None,
 ) -> Optional[str]:
-    """Resolve `antigravity-cli` (`agy`) via PATH or common user/Homebrew install locations."""
+    """Resolve `antigravity-cli` (`agy`) via PATH or common user/Homebrew/Windows install locations."""
     env_map = os.environ if env is None else env
     path_val = env_map.get("PATH") if env is not None else None
     found = _which_binary("agy", path_val)
@@ -77,17 +85,44 @@ def find_agy_binary(
         eff_home / ".gemini" / "antigravity" / "bin" / "agy",
         eff_home / ".local" / "bin" / "agy",
     ]
-    if sys.platform == "darwin":
+    if sys.platform == "win32":
+        local_app = (env_map.get("LOCALAPPDATA") or "").strip()
+        win_cands = []
+        if local_app:
+            win_cands.append(Path(local_app) / "agy" / "bin" / "agy.exe")
+        win_cands.extend([
+            eff_home / "AppData" / "Local" / "agy" / "bin" / "agy.exe",
+            eff_home / ".gemini" / "antigravity" / "bin" / "agy.exe",
+            eff_home / ".local" / "bin" / "agy.exe",
+        ])
+        candidates = [*win_cands, *candidates]
+    elif sys.platform == "darwin":
         candidates.extend([Path("/opt/homebrew/bin/agy"), Path("/usr/local/bin/agy")])
     return _first_executable(candidates)
 
 
 def detect_antigravity_surface_binaries() -> Tuple[Optional[str], Optional[str], Optional[str]]:
-    """Detect Antigravity Desktop, CLI (`agy`), and IDE binaries on PATH, fallbacks, or macOS .app bundles."""
+    """Detect Antigravity Desktop, CLI (`agy`), and IDE binaries on PATH, fallbacks, macOS bundles, or Windows Programs."""
     desktop_bin = shutil.which("antigravity")
     cli_bin = find_agy_binary()
     ide_bin = shutil.which("antigravity-ide")
-    if sys.platform == "darwin":
+    if sys.platform == "win32":
+        local_app = (os.environ.get("LOCALAPPDATA") or "").strip()
+        bases = [Path(local_app)] if local_app else []
+        bases.append(Path.home() / "AppData" / "Local")
+        if not desktop_bin:
+            for base in bases:
+                cand = base / "Programs" / "Antigravity" / "Antigravity.exe"
+                if cand.is_file():
+                    desktop_bin = str(cand)
+                    break
+        if not ide_bin:
+            for base in bases:
+                cand = base / "Programs" / "Antigravity IDE" / "Antigravity IDE.exe"
+                if cand.is_file():
+                    ide_bin = str(cand)
+                    break
+    elif sys.platform == "darwin":
         if not desktop_bin:
             for cand in (
                 Path("/Applications/Antigravity.app/Contents/MacOS/Antigravity"),
@@ -121,6 +156,46 @@ def _read_json_version(candidates: List[Path], keys: Tuple[str, ...]) -> Optiona
                 if m:
                     return m.group(1)
         except (OSError, json.JSONDecodeError, ValueError):
+            continue
+    return None
+
+
+def _read_windows_uninstall_version(name_prefix: str) -> Optional[str]:
+    """Read DisplayVersion from Windows Uninstall registry keys for an installed app."""
+    if sys.platform != "win32":
+        return None
+    try:
+        import winreg
+    except ImportError:
+        return None
+    subkeys = (
+        (winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Uninstall"),
+        (winreg.HKEY_LOCAL_MACHINE, r"Software\Microsoft\Windows\CurrentVersion\Uninstall"),
+        (winreg.HKEY_LOCAL_MACHINE, r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"),
+    )
+    prefix_low = name_prefix.lower()
+    for hive, root_path in subkeys:
+        try:
+            with winreg.OpenKey(hive, root_path) as root_key:
+                idx = 0
+                while True:
+                    try:
+                        child_name = winreg.EnumKey(root_key, idx)
+                    except OSError:
+                        break
+                    idx += 1
+                    try:
+                        with winreg.OpenKey(root_key, child_name) as child_key:
+                            disp, _ = winreg.QueryValueEx(child_key, "DisplayName")
+                            if not isinstance(disp, str) or not disp.lower().startswith(prefix_low):
+                                continue
+                            ver, _ = winreg.QueryValueEx(child_key, "DisplayVersion")
+                            m = _SEMVER_SURFACE_RE.search(str(ver or ""))
+                            if m:
+                                return m.group(1)
+                    except OSError:
+                        continue
+        except OSError:
             continue
     return None
 
@@ -185,6 +260,8 @@ def probe_antigravity_surface_versions(
         ide_ver = _read_json_version(ide_candidates, ("ideVersion", "version"))
         if ide_ver is None:
             ide_ver = _read_macos_bundle_version(ide_plists)
+        if ide_ver is None and sys.platform == "win32":
+            ide_ver = _read_windows_uninstall_version("Antigravity IDE")
 
     if desktop_bin:
         desktop_candidates: List[Path] = [
@@ -224,6 +301,8 @@ def probe_antigravity_surface_versions(
                 pass
         if desktop_ver is None:
             desktop_ver = _read_macos_bundle_version(desktop_plists)
+        if desktop_ver is None and sys.platform == "win32":
+            desktop_ver = _read_windows_uninstall_version("Antigravity")
 
     return {
         "desktop_version": desktop_ver,

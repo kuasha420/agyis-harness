@@ -32,6 +32,16 @@ def resolve_projects_config_dir(config_dir: Optional[Union[str, Path]] = None) -
     return get_config_dir(config_dir, respect_plugins_env=True)
 
 
+def _decode_file_uri_path(parsed: Any) -> str:
+    """Decode a parsed `file://` URI into a local path string, handling Windows `/C:/...` forms."""
+    decoded_path = unquote(parsed.path or "")
+    if parsed.netloc and parsed.netloc.lower() != "localhost":
+        decoded_path = f"//{parsed.netloc}{decoded_path}"
+    elif len(decoded_path) >= 3 and decoded_path[0] == "/" and decoded_path[1].isalpha() and decoded_path[2] == ":":
+        decoded_path = decoded_path[1:]
+    return decoded_path
+
+
 def normalize_folder_uri(uri_or_path: Union[str, Path]) -> str:
     """Normalize local paths and file:/// URIs into canonical `file:///abs/path/` form."""
     raw = str(uri_or_path).strip()
@@ -41,9 +51,7 @@ def normalize_folder_uri(uri_or_path: Union[str, Path]) -> str:
     parsed = urlparse(raw)
     scheme = parsed.scheme.lower()
     if scheme == "file":
-        decoded_path = unquote(parsed.path or "")
-        if parsed.netloc and parsed.netloc.lower() != "localhost":
-            decoded_path = f"//{parsed.netloc}{decoded_path}"
+        decoded_path = _decode_file_uri_path(parsed)
         if not decoded_path:
             raise ValueError(f"Invalid file URI: {raw}")
         resolved = Path(decoded_path).resolve()
@@ -441,9 +449,7 @@ def _uri_to_local_path(uri: str) -> Optional[str]:
     parsed = urlparse(uri)
     if parsed.scheme.lower() != "file":
         return None
-    decoded_path = unquote(parsed.path or "")
-    if parsed.netloc and parsed.netloc.lower() != "localhost":
-        decoded_path = f"//{parsed.netloc}{decoded_path}"
+    decoded_path = _decode_file_uri_path(parsed)
     if not decoded_path:
         return None
     try:

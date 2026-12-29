@@ -628,15 +628,13 @@ class TestStreamSSHCommandAndTokenSecurity(unittest.TestCase):
             self.assertEqual(mem_t1.get("activity"), "turn 1 ok")
             db.post_message("flt_sup", "coordinator", "@w-detached follow-up-turn-2")
 
+            from harness.utils.proc import is_pid_alive
+
             mem_det: Dict[str, Any] = {}
             sup_gone = False
             while time.monotonic() < deadline:
                 mem_det = db.get_member("flt_sup", "w-detached") or {}
-                try:
-                    os.kill(sup_pid, 0)
-                    sup_gone = False
-                except OSError:
-                    sup_gone = True
+                sup_gone = not is_pid_alive(sup_pid)
                 if mem_det.get("state") == "waiting" and mem_det.get("tokens_used") == 777 and not sup_broker.exists() and sup_gone:
                     break
                 time.sleep(0.01)
@@ -860,12 +858,12 @@ class TestStreamSSHCommandAndTokenSecurity(unittest.TestCase):
 
                 self.assertTrue(pid_file.is_file())
                 w_pid = int(pid_file.read_text(encoding="utf-8").strip())
+                from harness.utils.proc import is_pid_alive
+
                 gone_deadline = time.monotonic() + 2.0
                 child_gone = False
                 while time.monotonic() < gone_deadline:
-                    try:
-                        os.kill(w_pid, 0)
-                    except OSError:
+                    if not is_pid_alive(w_pid):
                         child_gone = True
                         break
                     time.sleep(0.01)

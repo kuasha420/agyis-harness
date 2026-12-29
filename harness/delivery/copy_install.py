@@ -9,14 +9,17 @@ Packaging and copy installation engine for Agyis harness (ADR-014, ADR-030).
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
-from typing import Callable, List, Optional
+from typing import Any, Callable, List, Optional
 
-from harness.runtime.tool_checks_common import find_uv_binary
+from harness.runtime.tool_checks_common import find_hermetic_uv_python, find_uv_binary
+from harness.utils.fs_links import is_link_or_junction, unlink_link_or_junction
 
 
 def build_frozen_wheel(source_dir: Path, output_dir: Path) -> Path:
@@ -66,13 +69,102 @@ def build_frozen_wheel(source_dir: Path, output_dir: Path) -> Path:
 
 
 def _remove_existing_path(dst: Path) -> None:
-    """Safely remove an existing file, symlink, or directory tree without following symlinks."""
-    if dst.is_symlink():
-        dst.unlink()
+    """Safely remove an existing file, symlink, NTFS junction, or directory tree without following links."""
+    if is_link_or_junction(dst):
+        unlink_link_or_junction(dst)
     elif dst.is_dir():
         shutil.rmtree(dst)
     elif dst.exists():
         dst.unlink()
+
+
+def _copy_tree_replace(src: Path, dst: Path, *, ignore: Optional[Callable[..., Any]] = None) -> None:
+    """Replace ``dst`` directory tree with ``src``, falling back to in-place overlay on Windows file locks."""
+    try:
+        _remove_existing_path(dst)
+        shutil.copytree(src, dst, ignore=ignore)
+    except PermissionError:
+        if sys.platform != "win32":
+            raise
+        shutil.copytree(src, dst, ignore=ignore, dirs_exist_ok=True)
+
+
+_POSIX_HOOK_CMD_RE = re.compile(
+    r"python3?\s+-m\s+harness\.hooks\.runner\s+([A-Za-z0-9_.-]+)"
+)
+
+
+def _resolve_windows_python_executable() -> str:
+    """Pick a stable Windows Python 3.12+ interpreter path (hermetic uv Python -> current exe -> python)."""
+    uv_py = find_hermetic_uv_python()
+    if uv_py is not None and uv_py.is_file():
+        return str(uv_py.resolve())
+    if sys.executable and Path(sys.executable).is_file():
+        return str(Path(sys.executable).resolve())
+    found = shutil.which("python")
+    return found or "python"
+
+
+def _adapt_windows_installed_configs(target: Path, python_exe: Optional[str] = None) -> None:
+    """Rewrite installed hooks.json, mcp_config.json, and sidecar.json for native Windows execution."""
+    py = python_exe or _resolve_windows_python_executable()
+    runner_script = (target / "harness" / "hooks" / "runner.py").resolve()
+
+    hooks_dst = target / "hooks.json"
+    if hooks_dst.is_file():
+        try:
+            data = json.loads(hooks_dst.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                changed = False
+                for group in data.values():
+                    if not isinstance(group, dict):
+                        continue
+                    for event_entries in group.values():
+                        if not isinstance(event_entries, list):
+                            continue
+                        for matcher_block in event_entries:
+                            if not isinstance(matcher_block, dict):
+                                continue
+                            for hook in matcher_block.get("hooks", []):
+                                if not isinstance(hook, dict):
+                                    continue
+                                cmd = str(hook.get("command") or "")
+                                m = _POSIX_HOOK_CMD_RE.search(cmd)
+                                if m:
+                                    stage = m.group(1)
+                                    hook["command"] = f'"{py}" "{runner_script}" {stage}'
+                                    changed = True
+                if changed:
+                    hooks_dst.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+        except (OSError, json.JSONDecodeError, ValueError):
+            pass
+
+    mcp_dst = target / "mcp_config.json"
+    if mcp_dst.is_file():
+        try:
+            data = json.loads(mcp_dst.read_text(encoding="utf-8"))
+            servers = data.get("mcpServers") if isinstance(data, dict) else None
+            if isinstance(servers, dict):
+                changed = False
+                for srv in servers.values():
+                    if isinstance(srv, dict) and srv.get("command") == "python3":
+                        srv["command"] = py
+                        changed = True
+                if changed:
+                    mcp_dst.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+        except (OSError, json.JSONDecodeError, ValueError):
+            pass
+
+    sidecars_dir = target / "sidecars"
+    if sidecars_dir.is_dir():
+        for sc_json in sidecars_dir.glob("*/sidecar.json"):
+            try:
+                data = json.loads(sc_json.read_text(encoding="utf-8"))
+                if isinstance(data, dict) and data.get("command") == "python3":
+                    data["command"] = py
+                    sc_json.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+            except (OSError, json.JSONDecodeError, ValueError):
+                pass
 
 
 def copy_distributable_tree(
@@ -96,8 +188,7 @@ def copy_distributable_tree(
     assets_src = find_distributable_item("assets")
     if assets_src and assets_src.is_dir():
         assets_dst = target / "assets"
-        _remove_existing_path(assets_dst)
-        shutil.copytree(
+        _copy_tree_replace(
             assets_src,
             assets_dst,
             ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
@@ -108,8 +199,7 @@ def copy_distributable_tree(
     themes_src = find_distributable_item("themes")
     if themes_src and themes_src.is_dir():
         themes_dst = target / "themes"
-        _remove_existing_path(themes_dst)
-        shutil.copytree(
+        _copy_tree_replace(
             themes_src,
             themes_dst,
             ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
@@ -121,8 +211,7 @@ def copy_distributable_tree(
         harness_src = source_dir / "harness"
         if harness_src.is_dir():
             harness_dst = target / "harness"
-            _remove_existing_path(harness_dst)
-            shutil.copytree(
+            _copy_tree_replace(
                 harness_src,
                 harness_dst,
                 ignore=shutil.ignore_patterns(
@@ -163,8 +252,7 @@ def copy_distributable_tree(
     skills_src = find_distributable_item("skills")
     if skills_src and skills_src.is_dir():
         skills_dst = target / "skills"
-        _remove_existing_path(skills_dst)
-        shutil.copytree(
+        _copy_tree_replace(
             skills_src,
             skills_dst,
             ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
@@ -175,8 +263,7 @@ def copy_distributable_tree(
     sidecars_src = find_distributable_item("sidecars")
     if sidecars_src and sidecars_src.is_dir():
         sidecars_dst = target / "sidecars"
-        _remove_existing_path(sidecars_dst)
-        shutil.copytree(
+        _copy_tree_replace(
             sidecars_src,
             sidecars_dst,
             ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo"),
@@ -227,5 +314,8 @@ def copy_distributable_tree(
         for existing in list(target.iterdir()):
             if existing.name not in installed_names:
                 _remove_existing_path(existing)
+
+    if sys.platform == "win32":
+        _adapt_windows_installed_configs(target)
 
     return installed_items
