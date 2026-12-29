@@ -29,7 +29,7 @@ done
 ls -d "$HOME/.gemini" "$HOME/.gemini/config" "$HOME/.local/bin" 2>/dev/null || true
 ```
 
-- **Supported Platforms**: Linux (`x86_64` / `arm64`) and macOS (Apple Silicon `arm64` / Intel `x86_64`).
+- **Supported Platforms**: Linux (`x86_64` / `arm64`), macOS (Apple Silicon `arm64` / Intel `x86_64`), and Windows 10/11 (PowerShell 5.1+ / PowerShell 7+).
 - **Python**: CPython `>=3.12` (`3.14` recommended). If system `python3` is older (e.g. macOS 3.9, Ubuntu 22.04 3.10), `uv` automatically provisions hermetic CPython `>=3.12` — do **not** modify system Python.
 - If `uv` is missing, confirm with the user before letting `install.sh` bootstrap it (or run `curl -fsSL https://astral.sh/uv/install.sh | sh` yourself). In non-TTY coding-agent shells, `install.sh` aborts (`exit 1`) if `uv` is missing unless `--yes` is passed.
 
@@ -65,6 +65,33 @@ curl -fsSL --proto '=https' --tlsv1.2 https://kuasha420.github.io/agyis-harness/
   command -v agyis && agyis --version
   ```
   If `$HOME/.local/bin` is missing from the user's shell rc file, tell them to run `uv tool update-shell` or add `export PATH="$HOME/.local/bin:$PATH"`.
+
+### Windows (PowerShell 5.1+ / PowerShell 7+)
+
+Run the native fail-closed PowerShell installer (`install.ps1`) — **zero admin rights required**:
+
+```powershell
+# Preview planned actions without modifying the system or hitting the network
+.\install.ps1 -DryRun
+
+# Install latest verified release (default: copy mode, all surfaces, User PATH)
+powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
+
+# Pin an exact release tag
+.\install.ps1 -Version v2.2.0
+
+# Install editable from a local agyis-harness checkout
+.\install.ps1 -Dev
+
+# Skip modifying User PATH (leaves %USERPROFILE%\.local\bin unchanged)
+.\install.ps1 -SkipPath
+```
+
+- **Copy mode by default**: `install.ps1` runs `agyis install --global --copy --all-surfaces` so no elevated privileges or symlinks are needed on Windows.
+- **User-scope PATH only**: `%USERPROFILE%\.local\bin` is appended idempotently to the **User** `PATH` via `[Environment]::SetEnvironmentVariable(..., 'User')` (never touches `Machine`/`HKLM`). Pass `-SkipPath` to skip this step.
+- **Optional Developer Mode (`-Symlink`)**: If you prefer live symlinked installs from a local checkout, enable **Settings → System → For developers → Developer Mode** first and pass `-Symlink`.
+- **`uv` bootstrap / fallbacks**: If `uv` is missing, `install.ps1` can bootstrap it over HTTPS (pass `-Yes` for unattended runs) or you can install it via `scoop install uv` or `winget install --id=astral-sh.uv -e`. `install.ps1` then ensures CPython `3.14` via `uv`.
+- **Safety**: `install.ps1` verifies `SHA256SUMS.txt` over HTTPS, never hand-edits Antigravity `config.json`, and respects `AGYIS_SKIP_CONFIG_JSON_WRITE`.
 
 ---
 

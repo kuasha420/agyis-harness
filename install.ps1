@@ -1,0 +1,496 @@
+﻿# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Arafat Zahan (@kuasha420)
+# Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL)
+# Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
+#
+# Fail-closed Windows PowerShell installer for Agyis Harness (`agyis-harness`).
+# Compatible with Windows PowerShell 5.1+ and PowerShell 7+.
+# Never edits Antigravity `config.json` directly and never requires admin rights.
+
+[CmdletBinding()]
+param(
+    [Alias('h')]
+    [switch]$Help,
+    [switch]$DryRun,
+    [switch]$Dev,
+    [switch]$Copy,
+    [switch]$Symlink,
+    [switch]$AllSurfaces,
+    [string]$Version = '',
+    [string]$Repo = 'kuasha420/agyis-harness',
+    [switch]$SkipPath,
+    [switch]$NoDoctor,
+    [Alias('y')]
+    [switch]$Yes
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
+$Script:PinnedPython = '3.14'
+$Script:MinPythonSpec = '>=3.12'
+$Script:LocalBinDir = Join-Path $env:USERPROFILE '.local\bin'
+
+function Write-Info {
+    param([string]$Message)
+    Write-Host $Message
+}
+
+function Write-WarnLine {
+    param([string]$Message)
+    Write-Host ("WARNING: " + $Message) -ForegroundColor Yellow
+}
+
+function Stop-Install {
+    param([string]$Message)
+    Write-Host ("ERROR: " + $Message) -ForegroundColor Red
+    exit 1
+}
+
+function Show-Usage {
+    @'
+Usage: install.ps1 [options]
+
+Install Agyis Harness (`agyis`) on Windows using uv with fail-closed SHA-256 verification.
+Compatible with Windows PowerShell 5.1+ and PowerShell 7+. Zero admin rights required.
+
+Options:
+  -Help, -h              Show this help message and exit
+  -DryRun                Print planned actions without modifying the system or hitting network
+  -Dev                   Install editable package from a local agyis-harness checkout
+  -Copy                  Install global plugin in copy mode (default on Windows)
+  -Symlink               Install global plugin in symlink mode (requires Developer Mode on Windows)
+  -AllSurfaces           Sync all Antigravity surfaces (enabled by default; pass -AllSurfaces:$false to skip)
+  -Version <tag>         Pin an exact GitHub release tag (e.g. v2.2.0 or 2.2.0)
+  -Repo <owner/repo>     GitHub repository (default: kuasha420/agyis-harness)
+  -SkipPath              Do not add %USERPROFILE%\.local\bin to the User PATH
+  -NoDoctor              Skip `agyis doctor` post-install audit
+  -Yes, -y               Auto-confirm bootstrapping `uv` if missing
+'@ | Write-Host
+}
+
+function Enable-Tls12 {
+    try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    } catch {
+        # Best-effort on older runtimes; PowerShell 7+ defaults to TLS 1.2+.
+    }
+}
+
+function Assert-HttpsUrl {
+    param([string]$Url)
+    if (-not $Url -or -not $Url.StartsWith('https://', [System.StringComparison]::OrdinalIgnoreCase)) {
+        Stop-Install ("Refusing non-HTTPS URL: " + $Url)
+    }
+}
+
+function Test-SafeRepo {
+    param([string]$RepoSlug)
+    return ($RepoSlug -match '^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$')
+}
+
+function Test-SafeVersion {
+    param([string]$Tag)
+    return ($Tag -match '^[A-Za-z0-9._+-]+$')
+}
+
+function Find-UvBinary {
+    $cmd = Get-Command uv -ErrorAction SilentlyContinue
+    if ($cmd) {
+        return $cmd.Source
+    }
+    $candidates = @(
+        (Join-Path $Script:LocalBinDir 'uv.exe'),
+        (Join-Path $env:USERPROFILE 'scoop\shims\uv.exe'),
+        (Join-Path $env:USERPROFILE '.cargo\bin\uv.exe')
+    )
+    foreach ($candidate in $candidates) {
+        if ($candidate -and (Test-Path -LiteralPath $candidate -PathType Leaf)) {
+            return $candidate
+        }
+    }
+    return $null
+}
+
+function Test-DirOnPathString {
+    param(
+        [string]$PathValue,
+        [string]$TargetDir
+    )
+    if (-not $PathValue) {
+        return $false
+    }
+    $normTarget = $TargetDir.TrimEnd('\', '/').ToLowerInvariant()
+    foreach ($entry in ($PathValue -split ';')) {
+        $trimmed = $entry.Trim().TrimEnd('\', '/').ToLowerInvariant()
+        if ($trimmed -and ($trimmed -eq $normTarget)) {
+            return $true
+        }
+    }
+    return $false
+}
+
+function Add-LocalBinToUserPath {
+    param(
+        [switch]$DryRunMode,
+        [switch]$Skip
+    )
+    if ($Skip) {
+        if ($DryRunMode) {
+            Write-Info "[dry-run] Skipping User PATH update (-SkipPath)."
+        }
+        return
+    }
+    $currentUserPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+    $alreadyInUser = Test-DirOnPathString -PathValue $currentUserPath -TargetDir $Script:LocalBinDir
+    if ($alreadyInUser) {
+        Write-Info ("User PATH already contains " + $Script:LocalBinDir)
+    } elseif ($DryRunMode) {
+        Write-Info ("[dry-run] Would append " + $Script:LocalBinDir + " to User PATH (never touches Machine/HKLM).")
+    } else {
+        if ($currentUserPath -and -not $currentUserPath.EndsWith(';')) {
+            $newUserPath = $currentUserPath + ';' + $Script:LocalBinDir
+        } elseif ($currentUserPath) {
+            $newUserPath = $currentUserPath + $Script:LocalBinDir
+        } else {
+            $newUserPath = $Script:LocalBinDir
+        }
+        [Environment]::SetEnvironmentVariable('Path', $newUserPath, 'User')
+        Write-Info ("Added " + $Script:LocalBinDir + " to User PATH.")
+    }
+
+    if (-not $DryRunMode) {
+        if (-not (Test-DirOnPathString -PathValue $env:PATH -TargetDir $Script:LocalBinDir)) {
+            $env:PATH = $Script:LocalBinDir + ';' + $env:PATH
+        }
+    }
+}
+
+function Install-UvIfMissing {
+    param(
+        [switch]$DryRunMode,
+        [switch]$AssumeYes
+    )
+    $existing = Find-UvBinary
+    if ($existing) {
+        Write-Info ("Found uv: " + $existing)
+        return $existing
+    }
+
+    if ($DryRunMode) {
+        Write-Info "[dry-run] uv not found on PATH; would bootstrap uv from https://astral.sh/uv/install.ps1 (or install via Scoop: 'scoop install uv' / winget: 'winget install --id=astral-sh.uv -e')."
+        return 'uv'
+    }
+
+    Write-WarnLine "uv is required but was not found."
+    Write-Info "  Alternative package manager installs:"
+    Write-Info "    scoop install uv"
+    Write-Info "    winget install --id=astral-sh.uv -e"
+
+    if (-not $AssumeYes) {
+        try {
+            $answer = Read-Host "Bootstrap uv now from https://astral.sh/uv/install.ps1? [y/N]"
+        } catch {
+            Stop-Install "uv is required. Re-run with -Yes or install via Scoop/winget."
+        }
+        if ($answer -notin @('y', 'Y', 'yes', 'YES')) {
+            Stop-Install "Aborted: uv is required. Install uv manually and re-run."
+        }
+    }
+
+    Enable-Tls12
+    $uvUrl = 'https://astral.sh/uv/install.ps1'
+    Assert-HttpsUrl -Url $uvUrl
+    $tmpScript = Join-Path ([System.IO.Path]::GetTempPath()) ("uv-install-" + [Guid]::NewGuid().ToString('N') + ".ps1")
+    try {
+        Write-Info ("Bootstrapping uv from " + $uvUrl + " ...")
+        Invoke-WebRequest -UseBasicParsing -Uri $uvUrl -OutFile $tmpScript
+        & powershell -NoProfile -ExecutionPolicy Bypass -File $tmpScript
+        if ($LASTEXITCODE -ne 0) {
+            Stop-Install ("uv bootstrap script failed with exit code " + $LASTEXITCODE)
+        }
+    } finally {
+        if (Test-Path -LiteralPath $tmpScript) {
+            Remove-Item -LiteralPath $tmpScript -Force -ErrorAction SilentlyContinue
+        }
+    }
+
+    $installed = Find-UvBinary
+    if (-not $installed) {
+        Stop-Install ("uv installation finished, but uv.exe was not found in " + $Script:LocalBinDir + " or PATH.")
+    }
+    return $installed
+}
+
+function Test-FileSha256 {
+    param(
+        [string]$FilePath,
+        [string]$ChecksumsPath
+    )
+    if (-not (Test-Path -LiteralPath $FilePath -PathType Leaf)) {
+        Stop-Install ("Wheel file not found: " + $FilePath)
+    }
+    if (-not (Test-Path -LiteralPath $ChecksumsPath -PathType Leaf)) {
+        Stop-Install ("Checksums file not found: " + $ChecksumsPath)
+    }
+
+    $targetName = [System.IO.Path]::GetFileName($FilePath)
+    $expected = ''
+    foreach ($line in (Get-Content -LiteralPath $ChecksumsPath -Encoding UTF8)) {
+        if ($line -match '^\s*([0-9a-fA-F]{64})\s+\*?(.+?)\s*$') {
+            $hash = $Matches[1].ToLowerInvariant()
+            $entryName = [System.IO.Path]::GetFileName(($Matches[2] -replace '\\', '/'))
+            if ($entryName -eq $targetName) {
+                $expected = $hash
+                break
+            }
+        }
+    }
+
+    if (-not $expected) {
+        Stop-Install ("Missing SHA-256 entry for '" + $targetName + "' in " + $ChecksumsPath + "; refusing unverified install.")
+    }
+
+    $actual = (Get-FileHash -LiteralPath $FilePath -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($actual -ne $expected) {
+        Stop-Install ("SHA-256 mismatch for '" + $targetName + "': expected " + $expected + ", got " + $actual)
+    }
+    Write-Info ("Verified SHA-256 for " + $targetName + " (" + $actual + ").")
+}
+
+function Resolve-DevCheckout {
+    $candidates = @()
+    if ($PSScriptRoot) {
+        $candidates += $PSScriptRoot
+    }
+    $candidates += (Get-Location).Path
+
+    foreach ($dir in $candidates) {
+        $pyproject = Join-Path $dir 'pyproject.toml'
+        if (Test-Path -LiteralPath $pyproject -PathType Leaf) {
+            return (Resolve-Path -LiteralPath $dir).Path
+        }
+    }
+    return $null
+}
+
+function Get-ReleaseAssets {
+    param(
+        [string]$RepoSlug,
+        [string]$ReleaseVersion
+    )
+    Enable-Tls12
+    if ($ReleaseVersion) {
+        if ($ReleaseVersion.StartsWith('v')) {
+            $apiTag = $ReleaseVersion
+        } else {
+            $apiTag = 'v' + $ReleaseVersion
+        }
+        $apiUrl = 'https://api.github.com/repos/' + $RepoSlug + '/releases/tags/' + $apiTag
+    } else {
+        $apiUrl = 'https://api.github.com/repos/' + $RepoSlug + '/releases/latest'
+    }
+    Assert-HttpsUrl -Url $apiUrl
+    Write-Info ("Querying GitHub releases: " + $apiUrl)
+    $headers = @{ 'User-Agent' = 'agyis-harness-installer-ps1' }
+    $release = Invoke-RestMethod -Uri $apiUrl -Headers $headers
+
+    $wheelUrl = ''
+    $wheelName = ''
+    $sumsUrl = ''
+    foreach ($asset in $release.assets) {
+        $name = [string]$asset.name
+        $url = [string]$asset.browser_download_url
+        if ($name -eq 'SHA256SUMS.txt' -and $url) {
+            $sumsUrl = $url
+        } elseif ($name.EndsWith('.whl') -and $url) {
+            if (-not $wheelUrl -or $name.StartsWith('agyis_harness-')) {
+                $wheelUrl = $url
+                $wheelName = $name
+            }
+        }
+    }
+
+    if (-not $wheelUrl -or -not $wheelName) {
+        Stop-Install ("Release " + $release.tag_name + " is missing a downloadable .whl asset.")
+    }
+    if (-not $sumsUrl) {
+        Stop-Install ("Release " + $release.tag_name + " is missing SHA256SUMS.txt; refusing unverified install.")
+    }
+    if ($wheelName.Contains('/') -or $wheelName.Contains('\') -or $wheelName.Contains('..')) {
+        Stop-Install ("Unsafe wheel filename in release metadata: " + $wheelName)
+    }
+
+    Assert-HttpsUrl -Url $wheelUrl
+    Assert-HttpsUrl -Url $sumsUrl
+
+    return @{
+        Tag       = [string]$release.tag_name
+        WheelName = $wheelName
+        WheelUrl  = $wheelUrl
+        SumsUrl   = $sumsUrl
+    }
+}
+
+# --- Main ---
+
+if ($Help) {
+    Show-Usage
+    exit 0
+}
+
+if ($Copy -and $Symlink) {
+    Stop-Install "Cannot specify both -Copy and -Symlink."
+}
+
+if (-not (Test-SafeRepo -RepoSlug $Repo)) {
+    Stop-Install ("Invalid -Repo '" + $Repo + "'. Expected owner/repo.")
+}
+
+if ($Version -and -not (Test-SafeVersion -Tag $Version)) {
+    Stop-Install ("Invalid characters in -Version '" + $Version + "'.")
+}
+
+if ($Symlink) {
+    $linkModeFlag = '--symlink'
+    $linkModeLabel = 'symlink'
+} else {
+    $linkModeFlag = '--copy'
+    $linkModeLabel = 'copy'
+}
+
+if ($PSBoundParameters.ContainsKey('AllSurfaces')) {
+    $useAllSurfaces = $AllSurfaces.IsPresent
+} else {
+    $useAllSurfaces = $true
+}
+
+$pluginArgs = @('install', '--global', $linkModeFlag)
+if ($useAllSurfaces) {
+    $pluginArgs += '--all-surfaces'
+}
+
+Write-Info ("Agyis Harness Windows installer — mode: " + $linkModeLabel + ", repo: " + $Repo)
+
+if ($env:AGYIS_SKIP_CONFIG_JSON_WRITE) {
+    Write-Info ("Respecting AGYIS_SKIP_CONFIG_JSON_WRITE=" + $env:AGYIS_SKIP_CONFIG_JSON_WRITE + " (Antigravity config.json will not be modified).")
+}
+
+if ($DryRun) {
+    $null = Install-UvIfMissing -DryRunMode -AssumeYes:$Yes
+    Write-Info ("[dry-run] Would ensure CPython " + $Script:PinnedPython + " (" + $Script:MinPythonSpec + ") via: uv python install " + $Script:PinnedPython)
+    if ($Dev) {
+        $checkout = Resolve-DevCheckout
+        if ($checkout) {
+            Write-Info ("[dry-run] Would install editable checkout via: uv tool install --force --editable --python " + $Script:PinnedPython + " `"$checkout`"")
+        } else {
+            Write-Info ("[dry-run] Would install editable checkout via: uv tool install --force --editable --python " + $Script:PinnedPython + " <local-checkout>")
+        }
+    } else {
+        if ($Version) {
+            Write-Info ("[dry-run] Would fetch release '" + $Version + "' from " + $Repo + ", verify SHA256SUMS.txt, and install wheel.")
+        } else {
+            Write-Info ("[dry-run] Would fetch latest release from " + $Repo + ", verify SHA256SUMS.txt, and install wheel.")
+        }
+        Write-Info ("[dry-run] Would run: uv tool install --force --python " + $Script:PinnedPython + " <verified-release-wheel>")
+    }
+    Write-Info ("[dry-run] Would run: agyis " + ($pluginArgs -join ' '))
+    Add-LocalBinToUserPath -DryRunMode -Skip:$SkipPath
+    if (-not $NoDoctor) {
+        Write-Info "[dry-run] Would run: agyis doctor"
+    }
+    Write-Info "[dry-run] Done (no changes made)."
+    exit 0
+}
+
+$uvBin = Install-UvIfMissing -AssumeYes:$Yes
+
+Write-Info ("Ensuring CPython " + $Script:PinnedPython + " (" + $Script:MinPythonSpec + ") via uv ...")
+& $uvBin python install $Script:PinnedPython
+if ($LASTEXITCODE -ne 0) {
+    Stop-Install ("Failed to install CPython " + $Script:PinnedPython + " via uv (exit " + $LASTEXITCODE + ").")
+}
+
+$tmpDir = $null
+try {
+    if ($Dev) {
+        $checkout = Resolve-DevCheckout
+        if (-not $checkout) {
+            Stop-Install "Could not locate a local agyis-harness checkout containing pyproject.toml for -Dev."
+        }
+        Write-Info ("Installing editable checkout via uv: " + $checkout)
+        & $uvBin tool install --force --editable --python $Script:PinnedPython $checkout
+        if ($LASTEXITCODE -ne 0) {
+            Stop-Install ("uv tool install --editable failed with exit code " + $LASTEXITCODE)
+        }
+    } else {
+        $assets = Get-ReleaseAssets -RepoSlug $Repo -ReleaseVersion $Version
+        $tmpDir = Join-Path ([System.IO.Path]::GetTempPath()) ("agyis-install-" + [Guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $tmpDir -Force | Out-Null
+
+        $sumsFile = Join-Path $tmpDir 'SHA256SUMS.txt'
+        $wheelFile = Join-Path $tmpDir $assets.WheelName
+
+        Write-Info ("Downloading " + $assets.Tag + ": SHA256SUMS.txt and " + $assets.WheelName + " ...")
+        Invoke-WebRequest -UseBasicParsing -Uri $assets.SumsUrl -OutFile $sumsFile
+        Invoke-WebRequest -UseBasicParsing -Uri $assets.WheelUrl -OutFile $wheelFile
+
+        Test-FileSha256 -FilePath $wheelFile -ChecksumsPath $sumsFile
+
+        Write-Info ("Installing CLI via uv: " + $assets.WheelName)
+        & $uvBin tool install --force --python $Script:PinnedPython $wheelFile
+        if ($LASTEXITCODE -ne 0) {
+            Stop-Install ("uv tool install failed with exit code " + $LASTEXITCODE)
+        }
+    }
+} finally {
+    if ($tmpDir -and (Test-Path -LiteralPath $tmpDir)) {
+        Remove-Item -LiteralPath $tmpDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
+Add-LocalBinToUserPath -Skip:$SkipPath
+
+$agyisCmd = Get-Command agyis -ErrorAction SilentlyContinue
+if ($agyisCmd) {
+    $agyisBin = $agyisCmd.Source
+} else {
+    $fallbackBin = Join-Path $Script:LocalBinDir 'agyis.exe'
+    if (Test-Path -LiteralPath $fallbackBin -PathType Leaf) {
+        $agyisBin = $fallbackBin
+    } else {
+        Stop-Install ("agyis executable not found after uv tool install (checked PATH and " + $fallbackBin + ").")
+    }
+}
+
+Write-Info ("Registering global Antigravity plugin: agyis " + ($pluginArgs -join ' '))
+& $agyisBin @pluginArgs
+if ($LASTEXITCODE -ne 0) {
+    Stop-Install ("agyis " + ($pluginArgs -join ' ') + " failed with exit code " + $LASTEXITCODE)
+}
+
+if (-not $NoDoctor) {
+    Write-Info "Running health audit: agyis doctor"
+    & $agyisBin doctor
+    if ($LASTEXITCODE -ne 0) {
+        Write-WarnLine "agyis doctor reported issues above. Review them or run 'agyis doctor --heal'."
+    }
+}
+
+Write-Info ""
+Write-Info "================================================================="
+Write-Info "  Agyis Harness installed successfully!"
+Write-Info "================================================================="
+Write-Info "  Next steps:"
+Write-Info "    1. Reload Antigravity Desktop (Ctrl+Shift+P -> Reload Window)"
+Write-Info "       so hooks, skills, themes, sidecar, and MCP tools load."
+Write-Info "    2. Inside any project repository, run:"
+Write-Info "         agyis onboard ."
+Write-Info "    3. Check live readiness with:"
+Write-Info "         agyis status; agyis cockpit status"
+if ($Symlink) {
+    Write-Info ""
+    Write-Info "  NOTE: -Symlink requires Windows Developer Mode enabled."
+    Write-Info "        Re-run without -Symlink to use default copy mode."
+}
+Write-Info "================================================================="
