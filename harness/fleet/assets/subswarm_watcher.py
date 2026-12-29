@@ -75,7 +75,9 @@ def _is_pid_alive(pid: int) -> bool:
 
 
 def _parent_alive(orig_ppid: int) -> bool:
-    if orig_ppid <= 1 or os.getppid() <= 1 or os.getppid() != orig_ppid:
+    if orig_ppid <= 1:
+        return False
+    if os.name != "nt" and (os.getppid() <= 1 or os.getppid() != orig_ppid):
         return False
     return _is_pid_alive(orig_ppid)
 

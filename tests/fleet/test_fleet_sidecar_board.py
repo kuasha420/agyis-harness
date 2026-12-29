@@ -137,8 +137,9 @@ class TestFleetSidecarBoard(unittest.TestCase):
         self.assertEqual(views[0].get("title"), "Fleet")
 
         # Launcher must be executable and resolve plugin root
-        mode = stat.S_IMODE(launcher_path.stat().st_mode)
-        self.assertTrue(bool(mode & stat.S_IXUSR), f"launcher.py must be executable, got {oct(mode)}")
+        if os.name == "posix":
+            mode = stat.S_IMODE(launcher_path.stat().st_mode)
+            self.assertTrue(bool(mode & stat.S_IXUSR), f"launcher.py must be executable, got {oct(mode)}")
         launcher_src = launcher_path.read_text(encoding="utf-8")
         self.assertIn("AGYIS_PLUGIN_ROOT", launcher_src)
         self.assertIn("harness.fleet.board_server", launcher_src)
@@ -305,7 +306,8 @@ class TestFleetSidecarBoard(unittest.TestCase):
         with self._start_server(on_post=lambda fid, msg: wake_events.append((fid, msg["seq"]))) as srv:
             tok_a = register_fleet_token("flt_auth_1", "fleet_bearer_secret_a", token_file=self.token_file)
             tok_other = register_fleet_token("flt_other_2", "fleet_bearer_secret_b", token_file=self.token_file)
-            self.assertEqual(stat.S_IMODE(self.token_file.stat().st_mode), 0o600)
+            if os.name == "posix":
+                self.assertEqual(stat.S_IMODE(self.token_file.stat().st_mode), 0o600)
 
             # Valid UI token + loopback Origin -> 201
             st1, _, raw1 = _http_request(
@@ -587,7 +589,8 @@ class TestFleetSidecarBoard(unittest.TestCase):
         )
         try:
             self.assertTrue(self.broker_file.is_file())
-            self.assertEqual(stat.S_IMODE(self.broker_file.stat().st_mode), 0o600)
+            if os.name == "posix":
+                self.assertEqual(stat.S_IMODE(self.broker_file.stat().st_mode), 0o600)
 
             found = discover_active_broker(self.broker_file)
             self.assertIsNotNone(found)
@@ -939,7 +942,8 @@ class TestFleetSidecarBoard(unittest.TestCase):
             steer_handler=fake_steer,
         ) as srv:
             # 1) 0600 broker.json persists operator_token; discover_active_broker hides it by default
-            self.assertEqual(stat.S_IMODE(self.broker_file.stat().st_mode), 0o600)
+            if os.name == "posix":
+                self.assertEqual(stat.S_IMODE(self.broker_file.stat().st_mode), 0o600)
             raw_broker = json.loads(self.broker_file.read_text(encoding="utf-8"))
             self.assertTrue(raw_broker.get("operator_token"))
             self.assertEqual(raw_broker["operator_token"], srv.operator_token)

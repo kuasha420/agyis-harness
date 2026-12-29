@@ -353,7 +353,13 @@ class TestBoardClientAndWakeups(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertFalse(marker_file.exists(), "Shell injection via ~/ repo_root must never execute")
         parsed = parse_node_probe_output(proc.stdout)
-        self.assertTrue(any(r["path"] == str(repo_dir) for r in parsed["git_repos"]), parsed["git_repos"])
+        if os.name == "posix":
+            self.assertTrue(any(r["path"] == str(repo_dir) for r in parsed["git_repos"]), parsed["git_repos"])
+        else:
+            self.assertTrue(
+                any(r["path"].replace("\\", "/").endswith("/fake_home/my repo") for r in parsed["git_repos"]),
+                parsed["git_repos"],
+            )
 
         # 2) Unified fleet_nodes.json across status.py, board_client.py, and watchtower/fleet_cloud.py under PLUGIN_DATA
         data_dir = self.base / "xdg_data"

@@ -192,7 +192,7 @@ class TestLiveMidTurnTokenStreaming(unittest.TestCase):
         self.assertEqual(ev4["activity"], "working")
         self.assertFalse(ev4["activity_explicit"])
 
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=(os.name == "nt")) as tmp:
             db = FleetBoardDB(Path(tmp) / "board.db")
             db.create_fleet("Mono Stream", fleet_id="flt_ms")
             db.upsert_member("flt_ms", "pod-a", node_alias="desktop", state="working", steps=25, tokens_used=50000, activity="tool: run_command")
@@ -213,7 +213,7 @@ class TestLiveMidTurnTokenStreaming(unittest.TestCase):
             self.assertEqual(m2["activity"], "All tests green")
 
     def test_spawn_headless_stream_worker_enables_watcher_for_all_workers(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=(os.name == "nt")) as tmp:
             root = Path(tmp)
             db = FleetBoardDB(root / "board.db")
             db.create_fleet("All Watch", fleet_id="flt_aw", repo_root=str(root))
@@ -254,7 +254,7 @@ class TestLiveMidTurnTokenStreaming(unittest.TestCase):
                 driver.close()
 
     def test_conv_watcher_multi_pod_isolation_wal_retry_and_adversarial_pb(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=(os.name == "nt")) as tmp:
             root = Path(tmp)
             cli_root = root / "antigravity-cli"
             desk_root = root / "antigravity"
@@ -378,7 +378,7 @@ class TestLiveMidTurnTokenStreaming(unittest.TestCase):
                 conn_b.close()
 
     def test_api_board_activity_monotonic_bounds_claimed_cids_and_terminal_guard(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=(os.name == "nt")) as tmp:
             root = Path(tmp)
             db = FleetBoardDB(root / "board.db")
             db.create_fleet("Activity Guard", fleet_id="flt_ag", coordinator_cid="cid-coord-0", repo_root=str(root))
@@ -481,7 +481,7 @@ class TestLiveMidTurnTokenStreaming(unittest.TestCase):
                 self.assertEqual(d_k["member"]["tokens_used"], 2000)
 
     def test_end_to_end_live_watcher_subprocess_two_concurrent_pods(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=(os.name == "nt")) as tmp:
             root = Path(tmp)
             fake_home = root / "home"
             cli_root = fake_home / ".gemini" / "antigravity-cli"
@@ -490,9 +490,21 @@ class TestLiveMidTurnTokenStreaming(unittest.TestCase):
             fake_bin = root / "bin"
             for d in (wt_a, wt_b, fake_bin):
                 d.mkdir(parents=True, exist_ok=True)
-            fake_agy = fake_bin / "agy"
-            fake_agy.write_text("#!/bin/sh\nIFS= read -r _eof || true\n", encoding="utf-8")
-            fake_agy.chmod(fake_agy.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+            if os.name == "nt":
+                fake_agy = fake_bin / "agy.cmd"
+                fake_agy.write_text("@echo off\r\nset /p _eof=\r\nexit /b 0\r\n", encoding="utf-8")
+                child_env = {
+                    "HOME": str(fake_home),
+                    "USERPROFILE": str(fake_home),
+                    "PATH": f"{fake_bin}{os.pathsep}{os.environ.get('PATH', '')}",
+                    "PATHEXT": os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD"),
+                    "SystemRoot": os.environ.get("SystemRoot", r"C:\Windows"),
+                }
+            else:
+                fake_agy = fake_bin / "agy"
+                fake_agy.write_text("#!/bin/sh\nIFS= read -r _eof || true\n", encoding="utf-8")
+                fake_agy.chmod(fake_agy.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+                child_env = {"HOME": str(fake_home), "PATH": f"{fake_bin}{os.pathsep}/usr/bin{os.pathsep}/bin"}
 
             unrel_sw = fake_home / ".gemini" / "antigravity" / "brain" / "cid-other-coord" / ".system_generated" / "swarm"
             unrel_sw.mkdir(parents=True, exist_ok=True)
@@ -533,7 +545,7 @@ class TestLiveMidTurnTokenStreaming(unittest.TestCase):
                         p = subprocess.Popen(
                             [sys.executable, "-s", "-c", _REMOTE_STDIN_ENV_EXEC, "agy"],
                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=str(ws),
-                            env={"HOME": str(fake_home), "PATH": f"{fake_bin}{os.pathsep}/usr/bin{os.pathsep}/bin"},
+                            env=child_env,
                         )
                         assert p.stdin is not None
                         p.stdin.write(boot)

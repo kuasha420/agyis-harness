@@ -410,7 +410,7 @@ class TestFleetStatusAndDispatch(unittest.TestCase):
                 "echo '01:00.0 3D controller: NVIDIA Corporation " + ("B" * 70) + " (rev a1)'\n",
                 encoding="utf-8",
             )
-            no_nv_full = probe_cmd.replace("/dev/nvidia0", str(self.root / "missing_nvidia0"))
+            no_nv_full = probe_cmd.replace("/dev/nvidia0", (self.root / "missing_nvidia0").as_posix())
             p_long = subprocess.run(["sh", "-c", no_nv_full], capture_output=True, text=True, env=fb_env, check=False)
             self.assertEqual(p_long.returncode, 0, f"stderr={p_long.stderr}")
             self.assertEqual(len([ln for ln in p_long.stdout.splitlines() if ln.startswith("GPU=")]), 1)
@@ -425,7 +425,7 @@ class TestFleetStatusAndDispatch(unittest.TestCase):
             (fake_drm / "card1" / "device").mkdir(parents=True, exist_ok=True)
             (fake_drm / "card1" / "device" / "vendor").write_text("0x1002\n", encoding="utf-8")
             (fake_drm / "card1" / "device" / "device").write_text("0x73ff\n", encoding="utf-8")
-            drm_cmd = no_nv_gpu.replace("/sys/class/drm", str(fake_drm))
+            drm_cmd = no_nv_gpu.replace("/sys/class/drm", fake_drm.as_posix())
             p_drm = subprocess.run(["sh", "-c", drm_cmd], capture_output=True, text=True, env=fb_env, check=False)
             self.assertEqual(p_drm.returncode, 0, f"stderr={p_drm.stderr}")
             self.assertEqual(parse_node_probe_output(p_drm.stdout)["gpu"], "AMD DRM 0x73ff")
@@ -701,6 +701,7 @@ class TestFleetStatusAndDispatch(unittest.TestCase):
         self.assertEqual(ho_fb["effective_mode"], "headless")
         self.assertEqual(ho_fb["fallback_reason"], "no_active_ls")
 
+    @unittest.skipIf(os.name == "nt", "Requires POSIX sh with /usr/bin/python3")
     def test_visible_dispatch_cmd_executes_real_connect_rpc_and_no_ls_fallback(self) -> None:
         # 1. Unreachable loopback port & clean PATH -> valid Python, exits 42 with NO_ACTIVE_LS (no SyntaxError!)
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
@@ -776,12 +777,19 @@ class TestFleetStatusAndDispatch(unittest.TestCase):
         # Place an executable fake gemini-api on PATH and verify wait_for_jobs polls Ring 4B when cloud_runner=None
         bin_dir = self.root / "fake_bin"
         bin_dir.mkdir()
-        fake_cli = bin_dir / "gemini-api"
-        fake_cli.write_text(
-            "#!/bin/sh\necho '{\"status\":\"completed\",\"tokens_used\":4321,\"branch_or_pr\":\"cloud/done\"}'\n",
-            encoding="utf-8",
-        )
-        fake_cli.chmod(stat.S_IRWXU)
+        if os.name == "nt":
+            fake_cli = bin_dir / "gemini-api.cmd"
+            fake_cli.write_text(
+                '@echo {"status":"completed","tokens_used":4321,"branch_or_pr":"cloud/done"}\r\n',
+                encoding="utf-8",
+            )
+        else:
+            fake_cli = bin_dir / "gemini-api"
+            fake_cli.write_text(
+                "#!/bin/sh\necho '{\"status\":\"completed\",\"tokens_used\":4321,\"branch_or_pr\":\"cloud/done\"}'\n",
+                encoding="utf-8",
+            )
+            fake_cli.chmod(stat.S_IRWXU)
 
         job = self.db.create_job(
             ring="ring4b",
@@ -791,7 +799,7 @@ class TestFleetStatusAndDispatch(unittest.TestCase):
             result={"remote_job_id": "rem_default_poll"},
         )
         orig_path = os.environ.get("PATH", "")
-        os.environ["PATH"] = f"{bin_dir}:{orig_path}"
+        os.environ["PATH"] = f"{bin_dir}{os.pathsep}{orig_path}"
         try:
             res = wait_for_jobs(job["job_id"], db=self.db, timeout=5.0, poll_interval=0.0, sleep_fn=lambda _s: None)
         finally:

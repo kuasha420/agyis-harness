@@ -37,7 +37,7 @@ _ROLE_WORKER_RE = re.compile(r"^(?:narrator|monitor|fleet-monitor)(?:-\d+)?$", r
 
 # Exact parity with Antigravity builtin swarm_board/main.mjs:1665
 SCREENSHOT_RE = re.compile(
-    r"^\s*(?:[-*]\s*)?screenshot:\s*`?(/[^\s`|]+\.(?:png|jpe?g|webp))`?\s*(?:\|\s*(.+?))?\s*$",
+    r"^\s*(?:[-*]\s*)?screenshot:\s*`?((?:[A-Za-z]:[\\/]|/)[^\s`|]+\.(?:png|jpe?g|webp))`?\s*(?:\|\s*(.+?))?\s*$",
     re.IGNORECASE | re.MULTILINE,
 )
 

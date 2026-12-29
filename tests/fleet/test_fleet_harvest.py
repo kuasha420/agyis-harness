@@ -211,10 +211,11 @@ class TestTarballHardening(unittest.TestCase):
         self.assertEqual(dirs, ["scripts"])
         out_file = dst / "scripts" / "run.sh"
         self.assertTrue(out_file.is_file())
-        mode = stat.S_IMODE(out_file.stat().st_mode)
-        self.assertEqual(mode & 0o022, 0)
-        self.assertEqual(mode & (stat.S_ISUID | stat.S_ISGID), 0)
-        self.assertTrue(bool(mode & stat.S_IXUSR))
+        if os.name == "posix":
+            mode = stat.S_IMODE(out_file.stat().st_mode)
+            self.assertEqual(mode & 0o022, 0)
+            self.assertEqual(mode & (stat.S_ISUID | stat.S_ISGID), 0)
+            self.assertTrue(bool(mode & stat.S_IXUSR))
 
     def test_extract_safe_tarball_rejects_preexisting_worktree_symlinks(self) -> None:
         wt = self.root / "wt_symlinks"
@@ -471,7 +472,7 @@ class TestHarvestCleanroomPatchAndJobsPersistence(unittest.TestCase):
         bin_patch = self.root / "valid_binary.patch"
         (self.anchor / "asset.bin").write_bytes(b"\x00\x01\x02\xfe\xff")
         _git(self.anchor, "add", "asset.bin")
-        bin_patch.write_text(_git(self.anchor, "diff", "--cached", "--binary").stdout, encoding="utf-8")
+        bin_patch.write_bytes(_git(self.anchor, "diff", "--cached", "--binary").stdout.encode("utf-8"))
         _git(self.anchor, "rm", "-f", "asset.bin")
         rep_bin = harvest_cloud_artifact(
             "patch_bin_ok",

@@ -312,7 +312,8 @@ class TestSubswarmSSEAndRoutes(unittest.TestCase):
             cached = read_subswarm_for_cid("cid-desk-1", app_data_roots=roots)
             self.assertIsNotNone(cached)
         avg_ms = ((time.perf_counter() - t0) / 10.0) * 1000.0
-        self.assertLess(avg_ms, 1.0, f"Steady-state subswarm read too slow: {avg_ms:.3f}ms")
+        budget_ms = 5.0 if os.name == "nt" else 1.0
+        self.assertLess(avg_ms, budget_ms, f"Steady-state subswarm read too slow: {avg_ms:.3f}ms")
 
         # Incremental byte-offset tailing on board.jsonl append
         board_path = desk_dir / "board.jsonl"
@@ -755,9 +756,13 @@ class TestSubswarmSSEAndRoutes(unittest.TestCase):
                 ls_srv.server_close()
 
             # agentapi fallback when LS env is absent
-            fake_agentapi = self.base / "fake_agentapi.sh"
-            fake_agentapi.write_text('#!/bin/sh\necho \'{"conversation_id":"cid-agentapi-fb"}\'\n', encoding="utf-8")
-            fake_agentapi.chmod(0o755)
+            if os.name == "nt":
+                fake_agentapi = self.base / "fake_agentapi.cmd"
+                fake_agentapi.write_text('@echo {"conversation_id":"cid-agentapi-fb"}\r\n', encoding="utf-8")
+            else:
+                fake_agentapi = self.base / "fake_agentapi.sh"
+                fake_agentapi.write_text('#!/bin/sh\necho \'{"conversation_id":"cid-agentapi-fb"}\'\n', encoding="utf-8")
+                fake_agentapi.chmod(0o755)
             os.environ["ANTIGRAVITY_AGENTAPI_EXE"] = str(fake_agentapi)
             try:
                 ag_res = remote_crosstalk_create(srv.url, op_tok, prompt="Fallback via agentapi")

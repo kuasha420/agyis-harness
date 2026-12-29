@@ -656,17 +656,32 @@ class TestStreamSSHCommandAndTokenSecurity(unittest.TestCase):
             empty_bin = root / "empty_bin"
             for d in (home_bin, fake_bin, empty_bin):
                 d.mkdir(parents=True, exist_ok=True)
-            (home_bin / "agy").write_text("#!/bin/sh\necho SHADOWED >&2\nexit 99\n", encoding="utf-8")
-            (home_bin / "agy_home_only").write_text("#!/bin/sh\necho FROM_HOME_LOCAL_BIN\n", encoding="utf-8")
-            (fake_bin / "agy").write_text("#!/bin/sh\nIFS= read -r _line || true\nprintf '%s\\n' \"$_line\"\nIFS= read -r _eof || true\n", encoding="utf-8")
-            for p in (home_bin / "agy", home_bin / "agy_home_only", fake_bin / "agy"):
-                p.chmod(p.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+            if os.name == "nt":
+                (home_bin / "agy_home_only.cmd").write_text("@echo FROM_HOME_LOCAL_BIN\r\n", encoding="utf-8")
+                (fake_bin / "agy.cmd").write_text(
+                    "@echo off\r\nset /p _line=\r\necho %_line%\r\nset /p _eof=\r\nexit /b 0\r\n",
+                    encoding="utf-8",
+                )
+                fallback_env = {
+                    "HOME": str(fake_home),
+                    "USERPROFILE": str(fake_home),
+                    "PATH": str(empty_bin),
+                    "PATHEXT": os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD"),
+                    "SystemRoot": os.environ.get("SystemRoot", r"C:\Windows"),
+                }
+            else:
+                (home_bin / "agy").write_text("#!/bin/sh\necho SHADOWED >&2\nexit 99\n", encoding="utf-8")
+                (home_bin / "agy_home_only").write_text("#!/bin/sh\necho FROM_HOME_LOCAL_BIN\n", encoding="utf-8")
+                (fake_bin / "agy").write_text("#!/bin/sh\nIFS= read -r _line || true\nprintf '%s\\n' \"$_line\"\nIFS= read -r _eof || true\n", encoding="utf-8")
+                for p in (home_bin / "agy", home_bin / "agy_home_only", fake_bin / "agy"):
+                    p.chmod(p.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+                fallback_env = {"HOME": str(fake_home), "PATH": str(empty_bin)}
 
             boot_line = json.dumps({"event": "fleet_bootstrap", "env": {"AGYIS_FLEET_ID": "flt_p"}}) + "\n"
             r_fallback = subprocess.run(
                 [sys.executable, "-s", "-c", _REMOTE_STDIN_ENV_EXEC, "agy_home_only"],
                 input=boot_line, capture_output=True, text=True, timeout=5.0, check=False,
-                env={"HOME": str(fake_home), "PATH": str(empty_bin)},
+                env=fallback_env,
             )
             self.assertEqual(r_fallback.returncode, 0)
             self.assertEqual(r_fallback.stdout.strip(), "FROM_HOME_LOCAL_BIN")
@@ -793,10 +808,21 @@ class TestStreamSSHCommandAndTokenSecurity(unittest.TestCase):
                     extra_env={"AGYIS_FLEET_WATCH_SUBSWARM": "1", "AGYIS_FLEET_WATCH_INTERVAL": "0.01"},
                     watcher_src=spy_watcher,
                 )
+                parent_env = (
+                    {
+                        "HOME": str(fake_home),
+                        "USERPROFILE": str(fake_home),
+                        "PATH": f"{fake_bin}{os.pathsep}{os.environ.get('PATH', '')}",
+                        "PATHEXT": os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD"),
+                        "SystemRoot": os.environ.get("SystemRoot", r"C:\Windows"),
+                    }
+                    if os.name == "nt"
+                    else {"HOME": str(fake_home), "PATH": f"{fake_bin}{os.pathsep}/usr/bin{os.pathsep}/bin"}
+                )
                 parent_proc = subprocess.Popen(
                     [sys.executable, "-s", "-c", _REMOTE_STDIN_ENV_EXEC, "agy"],
                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                    env={"HOME": str(fake_home), "PATH": f"{fake_bin}{os.pathsep}/usr/bin{os.pathsep}/bin"},
+                    env=parent_env,
                 )
                 assert parent_proc.stdin is not None and parent_proc.stdout is not None and parent_proc.stderr is not None
                 try:

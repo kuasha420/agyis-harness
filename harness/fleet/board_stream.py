@@ -78,43 +78,44 @@ def _read_allocated_remote_port(stderr: Optional[IO[Any]], *, timeout: float = 5
         return _match_allocated_port(line)
 
     if sys.platform == "win32":
-        import queue
+        import ctypes
+        import msvcrt
 
-        q: "queue.Queue[bytes]" = queue.Queue()
-        stop_ev = threading.Event()
-
-        def _pump() -> None:
-            while not stop_ev.is_set():
-                try:
-                    ch = os.read(fd, 1)
-                except (OSError, ValueError):
-                    q.put(b"")
-                    return
-                q.put(ch)
-                if not ch:
-                    return
-
-        threading.Thread(target=_pump, name="agyis-port-reader", daemon=True).start()
+        kernel32 = ctypes.windll.kernel32
         try:
-            while True:
-                try:
-                    ch = q.get(timeout=max(0.0, deadline - time.monotonic()))
-                except queue.Empty:
-                    break
-                if not ch:
-                    return _flush_buf(), captured
-                if ch == b"\n" or len(buf) >= 16384:
-                    if ch != b"\n":
-                        buf.extend(ch)
-                    if (port := _flush_buf(force=True)) is not None:
-                        return port, captured
-                    if time.monotonic() >= deadline:
-                        break
-                else:
-                    buf.extend(ch)
+            handle = msvcrt.get_osfhandle(fd)
+        except OSError:
             return _flush_buf(), captured
-        finally:
-            stop_ev.set()
+        avail = ctypes.c_ulong(0)
+        while True:
+            rem = deadline - time.monotonic()
+            if rem <= 0:
+                return _flush_buf(), captured
+            ok = kernel32.PeekNamedPipe(ctypes.c_void_p(handle), None, 0, None, ctypes.byref(avail), None)
+            if not ok:
+                err = ctypes.GetLastError()
+                if err in (109, 232):  # ERROR_BROKEN_PIPE / ERROR_NO_DATA
+                    return _flush_buf(), captured
+                return _flush_buf(), captured
+            if avail.value == 0:
+                time.sleep(min(0.005, rem))
+                continue
+            try:
+                ch = os.read(fd, 1)
+            except (OSError, ValueError):
+                return _flush_buf(), captured
+            if not ch:
+                return _flush_buf(), captured
+            if ch == b"\n" or len(buf) >= 16384:
+                if ch != b"\n":
+                    buf.extend(ch)
+                if (port := _flush_buf(force=True)) is not None:
+                    return port, captured
+                if time.monotonic() >= deadline:
+                    break
+            else:
+                buf.extend(ch)
+        return _flush_buf(), captured
 
     while True:
         try:
@@ -521,7 +522,18 @@ _REMOTE_STDIN_ENV_EXEC = (
     "os.environ['PATH']=os.pathsep.join(cur+[x for x in bins if x not in cur]);"
     "w=p.get('watcher_src') or ''\n"
     "if (os.environ.get('AGYIS_FLEET_WATCH_SUBSWARM')=='1' or os.environ.get('AGYIS_FLEET_WATCH_TOKENS')=='1') and w:\n"
-    " os.environ['AGYIS_FLEET_PARENT_PID']=str(os.getpid());subprocess.Popen([sys.executable,'-s','-c',str(w)],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,close_fds=True)\n"
+    " os.environ['AGYIS_FLEET_PARENT_PID']=str(os.getpid())\n"
+    " if sys.platform=='win32':\n"
+    "  import threading as _th\n"
+    "  _wp=subprocess.Popen([sys.executable,'-s','-'],stdin=subprocess.PIPE,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,close_fds=True)\n"
+    "  def _feed(s,d):\n"
+    "   try: s.write(d.encode('utf-8')); s.flush()\n"
+    "   except Exception: pass\n"
+    "   finally:\n"
+    "    try: s.close()\n"
+    "    except Exception: pass\n"
+    "  _th.Thread(target=_feed,args=(_wp.stdin,str(w)),daemon=True).start()\n"
+    " else: subprocess.Popen([sys.executable,'-s','-c',str(w)],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,close_fds=True)\n"
     "cmd=list(sys.argv[1:])\n"
     "if sys.platform=='win32':\n"
     " pe=[e.lower() for e in (os.environ.get('PATHEXT') or '.EXE;.COM;.BAT;.CMD').split(';') if e]\n"

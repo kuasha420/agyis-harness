@@ -431,6 +431,8 @@ class TestRoleNormalizationAndTurnZeroPinning(unittest.TestCase):
         (art_dir / "plan.json").write_text(json.dumps({"role": "flight_director"}), encoding="utf-8")
 
         env = {
+            "HOME": str(self.root),
+            "USERPROFILE": str(self.root),
             "AGYIS_APP_DATA_DIR": str(self.app_dir),
             "AGYIS_HARNESS_STATE_DIR": str(self.state_dir),
         }
@@ -509,7 +511,7 @@ class TestRoleNormalizationAndTurnZeroPinning(unittest.TestCase):
             encoding="utf-8",
         )
 
-        env = {"AGYIS_APP_DATA_DIR": str(self.app_dir), "AGYIS_HARNESS_STATE_DIR": str(self.state_dir)}
+        env = {"HOME": str(self.root), "USERPROFILE": str(self.root), "AGYIS_APP_DATA_DIR": str(self.app_dir), "AGYIS_HARNESS_STATE_DIR": str(self.state_dir)}
         with patch.dict(os.environ, env, clear=True):
             # Step 60 emits zero periodic cadence re-anchor, while poisoned sticky state still self-heals from lineage
             res_inv = evaluate_pre_invocation(
@@ -595,7 +597,7 @@ class TestRoleNormalizationAndTurnZeroPinning(unittest.TestCase):
         )
         with patch.dict(
             os.environ,
-            {"AGYIS_APP_DATA_DIR": str(self.app_dir), "AGYIS_HARNESS_STATE_DIR": str(self.state_dir)},
+            {"HOME": str(self.root), "USERPROFILE": str(self.root), "AGYIS_APP_DATA_DIR": str(self.app_dir), "AGYIS_HARNESS_STATE_DIR": str(self.state_dir)},
             clear=True,
         ):
             self.assertEqual(
@@ -645,7 +647,7 @@ class TestRoleNormalizationAndTurnZeroPinning(unittest.TestCase):
         (self.brain_dir / cid_res_plain).mkdir(parents=True, exist_ok=True)
         (self.brain_dir / cid_self_plain).mkdir(parents=True, exist_ok=True)
 
-        env = {"AGYIS_APP_DATA_DIR": str(self.app_dir), "AGYIS_HARNESS_STATE_DIR": str(self.state_dir)}
+        env = {"HOME": str(self.root), "USERPROFILE": str(self.root), "AGYIS_APP_DATA_DIR": str(self.app_dir), "AGYIS_HARNESS_STATE_DIR": str(self.state_dir)}
         with patch.dict(os.environ, env, clear=True):
             self.assertEqual(resolve_hook_role_and_agent({"conversationId": cid_cust}), (ROLE_DEEP_EXECUTION, "custodian"))
             self.assertEqual(resolve_hook_role_and_agent({"conversationId": cid_inv}), (ROLE_FORENSIC_AUDITOR, "investigator"))
@@ -723,7 +725,7 @@ class TestWireCompatAndV2352Models(unittest.TestCase):
 
     def test_wire_compat_queue_bounds_drain_and_strip(self) -> None:
         cid = "wire-compat-cid-1"
-        with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": str(self.state_dir)}, clear=True):
+        with patch.dict(os.environ, {"HOME": str(self.root), "USERPROFILE": str(self.root), "AGYIS_HARNESS_STATE_DIR": str(self.state_dir)}, clear=True):
             for i in range(10):
                 enqueue_pending_advisory(cid, f"advisory-{i}", max_items=8)
             enqueue_pending_advisory(cid, "advisory-5", max_items=8)  # dedup moves to tail
