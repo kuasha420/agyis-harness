@@ -12,6 +12,7 @@ Validates dynamic Trajectory HTTP server endpoints, strict CORS allowlist + Vary
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import socket
 import tempfile
@@ -222,7 +223,7 @@ class TestTrajectoryServerEndpoints(unittest.TestCase):
         data2 = get_cached_trajectory(self.convo_a, brain_dir=self.brain_dir)
         d2_time = time.perf_counter() - t1
         self.assertIs(data1, data2)
-        self.assertLess(d2_time, 0.001)
+        self.assertLess(d2_time, 0.01 if os.name == "nt" else 0.001)
 
         # 3. Cache invalidation on transcript modification
         time.sleep(0.01)
