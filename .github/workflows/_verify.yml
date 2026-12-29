@@ -241,6 +241,7 @@ jobs:
     runs-on: ubuntu-latest
     container:
       image: archlinux:latest
+      options: --init
     env:
       LANG: C.UTF-8
       LC_ALL: C.UTF-8
@@ -251,7 +252,7 @@ jobs:
         run: |
           set -euo pipefail
           pacman -Syu --noconfirm --needed \
-            git curl ca-certificates nodejs which procps-ng util-linux tar gzip uv
+            git curl ca-certificates nodejs python which procps-ng util-linux tar gzip uv
           id -u ci >/dev/null 2>&1 || useradd -m -s /bin/bash ci
 
       - name: Checkout repository
