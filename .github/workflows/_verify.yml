@@ -235,3 +235,88 @@ jobs:
             systemd-analyze verify "$TMP_UNIT/agyis-sync.service" 2>&1
             set -e
           fi
+
+  verify-windows:
+    name: Verify (windows-latest, Python 3.14)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: "utf-8"
+
+    steps:
+      - name: Configure git symlinks and LF line endings
+        run: |
+          git config --global core.symlinks true
+          git config --global core.autocrlf input
+
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Set up Python 3.14 and uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.14"
+          enable-cache: true
+
+      - name: Set up Node.js LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: "lts/*"
+
+      - name: Verify lockfile and install dev dependencies
+        run: |
+          uv lock --check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          uv sync --frozen --extra dev --python 3.14
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Validate install.ps1 PowerShell AST syntax
+        run: |
+          if (Test-Path install.ps1) {
+            $errors = $null
+            $null = [System.Management.Automation.Language.Parser]::ParseFile(
+              (Resolve-Path install.ps1).Path,
+              [ref]$null,
+              [ref]$errors
+            )
+            if ($errors -and $errors.Count -gt 0) {
+              $errors | ForEach-Object { Write-Error $_.ToString() }
+              exit 1
+            }
+            Write-Host "install.ps1 PowerShell AST syntax valid."
+          } else {
+            Write-Host "install.ps1 not present yet; skipping AST check."
+          }
+
+      - name: Run Architectural Fitness Function (AFF) gate
+        run: |
+          uv run --frozen agyis audit aff --tests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run pytest suite on Windows
+        run: |
+          uv run --frozen pytest
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Smoke-check global copy install on Windows
+        run: |
+          $tmpRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("agyis-win-smoke-" + [System.Guid]::NewGuid().ToString("N"))
+          New-Item -ItemType Directory -Force -Path $tmpRoot | Out-Null
+          try {
+            $env:HOME = Join-Path $tmpRoot "home"
+            $env:USERPROFILE = $env:HOME
+            $env:AGYIS_CONFIG_DIR = Join-Path $tmpRoot "cfg"
+            $env:AGYIS_HARNESS_STATE_DIR = Join-Path $tmpRoot "state"
+            $env:AGYIS_BIN_DIR = Join-Path $tmpRoot "bin"
+            New-Item -ItemType Directory -Force -Path $env:HOME, $env:AGYIS_CONFIG_DIR, $env:AGYIS_HARNESS_STATE_DIR, $env:AGYIS_BIN_DIR | Out-Null
+            uv run --frozen agyis install --global --copy --all-surfaces --no-restart --bin-dir $env:AGYIS_BIN_DIR
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally {
+            Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $tmpRoot
+          }
