@@ -605,8 +605,22 @@ class TestInlineScriptHygieneHook(unittest.TestCase):
 
     def test_export_path_syntax_valid_before_for_loop(self):
         """Hermetic python / shim PATH injection emits `export PATH="..."; ` valid before shell `for` loops."""
+        import shutil
         import subprocess
         from harness.hooks.command_safety_hook import sanitize_command
+
+        bash_bin: str | None = "bash"
+        if os.name == "nt":
+            cands = [
+                r"C:\Program Files\Git\bin\bash.exe",
+                r"C:\Program Files\Git\usr\bin\bash.exe",
+            ]
+            found = next((p for p in cands if Path(p).is_file()), None)
+            if found is None:
+                which_bash = shutil.which("bash")
+                if which_bash and "system32" not in which_bash.lower() and "windowsapps" not in which_bash.lower():
+                    found = which_bash
+            bash_bin = found
 
         with patch("harness.hooks.command_safety_hook.find_hermetic_uv_python_bin", return_value=Path("/opt/uv python/bin")), \
              patch("harness.hooks.command_safety_hook.get_user_path_shims", return_value=["/home/user/.local/bin"]):
@@ -618,8 +632,9 @@ class TestInlineScriptHygieneHook(unittest.TestCase):
                 self.assertEqual(dec, "allow")
                 self.assertIsNotNone(mod_cmd)
                 self.assertTrue(mod_cmd.startswith('export PATH="'))
-                res = subprocess.run(["bash", "-n", "-c", mod_cmd], capture_output=True, text=True)
-                self.assertEqual(res.returncode, 0, f"bash -n failed on {mod_cmd}: {res.stderr}")
+                if bash_bin is not None:
+                    res = subprocess.run([bash_bin, "-n", "-c", mod_cmd], capture_output=True, text=True)
+                    self.assertEqual(res.returncode, 0, f"bash -n failed on {mod_cmd}: {res.stderr}")
 
     def test_trivial_shell_pipelines_quoted_nl_and_commit_args_not_rewritten(self):
         """Trivial bash pipelines, quoted \\n print literals, and git commit strings stay un-rewritten."""

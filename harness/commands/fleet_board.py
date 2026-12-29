@@ -137,6 +137,9 @@ def register_board_fleet_subparsers(fleet_sub: argparse._SubParsersAction) -> No
             p.add_argument("--json", action="store_true", help="Output JSON")
 
 
+_SUPERVISOR_READY_TIMEOUT_SEC = 15.0
+
+
 def _spawn_detached_stream_supervisor(spec: Dict[str, Any]) -> Dict[str, Any]:
     """Launch detached supervisor owning worker pipes & ephemeral broker until exit."""
     import select
@@ -158,6 +161,9 @@ def _spawn_detached_stream_supervisor(spec: Dict[str, Any]) -> Dict[str, Any]:
     finally:
         sup.stdin.close()
     raw = ""
+    pre_term_rc: Optional[int] = None
+    reader_thread: Optional[threading.Thread] = None
+    timeout_sec = _SUPERVISOR_READY_TIMEOUT_SEC
     try:
         if sys.platform == "win32":
             import queue
@@ -170,25 +176,46 @@ def _spawn_detached_stream_supervisor(spec: Dict[str, Any]) -> Dict[str, Any]:
                 except (OSError, ValueError):
                     q.put("")
 
-            threading.Thread(target=_read_ready, name=f"agyis-sup-ready-{sup.pid}", daemon=True).start()
+            reader_thread = threading.Thread(
+                target=_read_ready,
+                name=f"agyis-sup-ready-{sup.pid}",
+                daemon=True,
+            )
+            reader_thread.start()
             try:
-                raw = q.get(timeout=15.0)
+                raw = q.get(timeout=timeout_sec)
             except queue.Empty:
                 raw = ""
         else:
-            ready, _, _ = select.select([sup.stdout.fileno()], [], [], 15.0)
+            ready, _, _ = select.select([sup.stdout.fileno()], [], [], timeout_sec)
             if ready:
                 raw = sup.stdout.readline().strip()
     finally:
-        sup.stdout.close()
-    if not raw:
-        rc = sup.poll()
-        if rc is None:
+        if not raw:
+            # Stop the silent supervisor BEFORE closing sup.stdout so Windows
+            # BufferedReader.close() does not deadlock against _read_ready().
+            pre_term_rc = sup.poll()
+            if pre_term_rc is None:
+                try:
+                    sup.terminate()
+                    sup.wait(timeout=2.0)
+                except subprocess.TimeoutExpired:
+                    try:
+                        sup.kill()
+                        sup.wait(timeout=1.0)
+                    except (OSError, subprocess.SubprocessError):
+                        pass
+                except (OSError, subprocess.SubprocessError):
+                    pass
+            if reader_thread is not None:
+                reader_thread.join(timeout=1.0)
+        if reader_thread is None or not reader_thread.is_alive():
             try:
-                sup.terminate()
-                sup.wait(timeout=2.0)
-            except Exception:  # noqa: BLE001
+                sup.stdout.close()
+            except OSError:
                 pass
+    if not raw:
+        rc = pre_term_rc if pre_term_rc is not None else sup.poll()
         return {"ok": False, "transport": "headless_stream", "error": f"Detached worker supervisor failed before readiness (rc={rc})"}
     try:
         parsed = json.loads(raw)

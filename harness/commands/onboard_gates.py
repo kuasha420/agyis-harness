@@ -141,6 +141,24 @@ def run_onboard_test_manifest_sync(
     }
 
 
+def _is_windows_platform() -> bool:
+    """Return True when running on Windows."""
+    return sys.platform == "win32"
+
+
+def _resolve_win32_token_if_needed(
+    run_tokens: List[str],
+    cmd_env: Optional[Dict[str, str]],
+    use_shell: bool,
+) -> List[str]:
+    if not use_shell and run_tokens and _is_windows_platform():
+        search_path = cmd_env.get("PATH") if cmd_env is not None and "PATH" in cmd_env else None
+        resolved = shutil.which(run_tokens[0], path=search_path)
+        if resolved:
+            return [resolved, *run_tokens[1:]]
+    return run_tokens
+
+
 def _guard_npx_no_download(
     cmd_tokens: Optional[List[str]],
     clean_cmd: str,
@@ -287,12 +305,7 @@ def run_onboard_verification(
     if dry_run:
         return {"ran": False, "passed": True, "skipped": True, "command": runner, "reason": "dry-run"}
 
-    run_tokens = cmd_tokens
-    if not use_shell and run_tokens and sys.platform == "win32":
-        search_path = cmd_env.get("PATH") if cmd_env is not None and "PATH" in cmd_env else None
-        resolved = shutil.which(run_tokens[0], path=search_path)
-        if resolved:
-            run_tokens = [resolved, *run_tokens[1:]]
+    run_tokens = _resolve_win32_token_if_needed(cmd_tokens, cmd_env, use_shell)
 
     try:
         proc = subprocess.run(

@@ -571,28 +571,52 @@ class TestStreamSSHCommandAndTokenSecurity(unittest.TestCase):
             db.create_fleet("Detached CLI", fleet_id="flt_sup", repo_root=str(root))
             fake_bin = root / "fake_bin"
             fake_bin.mkdir(parents=True, exist_ok=True)
-            fake_agy = fake_bin / "agy"
-            fake_agy.write_text(
-                "#!/bin/sh\n"
-                "IFS= read -r _turn1 || exit 1\n"
-                'printf \'%s\\n\' \'{"event":"result","result":{"conversation_id":"cid-cli-sup","status":"success","response":"turn 1 ok","usage":{"total_tokens":500}}}\'\n'
-                "IFS= read -r _turn2 || exit 1\n"
-                "case \"$_turn2\" in\n"
-                "  *follow-up-turn-2*)\n"
-                '    printf \'%s\\n\' \'{"event":"result","result":{"conversation_id":"cid-cli-sup","status":"success","response":"turn 2 ok","usage":{"total_tokens":777}}}\'\n'
-                "    ;;\n"
-                "esac\n",
-                encoding="utf-8",
-            )
-            fake_agy.chmod(fake_agy.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
             sup_broker = root / "sup_broker.json"
             sup_tokens = root / "sup_tokens.json"
             iso_home = root / "iso_home"
             poison_bin = iso_home / ".local" / "bin"
             poison_bin.mkdir(parents=True, exist_ok=True)
-            poison_agy = poison_bin / "agy"
-            poison_agy.write_text("#!/bin/sh\necho SHADOWED_BY_HOME_LOCAL_BIN >&2\nexit 99\n", encoding="utf-8")
-            poison_agy.chmod(poison_agy.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+            if os.name == "nt":
+                fake_agy_py = fake_bin / "fake_agy.py"
+                fake_agy_py.write_text(
+                    "import sys\n"
+                    "t1 = sys.stdin.readline()\n"
+                    "if not t1:\n"
+                    "    raise SystemExit(1)\n"
+                    "print('{\"event\":\"result\",\"result\":{\"conversation_id\":\"cid-cli-sup\",\"status\":\"success\",\"response\":\"turn 1 ok\",\"usage\":{\"total_tokens\":500}}}', flush=True)\n"
+                    "t2 = sys.stdin.readline()\n"
+                    "if not t2:\n"
+                    "    raise SystemExit(1)\n"
+                    "if 'follow-up-turn-2' in t2:\n"
+                    "    print('{\"event\":\"result\",\"result\":{\"conversation_id\":\"cid-cli-sup\",\"status\":\"success\",\"response\":\"turn 2 ok\",\"usage\":{\"total_tokens\":777}}}', flush=True)\n",
+                    encoding="utf-8",
+                )
+                (fake_bin / "agy.cmd").write_text(
+                    f'@echo off\r\n"{sys.executable}" "%~dp0fake_agy.py" %*\r\n',
+                    encoding="utf-8",
+                )
+                (poison_bin / "agy.cmd").write_text(
+                    "@echo off\r\necho SHADOWED_BY_HOME_LOCAL_BIN 1>&2\r\nexit /b 99\r\n",
+                    encoding="utf-8",
+                )
+            else:
+                fake_agy = fake_bin / "agy"
+                fake_agy.write_text(
+                    "#!/bin/sh\n"
+                    "IFS= read -r _turn1 || exit 1\n"
+                    'printf \'%s\\n\' \'{"event":"result","result":{"conversation_id":"cid-cli-sup","status":"success","response":"turn 1 ok","usage":{"total_tokens":500}}}\'\n'
+                    "IFS= read -r _turn2 || exit 1\n"
+                    "case \"$_turn2\" in\n"
+                    "  *follow-up-turn-2*)\n"
+                    '    printf \'%s\\n\' \'{"event":"result","result":{"conversation_id":"cid-cli-sup","status":"success","response":"turn 2 ok","usage":{"total_tokens":777}}}\'\n'
+                    "    ;;\n"
+                    "esac\n",
+                    encoding="utf-8",
+                )
+                fake_agy.chmod(fake_agy.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+                poison_agy = poison_bin / "agy"
+                poison_agy.write_text("#!/bin/sh\necho SHADOWED_BY_HOME_LOCAL_BIN >&2\nexit 99\n", encoding="utf-8")
+                poison_agy.chmod(poison_agy.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 
             buf = io.StringIO()
             with patch.dict(
@@ -617,7 +641,7 @@ class TestStreamSSHCommandAndTokenSecurity(unittest.TestCase):
             self.assertGreater(sup_pid, 0)
 
             # Wait for turn 1 result, then post @w-detached follow-up turn 2 to prove live mention forwarding!
-            deadline = time.monotonic() + 3.0
+            deadline = time.monotonic() + (10.0 if os.name == "nt" else 3.0)
             mem_t1: Dict[str, Any] = {}
             while time.monotonic() < deadline:
                 mem_t1 = db.get_member("flt_sup", "w-detached") or {}

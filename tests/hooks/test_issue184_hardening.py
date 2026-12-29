@@ -46,7 +46,7 @@ from harness.trajectory import ROLE_DEEP_EXECUTION, ROLE_FLIGHT_DIRECTOR
 class TestIssue184InlineScriptGuard(unittest.TestCase):
     def test_20_probes_leave_zero_files_in_repo_scratch_and_lru_ttl_prune(self) -> None:
         with tempfile.TemporaryDirectory() as td:
-            root = Path(td)
+            root = Path(td).resolve()
             ws = root / "repo"
             (ws / "scratch").mkdir(parents=True)
             state_dir = root / "state"

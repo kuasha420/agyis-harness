@@ -1350,7 +1350,7 @@ class TestDynamicContextWindowScaling(unittest.TestCase):
             from harness.trajectory.sqlite_reader import read_active_workspace_cid
 
             with tempfile.TemporaryDirectory() as tmp:
-                root = Path(tmp)
+                root = Path(tmp).resolve()
                 app_dir = root / "app"
                 db_dir = app_dir / "conversations"
                 state_dir = root / "state"

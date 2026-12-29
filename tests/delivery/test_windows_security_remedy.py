@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import threading
 import time
 import typing
 import unittest
@@ -225,14 +226,37 @@ class TestWindowsSecurityRemedy(unittest.TestCase):
 
     def test_lsp_win_pipe_reader_queue_is_bounded_and_emits_eof(self) -> None:
         reader = _WinPipeReader.__new__(_WinPipeReader)
+        reader._closed = threading.Event()
         reader._q = queue.Queue(maxsize=2)
+        self.assertEqual(_WinPipeReader._MAX_QUEUE_ITEMS, 2048)
+
+        # Backpressure: filling past maxsize blocks instead of dropping JSON-RPC bytes.
         reader._enqueue(b"first")
         reader._enqueue(b"second")
-        reader._enqueue(b"third")
         self.assertEqual(reader._q.qsize(), 2)
+        done = threading.Event()
+
+        def _push_third() -> None:
+            reader._enqueue(b"third")
+            done.set()
+
+        producer = threading.Thread(target=_push_third, daemon=True)
+        producer.start()
+        self.assertFalse(done.wait(timeout=0.15))
+        self.assertEqual(reader._q.get_nowait(), b"first")
+        self.assertTrue(done.wait(timeout=1.0))
         self.assertEqual(reader._q.get_nowait(), b"second")
         self.assertEqual(reader._q.get_nowait(), b"third")
-        self.assertEqual(_WinPipeReader._MAX_QUEUE_ITEMS, 2048)
+
+        # close() unblocks a producer waiting on a full queue without leaking threads.
+        reader._enqueue(b"a")
+        reader._enqueue(b"b")
+        unblocked = threading.Event()
+        blocker = threading.Thread(target=lambda: (reader._enqueue(b"c"), unblocked.set()), daemon=True)
+        blocker.start()
+        self.assertFalse(unblocked.wait(timeout=0.15))
+        reader.close()
+        self.assertTrue(unblocked.wait(timeout=1.0))
 
         r_fd, w_fd = os.pipe()
         try:
@@ -256,6 +280,63 @@ class TestWindowsSecurityRemedy(unittest.TestCase):
             if w_fd >= 0:
                 os.close(w_fd)
             os.close(r_fd)
+
+    def test_fleet_supervisor_timeout_terminates_before_closing_stdout(self) -> None:
+        from harness.commands import fleet_board
+
+        events: list[str] = []
+        stop_read = threading.Event()
+
+        class _FakeStdin:
+            def write(self, _data: str) -> int:
+                return len(_data)
+
+            def flush(self) -> None:
+                pass
+
+            def close(self) -> None:
+                events.append("stdin.close")
+
+        class _FakeStdout:
+            def fileno(self) -> int:
+                return 0
+
+            def readline(self) -> str:
+                stop_read.wait(timeout=2.0)
+                return ""
+
+            def close(self) -> None:
+                events.append("stdout.close")
+
+        class _FakeProc:
+            pid = 424242
+            returncode: int | None = None
+
+            def __init__(self) -> None:
+                self.stdin = _FakeStdin()
+                self.stdout = _FakeStdout()
+
+            def poll(self) -> int | None:
+                return self.returncode
+
+            def terminate(self) -> None:
+                events.append("proc.terminate")
+                self.returncode = -15
+                stop_read.set()
+
+            def wait(self, timeout: float | None = None) -> int:
+                events.append("proc.wait")
+                return self.returncode if self.returncode is not None else -15
+
+        fake_proc = _FakeProc()
+        with patch.object(fleet_board, "_SUPERVISOR_READY_TIMEOUT_SEC", 0.05), \
+             patch("subprocess.Popen", return_value=fake_proc), \
+             patch("harness.commands.fleet_board.sys.platform", "win32"):
+            res = fleet_board._spawn_detached_stream_supervisor({"fleet_id": "test"})
+        self.assertFalse(res["ok"])
+        self.assertIn("proc.terminate", events)
+        self.assertIn("stdout.close", events)
+        self.assertLess(events.index("proc.terminate"), events.index("stdout.close"))
 
     def test_create_platform_link_junction_fallback_uses_powershell(self) -> None:
         if sys.platform != "win32":

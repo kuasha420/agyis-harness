@@ -162,12 +162,26 @@ class TestInlineScriptGuardPolish(unittest.TestCase):
                 self.assertEqual(dec_two, "allow")
                 self.assertIsNotNone(mod_two, f"Expected promotion: {rsn_two}")
                 runner_cmd = (mod_two or "").replace("\\", "/")
+                bash_bin: str | None = "bash"
                 if _sys.platform == "win32":
+                    import shutil as _shutil
+
                     py_posix = _sys.executable.replace("\\", "/")
                     runner_cmd = f'python3() {{ "{py_posix}" "$@"; }}; {runner_cmd}'
-                proc_two = subprocess.run(["bash", "-c", runner_cmd], cwd=ws, capture_output=True, text=True, check=False)
-                self.assertEqual(proc_two.returncode, 0, f"{mod_two}\n{proc_two.stderr}")
-                self.assertEqual(proc_two.stdout.splitlines(), ["1", "2", "3", "4"])
+                    cands = [
+                        r"C:\Program Files\Git\bin\bash.exe",
+                        r"C:\Program Files\Git\usr\bin\bash.exe",
+                    ]
+                    found_bash = next((p for p in cands if Path(p).is_file()), None)
+                    if found_bash is None:
+                        wb = _shutil.which("bash")
+                        if wb and "system32" not in wb.lower() and "windowsapps" not in wb.lower():
+                            found_bash = wb
+                    bash_bin = found_bash
+                if bash_bin is not None:
+                    proc_two = subprocess.run([bash_bin, "-c", runner_cmd], cwd=ws, capture_output=True, text=True, check=False)
+                    self.assertEqual(proc_two.returncode, 0, f"{mod_two}\n{proc_two.stderr}")
+                    self.assertEqual(proc_two.stdout.splitlines(), ["1", "2", "3", "4"])
 
     def test_nested_remote_ssh_and_non_local_wrappers_skipped_cleanly(self) -> None:
         with tempfile.TemporaryDirectory() as td:

@@ -93,26 +93,23 @@ class _WinPipeReader:
 
     def __init__(self, fd: int) -> None:
         self._fd = fd
+        self._closed = threading.Event()
         self._q: queue.Queue[Optional[bytes]] = queue.Queue(maxsize=self._MAX_QUEUE_ITEMS)
         self._thread = threading.Thread(target=self._pump, daemon=True)
         self._thread.start()
 
     def _enqueue(self, item: Optional[bytes]) -> None:
-        try:
-            self._q.put_nowait(item)
-        except queue.Full:
+        """Apply bounded backpressure without dropping framed JSON-RPC bytes."""
+        while not self._closed.is_set():
             try:
-                self._q.get_nowait()
-            except queue.Empty:
-                pass
-            try:
-                self._q.put_nowait(item)
+                self._q.put(item, timeout=0.1)
+                return
             except queue.Full:
-                pass
+                continue
 
     def _pump(self) -> None:
         try:
-            while True:
+            while not self._closed.is_set():
                 chunk = os.read(self._fd, 4096)
                 if not chunk:
                     self._enqueue(None)
@@ -120,6 +117,19 @@ class _WinPipeReader:
                 self._enqueue(chunk)
         except OSError:
             self._enqueue(None)
+
+    def close(self) -> None:
+        """Signal the pump thread to stop and drain buffered items to release backpressure."""
+        self._closed.set()
+        while True:
+            try:
+                self._q.get_nowait()
+            except queue.Empty:
+                break
+
+    def join(self, timeout: float = 0.5) -> None:
+        if self._thread.is_alive():
+            self._thread.join(timeout=timeout)
 
     def read(self, deadline: float) -> Optional[bytes]:
         remaining = deadline - time.monotonic()
@@ -241,15 +251,15 @@ def _normalize_diagnostics(rel_path: str, raw_diags: Sequence[Any], limit: int) 
     return items[:limit], total
 
 
-def _terminate_proc(proc: subprocess.Popen[bytes]) -> None:
+def _terminate_proc(
+    proc: subprocess.Popen[bytes],
+    win_reader: Optional[_WinPipeReader] = None,
+) -> None:
+    if win_reader is not None:
+        win_reader.close()
     try:
         if proc.stdin is not None and not proc.stdin.closed:
             proc.stdin.close()
-    except OSError:
-        pass
-    try:
-        if proc.stdout is not None and not proc.stdout.closed:
-            proc.stdout.close()
     except OSError:
         pass
     if proc.poll() is None:
@@ -269,6 +279,13 @@ def _terminate_proc(proc: subprocess.Popen[bytes]) -> None:
                 proc.wait(timeout=0.5)
             except (OSError, subprocess.SubprocessError):
                 pass
+    if win_reader is not None:
+        win_reader.join(timeout=0.5)
+    try:
+        if proc.stdout is not None and not proc.stdout.closed:
+            proc.stdout.close()
+    except OSError:
+        pass
 
 
 def probe_lsp_diagnostics(
@@ -350,6 +367,7 @@ def probe_lsp_diagnostics(
     got_diagnostics = False
     timed_out = False
     buf = bytearray()
+    win_reader: Optional[_WinPipeReader] = None
     try:
         if proc.stdout is None:
             raise OSError("LSP subprocess stdout pipe unavailable")
@@ -428,7 +446,7 @@ def probe_lsp_diagnostics(
             "total": 0,
         }
     finally:
-        _terminate_proc(proc)
+        _terminate_proc(proc, win_reader=win_reader)
 
     items, total = _normalize_diagnostics(rel, raw_diags, limit)
     return {

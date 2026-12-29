@@ -164,7 +164,7 @@ class TestOnboardRemoteFrontmatterBudgetAndToolchains(unittest.TestCase):
             seen_shell = kwargs.get("shell")
             return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="ok", stderr="")
 
-        with patch("harness.commands.onboard_gates.sys.platform", "win32"), \
+        with patch("harness.commands.onboard_gates._is_windows_platform", return_value=True), \
              patch.dict(os.environ, {"PATH": str(bin_dir), "PATHEXT": ".CMD;.BAT;.EXE"}, clear=False), \
              patch("harness.commands.onboard_gates.subprocess.run", side_effect=_spy_run):
             res = run_onboard_verification(

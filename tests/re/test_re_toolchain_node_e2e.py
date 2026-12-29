@@ -43,7 +43,7 @@ from harness.re.scaffold import (
 def _isolate_registry(test_case: unittest.TestCase) -> Path:
     """Redirects AGYIS_DIRTYROOM_REGISTRY into an isolated temp dir for test hermeticity."""
     reg_td = tempfile.TemporaryDirectory()
-    reg_path = Path(reg_td.name) / "agyis_dirtyrooms.json"
+    reg_path = Path(reg_td.name).resolve() / "agyis_dirtyrooms.json"
     orig_val = os.environ.get("AGYIS_DIRTYROOM_REGISTRY")
     os.environ["AGYIS_DIRTYROOM_REGISTRY"] = str(reg_path)
 
@@ -64,7 +64,7 @@ class TestGlobalReaDirectMountNodeE2E(unittest.TestCase):
     def setUp(self):
         self.registry_path = _isolate_registry(self)
         self.temp_dir = tempfile.TemporaryDirectory()
-        self.root = Path(self.temp_dir.name)
+        self.root = Path(self.temp_dir.name).resolve()
 
     def tearDown(self):
         self.temp_dir.cleanup()
