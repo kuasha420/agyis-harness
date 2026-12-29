@@ -752,7 +752,14 @@ window.AgyisHudFleet = {
 })().catch((err) => { console.error(err); process.exit(1); });
 """
             )
-            proc_wt = subprocess.run([node_bin, "-e", wt_v2_harness], capture_output=True, text=True, timeout=5.0)
+            proc_wt = subprocess.run(
+                [node_bin, "-"],
+                input=wt_v2_harness,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                timeout=5.0,
+            )
             self.assertEqual(proc_wt.returncode, 0, proc_wt.stderr or proc_wt.stdout)
             self.assertIn("WT_V2_FLEET_UNMOUNT_OK", proc_wt.stdout)
 
@@ -764,7 +771,14 @@ window.AgyisHudFleet = {
                 'if (mounted !== 1) {\n    throw new Error("Expected AgyisHudFleet.mount to be called once on Fleet default boot, got " + mounted);\n  }\n  // Clicking already-active Fleet tab must be a no-op (no double mount)\n  tabFleetBtn.dispatch("click", {});\n  await new Promise((r) => setImmediate(r));\n  if (mounted !== 1) {\n    throw new Error("Expected clicking active Fleet tab not to double-mount, got " + mounted);\n  }',
                 'if (mounted !== 0) {\n    throw new Error("Expected ?tab=re deep-link not to mount Fleet on boot, got " + mounted);\n  }\n  tabFleetBtn.dispatch("click", {});\n  await new Promise((r) => setImmediate(r));\n  if (mounted !== 1) {\n    throw new Error("Expected clicking Fleet tab from ?tab=re to mount Fleet once, got " + mounted);\n  }',
             )
-            proc_dl = subprocess.run([node_bin, "-e", wt_v2_deeplink], capture_output=True, text=True, timeout=5.0)
+            proc_dl = subprocess.run(
+                [node_bin, "-"],
+                input=wt_v2_deeplink,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                timeout=5.0,
+            )
             self.assertEqual(proc_dl.returncode, 0, proc_dl.stderr or proc_dl.stdout)
             self.assertIn("WT_V2_FLEET_UNMOUNT_OK", proc_dl.stdout)
 
