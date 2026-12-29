@@ -9,9 +9,12 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
+from harness.commands.onboard_gates import run_onboard_verification
 from harness.commands.onboard_remote import (
     CLOUD_RULES_BUDGET_BYTES,
     audit_cloud_rules_and_skills,
@@ -133,6 +136,29 @@ class TestOnboardRemoteFrontmatterBudgetAndToolchains(unittest.TestCase):
         self.assertEqual(audit["external_symlinks"][0]["path"], ".agents/skills/escape-link/SKILL.md")
         self.assertFalse(audit["cloud_safe"])
         self.assertTrue(any("outside workspace root" in w for w in audit["warnings"]))
+
+    def test_onboard_verification_resolves_npm_cmd_on_win32(self) -> None:
+        ws = self.root / "js_win32"
+        ws.mkdir()
+        (ws / "package.json").write_text(
+            json.dumps({"name": "js-win32", "scripts": {"test": "node --test"}}),
+            encoding="utf-8",
+        )
+        fake_npm_cmd = r"C:\scoop\apps\nodejs-lts\current\npm.cmd"
+        fake_proc = subprocess.CompletedProcess(args=[fake_npm_cmd, "test"], returncode=0, stdout="ok", stderr="")
+        with patch("harness.commands.onboard_gates.sys.platform", "win32"), \
+             patch("harness.commands.onboard_gates.shutil.which", return_value=fake_npm_cmd) as mock_which, \
+             patch("harness.commands.onboard_gates.subprocess.run", return_value=fake_proc) as mock_run:
+            res = run_onboard_verification(
+                ws,
+                dry_run=False,
+                manifest={"manifest_type": "package.json", "full_command": "npm test"},
+            )
+        self.assertTrue(res["passed"])
+        self.assertTrue(res["ran"])
+        mock_which.assert_called_once()
+        self.assertEqual(mock_run.call_args.args[0][0], fake_npm_cmd)
+        self.assertFalse(mock_run.call_args.kwargs["shell"])
 
 
 if __name__ == "__main__":

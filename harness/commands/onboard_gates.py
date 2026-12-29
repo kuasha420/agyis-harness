@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 from typing import Any, Dict, List, Optional, Tuple
@@ -286,9 +287,16 @@ def run_onboard_verification(
     if dry_run:
         return {"ran": False, "passed": True, "skipped": True, "command": runner, "reason": "dry-run"}
 
+    run_tokens = cmd_tokens
+    if not use_shell and run_tokens and sys.platform == "win32":
+        search_path = cmd_env.get("PATH") if cmd_env is not None and "PATH" in cmd_env else None
+        resolved = shutil.which(run_tokens[0], path=search_path)
+        if resolved:
+            run_tokens = [resolved, *run_tokens[1:]]
+
     try:
         proc = subprocess.run(
-            clean_cmd if use_shell else cmd_tokens,
+            clean_cmd if use_shell else run_tokens,
             shell=use_shell,
             cwd=subproject_path,
             env=cmd_env,

@@ -453,8 +453,8 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
         }
         self.assertEqual(set(manifest["bundles"].keys()), expected_bundle_names)
         for bundle_name, meta in manifest["bundles"].items():
-            # Exporter hashes exact raw UTF-8 JSON bytes including POSIX trailing newline
-            canonical_bytes = (DATA_DIR / bundle_name).read_bytes()
+            # Exporter hashes exact raw UTF-8 JSON bytes (LF-normalized for Windows CRLF checkouts)
+            canonical_bytes = (DATA_DIR / bundle_name).read_bytes().replace(b"\r\n", b"\n")
             self.assertEqual(
                 len(canonical_bytes),
                 meta["bytes"],
@@ -761,8 +761,8 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
 
         live_tests = int(report["tests"]["live_tests"])
         live_modules = int(report["tests"]["live_modules"])
-        self.assertEqual(live_tests, 3906)
-        self.assertEqual(live_modules, 301)
+        self.assertEqual(live_tests, 3923)
+        self.assertEqual(live_modules, 302)
 
         index_text = self._read_cached(WEBSITE_DIR / "index.html")
         matched_counts: List[int] = []

@@ -181,11 +181,17 @@ class RemoteRunner:
         eff_dir = Path(socket_dir) if socket_dir is not None else self.socket_dir
         computed_path: Optional[Path] = None
         try:
+            import getpass
             import hashlib
             import socket
 
             hostname = socket.gethostname()
-            remote_user = os.environ.get("USER", "")
+            remote_user = os.environ.get("USER") or os.environ.get("USERNAME") or ""
+            if not remote_user:
+                try:
+                    remote_user = getpass.getuser()
+                except (OSError, KeyError, ImportError):
+                    remote_user = ""
             remote_host = target
             remote_port = str(port) if port is not None else "22"
             if "@" in target:
