@@ -263,7 +263,8 @@ class TestTieredDependencyResolver(unittest.TestCase):
             modified_files=["tests/test space.py"],
         )
         self.assertEqual(resolved.tier, 2)
-        self.assertIn("'tests/test space.py'", resolved.runner_cmd)
+        expected = '"tests/test space.py"' if sys.platform == "win32" else "'tests/test space.py'"
+        self.assertIn(expected, resolved.runner_cmd)
 
     def test_resolve_level2_structural_co_located(self):
         src_dir = self.ws / "src"

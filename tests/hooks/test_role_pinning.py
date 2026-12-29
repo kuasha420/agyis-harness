@@ -421,7 +421,12 @@ class TestCompactionContinuityAndStateReconciliation(unittest.TestCase):
             cid = "dddddddd-1111-4111-8111-000000000040"
             (brain / cid).mkdir(parents=True)
 
-            env = {"AGYIS_BRAIN_DIR": str(brain), "AGYIS_HARNESS_STATE_DIR": str(state_root)}
+            env = {
+                "AGYIS_BRAIN_DIR": str(brain),
+                "AGYIS_HARNESS_STATE_DIR": str(state_root),
+                "HOME": str(root),
+                "USERPROFILE": str(root),
+            }
             with patch.dict(os.environ, env, clear=True):
                 # 1. Unpinned root Step-0 is silent; explicit [AGYIS-ROLE: coordinator] pins immediately and delegation marks role_state_<cid>.json
                 res_unpinned = evaluate_pre_invocation(
@@ -505,7 +510,12 @@ class TestCompactionContinuityAndStateReconciliation(unittest.TestCase):
             ws.mkdir()
             db_dir.mkdir()
             state_root.mkdir()
-            env = {"AGYIS_BRAIN_DIR": str(brain), "AGYIS_HARNESS_STATE_DIR": str(state_root)}
+            env = {
+                "AGYIS_BRAIN_DIR": str(brain),
+                "AGYIS_HARNESS_STATE_DIR": str(state_root),
+                "HOME": str(root),
+                "USERPROFILE": str(root),
+            }
 
             with patch.dict(os.environ, env, clear=True):
                 # 1. Empty Step-0 TypeName="self" via has_parent_conversation BEFORE brain/<cid> exists -> defers + migrates .role_prompt_
