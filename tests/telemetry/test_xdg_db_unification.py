@@ -412,6 +412,7 @@ class TestSplitBrainDefaultsEliminated(unittest.TestCase):
                 if k not in ("AGYIS_TELEMETRY_DB", "AGYIS_DATA_DIR", "AGYIS_HARNESS_STATE_DIR")
             }
             env_clean["HOME"] = str(fake_home)
+            env_clean["USERPROFILE"] = str(fake_home)
             with patch.dict(os.environ, env_clean, clear=True), \
                  patch("harness.telemetry.extract_runner.run_jsonl_extract", return_value=0) as mock_ext:
                 rc = cmd_audit(argparse.Namespace(stage="extract", db=None, limit=None, reset=False, backfill=False))
@@ -502,6 +503,7 @@ class TestSplitBrainDefaultsEliminated(unittest.TestCase):
                 if k not in ("AGYIS_TELEMETRY_DB", "AGYIS_DATA_DIR", "AGYIS_HARNESS_STATE_DIR")
             }
             env_clean["HOME"] = str(fake_home)
+            env_clean["USERPROFILE"] = str(fake_home)
             with patch.dict(os.environ, env_clean, clear=True):
                 self.assertIsNone(_resolve_telemetry_db_fallback("00000000-0000-4000-8000-000000000001", conv_dir))
 

@@ -182,7 +182,7 @@ class TestReaDoctorFastPath(unittest.TestCase):
             rea_info = audit["rea_tooling"]
             self.assertTrue(rea_info.get("fast_path"))
             self.assertEqual(rea_info["status"], "ok")
-            self.assertEqual(rea_info["binary"], "/usr/local/bin/rea")
+            self.assertEqual(rea_info["binary"], str(Path("/usr/local/bin/rea")))
             self.assertIsNone(rea_info["version"])
 
             for c in mock_run.call_args_list:

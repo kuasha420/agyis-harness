@@ -75,6 +75,7 @@ class TestReaToolingDiagnostics(unittest.TestCase):
                 found = find_rea_binary()
                 self.assertEqual(found, fake_bin)
 
+    @unittest.skipIf(os.name == "nt", "POSIX chmod 0o644 non-executable semantics do not apply on Windows NTFS")
     def test_find_rea_binary_not_executable(self):
         """Verifies find_rea_binary ignores candidate file without executable permissions."""
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -191,7 +192,7 @@ class TestReaToolingDiagnostics(unittest.TestCase):
              patch("subprocess.run", side_effect=mock_subprocess_run):
             res = check_rea_tooling(rea=True)
             self.assertEqual(res["status"], "ok")
-            self.assertEqual(res["binary"], "/usr/local/bin/rea")
+            self.assertEqual(res["binary"], str(Path("/usr/local/bin/rea")))
             self.assertEqual(res["version"], "6.5.0")
             self.assertTrue(res["mcp_configured"])
             self.assertIsNone(res["remediation"])
@@ -721,19 +722,21 @@ class TestAdversarialReaDoctorProbing(unittest.TestCase):
             non_exec_cand.write_text("#!/bin/sh\necho rea\n")
             non_exec_cand.chmod(0o644)
 
-            with patch("shutil.which", return_value=None), \
-                 patch.dict(os.environ, {"PNPM_HOME": ""}), \
-                 patch("harness.runtime.tool_checks.Path.home", return_value=tmp_path):
-                self.assertIsNone(find_rea_binary())
+            if os.name != "nt":
+                with patch("shutil.which", return_value=None), \
+                     patch.dict(os.environ, {"PNPM_HOME": ""}), \
+                     patch("harness.runtime.tool_checks.Path.home", return_value=tmp_path):
+                    self.assertIsNone(find_rea_binary())
 
             non_exec_cand.unlink()
             cand_dir = pnpm_bin_dir / "rea"
             cand_dir.mkdir()
 
-            with patch("shutil.which", return_value=None), \
-                 patch.dict(os.environ, {"PNPM_HOME": ""}), \
-                 patch("harness.runtime.tool_checks.Path.home", return_value=tmp_path):
-                self.assertIsNone(find_rea_binary())
+            if os.name != "nt":
+                with patch("shutil.which", return_value=None), \
+                     patch.dict(os.environ, {"PNPM_HOME": ""}), \
+                     patch("harness.runtime.tool_checks.Path.home", return_value=tmp_path):
+                    self.assertIsNone(find_rea_binary())
 
             with patch("shutil.which", return_value=None), \
                  patch.dict(os.environ, {"PNPM_HOME": ""}), \

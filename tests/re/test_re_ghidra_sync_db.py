@@ -18,6 +18,7 @@ import os
 from pathlib import Path
 import sqlite3
 import stat
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -125,6 +126,10 @@ def _write_fake_headless(bin_dir: Path, payload: dict) -> Path:
         encoding="utf-8",
     )
     script.chmod(script.stat().st_mode | stat.S_IXUSR)
+    if sys.platform == "win32":
+        wrapper = bin_dir / "analyzeHeadless.cmd"
+        wrapper.write_text(f'@echo off\r\n"{sys.executable}" "{script}" %*\r\n', encoding="utf-8")
+        return wrapper
     return script
 
 

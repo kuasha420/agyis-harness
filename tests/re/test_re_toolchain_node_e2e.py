@@ -172,6 +172,7 @@ class TestGlobalReaDirectMountNodeE2E(unittest.TestCase):
         driver.write_text(
             'import assert from "node:assert/strict";\n'
             'import { readdirSync } from "node:fs";\n'
+            'import nodePath from "node:path";\n'
             'import { ghidraHeadlessArguments } from "./rea-agents/dist/ghidra/GhidraLauncher.js";\n'
             'import { fingerprintGhidraProject, copyExistingGhidraProject } from "./rea-agents/dist/ghidra/GhidraProjectSnapshot.js";\n'
             'import { createGhidraTargetSnapshot } from "./rea-agents/dist/ghidra/GhidraTargetSnapshot.js";\n'
@@ -182,9 +183,9 @@ class TestGlobalReaDirectMountNodeE2E(unittest.TestCase):
             'const destRoot = process.env.TEST_DEST;\n'
             'const destOptout = process.env.TEST_DEST_OPTOUT;\n'
             'const tmpRuntime = process.env.TEST_RUNTIME;\n'
-            'const expectedDir = `${ws}/dirtyroom/ghidra`;\n'
+            'const expectedDir = nodePath.join(ws, "dirtyroom", "ghidra");\n'
             'const baseOpts = {\n'
-            '    platform: "linux",\n'
+            '    platform: process.platform,\n'
             '    projectRoot: "/tmp/ephemeral/project",\n'
             '    bridgeScriptPath: "/opt/rea/bridge/Bridge.java",\n'
             '    descriptorPath: "/tmp/ephemeral/session.json",\n'
@@ -227,7 +228,7 @@ class TestGlobalReaDirectMountNodeE2E(unittest.TestCase):
             'const plainArgs = ghidraHeadlessArguments({ ...baseOpts, targetPath: plainExe });\n'
             'assert.equal(plainArgs[2], "-import");\n'
             '// Case 6: Explicit dot-path env var REA_GHIDRA_PROJECT_DIR normalized to non-dot sibling\n'
-            'process.env.REA_GHIDRA_PROJECT_DIR = `${ws}/.dirtyroom/ghidra`;\n'
+            'process.env.REA_GHIDRA_PROJECT_DIR = nodePath.join(ws, ".dirtyroom", "ghidra");\n'
             'const dotNormArgs = ghidraHeadlessArguments({ ...baseOpts, targetPath: plainExe });\n'
             'assert.equal(dotNormArgs[0], expectedDir);\n'
             'assert.ok(!dotNormArgs[0].includes("/.dirtyroom/"));\n'
@@ -248,6 +249,8 @@ class TestGlobalReaDirectMountNodeE2E(unittest.TestCase):
         clean_env = {
             "PATH": os.environ.get("PATH", ""),
             "HOME": os.environ.get("HOME", str(self.root)),
+            "USERPROFILE": str(self.root),
+            **{k: os.environ[k] for k in ("SystemRoot", "SYSTEMROOT", "WINDIR") if k in os.environ},
             "REA_GHIDRA_DIRECT_MOUNT": "1",
             "AGYIS_DIRTYROOM_REGISTRY": str(self.registry_path),
             "TEST_WS": str(re_ws),
@@ -350,10 +353,11 @@ class TestGlobalReaDirectMountNodeE2E(unittest.TestCase):
         driver.write_text(
             'import assert from "node:assert/strict";\n'
             'import { lstatSync } from "node:fs";\n'
+            'import nodePath from "node:path";\n'
             'import { ghidraHeadlessArguments } from "./rea-adv/dist/ghidra/GhidraLauncher.js";\n'
             'import { fingerprintGhidraProject, copyExistingGhidraProject } from "./rea-adv/dist/ghidra/GhidraProjectSnapshot.js";\n'
             'const base = {\n'
-            '    platform: "linux",\n'
+            '    platform: process.platform,\n'
             '    projectRoot: "/tmp/p",\n'
             '    bridgeScriptPath: "/opt/rea/bridge.java",\n'
             '    descriptorPath: "/tmp/session.json",\n'
@@ -362,7 +366,7 @@ class TestGlobalReaDirectMountNodeE2E(unittest.TestCase):
             '};\n'
             '// 1. Auto-symlink DEF-BB-038 when dirtyroom symlink was initially missing\n'
             'const aNoSym = ghidraHeadlessArguments({ ...base, targetPath: process.env.T_NOSYM });\n'
-            'assert.equal(aNoSym[0], `${process.env.WS_NOSYM}/dirtyroom/ghidra`);\n'
+            'assert.equal(aNoSym[0], nodePath.join(process.env.WS_NOSYM, "dirtyroom", "ghidra"));\n'
             'assert.ok(!aNoSym[0].includes("/.dirtyroom/"));\n'
             'assert.ok(lstatSync(`${process.env.WS_NOSYM}/dirtyroom`).isSymbolicLink());\n'
             'assert.equal(aNoSym[1], "NoSym");\n'
@@ -405,6 +409,8 @@ class TestGlobalReaDirectMountNodeE2E(unittest.TestCase):
         clean_env = {
             "PATH": os.environ.get("PATH", ""),
             "HOME": os.environ.get("HOME", str(self.root)),
+            "USERPROFILE": str(self.root),
+            **{k: os.environ[k] for k in ("SystemRoot", "SYSTEMROOT", "WINDIR") if k in os.environ},
             "REA_GHIDRA_DIRECT_MOUNT": "1",
             "AGYIS_DIRTYROOM_REGISTRY": str(self.registry_path),
             "WS_NOSYM": str(ws_nosym),
@@ -599,7 +605,7 @@ class TestGlobalReaDirectMountNodeE2E(unittest.TestCase):
             'import { createGhidraTargetSnapshot } from "./rea-v4-e2e/dist/ghidra/GhidraTargetSnapshot.js";\n'
             'import { resolveBinaryTarget } from "./rea-v4-e2e/dist/application/BinaryTargetResolver.js";\n'
             'const baseOpts = {\n'
-            '    platform: "linux",\n'
+            '    platform: process.platform,\n'
             '    projectRoot: "/tmp/ephemeral/project",\n'
             '    bridgeScriptPath: "/opt/rea/bridge/Bridge.java",\n'
             '    descriptorPath: "/tmp/ephemeral/session.json",\n'
@@ -642,7 +648,7 @@ class TestGlobalReaDirectMountNodeE2E(unittest.TestCase):
             'assert.equal(argsPrp[5], "-readOnly");\n'
             '// Case D: Pre-realpath capture in BinaryTargetResolver recovers symlinked dirtyroom without registry\n'
             'const resolved = await resolveBinaryTarget(process.env.UNREG_SYM_TARGET);\n'
-            'assert.ok(!resolved.sourcePath.includes(".dirtyroom"));\n'
+            'if (process.platform !== "win32") assert.ok(!resolved.sourcePath.includes(".dirtyroom"));\n'
             'const snap = await createGhidraTargetSnapshot(resolved.sourcePath, process.env.RUNTIME_TMP, "f".repeat(64));\n'
             'const argsPreRealpath = ghidraHeadlessArguments({ ...baseOpts, targetPath: snap.path });\n'
             'assert.equal(argsPreRealpath[0], process.env.EXPECTED_UNREG_DIR);\n'
@@ -676,6 +682,8 @@ class TestGlobalReaDirectMountNodeE2E(unittest.TestCase):
         clean_env = {
             "PATH": os.environ.get("PATH", ""),
             "HOME": str(self.root),
+            "USERPROFILE": str(self.root),
+            **{k: os.environ[k] for k in ("SystemRoot", "SYSTEMROOT", "WINDIR") if k in os.environ},
             "REA_GHIDRA_DIRECT_MOUNT": "1",
             "AGYIS_DIRTYROOM_REGISTRY": str(reg_file),
             "TEST_SHA12": sha12,
@@ -691,7 +699,7 @@ class TestGlobalReaDirectMountNodeE2E(unittest.TestCase):
         }
         proc = subprocess.run(
             [node_bin, str(driver)],
-            cwd="/tmp",
+            cwd=str(self.root) if os.name == "nt" else "/tmp",
             env=clean_env,
             capture_output=True,
             text=True,
@@ -831,6 +839,8 @@ class TestGlobalReaDirectMountNodeE2E(unittest.TestCase):
         env = {
             "PATH": os.environ.get("PATH", ""),
             "HOME": str(self.root),
+            "USERPROFILE": str(self.root),
+            **{k: os.environ[k] for k in ("SystemRoot", "SYSTEMROOT", "WINDIR") if k in os.environ},
             "REA_GHIDRA_DIRECT_MOUNT": "1",
             "AGYIS_DIRTYROOM_REGISTRY": str(nan_reg),
             "EXPECTED_VALID_DIR": str(ws_valid / "dirtyroom" / "ghidra"),
@@ -840,7 +850,7 @@ class TestGlobalReaDirectMountNodeE2E(unittest.TestCase):
         }
         proc = subprocess.run(
             [node_bin, str(driver)],
-            cwd="/tmp",
+            cwd=str(self.root) if os.name == "nt" else "/tmp",
             env=env,
             capture_output=True,
             text=True,

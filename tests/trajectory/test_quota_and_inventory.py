@@ -16,6 +16,7 @@ from pathlib import Path
 import sqlite3
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from harness import cli as harness_cli
 from harness.telemetry.extractor_steps import normalize_cli_json_usage
@@ -289,16 +290,9 @@ class TestCustomizationInventoryAndCliParity(unittest.TestCase):
             self.assertIn("heavy-srv", rendered)
 
             buf = io.StringIO()
-            old_home = os.environ.get("HOME")
-            os.environ["HOME"] = str(root)
-            try:
+            with patch.dict(os.environ, {"HOME": str(root), "USERPROFILE": str(root)}):
                 with redirect_stdout(buf):
                     rc = harness_cli.main(["audit", "inventory", "--workspace", str(ws), "--json"])
-            finally:
-                if old_home is None:
-                    os.environ.pop("HOME", None)
-                else:
-                    os.environ["HOME"] = old_home
             self.assertEqual(rc, 0)
             parsed = json.loads(buf.getvalue())
             self.assertEqual(parsed["skills"]["count"], 1)

@@ -199,6 +199,7 @@ class TestReBridgeAndDynamicPatcher(unittest.TestCase):
     def tearDown(self) -> None:
         self.td.cleanup()
 
+    @unittest.skipUnless(hasattr(socket, "AF_UNIX"), "AF_UNIX sockets are not supported on this platform")
     def test_cmd_decompile_routes_via_socket_then_caches(self) -> None:
         sock_path = get_socket_file(self.dr)
         methods_seen = []
@@ -255,6 +256,7 @@ class TestReBridgeAndDynamicPatcher(unittest.TestCase):
         self.assertIn("fallback", out_buf.getvalue())
         mock_run.assert_called_once()
 
+    @unittest.skipUnless(hasattr(socket, "AF_UNIX"), "AF_UNIX sockets are not supported on this platform")
     def test_cmd_decompile_daemon_error_warns_stderr_and_falls_back(self) -> None:
         sock_path = get_socket_file(self.dr)
         srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)

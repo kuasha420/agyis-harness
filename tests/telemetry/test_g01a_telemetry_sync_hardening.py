@@ -444,7 +444,7 @@ class TestClientSyncHardening(unittest.TestCase):
         (ide_logs / "transcript.jsonl").write_text('{"step_index": 0, "content": "ide"}\n', encoding="utf-8")
         (cli_logs / "transcript.jsonl").write_text('{"step_index": 0, "content": "cli"}\n', encoding="utf-8")
 
-        with patch.dict(os.environ, {"HOME": str(fake_home)}, clear=False), \
+        with patch.dict(os.environ, {"HOME": str(fake_home), "USERPROFILE": str(fake_home)}, clear=False), \
              patch.dict(os.environ, {"ANTIGRAVITY_BRAIN_DIR": "", "ANTIGRAVITY_APP_DATA_DIR": "", "GEMINI_BRAIN_DIR": ""}):
             found = iter_brain_transcripts(None)
             self.assertEqual({cid for cid, _, _, _ in found}, {"s-ide", "s-cli"})

@@ -36,8 +36,8 @@ _MODEL_ID_PATTERN = re.compile(
 )
 
 _WORKSPACE_PATTERNS: Tuple[re.Pattern[str], ...] = (
-    re.compile(r"Active Workspaces:\s*\n\s*-\s*(/[^\n\r]+)"),
-    re.compile(r"Command Working Directory:\s*(/[^\n\r]+)"),
+    re.compile(r"Active Workspaces:\s*\n\s*-\s*((?:/|[A-Za-z]:[\\/])[^\n\r]+)"),
+    re.compile(r"Command Working Directory:\s*((?:/|[A-Za-z]:[\\/])[^\n\r]+)"),
     re.compile(r"(/(?:home|Users|root|workspace|var|opt|srv)(?:/[a-zA-Z0-9_.\-]+)*/Dev/[a-zA-Z0-9_.\-]*[a-zA-Z0-9_\-])"),
 )
 _WORKSPACE_TRAILING_PUNCT = ".,;:)"

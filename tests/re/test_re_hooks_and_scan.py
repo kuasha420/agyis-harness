@@ -134,6 +134,7 @@ class TestSymlinkAndExternalRoot1A(unittest.TestCase):
 
 
 class TestWarmDaemonRouting1B(unittest.TestCase):
+    @unittest.skipUnless(hasattr(socket, "AF_UNIX"), "AF_UNIX sockets are not supported on this platform")
     def test_external_root_socket_and_cli_nondot_ghidra_fallback(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -199,6 +200,7 @@ class TestWarmDaemonRouting1B(unittest.TestCase):
             self.assertEqual(code2, 0)
             self.assertEqual(captured_env.get("REA_GHIDRA_PROJECT_DIR"), str(nondot))
 
+    @unittest.skipUnless(hasattr(socket, "AF_UNIX"), "AF_UNIX sockets are not supported on this platform")
     def test_daemon_socket_skips_notifications_and_mismatched_ids(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             dr = Path(td) / ".dirtyroom"

@@ -371,7 +371,7 @@ class TestSummarize(unittest.TestCase):
         self.assertTrue(skill_md.is_file())
         self.assertLess(skill_md.stat().st_size, 24576)
         self.assertTrue(link_path.is_symlink())
-        self.assertEqual(str(link_path.readlink()), "../../harness/skills/summarize")
+        self.assertEqual(link_path.readlink().as_posix(), "../../harness/skills/summarize")
 
     def test_cli_parser_and_dispatch_wiring(self) -> None:
         parser = harness_cli.build_parser()
