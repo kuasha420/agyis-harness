@@ -93,18 +93,16 @@ def run_agy_plugin_validate(
         }
     tmp_ctx: Optional[tempfile.TemporaryDirectory[str]] = None
     target_root = root
-    if sys.platform == "win32" and _has_windows_git_symlink_stubs(root):
-        tmp_ctx = tempfile.TemporaryDirectory(prefix="agyis_plugin_validate_")
-        target_root = Path(tmp_ctx.name)
-        _stage_dereferenced_plugin_tree(root, target_root)
-    cmd = [agy_bin, "plugin", "validate", str(target_root), "--json"]
-    if strict:
-        cmd.insert(4, "--strict")
     try:
+        if sys.platform == "win32" and _has_windows_git_symlink_stubs(root):
+            tmp_ctx = tempfile.TemporaryDirectory(prefix="agyis_plugin_validate_")
+            target_root = Path(tmp_ctx.name)
+            _stage_dereferenced_plugin_tree(root, target_root)
+        cmd = [agy_bin, "plugin", "validate", str(target_root), "--json"]
+        if strict:
+            cmd.insert(4, "--strict")
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)
     except (subprocess.SubprocessError, OSError) as exc:
-        if tmp_ctx is not None:
-            tmp_ctx.cleanup()
         return {
             "status": "FAIL",
             "available": True,

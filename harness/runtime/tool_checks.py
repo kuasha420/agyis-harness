@@ -211,13 +211,19 @@ def check_stale_psl_shims(bin_dirs: Optional[List[Path]] = None) -> Dict[str, An
     }
 
 
+_MAX_WINDOWS_BIN_PROBE_BYTES = 2 * 1024 * 1024
+
+
 def _is_windows_agyis_binary(agyis_path: str) -> bool:
     """Recognize Windows agyis.cmd/.exe console-script launchers without false-negatives on PE binaries."""
     p = Path(agyis_path)
     low_name = p.name.lower()
     if low_name == "agyis.exe":
         try:
-            raw = p.read_bytes()
+            if p.stat().st_size > _MAX_WINDOWS_BIN_PROBE_BYTES:
+                return False
+            with p.open("rb") as fh:
+                raw = fh.read(_MAX_WINDOWS_BIN_PROBE_BYTES)
             if b"harness.cli" in raw or b"agyis-harness" in raw:
                 return True
         except OSError:

@@ -81,9 +81,14 @@ def kill_process_group_safe(pgid: Any, sig: int) -> None:
     if not isinstance(pgid, int) or pgid <= 0:
         return
     try:
-        if pgid == os.getpgrp():
-            return
-        os.killpg(pgid, sig)
+        if hasattr(os, "getpgrp") and hasattr(os, "killpg"):
+            if pgid == os.getpgrp():
+                return
+            os.killpg(pgid, sig)
+        else:
+            if pgid == os.getpid() or sig == 0:
+                return
+            os.kill(pgid, sig)
     except (OSError, ProcessLookupError, PermissionError):
         pass
 

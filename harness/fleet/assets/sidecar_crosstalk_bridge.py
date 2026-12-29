@@ -49,11 +49,17 @@ def _is_pid_alive(pid: int) -> bool:
         import ctypes
 
         k32 = ctypes.WinDLL("kernel32", use_last_error=True)
-        h = k32.OpenProcess(0x1000, False, pid)
+        k32.OpenProcess.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32]
+        k32.OpenProcess.restype = ctypes.c_void_p
+        k32.GetExitCodeProcess.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32)]
+        k32.GetExitCodeProcess.restype = ctypes.c_int
+        k32.CloseHandle.argtypes = [ctypes.c_void_p]
+        k32.CloseHandle.restype = ctypes.c_int
+        h = k32.OpenProcess(0x1000, 0, pid)
         if not h:
             return ctypes.get_last_error() == 5
         try:
-            code = ctypes.c_ulong(0)
+            code = ctypes.c_uint32(0)
             return bool(k32.GetExitCodeProcess(h, ctypes.byref(code))) and code.value == 259
         finally:
             k32.CloseHandle(h)

@@ -8,10 +8,11 @@
 from __future__ import annotations
 
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 import shutil
 import subprocess
 import sys
+from typing import Optional
 
 
 def is_junction(path: Path) -> bool:
@@ -69,14 +70,31 @@ def create_platform_link(link_path: Path, target_path: Path) -> str:
             raise
 
     if is_dir:
-        proc = subprocess.run(
-            ["cmd", "/c", "mklink", "/J", str(link_path), str(target_path)],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if proc.returncode == 0 and (link_path.exists() or is_junction(link_path)):
-            return "junction"
+        link_str = str(link_path)
+        target_str = str(target_path)
+        if not any(ch in link_str or ch in target_str for ch in ("\r", "\n", "\x00")):
+            ps_bin = shutil.which("powershell") or shutil.which("pwsh") or "powershell"
+            ps_env = {**os.environ, "_AGYIS_LINK": link_str, "_AGYIS_TARGET": target_str}
+            try:
+                proc = subprocess.run(
+                    [
+                        ps_bin,
+                        "-NoProfile",
+                        "-NonInteractive",
+                        "-Command",
+                        "New-Item -ItemType Junction -Path $env:_AGYIS_LINK -Target $env:_AGYIS_TARGET | Out-Null",
+                    ],
+                    env=ps_env,
+                    stdin=subprocess.DEVNULL,
+                    capture_output=True,
+                    text=True,
+                    timeout=15,
+                    check=False,
+                )
+                if proc.returncode == 0 and (link_path.exists() or is_junction(link_path)):
+                    return "junction"
+            except (subprocess.SubprocessError, OSError):
+                pass
         shutil.copytree(target_path, link_path)
         return "copied"
 
@@ -98,10 +116,26 @@ def resolve_git_symlink_stub(path: Path, base_dir: Optional[Path] = None) -> Pat
         stub = path.read_text(encoding="utf-8", errors="ignore").strip()
     except OSError:
         return path
-    if not stub or "\n" in stub or "\r" in stub or stub.startswith(("{", "[", "#", "<")):
+    if not stub or "\n" in stub or "\r" in stub or stub.startswith(("{", "[", "#", "<", "/", "\\")):
         return path
-    cand = (base_dir or path.parent) / stub
-    return cand if cand.exists() else path
+    stub_path = Path(stub)
+    if (
+        stub_path.is_absolute()
+        or PurePosixPath(stub).is_absolute()
+        or PureWindowsPath(stub).is_absolute()
+        or (stub_path.parts and ":" in stub_path.parts[0])
+    ):
+        return path
+    anchor = base_dir or path.parent
+    try:
+        root = anchor.resolve()
+        cand = anchor / stub
+        cand_resolved = cand.resolve()
+    except OSError:
+        return path
+    if not cand_resolved.is_relative_to(root):
+        return path
+    return cand if cand_resolved.exists() else path
 
 
 def resolve_distributable_item(

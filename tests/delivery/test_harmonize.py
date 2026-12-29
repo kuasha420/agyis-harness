@@ -1060,10 +1060,9 @@ class TestHarmonizeDeprecationLifecycle(unittest.TestCase):
         manifest = res.backup_manifest
         self.assertIsNotNone(manifest)
         self.assertEqual(manifest["file_count"], 3)
-        digests_posix = {k.replace("\\", "/"): v for k, v in manifest["digests"].items()}
-        self.assertEqual(digests_posix["agents/worker.md"], expected_worker_sha)
-        self.assertEqual(digests_posix["data/payload.bin"], expected_bin_sha)
-        self.assertEqual(digests_posix["notes.txt"], expected_notes_sha)
+        self.assertEqual(manifest["digests"]["agents/worker.md"], expected_worker_sha)
+        self.assertEqual(manifest["digests"]["data/payload.bin"], expected_bin_sha)
+        self.assertEqual(manifest["digests"]["notes.txt"], expected_notes_sha)
 
         # Extract tarball into clean verification directory
         extract_dest = Path(self.temp_dir.name) / "extracted_tarball"

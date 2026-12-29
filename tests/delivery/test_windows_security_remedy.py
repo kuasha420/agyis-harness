@@ -1,0 +1,319 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Arafat Zahan (@kuasha420)
+# Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL)
+# Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
+
+"""Hermetic regression tests for Windows security & correctness remediation."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+import queue
+import signal
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+import typing
+import unittest
+from unittest.mock import patch
+
+from harness.code.lsp_bridge import _WinPipeReader
+from harness.delivery.bin_launcher import install_launchers
+from harness.harmonize.workspace_steps import archive_legacy_agent_dir
+from harness.hooks.command_safety_hook import sanitize_command, sanitize_run_command_args
+from harness.mutation.probe_safety import run_targeted_test_cmd
+from harness.re import daemon as re_daemon
+from harness.re.daemon_worker import kill_process_group_safe
+from harness.release.plugin_validate import run_agy_plugin_validate
+from harness.runtime.tool_checks import _is_windows_agyis_binary
+from harness.utils import fs_links
+from harness.utils.file_lock import is_lock_file_held
+
+
+class TestWindowsSecurityRemedy(unittest.TestCase):
+    """Regression suite covering security, quoting, CRLF, typing, and locking fixes."""
+
+    def test_resolve_git_symlink_stub_rejects_absolute_and_traversal_paths(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            outer = Path(tmp)
+            secret = outer / "outside.txt"
+            secret.write_text("sensitive", encoding="utf-8")
+
+            root = outer / "repo"
+            (root / "harness" / "hooks").mkdir(parents=True)
+            valid_target = root / "harness" / "hooks" / "hooks.json"
+            valid_target.write_text('{"ok": true}\n', encoding="utf-8")
+
+            valid_stub = root / "hooks.json"
+            valid_stub.write_text("harness/hooks/hooks.json", encoding="utf-8")
+            self.assertEqual(
+                fs_links.resolve_git_symlink_stub(valid_stub, base_dir=root),
+                valid_target,
+            )
+
+            rejected_payloads = [
+                "../outside.txt",
+                "..\\outside.txt",
+                "harness/../../outside.txt",
+                str(secret.resolve()),
+                "/etc/passwd",
+                r"C:\Windows\win.ini",
+                "C:outside.txt",
+                r"\\server\share\secret.txt",
+            ]
+            for idx, payload in enumerate(rejected_payloads):
+                stub_file = root / f"bad_stub_{idx}"
+                stub_file.write_text(payload, encoding="utf-8")
+                with self.subTest(payload=payload):
+                    self.assertEqual(
+                        fs_links.resolve_git_symlink_stub(stub_file, base_dir=root),
+                        stub_file,
+                    )
+
+    def test_fs_links_type_hints_resolve_without_name_error(self) -> None:
+        for fn in (
+            fs_links.is_junction,
+            fs_links.is_link_or_junction,
+            fs_links.unlink_link_or_junction,
+            fs_links.same_link_target,
+            fs_links.create_platform_link,
+            fs_links.resolve_git_symlink_stub,
+            fs_links.resolve_distributable_item,
+        ):
+            with self.subTest(func=fn.__name__):
+                hints = typing.get_type_hints(fn)
+                self.assertIn("return", hints)
+
+    def test_bin_launcher_windows_cmd_shim_uses_single_crlf_without_double_cr(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bin_dir = root / "bin"
+            src_dir = root / "src"
+            tgt_dir = root / "plugin"
+            src_dir.mkdir()
+            tgt_dir.mkdir()
+
+            with patch("harness.delivery.bin_launcher.sys.platform", "win32"):
+                install_launchers(bin_dir, [], src_dir, tgt_dir)
+
+            cmd_bytes = (bin_dir / "agyis.cmd").read_bytes()
+            self.assertIn(b"\r\n", cmd_bytes)
+            self.assertNotIn(b"\r\r\n", cmd_bytes)
+            self.assertIn(b"%~dp0agyis", cmd_bytes)
+
+            py_bytes = (bin_dir / "agyis").read_bytes()
+            self.assertNotIn(b"\r\r\n", py_bytes)
+
+    def test_command_safety_set_location_literal_path_and_gh_pager_on_windows(self) -> None:
+        with patch("harness.hooks.command_safety_hook.sys.platform", "win32"):
+            cleaned, modified, _ = sanitize_run_command_args(
+                {"Cwd": "C:\\Users\\o'connor\\repo$(whoami)", "CommandLine": "pytest -q"}
+            )
+            self.assertTrue(modified)
+            self.assertEqual(
+                cleaned["CommandLine"],
+                "Set-Location -LiteralPath 'C:\\Users\\o''connor\\repo$(whoami)' -ErrorAction Stop; pytest -q",
+            )
+
+            cleaned_only, mod_only, _ = sanitize_run_command_args({"cwd": "D:\\work\\a'b"})
+            self.assertTrue(mod_only)
+            self.assertEqual(
+                cleaned_only["CommandLine"],
+                "Set-Location -LiteralPath 'D:\\work\\a''b' -ErrorAction Stop",
+            )
+
+            dec_gh, mod_gh, _ = sanitize_command("gh pr list --limit 5")
+            self.assertEqual(dec_gh, "allow")
+            self.assertEqual(mod_gh, "$env:GH_PAGER=''; gh pr list --limit 5")
+
+            dec_git, mod_git, _ = sanitize_command("git log -n 1")
+            self.assertEqual(dec_git, "allow")
+            self.assertEqual(mod_git, "$env:PAGER='cat'; $env:GIT_PAGER='cat'; git log -n 1")
+
+            dec_both, mod_both, _ = sanitize_command("git status; gh pr view")
+            self.assertEqual(dec_both, "allow")
+            self.assertEqual(
+                mod_both,
+                "$env:PAGER='cat'; $env:GIT_PAGER='cat'; $env:GH_PAGER=''; git status; gh pr view",
+            )
+
+    def test_file_lock_is_lock_file_held_returns_false_for_directory_and_missing(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            subdir = base / "not_a_file.lock"
+            subdir.mkdir()
+            self.assertFalse(is_lock_file_held(subdir))
+            self.assertFalse(is_lock_file_held(base / "nonexistent.lock"))
+
+    def test_re_daemon_kill_process_group_safe_noop_on_self_and_invalid_pgid(self) -> None:
+        kill_process_group_safe(0, signal.SIGTERM)
+        kill_process_group_safe(-1, signal.SIGTERM)
+        kill_process_group_safe(None, signal.SIGTERM)
+        kill_process_group_safe(os.getpid(), signal.SIGTERM)
+
+        killed_groups: list[tuple[int, int]] = []
+        with patch.object(os, "getpgrp", lambda: 1000, create=True), \
+             patch.object(os, "killpg", lambda pgid, sig: killed_groups.append((pgid, sig)), create=True):
+            kill_process_group_safe(1000, signal.SIGTERM)
+            kill_process_group_safe(2000, signal.SIGTERM)
+        self.assertEqual(killed_groups, [(2000, signal.SIGTERM)])
+
+        # Partial POSIX surface (getpgrp present, killpg absent) falls back to os.kill safely
+        killed_pids: list[tuple[int, int]] = []
+        orig_killpg = getattr(os, "killpg", None)
+        with patch.object(os, "getpgrp", lambda: 1000, create=True), \
+             patch("os.kill", side_effect=lambda pid, sig: killed_pids.append((pid, sig))):
+            if orig_killpg is None:
+                kill_process_group_safe(2000, signal.SIGTERM)
+                self.assertEqual(killed_pids, [(2000, signal.SIGTERM)])
+
+    def test_re_daemon_stop_sends_hard_signal_to_child_pgid_when_unterminated(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            logs = root / "logs"
+            logs.mkdir()
+            (logs / "rea_daemon.pid").write_text("42424\n", encoding="utf-8")
+            (logs / "rea_daemon_status.json").write_text('{"child_pgid": 42425}\n', encoding="utf-8")
+            sent_groups: list[tuple[object, int]] = []
+            with patch.object(re_daemon, "_is_pid_alive", return_value=True), \
+                 patch.object(re_daemon, "_kill_process_group_safe", side_effect=lambda p, s: sent_groups.append((p, s))), \
+                 patch("os.kill"):
+                res = re_daemon.stop_daemon(root=root, timeout=0.0)
+            self.assertTrue(res["stopped"])
+            hard_sig = getattr(signal, "SIGKILL", signal.SIGTERM)
+            self.assertEqual(sent_groups, [(42425, signal.SIGTERM), (42425, hard_sig)])
+
+    def test_windows_agyis_binary_probe_caps_read_at_two_mib(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            small_exe = Path(tmp) / "small" / "agyis.exe"
+            small_exe.parent.mkdir()
+            small_exe.write_bytes(b"MZ" + b"\x00" * 64 + b"harness.cli")
+            self.assertTrue(_is_windows_agyis_binary(str(small_exe)))
+
+            exact_exe = Path(tmp) / "exact" / "agyis.exe"
+            exact_exe.parent.mkdir()
+            marker = b"harness.cli"
+            exact_exe.write_bytes(b"MZ" + b"\x00" * (2 * 1024 * 1024 - 2 - len(marker)) + marker)
+            self.assertTrue(_is_windows_agyis_binary(str(exact_exe)))
+
+            oversized_exe = Path(tmp) / "big" / "agyis.exe"
+            oversized_exe.parent.mkdir()
+            oversized_exe.write_bytes(b"MZ" + b"\x00" * (2 * 1024 * 1024 + 32) + b"harness.cli")
+            self.assertFalse(_is_windows_agyis_binary(str(oversized_exe)))
+
+    def test_harmonize_archive_manifest_and_tar_use_posix_keys(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp)
+            legacy_dir = ws / ".agent"
+            rule = legacy_dir / "rules" / "security.md"
+            rule.parent.mkdir(parents=True)
+            rule.write_text("# Security\n", encoding="utf-8")
+
+            tarball, manifest, _, modified = archive_legacy_agent_dir(
+                ws, legacy_dir, archive_dir=None, dry_run=False
+            )
+            self.assertTrue(modified)
+            self.assertTrue(tarball.is_file())
+            self.assertIn("rules/security.md", manifest["digests"])
+            self.assertNotIn("rules\\security.md", manifest["digests"])
+            with tarfile.open(tarball, "r:gz") as tf:
+                names = tf.getnames()
+            self.assertIn(".agent/rules/security.md", names)
+
+    def test_lsp_win_pipe_reader_queue_is_bounded_and_emits_eof(self) -> None:
+        reader = _WinPipeReader.__new__(_WinPipeReader)
+        reader._q = queue.Queue(maxsize=2)
+        reader._enqueue(b"first")
+        reader._enqueue(b"second")
+        reader._enqueue(b"third")
+        self.assertEqual(reader._q.qsize(), 2)
+        self.assertEqual(reader._q.get_nowait(), b"second")
+        self.assertEqual(reader._q.get_nowait(), b"third")
+        self.assertEqual(_WinPipeReader._MAX_QUEUE_ITEMS, 2048)
+
+        r_fd, w_fd = os.pipe()
+        try:
+            pipe_reader = _WinPipeReader(r_fd)
+            os.write(w_fd, b"ping")
+            os.close(w_fd)
+            w_fd = -1
+            deadline = time.monotonic() + 2.0
+            chunks: list[bytes] = []
+            saw_eof = False
+            while time.monotonic() < deadline:
+                chunk = pipe_reader.read(deadline)
+                if chunk is None:
+                    saw_eof = True
+                    break
+                if chunk:
+                    chunks.append(chunk)
+            self.assertEqual(b"".join(chunks), b"ping")
+            self.assertTrue(saw_eof)
+        finally:
+            if w_fd >= 0:
+                os.close(w_fd)
+            os.close(r_fd)
+
+    def test_create_platform_link_junction_fallback_uses_powershell(self) -> None:
+        if sys.platform != "win32":
+            return
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target = root / "target_dir"
+            target.mkdir()
+            (target / "marker.txt").write_text("ok", encoding="utf-8")
+            link = root / "link_dir"
+            with patch.object(Path, "symlink_to", side_effect=OSError("no symlink privilege")):
+                kind = fs_links.create_platform_link(link, target)
+            self.assertEqual(kind, "junction")
+            self.assertTrue(fs_links.is_junction(link))
+            self.assertEqual((link / "marker.txt").read_text(encoding="utf-8"), "ok")
+            fs_links.unlink_link_or_junction(link)
+            self.assertTrue((target / "marker.txt").is_file())
+
+    def test_probe_safety_preserves_non_python_binaries_on_windows(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            proc = run_targeted_test_cmd("git --version", dict(os.environ), Path(tmp), timeout=10.0)
+            self.assertEqual(proc.returncode, 0)
+            self.assertIn("git version", proc.stdout.lower())
+
+    def test_plugin_validate_stages_only_on_win32_with_stubs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repo"
+            (root / "harness" / "hooks").mkdir(parents=True)
+            (root / "plugin.json").write_text('{"name":"agyis-harness"}\n', encoding="utf-8")
+            (root / "harness" / "hooks" / "hooks.json").write_text('{"a":{}}\n', encoding="utf-8")
+            (root / "hooks.json").write_text("harness/hooks/hooks.json", encoding="utf-8")
+
+            seen_roots: list[Path] = []
+
+            def _fake_run(cmd: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+                seen_roots.append(Path(cmd[3]))
+                return subprocess.CompletedProcess(cmd, 0, stdout='{"findings":[]}', stderr="")
+
+            with patch("harness.release.plugin_validate.shutil.which", return_value="agy"), \
+                 patch("harness.release.plugin_validate.subprocess.run", side_effect=_fake_run):
+                with patch("harness.release.plugin_validate.sys.platform", "win32"):
+                    res_win_stub = run_agy_plugin_validate(root)
+                with patch("harness.release.plugin_validate.sys.platform", "linux"):
+                    res_linux_stub = run_agy_plugin_validate(root)
+
+                # Replace stub with real JSON file so no stubs remain
+                (root / "hooks.json").write_text('{"a":{}}\n', encoding="utf-8")
+                with patch("harness.release.plugin_validate.sys.platform", "win32"):
+                    res_win_no_stub = run_agy_plugin_validate(root)
+
+            self.assertEqual(res_win_stub["status"], "PASS")
+            self.assertEqual(res_linux_stub["status"], "PASS")
+            self.assertEqual(res_win_no_stub["status"], "PASS")
+            self.assertNotEqual(seen_roots[0].resolve(), root.resolve())
+            self.assertFalse(seen_roots[0].exists())
+            self.assertEqual(seen_roots[1].resolve(), root.resolve())
+            self.assertEqual(seen_roots[2].resolve(), root.resolve())
+
+
+if __name__ == "__main__":
+    unittest.main()

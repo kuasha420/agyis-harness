@@ -460,18 +460,7 @@ class TestDotPrefixedUnittestMutation(unittest.TestCase):
                 "python3 -m unittest discover -s .agents/commands/tests -p test_sample.py",
             )
 
-            if os.name == "nt":
-                _orig_run = subprocess.run
-
-                def _win_run(argv, *args, **kwargs):
-                    if isinstance(argv, list) and argv and argv[0] == "python3":
-                        argv = [sys.executable, *argv[1:]]
-                    return _orig_run(argv, *args, **kwargs)
-
-                with patch("harness.mutation.probe_safety.subprocess.run", side_effect=_win_run):
-                    res = run_micro_mutation(config=MutationConfig(repo_root=repo, staged=True))
-            else:
-                res = run_micro_mutation(config=MutationConfig(repo_root=repo, staged=True))
+            res = run_micro_mutation(config=MutationConfig(repo_root=repo, staged=True))
             self.assertEqual(res.exit_code, 0, f"Unexpected failure: {res.error_message}")
             self.assertIsNone(res.error_message)
             self.assertGreater(res.total_mutants, 0)

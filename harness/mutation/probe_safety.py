@@ -360,6 +360,8 @@ def run_targeted_test_cmd(
     deadline = time.monotonic() + timeout
     last_proc: Optional[subprocess.CompletedProcess[str]] = None
     for argv in segments:
+        if sys.platform == "win32" and argv and argv[0] in ("python3", "python"):
+            argv = [sys.executable, *argv[1:]]
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise subprocess.TimeoutExpired(cmd=argv, timeout=timeout)

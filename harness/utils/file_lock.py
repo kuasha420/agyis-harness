@@ -78,6 +78,11 @@ def release_file_lock(fd: int) -> None:
 
 def is_lock_file_held(lock_file: Path) -> bool:
     """Probe whether another process holds an exclusive lock on ``lock_file`` without keeping it."""
+    try:
+        if not lock_file.is_file():
+            return False
+    except OSError:
+        return False
     fd = -1
     open_flags = os.O_RDONLY if sys.platform != "win32" else getattr(os, "O_RDWR", os.O_RDONLY)
     try:

@@ -662,25 +662,10 @@ class TestMicroProbeUnit(unittest.TestCase):
                 is_empty=True,
             )
             with patch("harness.mutation.micro_probe.resolve_affected_tests", return_value=empty_res):
-                if os.name == "nt":
-                    import subprocess as _sp
-                    _orig_run = _sp.run
-
-                    def _win_run(argv, *args, **kwargs):
-                        if isinstance(argv, list) and argv and argv[0] == "python3":
-                            argv = [sys.executable, *argv[1:]]
-                        return _orig_run(argv, *args, **kwargs)
-
-                    with patch("harness.mutation.probe_safety.subprocess.run", side_effect=_win_run):
-                        res = run_micro_mutation(
-                            target_diff=diff_text,
-                            config=MutationConfig(repo_root=root, max_mutants_total=4),
-                        )
-                else:
-                    res = run_micro_mutation(
-                        target_diff=diff_text,
-                        config=MutationConfig(repo_root=root, max_mutants_total=4),
-                    )
+                res = run_micro_mutation(
+                    target_diff=diff_text,
+                    config=MutationConfig(repo_root=root, max_mutants_total=4),
+                )
             self.assertEqual(res.exit_code, 0)
             self.assertGreater(res.killed_mutants, 0)
 

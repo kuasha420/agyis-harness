@@ -184,7 +184,7 @@ def install_launchers(
                 dest.unlink()
             except OSError:
                 pass
-        dest.write_text(content, encoding="utf-8")
+        dest.write_text(content, encoding="utf-8", newline="")
         try:
             dest.chmod(0o755)
         except OSError:

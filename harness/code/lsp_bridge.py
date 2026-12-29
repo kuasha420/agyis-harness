@@ -89,22 +89,37 @@ def _send_lsp_message(proc: subprocess.Popen[bytes], payload: Dict[str, Any]) ->
 class _WinPipeReader:
     """Thread-backed non-blocking reader for subprocess stdout pipes on Windows."""
 
+    _MAX_QUEUE_ITEMS = 2048
+
     def __init__(self, fd: int) -> None:
         self._fd = fd
-        self._q: queue.Queue[Optional[bytes]] = queue.Queue()
+        self._q: queue.Queue[Optional[bytes]] = queue.Queue(maxsize=self._MAX_QUEUE_ITEMS)
         self._thread = threading.Thread(target=self._pump, daemon=True)
         self._thread.start()
+
+    def _enqueue(self, item: Optional[bytes]) -> None:
+        try:
+            self._q.put_nowait(item)
+        except queue.Full:
+            try:
+                self._q.get_nowait()
+            except queue.Empty:
+                pass
+            try:
+                self._q.put_nowait(item)
+            except queue.Full:
+                pass
 
     def _pump(self) -> None:
         try:
             while True:
                 chunk = os.read(self._fd, 4096)
                 if not chunk:
-                    self._q.put(None)
+                    self._enqueue(None)
                     break
-                self._q.put(chunk)
+                self._enqueue(chunk)
         except OSError:
-            self._q.put(None)
+            self._enqueue(None)
 
     def read(self, deadline: float) -> Optional[bytes]:
         remaining = deadline - time.monotonic()

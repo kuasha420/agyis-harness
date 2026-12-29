@@ -356,6 +356,29 @@ def _inject_hermetic_python_path(modified_cmd: str, reasons: List[str]) -> str:
     return modified_cmd
 
 
+def _inject_non_interactive_pagers(
+    modified_cmd: str, cmd_bins: List[str], first_token: str, is_compound: bool, is_win: bool, reasons: List[str]
+) -> str:
+    """Enforces non-interactive pager environment variables for git/gh and systemd tools."""
+    has_pager = bool(re.search(r"--no-pager|\b(?:GIT_|GH_)?PAGER=|\$env:(?:GIT_|GH_)?PAGER\s*=", modified_cmd))
+    if any(b in ("git", "gh") for b in cmd_bins) and not has_pager:
+        if is_win:
+            has_git, has_gh = "git" in cmd_bins, "gh" in cmd_bins
+            prefix = ("$env:PAGER='cat'; $env:GIT_PAGER='cat'; " if has_git else "") + ("$env:GH_PAGER=''; " if has_gh else "")
+            modified_cmd = f"{prefix}{modified_cmd}"
+            reasons.append("enforced non-interactive PAGER=cat" if has_git else "enforced non-interactive GH_PAGER=''")
+        else:
+            prefix = "export PAGER=cat; " if (is_compound or first_token not in ("git", "gh")) else "PAGER=cat "
+            modified_cmd = f"{prefix}{modified_cmd}"
+            reasons.append("enforced non-interactive PAGER=cat")
+    has_sys_pager = bool(re.search(r"--no-pager|\bSYSTEMD_PAGER=|\bPAGER=", modified_cmd))
+    if not is_win and any(b in ("systemctl", "journalctl", "udevadm") for b in cmd_bins) and not has_sys_pager:
+        prefix = "export SYSTEMD_PAGER=cat; " if (is_compound or first_token not in ("systemctl", "journalctl", "udevadm")) else "SYSTEMD_PAGER=cat "
+        modified_cmd = f"{prefix}{modified_cmd}"
+        reasons.append("enforced non-interactive SYSTEMD_PAGER=cat")
+    return modified_cmd
+
+
 def sanitize_command(
     raw_cmd: str,
     check_preflight: bool = False,
@@ -413,22 +436,7 @@ def sanitize_command(
     segments, is_compound = split_shell_pipes(modified_cmd, split_compound=True)
     cmd_bins = [b for b in (extract_command_binary(seg) for seg in segments) if b]
     is_win = sys.platform == "win32"
-    already_has_pager = bool(re.search(r"--no-pager|\bPAGER=|\$env:PAGER\s*=", modified_cmd))
-    already_has_systemd_pager = bool(re.search(r"--no-pager|\bSYSTEMD_PAGER=|\bPAGER=", modified_cmd))
-    if any(b in ("git", "gh") for b in cmd_bins) and not already_has_pager:
-        if is_win:
-            modified_cmd = f"$env:PAGER='cat'; {modified_cmd}"
-        elif is_compound or first_token not in ("git", "gh"):
-            modified_cmd = f"export PAGER=cat; {modified_cmd}"
-        else:
-            modified_cmd = f"PAGER=cat {modified_cmd}"
-        reasons.append("enforced non-interactive PAGER=cat")
-    if not is_win and any(b in ("systemctl", "journalctl", "udevadm") for b in cmd_bins) and not already_has_systemd_pager:
-        if is_compound or first_token not in ("systemctl", "journalctl", "udevadm"):
-            modified_cmd = f"export SYSTEMD_PAGER=cat; {modified_cmd}"
-        else:
-            modified_cmd = f"SYSTEMD_PAGER=cat {modified_cmd}"
-        reasons.append("enforced non-interactive SYSTEMD_PAGER=cat")
+    modified_cmd = _inject_non_interactive_pagers(modified_cmd, cmd_bins, first_token, is_compound, is_win, reasons)
     mod_ssh, ssh_injected = inject_ssh_timeouts(modified_cmd)
     if ssh_injected:
         modified_cmd = mod_ssh; reasons.append("injected non-blocking SSH timeout and batch mode guards")
@@ -507,8 +515,10 @@ def sanitize_run_command_args(tool_args: Dict[str, Any], fallback_cmd: str = "")
         modified = True
         cwd_str = str(cwd_val).strip()
         if sys.platform == "win32":
-            base_cmd = f'Set-Location "{cwd_str}"; {base_cmd}' if base_cmd else f'Set-Location "{cwd_str}"'
-            reasons.append(f'prepended directory navigation: Set-Location "{cwd_str}";')
+            cwd_escaped = cwd_str.replace("'", "''")
+            nav = f"Set-Location -LiteralPath '{cwd_escaped}' -ErrorAction Stop"
+            base_cmd = f"{nav}; {base_cmd}" if base_cmd else nav
+            reasons.append(f"prepended directory navigation: {nav};")
         else:
             base_cmd = f'cd "{cwd_str}" && {base_cmd}' if base_cmd else f'cd "{cwd_str}"'
             reasons.append(f'prepended directory navigation: cd "{cwd_str}" &&')

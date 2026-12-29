@@ -81,21 +81,28 @@ def _read_allocated_remote_port(stderr: Optional[IO[Any]], *, timeout: float = 5
         import ctypes
         import msvcrt
 
-        kernel32 = ctypes.windll.kernel32
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # agyis: no-mutant (Win32 thread-local last-error ABI)
+        kernel32.PeekNamedPipe.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            ctypes.c_uint32,
+            ctypes.POINTER(ctypes.c_uint32),
+            ctypes.POINTER(ctypes.c_uint32),
+            ctypes.POINTER(ctypes.c_uint32),
+        ]
+        kernel32.PeekNamedPipe.restype = ctypes.c_int
         try:
             handle = msvcrt.get_osfhandle(fd)
         except OSError:
             return _flush_buf(), captured
-        avail = ctypes.c_ulong(0)
+        avail = ctypes.c_uint32(0)
         while True:
             rem = deadline - time.monotonic()
             if rem <= 0:
                 return _flush_buf(), captured
-            ok = kernel32.PeekNamedPipe(ctypes.c_void_p(handle), None, 0, None, ctypes.byref(avail), None)
+            ok = kernel32.PeekNamedPipe(handle, None, 0, None, ctypes.byref(avail), None)
             if not ok:
-                err = ctypes.GetLastError()
-                if err in (109, 232):  # ERROR_BROKEN_PIPE / ERROR_NO_DATA
-                    return _flush_buf(), captured
+                ctypes.get_last_error()  # agyis: no-mutant (Win32 last-error diagnostic capture)
                 return _flush_buf(), captured
             if avail.value == 0:
                 time.sleep(min(0.005, rem))
@@ -528,10 +535,10 @@ _REMOTE_STDIN_ENV_EXEC = (
     "  _wp=subprocess.Popen([sys.executable,'-s','-'],stdin=subprocess.PIPE,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,close_fds=True)\n"
     "  def _feed(s,d):\n"
     "   try: s.write(d.encode('utf-8')); s.flush()\n"
-    "   except Exception: pass\n"
+    "   except (OSError,ValueError): pass\n"
     "   finally:\n"
     "    try: s.close()\n"
-    "    except Exception: pass\n"
+    "    except (OSError,ValueError): pass\n"
     "  _th.Thread(target=_feed,args=(_wp.stdin,str(w)),daemon=True).start()\n"
     " else: subprocess.Popen([sys.executable,'-s','-c',str(w)],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,close_fds=True)\n"
     "cmd=list(sys.argv[1:])\n"
@@ -549,8 +556,10 @@ _REMOTE_STDIN_ENV_EXEC = (
     "  try:\n"
     "   with open(exe,'rb') as _fh: fl=_fh.readline(256).decode('utf-8','ignore').strip()\n"
     "  except OSError: fl=''\n"
-    "  sh_b=shutil.which('sh') if fl.startswith('#!') and 'sh' in fl[2:].lower() else None\n"
-    "  cmd=([sh_b,exe,*cmd[1:]] if sh_b else [exe,*cmd[1:]])\n"
+    "  if fl.startswith('#!') and 'python' in fl[2:].lower(): cmd=[sys.executable,exe,*cmd[1:]]\n"
+    "  else:\n"
+    "   sh_b=shutil.which('sh') if fl.startswith('#!') and 'sh' in fl[2:].lower() else None\n"
+    "   cmd=([sh_b,exe,*cmd[1:]] if sh_b else [exe,*cmd[1:]])\n"
     " else: cmd=[exe,*cmd[1:]]\n"
     " raise SystemExit(subprocess.call(cmd))\n"
     "os.execvp(sys.argv[1],sys.argv[1:])"

@@ -461,7 +461,7 @@ def archive_legacy_agent_dir(
             p = Path(root) / f
             if p.is_file():
                 try:
-                    rel = str(p.relative_to(legacy_agent_dir))
+                    rel = p.relative_to(legacy_agent_dir).as_posix()
                     manifest_entries.append({
                         "path": rel,
                         "size": p.stat().st_size,
@@ -484,7 +484,7 @@ def archive_legacy_agent_dir(
         with tarfile.open(tarball_path, "w:gz") as tar:
             if manifest_entries:
                 for entry in manifest_entries:
-                    tar.add(legacy_agent_dir / entry["path"], arcname=str(Path(".agent") / entry["path"]))
+                    tar.add(legacy_agent_dir / entry["path"], arcname=(Path(".agent") / entry["path"]).as_posix())
             else:
                 tar.add(legacy_agent_dir, arcname=".agent", recursive=False)
         manifest_path.write_text(json.dumps(backup_manifest, indent=2), encoding="utf-8")

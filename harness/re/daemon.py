@@ -204,15 +204,16 @@ def stop_daemon(root: Optional[Path] = None, timeout: float = 4.0) -> Dict[str, 
             break
         time.sleep(0.1)
 
+    hard_sig = getattr(signal, "SIGKILL", signal.SIGTERM)
     if not terminated:
-        _kill_process_group_safe(child_pgid, signal.SIGKILL)
+        _kill_process_group_safe(child_pgid, hard_sig)
         try:
-            os.kill(pid, signal.SIGKILL)
+            os.kill(pid, hard_sig)
             time.sleep(0.1)
         except (OSError, ProcessLookupError):
             pass
     elif isinstance(child_pgid, int) and child_pgid > 0 and _is_pid_alive(child_pgid):
-        _kill_process_group_safe(child_pgid, signal.SIGKILL)
+        _kill_process_group_safe(child_pgid, hard_sig)
 
     sock_p = get_socket_file(root)
     for p in (pid_p, sock_p):

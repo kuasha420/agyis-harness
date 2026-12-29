@@ -319,18 +319,7 @@ class TestPolyglotPythonDiscoveryV1212(unittest.TestCase):
             self.assertEqual(res_runner.runner_cmd, "python3 -m unittest discover -s .agents/commands/tests")
             self.assertNotIn("cargo", res_runner.runner_cmd)
 
-            if os.name == "nt":
-                _orig_run = subprocess.run
-
-                def _win_run(argv, *args, **kwargs):
-                    if isinstance(argv, list) and argv and argv[0] == "python3":
-                        argv = [sys.executable, *argv[1:]]
-                    return _orig_run(argv, *args, **kwargs)
-
-                with patch("harness.mutation.probe_safety.subprocess.run", side_effect=_win_run):
-                    mut_res = run_micro_mutation(config=MutationConfig(repo_root=root, staged=True))
-            else:
-                mut_res = run_micro_mutation(config=MutationConfig(repo_root=root, staged=True))
+            mut_res = run_micro_mutation(config=MutationConfig(repo_root=root, staged=True))
             self.assertEqual(mut_res.exit_code, 0, f"Unexpected failure: {mut_res.error_message}")
             self.assertGreater(mut_res.total_mutants, 0)
             self.assertEqual(mut_res.killed_mutants, mut_res.total_mutants)

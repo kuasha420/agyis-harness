@@ -9,10 +9,10 @@ from __future__ import annotations
 
 import io
 import json
-import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -56,6 +56,7 @@ class TestEditGuard(unittest.TestCase):
         }
 
     def test_zero_tokens_on_valid_syntax_across_extensions(self) -> None:
+        self.assertEqual(eg.SUBPROCESS_TIMEOUT_S, 1.5 if sys.platform == "win32" else 0.15)
         samples = {
             "ok.py": "def add(a: int, b: int) -> int:\n    return a + b\n",
             "ok.json": '{"enabled": true, "count": 3}\n',
@@ -93,14 +94,11 @@ class TestEditGuard(unittest.TestCase):
             target = self.root / fname
             target.write_text(content, encoding="utf-8")
             with self.subTest(file=fname):
-                orig_checker = eg._run_bounded_checker
-                checker = (lambda cmd, timeout_s=1.5: orig_checker(cmd, timeout_s=max(timeout_s, 1.5))) if os.name == "nt" else orig_checker
-                with patch.object(eg, "_run_bounded_checker", checker):
-                    res = eg.evaluate_edit_guard(
-                        self._post_payload(target, result="Updated file."),
-                        policy=policy,
-                        state_dir=self.state_dir,
-                    )
+                res = eg.evaluate_edit_guard(
+                    self._post_payload(target, result="Updated file."),
+                    policy=policy,
+                    state_dir=self.state_dir,
+                )
                 self.assertIn("overwriteResult", res)
                 body = res["overwriteResult"]
                 self.assertTrue(body.startswith("Updated file."))

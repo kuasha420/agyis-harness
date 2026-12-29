@@ -358,22 +358,9 @@ class TestOnboardWave1Contracts(unittest.TestCase):
         subprocess.run(["git", "add", "package.json"], cwd=self.repo, check=True)
         subprocess.run(["git", "commit", "-m", "add package.json"], cwd=self.repo, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
-        if os.name == "nt":
-            _orig_run = subprocess.run
-
-            def _win_npm_run(cmd, *args, **kwargs):
-                if isinstance(cmd, list) and cmd and cmd[0] == "npm":
-                    cmd = ["cmd.exe", "/c", str(npm_shim), *cmd[1:]]
-                return _orig_run(cmd, *args, **kwargs)
-
-            with patch.dict(os.environ, {"PATH": f"{shim_bin}{os.pathsep}{os.environ.get('PATH', '')}"}), \
-                 patch("harness.commands.onboard_gates.subprocess.run", side_effect=_win_npm_run), \
-                 patch("sys.stdout", new_callable=io.StringIO) as out_pkg:
-                code_pkg = cmd_onboard(self.repo, verify=True, json_output=True, config_dir=self.cfg)
-        else:
-            with patch.dict(os.environ, {"PATH": f"{shim_bin}{os.pathsep}{os.environ.get('PATH', '')}"}), \
-                 patch("sys.stdout", new_callable=io.StringIO) as out_pkg:
-                code_pkg = cmd_onboard(self.repo, verify=True, json_output=True, config_dir=self.cfg)
+        with patch.dict(os.environ, {"PATH": f"{shim_bin}{os.pathsep}{os.environ.get('PATH', '')}"}), \
+             patch("sys.stdout", new_callable=io.StringIO) as out_pkg:
+            code_pkg = cmd_onboard(self.repo, verify=True, json_output=True, config_dir=self.cfg)
         self.assertEqual(code_pkg, 0)
         pkg_data = json.loads(out_pkg.getvalue())
         self.assertTrue(pkg_data["verification"]["ran"])

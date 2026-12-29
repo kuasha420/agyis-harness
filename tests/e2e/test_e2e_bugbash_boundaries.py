@@ -121,7 +121,7 @@ class TestTier2BoundaryCases(BaseBugBashTestCase):
         data = json.loads(manifests[0].read_text(encoding="utf-8"))
         empty_sha = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
         digests = data.get("digests", {})
-        self.assertEqual(digests.get("rules/empty.md") or digests.get("rules\\empty.md"), empty_sha)
+        self.assertEqual(digests.get("rules/empty.md"), empty_sha)
 
     def test_t2_f02_05_corrupted_existing_tarball(self) -> None:
         """F2.B5: Existing corrupt files in archive dir do not block new backups."""
