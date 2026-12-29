@@ -456,7 +456,7 @@ class TestMacosLaunchdAndBootstrap(unittest.TestCase):
                     self.assertEqual(launchd_stop_agent("com.agyis.missing_ctl", dummy_plist), (False, "no launchctl"))
 
                 # P1-5: headless user/<uid> domain fallback for status, restart, and stop/uninstall
-                uid = os.getuid()
+                uid = os.getuid() if hasattr(os, "getuid") else 0
                 headless_calls: list[list[str]] = []
 
                 def _headless_launchctl(args, *, timeout=15.0):

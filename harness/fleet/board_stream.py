@@ -13,6 +13,7 @@ import math
 import os
 import re
 import select
+import sys
 import threading
 import time
 from typing import Any, Collection, Dict, IO, List, Mapping, Optional, Tuple, Union
@@ -75,6 +76,45 @@ def _read_allocated_remote_port(stderr: Optional[IO[Any]], *, timeout: float = 5
         buf.clear()
         captured.append(line)
         return _match_allocated_port(line)
+
+    if sys.platform == "win32":
+        import queue
+
+        q: "queue.Queue[bytes]" = queue.Queue()
+        stop_ev = threading.Event()
+
+        def _pump() -> None:
+            while not stop_ev.is_set():
+                try:
+                    ch = os.read(fd, 1)
+                except (OSError, ValueError):
+                    q.put(b"")
+                    return
+                q.put(ch)
+                if not ch:
+                    return
+
+        threading.Thread(target=_pump, name="agyis-port-reader", daemon=True).start()
+        try:
+            while True:
+                try:
+                    ch = q.get(timeout=max(0.0, deadline - time.monotonic()))
+                except queue.Empty:
+                    break
+                if not ch:
+                    return _flush_buf(), captured
+                if ch == b"\n" or len(buf) >= 16384:
+                    if ch != b"\n":
+                        buf.extend(ch)
+                    if (port := _flush_buf(force=True)) is not None:
+                        return port, captured
+                    if time.monotonic() >= deadline:
+                        break
+                else:
+                    buf.extend(ch)
+            return _flush_buf(), captured
+        finally:
+            stop_ev.set()
 
     while True:
         try:
@@ -470,11 +510,46 @@ def execute_activity_post(
     return 200, {"ok": True, "fleet_id": eff_id, "member": updated}, (eff_id, tick_kind)
 
 
+_REMOTE_STDIN_ENV_EXEC = (
+    "import json,os,shutil,subprocess,sys;b=bytearray()\n"
+    "while True:\n c=os.read(0,1)\n if not c or c==b'\\n': break\n b.extend(c)\n"
+    "p=json.loads(b.decode('utf-8')) if b else {};"
+    "os.environ.update({str(k):str(v) for k,v in (p.get('env') or {}).items()});"
+    "h=os.environ.get('HOME') or os.path.expanduser('~');"
+    "bins=[os.path.join(h,'.local','bin'),os.path.join(h,'.gemini','antigravity','bin'),'/opt/homebrew/bin','/usr/local/bin'];"
+    "cur=[x for x in os.environ.get('PATH','').split(os.pathsep) if x];"
+    "os.environ['PATH']=os.pathsep.join(cur+[x for x in bins if x not in cur]);"
+    "w=p.get('watcher_src') or ''\n"
+    "if (os.environ.get('AGYIS_FLEET_WATCH_SUBSWARM')=='1' or os.environ.get('AGYIS_FLEET_WATCH_TOKENS')=='1') and w:\n"
+    " os.environ['AGYIS_FLEET_PARENT_PID']=str(os.getpid());subprocess.Popen([sys.executable,'-s','-c',str(w)],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,close_fds=True)\n"
+    "cmd=list(sys.argv[1:])\n"
+    "if sys.platform=='win32':\n"
+    " pe=[e.lower() for e in (os.environ.get('PATHEXT') or '.EXE;.COM;.BAT;.CMD').split(';') if e]\n"
+    " exe=None\n"
+    " for d in os.environ.get('PATH','').split(os.pathsep):\n"
+    "  if not d: continue\n"
+    "  for nm in (cmd[0],*(cmd[0]+e for e in pe)):\n"
+    "   cand=os.path.join(d,nm)\n"
+    "   if os.path.isfile(cand): exe=cand; break\n"
+    "  if exe: break\n"
+    " exe=exe or shutil.which(cmd[0]) or cmd[0]\n"
+    " if os.path.isfile(exe) and not exe.lower().endswith(('.exe','.com','.bat','.cmd')):\n"
+    "  try:\n"
+    "   with open(exe,'rb') as _fh: fl=_fh.readline(256).decode('utf-8','ignore').strip()\n"
+    "  except OSError: fl=''\n"
+    "  sh_b=shutil.which('sh') if fl.startswith('#!') and 'sh' in fl[2:].lower() else None\n"
+    "  cmd=([sh_b,exe,*cmd[1:]] if sh_b else [exe,*cmd[1:]])\n"
+    " else: cmd=[exe,*cmd[1:]]\n"
+    " raise SystemExit(subprocess.call(cmd))\n"
+    "os.execvp(sys.argv[1],sys.argv[1:])"
+)
+
 __all__ = [
     "GENERIC_ACTIVITIES",
     "MAX_INT64_SAFE",
     "TERMINAL_OR_IDLE_STATES",
     "_ACTIVITY_LOCK",
+    "_REMOTE_STDIN_ENV_EXEC",
     "_read_allocated_remote_port",
     "build_activity_lookup_response",
     "execute_activity_get",

@@ -43,7 +43,7 @@ def _clamp_timeout(raw: object, default: float = 15.0) -> float:
 
 
 def _is_pid_alive(pid: int) -> bool:
-    if pid <= 0:
+    if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0 or pid > 0xFFFFFFFF:
         return False
     if sys.platform == "win32":
         import ctypes

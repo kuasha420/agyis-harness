@@ -284,9 +284,11 @@ class TestPhaseCTelemetrySyncAndLaunchd(unittest.TestCase):
             plist_path.write_bytes(plist_bytes)
             calls: list[list[str]] = []
 
+            uid = os.getuid() if hasattr(os, "getuid") else 0
+
             def fake_launchctl(args: list[str], timeout: float = 15.0) -> subprocess.CompletedProcess:
                 calls.append(list(args))
-                if args[:2] == ["bootstrap", f"gui/{os.getuid()}"]:
+                if args[:2] == ["bootstrap", f"gui/{uid}"]:
                     return subprocess.CompletedProcess(["launchctl", *args], 125, stdout="", stderr="Bootstrap failed: 125: Domain does not support specified action")
                 return subprocess.CompletedProcess(["launchctl", *args], 0, stdout="", stderr="")
 
@@ -294,9 +296,9 @@ class TestPhaseCTelemetrySyncAndLaunchd(unittest.TestCase):
                 ok, msg = launchd_mod.launchd_start_agent("com.agyis.sync", plist_path)
 
             self.assertTrue(ok, msg)
-            self.assertEqual(calls[0][1], f"gui/{os.getuid()}")
-            self.assertEqual(calls[1][1], f"user/{os.getuid()}")
-            self.assertEqual(calls[2], ["kickstart", f"user/{os.getuid()}/com.agyis.sync"])
+            self.assertEqual(calls[0][1], f"gui/{uid}")
+            self.assertEqual(calls[1][1], f"user/{uid}")
+            self.assertEqual(calls[2], ["kickstart", f"user/{uid}/com.agyis.sync"])
 
     def test_audit_missing_db_prints_actionable_guidance(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

@@ -32,17 +32,43 @@ from harness.re.scaffold import get_dirtyroom_db, get_dirtyroom_root, scaffold_d
 _HEX_TOK_RE = re.compile(r"^[0-9a-fA-F]+$")
 
 
+def _ghidra_headless_cmd_prefix(headless: Path) -> List[str]:
+    """Return executable argv prefix for analyzeHeadless across POSIX and Windows."""
+    if sys.platform != "win32":
+        return [str(headless)]
+    suffix = headless.suffix.lower()
+    if suffix in (".exe", ".com", ".bat", ".cmd"):
+        return [str(headless)]
+    try:
+        with open(headless, "rb") as fh:
+            first_line = fh.readline(256).decode("utf-8", errors="ignore").strip()
+    except OSError:
+        return [str(headless)]
+    if first_line.startswith("#!"):
+        interp = first_line[2:].strip().lower()
+        if "python" in interp:
+            return [sys.executable, str(headless)]
+        if "sh" in interp:
+            sh_bin = shutil.which("sh")
+            if sh_bin:
+                return [sh_bin, str(headless)]
+    return [str(headless)]
+
+
 def find_ghidra_headless() -> Optional[Path]:
     """Discovers analyzeHeadless binary in PATH or standard installations."""
-    cand = shutil.which("analyzeHeadless")
-    if cand:
-        return Path(cand).resolve()
+    names = ("analyzeHeadless.bat", "analyzeHeadless.cmd", "analyzeHeadless") if sys.platform == "win32" else ("analyzeHeadless",)
+    for name in names:
+        cand = shutil.which(name)
+        if cand:
+            return Path(cand).resolve()
 
     ghidra_home = os.environ.get("GHIDRA_INSTALL_DIR") or os.environ.get("GHIDRA_HOME")
     if ghidra_home:
-        cand_path = Path(ghidra_home) / "support" / "analyzeHeadless"
-        if cand_path.is_file() and os.access(cand_path, os.X_OK):
-            return cand_path.resolve()
+        for name in names:
+            cand_path = Path(ghidra_home) / "support" / name
+            if cand_path.is_file() and (sys.platform == "win32" or os.access(cand_path, os.X_OK)):
+                return cand_path.resolve()
 
     for base in [
         Path("/opt/ghidra/support/analyzeHeadless"),
@@ -339,7 +365,7 @@ def preanalyze_binary(
         with ExitStack() as stack:
             ghidra_project_location = stack.enter_context(_nondot_ghidra_location(root, ghidra_dir))
             cmd = [
-                str(headless),
+                *_ghidra_headless_cmd_prefix(headless),
                 str(ghidra_project_location),
                 proj_name,
             ]

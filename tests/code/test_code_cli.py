@@ -287,7 +287,7 @@ class TestCodeCliAndBridges(unittest.TestCase):
                 kill=lambda: terminated.append("kill"),
                 wait=lambda timeout=None: 0,
             )
-            with patch("harness.code.lsp_bridge.os.killpg") as mock_killpg:
+            with patch("harness.code.lsp_bridge.os.killpg", create=True) as mock_killpg:
                 _terminate_proc(fake_proc)  # type: ignore[arg-type]
                 mock_killpg.assert_not_called()
             self.assertEqual(terminated, ["terminate"])

@@ -159,9 +159,26 @@ def _spawn_detached_stream_supervisor(spec: Dict[str, Any]) -> Dict[str, Any]:
         sup.stdin.close()
     raw = ""
     try:
-        ready, _, _ = select.select([sup.stdout.fileno()], [], [], 15.0)
-        if ready:
-            raw = sup.stdout.readline().strip()
+        if sys.platform == "win32":
+            import queue
+
+            q: "queue.Queue[str]" = queue.Queue(maxsize=1)
+
+            def _read_ready() -> None:
+                try:
+                    q.put(sup.stdout.readline().strip())  # type: ignore[union-attr]
+                except (OSError, ValueError):
+                    q.put("")
+
+            threading.Thread(target=_read_ready, name=f"agyis-sup-ready-{sup.pid}", daemon=True).start()
+            try:
+                raw = q.get(timeout=15.0)
+            except queue.Empty:
+                raw = ""
+        else:
+            ready, _, _ = select.select([sup.stdout.fileno()], [], [], 15.0)
+            if ready:
+                raw = sup.stdout.readline().strip()
     finally:
         sup.stdout.close()
     if not raw:

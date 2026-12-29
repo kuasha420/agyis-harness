@@ -35,7 +35,7 @@ from harness.fleet.board_revive import (
     deliver_followup_impl, resolve_worker_settings_json, run_supervisor_loop,
 )
 from harness.fleet.board_server import _touch_board_wake_sentinel, start_ephemeral_broker
-from harness.fleet.board_stream import GENERIC_ACTIVITIES, MAX_INT64_SAFE, _ACTIVITY_LOCK, _read_allocated_remote_port, parse_stream_json_event
+from harness.fleet.board_stream import GENERIC_ACTIVITIES, MAX_INT64_SAFE, _ACTIVITY_LOCK, _REMOTE_STDIN_ENV_EXEC, _read_allocated_remote_port, parse_stream_json_event
 from harness.fleet.board_wakeups import ClockFn, DEFAULT_WAKEUP_WINDOW_SECONDS, LsSenderFn, MAX_FLEET_TOKENS, MAX_PENDING_WAKE_EVENTS, WakeupCoalescer, has_desktop_ls_env, should_wake_coordinator
 from harness.fleet.capabilities import _resolve_fleet_node, preflight_node_transport
 from harness.fleet.cloud import CliRunner, poll_cloud_4b_job
@@ -55,22 +55,7 @@ PopenFactory = Callable[..., Any]
 _SWARM_PREFIX_RE = re.compile(r"^/swarm(?:\s|$)", re.IGNORECASE)
 _MENTION_SWARM_RE = re.compile(r"^(@[a-z0-9][a-z0-9_-]*)\s+/swarm(?:\s+|$)", re.IGNORECASE)
 
-# Zero-buffering fd-0 bootstrapper: reads 1 stdin JSON line, exports env vars off argv,
-# appends missing user bin dirs to PATH, spawns optional sub-swarm watcher, then execvp's target CLI.
-_REMOTE_STDIN_ENV_EXEC = (
-    "import json,os,subprocess,sys;b=bytearray()\n"
-    "while True:\n c=os.read(0,1)\n if not c or c==b'\\n': break\n b.extend(c)\n"
-    "p=json.loads(b.decode('utf-8')) if b else {};"
-    "os.environ.update({str(k):str(v) for k,v in (p.get('env') or {}).items()});"
-    "h=os.environ.get('HOME') or os.path.expanduser('~');"
-    "bins=[os.path.join(h,'.local','bin'),os.path.join(h,'.gemini','antigravity','bin'),'/opt/homebrew/bin','/usr/local/bin'];"
-    "cur=[x for x in os.environ.get('PATH','').split(os.pathsep) if x];"
-    "os.environ['PATH']=os.pathsep.join(cur+[x for x in bins if x not in cur]);"
-    "w=p.get('watcher_src') or ''\n"
-    "if (os.environ.get('AGYIS_FLEET_WATCH_SUBSWARM')=='1' or os.environ.get('AGYIS_FLEET_WATCH_TOKENS')=='1') and w:\n"
-    " os.environ['AGYIS_FLEET_PARENT_PID']=str(os.getpid());subprocess.Popen([sys.executable,'-s','-c',str(w)],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,close_fds=True)\n"
-    "os.execvp(sys.argv[1],sys.argv[1:])"
-)
+# _REMOTE_STDIN_ENV_EXEC imported from harness.fleet.board_stream.
 
 
 def load_subswarm_watcher_script() -> str:
@@ -149,7 +134,8 @@ def build_stream_ssh_command(
         agy_argv.extend(["--resume", cleaned_cid])
     if eff_settings := resolve_worker_settings_json(settings_json):
         agy_argv.extend(["--settings", eff_settings])
-    exec_tokens = ["python3", "-s", "-c", _REMOTE_STDIN_ENV_EXEC, *agy_argv] if use_stdin_bootstrap else agy_argv
+    py_bin = sys.executable if (node.is_local and sys.platform == "win32") else "python3"
+    exec_tokens = [py_bin, "-s", "-c", _REMOTE_STDIN_ENV_EXEC, *agy_argv] if use_stdin_bootstrap else agy_argv
     if node.is_local:
         return exec_tokens
     remote_exec, ws = shlex.join(exec_tokens), workspace_path.strip()

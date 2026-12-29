@@ -22,7 +22,7 @@ _WIN32_ERROR_ACCESS_DENIED = 5
 
 def is_pid_alive(pid: int) -> bool:
     """Return True if ``pid`` refers to a live OS process without sending any signal."""
-    if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0:
+    if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0 or pid > 0xFFFFFFFF:
         return False
     if sys.platform == "win32":
         import ctypes
