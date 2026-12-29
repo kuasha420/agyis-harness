@@ -192,7 +192,7 @@ with tempfile.TemporaryDirectory() as tmp:
                 "--offline",
                 "--with",
                 "hatchling",
-                "python3",
+                "python" if os.name == "nt" else "python3",
                 "-c",
                 build_and_verify_script,
                 str(REPO_ROOT),

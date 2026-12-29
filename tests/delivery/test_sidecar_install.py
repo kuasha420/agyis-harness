@@ -102,8 +102,9 @@ class TestSidecarDeliveryStaging(unittest.TestCase):
         self.assertTrue(staged_json.is_file())
         self.assertTrue(staged_launcher.is_file())
         self.assertFalse((target / "sidecars" / "fleet_board" / "__pycache__").exists())
-        mode = stat.S_IMODE(staged_launcher.stat().st_mode)
-        self.assertTrue(bool(mode & stat.S_IXUSR), f"Expected executable bit preserved, got {oct(mode)}")
+        if os.name != "nt":
+            mode = stat.S_IMODE(staged_launcher.stat().st_mode)
+            self.assertTrue(bool(mode & stat.S_IXUSR), f"Expected executable bit preserved, got {oct(mode)}")
         self.assertTrue((target / "assets" / "logo.svg").is_file())
 
     def test_copy_install_fails_open_cleanly_when_sidecars_absent_and_prunes_stale(self) -> None:

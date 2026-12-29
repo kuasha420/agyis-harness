@@ -35,8 +35,12 @@ def resolve_projects_config_dir(config_dir: Optional[Union[str, Path]] = None) -
 def _decode_file_uri_path(parsed: Any) -> str:
     """Decode a parsed `file://` URI into a local path string, handling Windows `/C:/...` forms."""
     decoded_path = unquote(parsed.path or "")
-    if parsed.netloc and parsed.netloc.lower() != "localhost":
-        decoded_path = f"//{parsed.netloc}{decoded_path}"
+    decoded_netloc = unquote(parsed.netloc or "")
+    if decoded_netloc and decoded_netloc.lower() != "localhost":
+        if len(decoded_netloc) >= 2 and decoded_netloc[0].isalpha() and decoded_netloc[1] == ":":
+            decoded_path = f"{decoded_netloc}{decoded_path}"
+        else:
+            decoded_path = f"//{decoded_netloc}{decoded_path}"
     elif len(decoded_path) >= 3 and decoded_path[0] == "/" and decoded_path[1].isalpha() and decoded_path[2] == ":":
         decoded_path = decoded_path[1:]
     return decoded_path

@@ -535,8 +535,9 @@ class TestPluginDelivery(unittest.TestCase):
         self.assertEqual(installer._install_bin(self.target_dir), agyis_bin)
         self.assertTrue(agyis_bin.is_file())
         self.assertFalse(psl_bin.exists())
-        file_mode_agyis = stat.S_IMODE(agyis_bin.stat().st_mode)
-        self.assertEqual(file_mode_agyis & 0o755, 0o755)
+        if os.name != "nt":
+            file_mode_agyis = stat.S_IMODE(agyis_bin.stat().st_mode)
+            self.assertEqual(file_mode_agyis & 0o755, 0o755)
 
         agyis_content = agyis_bin.read_text(encoding="utf-8")
         self.assertIn("from harness.cli import main", agyis_content)
@@ -644,12 +645,16 @@ class TestPluginDelivery(unittest.TestCase):
         # Verify canonical mcp_config.json created with 0o600, tightened from 0o644, and untouched on dry_run
         canonical_mcp = self.config_dir / "mcp_config.json"
         self.assertTrue(canonical_mcp.is_file())
-        self.assertEqual(stat.S_IMODE(os.stat(canonical_mcp).st_mode), 0o600)
-        os.chmod(canonical_mcp, 0o644)
-        sync_surfaces_impl(self.surfaces, self.config_dir, dry_run=True)
-        self.assertEqual(stat.S_IMODE(os.stat(canonical_mcp).st_mode), 0o644)
-        sync_surfaces_impl(self.surfaces, self.config_dir, dry_run=False)
-        self.assertEqual(stat.S_IMODE(os.stat(canonical_mcp).st_mode), 0o600)
+        if os.name != "nt":
+            self.assertEqual(stat.S_IMODE(os.stat(canonical_mcp).st_mode), 0o600)
+            os.chmod(canonical_mcp, 0o644)
+            sync_surfaces_impl(self.surfaces, self.config_dir, dry_run=True)
+            self.assertEqual(stat.S_IMODE(os.stat(canonical_mcp).st_mode), 0o644)
+            sync_surfaces_impl(self.surfaces, self.config_dir, dry_run=False)
+            self.assertEqual(stat.S_IMODE(os.stat(canonical_mcp).st_mode), 0o600)
+        else:
+            sync_surfaces_impl(self.surfaces, self.config_dir, dry_run=True)
+            sync_surfaces_impl(self.surfaces, self.config_dir, dry_run=False)
 
         # Verify copy_distributable_tree handles missing mcp_config.json cleanly
         from harness.delivery.copy_install import copy_distributable_tree

@@ -64,9 +64,13 @@ def _install_wheel_offline(wheel_path: Path, venv_dir: Path) -> tuple[Path, Path
         capture_output=True,
         text=True,
     )
-    venv_python = venv_dir / "bin" / "python3"
-    if not venv_python.exists():
-        venv_python = venv_dir / "bin" / "python"
+    venv_bin = venv_dir / ("Scripts" if os.name == "nt" else "bin")
+    if os.name == "nt":
+        venv_python = venv_bin / "python.exe"
+    else:
+        venv_python = venv_bin / "python3"
+        if not venv_python.exists():
+            venv_python = venv_bin / "python"
 
     purelib_out = subprocess.check_output(
         [str(venv_python), "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"],
@@ -78,7 +82,7 @@ def _install_wheel_offline(wheel_path: Path, venv_dir: Path) -> tuple[Path, Path
     with zipfile.ZipFile(wheel_path, "r") as zf:
         zf.extractall(site_packages)
 
-    agyis_entry = venv_dir / "bin" / "agyis"
+    agyis_entry = venv_bin / "agyis"
     agyis_entry.write_text(
         f"#!{venv_python}\n"
         "import sys\n"
@@ -87,13 +91,19 @@ def _install_wheel_offline(wheel_path: Path, venv_dir: Path) -> tuple[Path, Path
         "    raise SystemExit(main())\n",
         encoding="utf-8",
     )
-    os.chmod(agyis_entry, 0o755)
+    if os.name != "nt":
+        os.chmod(agyis_entry, 0o755)
     return venv_python, agyis_entry
 
 
 def _build_minimal_sys_bin() -> str:
-    """Return minimal POSIX system PATH without repo .venv or user shims."""
-    candidates = ["/usr/local/bin", "/usr/bin", "/bin"]
+    """Return minimal system PATH without repo .venv or user shims."""
+    candidates: List[str] = []
+    if os.name == "nt":
+        sys_root = os.environ.get("SystemRoot", r"C:\Windows")
+        candidates.extend([str(Path(sys_root) / "System32"), sys_root])
+    else:
+        candidates.extend(["/usr/local/bin", "/usr/bin", "/bin"])
     for tool in ("sh", "git"):
         found = shutil.which(tool)
         if found:
@@ -145,21 +155,30 @@ class TestFTUECleanRoom(unittest.TestCase):
         # CPython >=3.12 toolchain via UV_PYTHON_INSTALL_DIR without adding repo .venv or node/pnpm/gh.
         uv_bin = shutil.which("uv")
         if uv_bin:
-            uv_link = local_bin / "uv"
+            uv_name = "uv.exe" if os.name == "nt" else "uv"
+            uv_link = local_bin / uv_name
             if not uv_link.exists() and not uv_link.is_symlink():
                 uv_link.symlink_to(Path(uv_bin).resolve())
         uv_py_dir = root / "uv_python"
         if sys.version_info >= (3, 12):
             ver_tag = f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}"
-            py_bin_dir = uv_py_dir / f"cpython-{ver_tag}-cleanroom" / "bin"
+            py_bin_dir = uv_py_dir / f"cpython-{ver_tag}-cleanroom" / ("Scripts" if os.name == "nt" else "bin")
             py_bin_dir.mkdir(parents=True, exist_ok=True)
-            (py_bin_dir / "python3").symlink_to(Path(sys.executable).resolve())
+            py_name = "python.exe" if os.name == "nt" else "python3"
+            (py_bin_dir / py_name).symlink_to(Path(sys.executable).resolve())
         cls._clean_env = {
             "HOME": str(cls._fresh_home),
+            "USERPROFILE": str(cls._fresh_home),
             "PATH": f"{local_bin}{os.pathsep}{minimal_sys_bin}",
             "TERM": "dumb",
+            "PYTHONIOENCODING": "utf-8",
             "UV_PYTHON_INSTALL_DIR": str(uv_py_dir),
         }
+        if os.name == "nt":
+            for win_var in ("SystemRoot", "COMSPEC", "TEMP", "TMP", "PATHEXT"):
+                val = os.environ.get(win_var)
+                if val:
+                    cls._clean_env[win_var] = val
         cls._installed_agyis = cls._fresh_home / ".local" / "bin" / "agyis"
         cls._plugin_dir = cls._fresh_home / ".gemini" / "config" / "plugins" / "agyis-harness"
         cls._expected_version = _read_pyproject_version()
@@ -230,20 +249,27 @@ class TestFTUECleanRoom(unittest.TestCase):
             check=False,
         )
 
+    def _launcher_cmd(self, launcher: Path, *args: str) -> List[str]:
+        if os.name == "nt":
+            return [str(self._venv_python), str(launcher), *args]
+        return [str(launcher), *args]
+
     def _resolve_hook_python_env(self) -> Dict[str, str]:
-        """Use system python3 if >=3.12, otherwise expose isolated venv python3 on PATH for hook/MCP tests."""
+        """Use system python3 if >=3.12, otherwise expose isolated venv python on PATH for hook/MCP tests."""
+        py_cmd = "python" if os.name == "nt" else "python3"
         probe = self._run_clean(
-            ["python3", "-c", "import sys; raise SystemExit(0 if sys.version_info >= (3, 12) else 1)"]
+            [py_cmd, "-c", "import sys; raise SystemExit(0 if sys.version_info >= (3, 12) else 1)"]
         )
         if probe.returncode == 0:
             return {}
+        venv_bin = self._venv_dir / ("Scripts" if os.name == "nt" else "bin")
         return {
-            "PATH": f"{self._venv_dir / 'bin'}{os.pathsep}{self._clean_env['PATH']}",
+            "PATH": f"{venv_bin}{os.pathsep}{self._clean_env['PATH']}",
         }
 
     def test_01_install_preserves_preexisting_user_config(self) -> None:
         res = self._run_clean(
-            [str(self._venv_agyis), "install", "--global", "--all-surfaces", "--no-restart"]
+            self._launcher_cmd(self._venv_agyis, "install", "--global", "--all-surfaces", "--no-restart")
         )
         self.assertEqual(res.returncode, 0, f"install failed:\nSTDOUT:\n{res.stdout}\nSTDERR:\n{res.stderr}")
 
@@ -254,8 +280,9 @@ class TestFTUECleanRoom(unittest.TestCase):
         self.assertIn("my-existing-mcp", mcp_data.get("mcpServers", {}))
 
         # Credential hardening: mcp_config.json must be owner-only 0600 on POSIX.
-        mode = mcp_path.stat().st_mode & 0o777
-        self.assertEqual(mode, 0o600, f"Expected 0600 on {mcp_path}, got {oct(mode)}")
+        if os.name != "nt":
+            mode = mcp_path.stat().st_mode & 0o777
+            self.assertEqual(mode, 0o600, f"Expected 0600 on {mcp_path}, got {oct(mode)}")
 
         hooks_path = canon_dir / "hooks.json"
         if hooks_path.is_file():
@@ -283,7 +310,7 @@ class TestFTUECleanRoom(unittest.TestCase):
 
     def test_02_wheel_flag_graceful_copy_fallback(self) -> None:
         res = self._run_clean(
-            [str(self._venv_agyis), "install", "--global", "--wheel", "--no-restart", "--json"]
+            self._launcher_cmd(self._venv_agyis, "install", "--global", "--wheel", "--no-restart", "--json")
         )
         self.assertEqual(res.returncode, 0, f"--wheel fallback failed:\nSTDOUT:\n{res.stdout}\nSTDERR:\n{res.stderr}")
         self.assertNotIn("RuntimeError", res.stderr)
@@ -292,12 +319,12 @@ class TestFTUECleanRoom(unittest.TestCase):
 
     def test_03_installed_launcher_shebang_commands(self) -> None:
         # --version
-        ver = self._run_clean([str(self._installed_agyis), "--version"])
+        ver = self._run_clean(self._launcher_cmd(self._installed_agyis, "--version"))
         self.assertEqual(ver.returncode, 0, f"--version failed: {ver.stderr}")
         self.assertIn(self._expected_version, ver.stdout)
 
         # doctor --json (missing optional tools must not cause exit 1)
-        doc = self._run_clean([str(self._installed_agyis), "doctor", "--json"])
+        doc = self._run_clean(self._launcher_cmd(self._installed_agyis, "doctor", "--json"))
         self.assertIn(doc.returncode, (0, 1), f"unexpected doctor exit {doc.returncode}: {doc.stderr}")
         doc_json = json.loads(doc.stdout)
         self.assertIsInstance(doc_json, dict)
@@ -305,12 +332,12 @@ class TestFTUECleanRoom(unittest.TestCase):
         self.assertEqual(doc.returncode, 0, f"doctor exited {doc.returncode} on cleanroom host: {doc.stdout}")
 
         # status --json
-        stat = self._run_clean([str(self._installed_agyis), "status", "--json"])
+        stat = self._run_clean(self._launcher_cmd(self._installed_agyis, "status", "--json"))
         self.assertEqual(stat.returncode, 0, f"status failed:\n{stat.stdout}\n{stat.stderr}")
         json.loads(stat.stdout)
 
         # sync --json (local-only mode without localhost:8000 connection error)
-        syn = self._run_clean([str(self._installed_agyis), "sync", "--json"])
+        syn = self._run_clean(self._launcher_cmd(self._installed_agyis, "sync", "--json"))
         self.assertEqual(syn.returncode, 0, f"sync failed:\n{syn.stdout}\n{syn.stderr}")
         self.assertNotIn("http://localhost:8000", syn.stderr)
         json.loads(syn.stdout)
@@ -324,7 +351,7 @@ class TestFTUECleanRoom(unittest.TestCase):
         subprocess.run(["git", "-C", str(repo), "config", "commit.gpgsign", "false"], check=True, capture_output=True)
         subprocess.run(["git", "-C", str(repo), "commit", "--allow-empty", "-m", "init"], check=True, capture_output=True)
 
-        res = self._run_clean([str(self._installed_agyis), "onboard", str(repo), "--json"])
+        res = self._run_clean(self._launcher_cmd(self._installed_agyis, "onboard", str(repo), "--json"))
         self.assertEqual(res.returncode, 0, f"onboard failed:\nSTDOUT:\n{res.stdout}\nSTDERR:\n{res.stderr}")
         payload = json.loads(res.stdout)
         self.assertTrue(payload.get("success", True))
@@ -514,7 +541,7 @@ class TestFTUECleanRoom(unittest.TestCase):
             self.assertIn(key, kv, f"Missing marker {key} in probe output:\n{probe.stdout}")
             self.assertTrue(kv[key], f"Empty marker {key} in probe output")
 
-        fleet = self._run_clean([str(self._installed_agyis), "fleet", "onboard", "--dry-run", "--json"])
+        fleet = self._run_clean(self._launcher_cmd(self._installed_agyis, "fleet", "onboard", "--dry-run", "--json"))
         self.assertEqual(fleet.returncode, 0, f"fleet onboard dry-run failed:\n{fleet.stdout}\n{fleet.stderr}")
         json.loads(fleet.stdout)
 
@@ -528,17 +555,17 @@ class TestFTUECleanRoom(unittest.TestCase):
         bad_sums.write_text(f"{bad_digest}  {self._wheel_path.name}\n", encoding="utf-8")
 
         bad_res = self._run_clean(
-            ["sh", str(install_sh), "--archive", str(self._wheel_path), "--checksums", str(bad_sums), "--yes", "--dry-run"]
+            ["sh", install_sh.as_posix(), "--archive", self._wheel_path.as_posix(), "--checksums", bad_sums.as_posix(), "--yes", "--dry-run"]
         )
         self.assertNotEqual(bad_res.returncode, 0, "Expected tampered SHA256SUMS to be rejected")
 
         good_res = self._run_clean(
-            ["sh", str(install_sh), "--archive", str(self._wheel_path), "--checksums", str(good_sums), "--yes", "--dry-run"]
+            ["sh", install_sh.as_posix(), "--archive", self._wheel_path.as_posix(), "--checksums", good_sums.as_posix(), "--yes", "--dry-run"]
         )
         self.assertEqual(good_res.returncode, 0, f"Valid checksum dry-run failed:\n{good_res.stdout}\n{good_res.stderr}")
 
     def test_10_clean_uninstall(self) -> None:
-        res = self._run_clean([str(self._installed_agyis), "uninstall", "--json"])
+        res = self._run_clean(self._launcher_cmd(self._installed_agyis, "uninstall", "--json"))
         self.assertEqual(res.returncode, 0, f"uninstall failed:\n{res.stdout}\n{res.stderr}")
         self.assertFalse(self._plugin_dir.exists(), f"Plugin dir still exists: {self._plugin_dir}")
         self.assertFalse(self._installed_agyis.exists(), f"Launcher still exists: {self._installed_agyis}")

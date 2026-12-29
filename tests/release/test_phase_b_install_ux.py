@@ -108,7 +108,7 @@ class TestPhaseBInstallUX(unittest.TestCase):
             bad_sums = tmp_path / "SHA256SUMS.txt"
             bad_sums.write_text(f"{'0' * 64}  {wheel.name}\n", encoding="utf-8")
             tampered = subprocess.run(
-                ["sh", str(INSTALL_SH), "--dry-run", "--archive", str(wheel), "--checksums", str(bad_sums)],
+                ["sh", INSTALL_SH.as_posix(), "--dry-run", "--archive", wheel.as_posix(), "--checksums", bad_sums.as_posix()],
                 capture_output=True,
                 text=True,
                 timeout=10,
@@ -120,7 +120,7 @@ class TestPhaseBInstallUX(unittest.TestCase):
             missing_sums = tmp_path / "MISSING_SUMS.txt"
             missing_sums.write_text(f"{good_digest}  other_package-1.0.0-py3-none-any.whl\n", encoding="utf-8")
             missing = subprocess.run(
-                ["sh", str(INSTALL_SH), "--dry-run", "--archive", str(wheel), "--checksums", str(missing_sums)],
+                ["sh", INSTALL_SH.as_posix(), "--dry-run", "--archive", wheel.as_posix(), "--checksums", missing_sums.as_posix()],
                 capture_output=True,
                 text=True,
                 timeout=10,
@@ -132,7 +132,7 @@ class TestPhaseBInstallUX(unittest.TestCase):
             ok_sums = tmp_path / "OK_SUMS.txt"
             ok_sums.write_text(f"{good_digest}  {wheel.name}\n", encoding="utf-8")
             valid = subprocess.run(
-                ["sh", str(INSTALL_SH), "--dry-run", "--archive", str(wheel), "--checksums", str(ok_sums)],
+                ["sh", INSTALL_SH.as_posix(), "--dry-run", "--archive", wheel.as_posix(), "--checksums", ok_sums.as_posix()],
                 capture_output=True,
                 text=True,
                 timeout=10,

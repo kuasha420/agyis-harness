@@ -311,7 +311,7 @@ class TestOnboardWidgetCliAndSkill(unittest.TestCase):
 
         symlink_path = REPO_ROOT / ".agents" / "skills" / "onboard"
         self.assertTrue(symlink_path.is_symlink())
-        self.assertEqual(os.readlink(symlink_path), "../../harness/skills/onboard")
+        self.assertEqual(os.readlink(symlink_path).replace("\\", "/"), "../../harness/skills/onboard")
         self.assertIn("onboard", GROUP_PRESETS["workflow"])
         self.assertIn("onboard", GROUP_PRESETS["continuity"])
         self.assertIn("agyis onboard . --dry-run --widget --json --artifact-dir", content)
