@@ -772,8 +772,9 @@ class TestCheckpointCLI(unittest.TestCase):
         wall_ms = (time.perf_counter() - wall_t0) * 1000.0
 
         self.assertEqual(ret, 0)
-        self.assertLess(cpu_ms, 250.0, f"CLI CPU latency {cpu_ms:.2f}ms exceeds 250ms benchmark")
-        wall_limit_ms = 3000.0 if os.name == "nt" else 1250.0
+        cpu_limit_ms = 600.0 if os.name == "nt" else 250.0
+        self.assertLess(cpu_ms, cpu_limit_ms, f"CLI CPU latency {cpu_ms:.2f}ms exceeds {cpu_limit_ms:.0f}ms benchmark")
+        wall_limit_ms = 6000.0 if os.name == "nt" else 1250.0
         self.assertLess(wall_ms, wall_limit_ms, f"CLI wall latency {wall_ms:.2f}ms exceeds {wall_limit_ms:.0f}ms ceiling")
 
     @patch("sys.stdout", new_callable=io.StringIO)

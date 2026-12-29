@@ -110,8 +110,9 @@ class TestReaDoctorFastPath(unittest.TestCase):
             cpu_elapsed = time.process_time() - cpu_t0
             wall_elapsed = time.perf_counter() - wall_t0
 
-            # Sub-second benchmark invariant: fast path CPU < 0.05s + 5x wall-clock hang ceiling
-            self.assertLess(cpu_elapsed, 0.05, f"Doctor fast-path CPU latency {cpu_elapsed:.4f}s exceeds 0.05s SLA")
+            # Sub-second benchmark invariant: fast path CPU < 0.05s (0.15s on Windows 15.6ms clock quantum) + 5x wall-clock hang ceiling
+            cpu_limit = 0.15 if os.name == "nt" else 0.05
+            self.assertLess(cpu_elapsed, cpu_limit, f"Doctor fast-path CPU latency {cpu_elapsed:.4f}s exceeds {cpu_limit:.2f}s SLA")
             self.assertLess(wall_elapsed, 0.25, f"Doctor fast-path wall latency {wall_elapsed:.4f}s exceeds 0.25s ceiling")
             self.assertFalse(audit["rea"])
             self.assertEqual(audit["summary"]["warning"], 0)
