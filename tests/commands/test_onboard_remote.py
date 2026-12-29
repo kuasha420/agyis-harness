@@ -37,18 +37,21 @@ class TestOnboardRemoteFrontmatterBudgetAndToolchains(unittest.TestCase):
         (ws / ".agents" / "skills" / "no-fm-skill").mkdir(parents=True)
 
         rule_text = "# Always-on rule\nKeep tests deterministic.\n"
-        (ws / ".agents" / "rules" / "AGENTS.md").write_text(rule_text, encoding="utf-8")
+        (ws / ".agents" / "rules" / "AGENTS.md").write_text(rule_text, encoding="utf-8", newline="\n")
 
         # Manual-trigger rule contributes 0 bytes to Turn-0 load
         (ws / ".agents" / "rules" / "manual.md").write_text(
             "---\ntrigger: manual\n---\n" + ("M" * 40000),
             encoding="utf-8",
+            newline="\n",
         )
 
         # Skill with small frontmatter and huge body (>30 KiB) MUST stay under 24 KiB Turn-0 budget!
         fm_block = "---\nname: large-skill\ndescription: Small Turn-0 summary\n---\n"
         body_block = "# Detailed Instructions\n" + ("B" * 35000)
-        (ws / ".agents" / "skills" / "large-skill" / "SKILL.md").write_text(fm_block + body_block, encoding="utf-8")
+        (ws / ".agents" / "skills" / "large-skill" / "SKILL.md").write_text(
+            fm_block + body_block, encoding="utf-8", newline="\n"
+        )
 
         # Skill without YAML frontmatter caps Turn-0 footprint at 512 bytes (matching prefix_audit.py)
         (ws / ".agents" / "skills" / "no-fm-skill" / "SKILL.md").write_text("Z" * 5000, encoding="utf-8")
@@ -115,7 +118,7 @@ class TestOnboardRemoteFrontmatterBudgetAndToolchains(unittest.TestCase):
         # In-repo symlink is allowed (matches agyis-harness `.agents/skills/* -> ../../skills/*`)
         inrepo_target = ws / "skills" / "real-skill" / "SKILL.md"
         inrepo_fm = "---\nname: real-skill\ndescription: Safe in-repo symlink\n---\n"
-        inrepo_target.write_text(inrepo_fm + "Body\n", encoding="utf-8")
+        inrepo_target.write_text(inrepo_fm + "Body\n", encoding="utf-8", newline="\n")
         (ws / ".agents" / "skills" / "inrepo-link" / "SKILL.md").symlink_to(inrepo_target)
 
         # Symlink escaping workspace_root MUST be skipped (never read!) and flagged as warning
