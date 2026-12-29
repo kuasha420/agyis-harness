@@ -19,6 +19,7 @@ Verifies:
 
 from __future__ import annotations
 
+from contextlib import closing
 import io
 import json
 import os
@@ -822,7 +823,7 @@ class TestPillar2MidTrajectoryBehavioralVerification(unittest.TestCase):
             ws = Path(ws_td)
             cid = "11112222-3333-4444-5555-666677778888"
             db_path = self.db_dir / f"{cid}.db"
-            with sqlite3.connect(db_path) as conn:
+            with closing(sqlite3.connect(db_path)) as conn, conn:
                 conn.execute("CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, step_payload BLOB)")
                 conn.execute("INSERT INTO steps VALUES (0, 14, ?)", (json.dumps({"prompt": "[AGYIS-ROLE: coordinator] fix RC10"}),))
                 conn.commit()

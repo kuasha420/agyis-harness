@@ -467,11 +467,19 @@ class TestWatchAndSync(unittest.TestCase):
         t_file = t_dir / "transcript.jsonl"
         t_file.write_text(json.dumps({"step_index": 0, "type": "USER_INPUT", "content": "ok"}) + "\n", encoding="utf-8")
         try:
-            os.chdir(ephemeral_cwd)
-            ephemeral_cwd.rmdir()
-            self.assertIsNone(config.find_workspace_root())
-            extracted = extract_session(t_file)
-            self.assertIsNotNone(extracted)
+            if os.name == "nt":
+                # Windows forbids rmdir() on the process's own CWD; simulate POSIX deleted-CWD.
+                with patch("os.getcwd", side_effect=FileNotFoundError(2, "deleted cwd")), \
+                     patch("pathlib.Path.cwd", side_effect=FileNotFoundError(2, "deleted cwd")):
+                    self.assertIsNone(config.find_workspace_root())
+                    extracted = extract_session(t_file)
+                    self.assertIsNotNone(extracted)
+            else:
+                os.chdir(ephemeral_cwd)
+                ephemeral_cwd.rmdir()
+                self.assertIsNone(config.find_workspace_root())
+                extracted = extract_session(t_file)
+                self.assertIsNotNone(extracted)
         finally:
             os.chdir(orig_cwd)
 

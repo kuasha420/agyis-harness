@@ -59,23 +59,31 @@ def get_db_connection(
         uri = f"{resolved.as_uri()}{query}"
         connect_kwargs["uri"] = True
         conn = sqlite3.connect(uri, **connect_kwargs)
-        if row_factory:
-            conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA query_only = ON")
-        conn.execute(f"PRAGMA busy_timeout = {int(timeout * 1000)}")
+        try:
+            if row_factory:
+                conn.row_factory = sqlite3.Row
+            conn.execute("PRAGMA query_only = ON")
+            conn.execute(f"PRAGMA busy_timeout = {int(timeout * 1000)}")
+        except BaseException:
+            conn.close()
+            raise
         return conn
 
     if path_str != ":memory:":
         Path(path_str).parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path_str, **connect_kwargs)
-    if row_factory:
-        conn.row_factory = sqlite3.Row
-    if wal_mode:
-        conn.execute("PRAGMA journal_mode = WAL")
-    conn.execute(f"PRAGMA busy_timeout = {int(timeout * 1000)}")
-    if wal_mode:
-        conn.execute("PRAGMA synchronous = NORMAL")
-    conn.execute("PRAGMA foreign_keys = ON")
+    try:
+        if row_factory:
+            conn.row_factory = sqlite3.Row
+        if wal_mode:
+            conn.execute("PRAGMA journal_mode = WAL")
+        conn.execute(f"PRAGMA busy_timeout = {int(timeout * 1000)}")
+        if wal_mode:
+            conn.execute("PRAGMA synchronous = NORMAL")
+        conn.execute("PRAGMA foreign_keys = ON")
+    except BaseException:
+        conn.close()
+        raise
     return conn
 
 

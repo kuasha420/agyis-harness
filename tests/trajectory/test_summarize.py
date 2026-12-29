@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 import argparse
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import closing, redirect_stderr, redirect_stdout
 import io
 import json
 from pathlib import Path
@@ -51,7 +51,7 @@ def _build_sqlite_fixture(root: Path, cid: str) -> tuple[Path, Path]:
     conv_dir.mkdir(parents=True, exist_ok=True)
 
     sum_db = root / "conversation_summaries.db"
-    with sqlite3.connect(sum_db) as conn:
+    with closing(sqlite3.connect(sum_db)) as conn, conn:
         conn.execute(
             """
             CREATE TABLE conversation_summaries (
@@ -82,7 +82,7 @@ def _build_sqlite_fixture(root: Path, cid: str) -> tuple[Path, Path]:
 
     db_path = conv_dir / f"{cid}.db"
     cp_blob = _pb_ld(30, _pb_ld(5, b"<summary>Epoch 0 completed auth parser & unit tests.</summary>"))
-    with sqlite3.connect(db_path) as conn:
+    with closing(sqlite3.connect(db_path)) as conn, conn:
         conn.execute("CREATE TABLE gen_metadata (idx INTEGER, data TEXT)")
         conn.execute(
             "INSERT INTO gen_metadata VALUES (0, ?)",

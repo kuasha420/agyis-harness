@@ -456,21 +456,25 @@ def open_code_index(
     """Open `.agyis/code_index.db` in WAL mode and ensure schema is initialized."""
     target_db = Path(db_path).resolve() if db_path is not None else default_db_path(repo_root)
     conn = get_db_connection(target_db, timeout=15.0, row_factory=True, read_only=read_only, wal_mode=True)
-    if not read_only:
-        needs_init = True
-        try:
-            row = conn.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()
-            if row is not None and str(row[0]) == SCHEMA_VERSION:
-                needs_init = False
-        except sqlite3.OperationalError:
+    try:
+        if not read_only:
             needs_init = True
-        if needs_init:
-            conn.executescript(SCHEMA_SQL)
-            conn.execute(
-                "INSERT OR REPLACE INTO meta(key, value) VALUES (?, ?)",
-                ("schema_version", SCHEMA_VERSION),
-            )
-            conn.commit()
+            try:
+                row = conn.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()
+                if row is not None and str(row[0]) == SCHEMA_VERSION:
+                    needs_init = False
+            except sqlite3.OperationalError:
+                needs_init = True
+            if needs_init:
+                conn.executescript(SCHEMA_SQL)
+                conn.execute(
+                    "INSERT OR REPLACE INTO meta(key, value) VALUES (?, ?)",
+                    ("schema_version", SCHEMA_VERSION),
+                )
+                conn.commit()
+    except BaseException:
+        conn.close()
+        raise
     return conn
 
 

@@ -342,72 +342,75 @@ class TestSyncDbImportAndHeadless(unittest.TestCase):
         root = Path(res_s["dirtyroom_root"])
         conn = get_dirtyroom_db(root)
         self.assertIsNotNone(conn)
-        self.addCleanup(conn.close)
+        try:
+            conn.execute(
+                "INSERT INTO binaries (name, sha256, file_size, architecture, format, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                ("Target.exe", "abc123", 4096, "x86_64", "PE", "2026-01-01T00:00:00Z"),
+            )
+            conn.commit()
 
-        conn.execute(
-            "INSERT INTO binaries (name, sha256, file_size, architecture, format, created_at) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
-            ("Target.exe", "abc123", 4096, "x86_64", "PE", "2026-01-01T00:00:00Z"),
-        )
-        conn.commit()
+            json_path = self.workspace / "export1.json"
+            json_path.write_text(json.dumps(_sample_export_payload()), encoding="utf-8")
 
-        json_path = self.workspace / "export1.json"
-        json_path.write_text(json.dumps(_sample_export_payload()), encoding="utf-8")
+            imp1 = import_ghidra_export_json(json_path, conn)
+            self.assertTrue(imp1["success"])
+            self.assertEqual(imp1["counts"], {"functions": 2, "rtti_classes": 1, "xrefs": 2, "strings": 1})
 
-        imp1 = import_ghidra_export_json(json_path, conn)
-        self.assertTrue(imp1["success"])
-        self.assertEqual(imp1["counts"], {"functions": 2, "rtti_classes": 1, "xrefs": 2, "strings": 1})
+            # Metadata preserved on binaries table.
+            b_row = conn.execute("SELECT sha256, file_size, architecture FROM binaries WHERE name='Target.exe'").fetchone()
+            self.assertEqual(b_row, ("abc123", 4096, "x86_64"))
 
-        # Metadata preserved on binaries table.
-        b_row = conn.execute("SELECT sha256, file_size, architecture FROM binaries WHERE name='Target.exe'").fetchone()
-        self.assertEqual(b_row, ("abc123", 4096, "x86_64"))
+            # Idempotent re-import produces identical counts.
+            imp2 = import_ghidra_export_json(json_path, conn)
+            self.assertTrue(imp2["success"])
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM functions").fetchone()[0], 2)
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM rtti_classes").fetchone()[0], 1)
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM xrefs").fetchone()[0], 2)
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM strings").fetchone()[0], 1)
 
-        # Idempotent re-import produces identical counts.
-        imp2 = import_ghidra_export_json(json_path, conn)
-        self.assertTrue(imp2["success"])
-        self.assertEqual(conn.execute("SELECT COUNT(*) FROM functions").fetchone()[0], 2)
-        self.assertEqual(conn.execute("SELECT COUNT(*) FROM rtti_classes").fetchone()[0], 1)
-        self.assertEqual(conn.execute("SELECT COUNT(*) FROM xrefs").fetchone()[0], 2)
-        self.assertEqual(conn.execute("SELECT COUNT(*) FROM strings").fetchone()[0], 1)
-
-        # Empty strings list preserves existing strings while replacing functions/xrefs.
-        payload2 = _sample_export_payload(include_strings=False)
-        payload2["functions"] = [payload2["functions"][0]]
-        payload2["xrefs"] = []
-        json_path2 = self.workspace / "export2.json"
-        json_path2.write_text(json.dumps(payload2), encoding="utf-8")
-        imp3 = import_ghidra_export_json(json_path2, conn)
-        self.assertTrue(imp3["success"])
-        self.assertEqual(conn.execute("SELECT COUNT(*) FROM functions").fetchone()[0], 1)
-        self.assertEqual(conn.execute("SELECT COUNT(*) FROM xrefs").fetchone()[0], 0)
-        self.assertEqual(conn.execute("SELECT COUNT(*) FROM strings").fetchone()[0], 1)
+            # Empty strings list preserves existing strings while replacing functions/xrefs.
+            payload2 = _sample_export_payload(include_strings=False)
+            payload2["functions"] = [payload2["functions"][0]]
+            payload2["xrefs"] = []
+            json_path2 = self.workspace / "export2.json"
+            json_path2.write_text(json.dumps(payload2), encoding="utf-8")
+            imp3 = import_ghidra_export_json(json_path2, conn)
+            self.assertTrue(imp3["success"])
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM functions").fetchone()[0], 1)
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM xrefs").fetchone()[0], 0)
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM strings").fetchone()[0], 1)
+        finally:
+            conn.close()
 
     def test_legacy_schema_a_rtti_upgrade_and_import(self):
         legacy_db = self.workspace / "legacy.db"
         conn = sqlite3.connect(str(legacy_db))
-        self.addCleanup(conn.close)
-        conn.executescript(
-            "CREATE TABLE binaries (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE NOT NULL, "
-            "sha256 TEXT NOT NULL, file_size INTEGER NOT NULL, architecture TEXT, format TEXT, created_at TEXT NOT NULL);"
-            "CREATE TABLE functions (id INTEGER PRIMARY KEY AUTOINCREMENT, binary_id INTEGER NOT NULL, "
-            "name TEXT NOT NULL, address INTEGER NOT NULL, size INTEGER NOT NULL DEFAULT 0, signature TEXT, "
-            "is_exported INTEGER DEFAULT 0, created_at TEXT NOT NULL);"
-            "CREATE TABLE strings (id INTEGER PRIMARY KEY AUTOINCREMENT, binary_id INTEGER NOT NULL, "
-            "value TEXT NOT NULL, address INTEGER, length INTEGER NOT NULL DEFAULT 0, encoding TEXT DEFAULT 'utf-8');"
-            "CREATE TABLE rtti_classes (id INTEGER PRIMARY KEY AUTOINCREMENT, binary_id INTEGER NOT NULL, "
-            "class_name TEXT NOT NULL, vtable_addr INTEGER);"
-        )
-        ensure_re_schema_v2(conn)
-        tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
-        self.assertIn("xrefs", tables)
-        self.assertIn("annotations", tables)
+        try:
+            conn.executescript(
+                "CREATE TABLE binaries (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE NOT NULL, "
+                "sha256 TEXT NOT NULL, file_size INTEGER NOT NULL, architecture TEXT, format TEXT, created_at TEXT NOT NULL);"
+                "CREATE TABLE functions (id INTEGER PRIMARY KEY AUTOINCREMENT, binary_id INTEGER NOT NULL, "
+                "name TEXT NOT NULL, address INTEGER NOT NULL, size INTEGER NOT NULL DEFAULT 0, signature TEXT, "
+                "is_exported INTEGER DEFAULT 0, created_at TEXT NOT NULL);"
+                "CREATE TABLE strings (id INTEGER PRIMARY KEY AUTOINCREMENT, binary_id INTEGER NOT NULL, "
+                "value TEXT NOT NULL, address INTEGER, length INTEGER NOT NULL DEFAULT 0, encoding TEXT DEFAULT 'utf-8');"
+                "CREATE TABLE rtti_classes (id INTEGER PRIMARY KEY AUTOINCREMENT, binary_id INTEGER NOT NULL, "
+                "class_name TEXT NOT NULL, vtable_addr INTEGER);"
+            )
+            ensure_re_schema_v2(conn)
+            tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+            self.assertIn("xrefs", tables)
+            self.assertIn("annotations", tables)
 
-        json_path = self.workspace / "legacy_export.json"
-        json_path.write_text(json.dumps(_sample_export_payload("Legacy.exe")), encoding="utf-8")
-        imp = import_ghidra_export_json(json_path, conn)
-        self.assertTrue(imp["success"])
-        row = conn.execute("SELECT class_name, vtable_addr FROM rtti_classes").fetchone()
-        self.assertEqual(row, ("ns::CWidget", 0x140002000))
+            json_path = self.workspace / "legacy_export.json"
+            json_path.write_text(json.dumps(_sample_export_payload("Legacy.exe")), encoding="utf-8")
+            imp = import_ghidra_export_json(json_path, conn)
+            self.assertTrue(imp["success"])
+            row = conn.execute("SELECT class_name, vtable_addr FROM rtti_classes").fetchone()
+            self.assertEqual(row, ("ns::CWidget", 0x140002000))
+        finally:
+            conn.close()
 
     def test_sync_ghidra_symbols_to_db_with_fake_headless_and_cli(self):
         res_s = scaffold_dirtyroom(self.workspace, project_name="HeadlessProj")

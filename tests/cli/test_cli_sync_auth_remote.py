@@ -240,7 +240,7 @@ class TestCliSyncAuthRemote(unittest.TestCase):
             code = main(["sync", "--session-id", "test-sess-123", "--db", str(db_file)])
             self.assertEqual(code, 0)
             self.assertTrue(db_file.exists())
-            with sqlite3.connect(db_file) as conn:
+            with contextlib.closing(sqlite3.connect(db_file)) as conn:
                 tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
             self.assertIn("sessions", tables)
             self.assertIn("Telemetry sync completed", buf.getvalue())
