@@ -192,7 +192,7 @@ class TestLiveMidTurnTokenStreaming(unittest.TestCase):
         self.assertEqual(ev4["activity"], "working")
         self.assertFalse(ev4["activity_explicit"])
 
-        with tempfile.TemporaryDirectory(ignore_cleanup_errors=(os.name == "nt")) as tmp:
+        with tempfile.TemporaryDirectory() as tmp:
             db = FleetBoardDB(Path(tmp) / "board.db")
             db.create_fleet("Mono Stream", fleet_id="flt_ms")
             db.upsert_member("flt_ms", "pod-a", node_alias="desktop", state="working", steps=25, tokens_used=50000, activity="tool: run_command")
@@ -213,7 +213,7 @@ class TestLiveMidTurnTokenStreaming(unittest.TestCase):
             self.assertEqual(m2["activity"], "All tests green")
 
     def test_spawn_headless_stream_worker_enables_watcher_for_all_workers(self) -> None:
-        with tempfile.TemporaryDirectory(ignore_cleanup_errors=(os.name == "nt")) as tmp:
+        with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             db = FleetBoardDB(root / "board.db")
             db.create_fleet("All Watch", fleet_id="flt_aw", repo_root=str(root))
@@ -254,7 +254,7 @@ class TestLiveMidTurnTokenStreaming(unittest.TestCase):
                 driver.close()
 
     def test_conv_watcher_multi_pod_isolation_wal_retry_and_adversarial_pb(self) -> None:
-        with tempfile.TemporaryDirectory(ignore_cleanup_errors=(os.name == "nt")) as tmp:
+        with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             cli_root = root / "antigravity-cli"
             desk_root = root / "antigravity"
@@ -378,7 +378,7 @@ class TestLiveMidTurnTokenStreaming(unittest.TestCase):
                 conn_b.close()
 
     def test_api_board_activity_monotonic_bounds_claimed_cids_and_terminal_guard(self) -> None:
-        with tempfile.TemporaryDirectory(ignore_cleanup_errors=(os.name == "nt")) as tmp:
+        with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             db = FleetBoardDB(root / "board.db")
             db.create_fleet("Activity Guard", fleet_id="flt_ag", coordinator_cid="cid-coord-0", repo_root=str(root))
@@ -481,6 +481,8 @@ class TestLiveMidTurnTokenStreaming(unittest.TestCase):
                 self.assertEqual(d_k["member"]["tokens_used"], 2000)
 
     def test_end_to_end_live_watcher_subprocess_two_concurrent_pods(self) -> None:
+        # Windows detached watcher subprocess (_wp in harness/fleet/board_stream.py:528)
+        # is not joined on parent exit and may transiently hold tmp/home until its poll tick exits.
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=(os.name == "nt")) as tmp:
             root = Path(tmp)
             fake_home = root / "home"

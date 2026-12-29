@@ -694,9 +694,6 @@ class TestErasAndWebsiteExporter(unittest.TestCase):
         manifest_obj = json.loads((site_out / "manifest.json").read_text(encoding="utf-8"))
         for bname, meta in manifest_obj["bundles"].items():
             raw_b = (site_out / bname).read_bytes()
-            if os.name == "nt":
-                # export_website_metrics hashes LF text before Path.write_text CRLF translation on Windows
-                raw_b = raw_b.replace(b"\r\n", b"\n")
             self.assertEqual(len(raw_b), meta["bytes"])
             self.assertEqual(hashlib.sha256(raw_b).hexdigest(), meta["sha256"])
 

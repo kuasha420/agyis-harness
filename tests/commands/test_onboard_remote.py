@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -144,11 +145,28 @@ class TestOnboardRemoteFrontmatterBudgetAndToolchains(unittest.TestCase):
             json.dumps({"name": "js-win32", "scripts": {"test": "node --test"}}),
             encoding="utf-8",
         )
-        fake_npm_cmd = r"C:\scoop\apps\nodejs-lts\current\npm.cmd"
-        fake_proc = subprocess.CompletedProcess(args=[fake_npm_cmd, "test"], returncode=0, stdout="ok", stderr="")
+        bin_dir = self.root / "fake_bin"
+        bin_dir.mkdir()
+        stub_name = "npm.cmd" if os.name == "nt" else "npm"
+        npm_stub = bin_dir / stub_name
+        npm_stub.write_text(
+            "@echo off\r\nexit /b 0\r\n" if os.name == "nt" else "#!/bin/sh\nexit 0\n",
+            encoding="utf-8",
+        )
+        if os.name != "nt":
+            npm_stub.chmod(0o755)
+        seen_cmd: list[str] = []
+        seen_shell: bool | None = None
+
+        def _spy_run(cmd, *args, **kwargs):
+            nonlocal seen_cmd, seen_shell
+            seen_cmd = list(cmd)
+            seen_shell = kwargs.get("shell")
+            return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="ok", stderr="")
+
         with patch("harness.commands.onboard_gates.sys.platform", "win32"), \
-             patch("harness.commands.onboard_gates.shutil.which", return_value=fake_npm_cmd) as mock_which, \
-             patch("harness.commands.onboard_gates.subprocess.run", return_value=fake_proc) as mock_run:
+             patch.dict(os.environ, {"PATH": str(bin_dir), "PATHEXT": ".CMD;.BAT;.EXE"}, clear=False), \
+             patch("harness.commands.onboard_gates.subprocess.run", side_effect=_spy_run):
             res = run_onboard_verification(
                 ws,
                 dry_run=False,
@@ -156,9 +174,9 @@ class TestOnboardRemoteFrontmatterBudgetAndToolchains(unittest.TestCase):
             )
         self.assertTrue(res["passed"])
         self.assertTrue(res["ran"])
-        mock_which.assert_called_once()
-        self.assertEqual(mock_run.call_args.args[0][0], fake_npm_cmd)
-        self.assertFalse(mock_run.call_args.kwargs["shell"])
+        self.assertEqual(Path(seen_cmd[0]).resolve(), npm_stub.resolve())
+        self.assertEqual(seen_cmd[1:], ["test"])
+        self.assertFalse(seen_shell)
 
 
 if __name__ == "__main__":

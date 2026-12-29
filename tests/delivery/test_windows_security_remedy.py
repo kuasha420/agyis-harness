@@ -314,6 +314,130 @@ class TestWindowsSecurityRemedy(unittest.TestCase):
             self.assertEqual(seen_roots[1].resolve(), root.resolve())
             self.assertEqual(seen_roots[2].resolve(), root.resolve())
 
+    def test_windows_pytest_fallback_and_unittest_cmd_avoid_single_quotes(self) -> None:
+        from harness.discovery_py_imports import (
+            _quote_shell_arg,
+            build_unittest_cmd,
+            resolve_runnable_pytest_fallback_cmd,
+        )
+        from harness.mutation.probe_safety import _parse_targeted_test_segments
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            tests_dir = root / "tests"
+            tests_dir.mkdir()
+            sample = tests_dir / "test_sample.py"
+            sample.write_text("import unittest\n", encoding="utf-8")
+
+            py_exe = r"C:\Program Files\Python314\python.exe"
+            with patch("harness.discovery_py_imports.sys.platform", "win32"), \
+                 patch("harness.discovery_py_imports.shutil.which", return_value=None):
+                fallback_cmd = resolve_runnable_pytest_fallback_cmd(
+                    "pytest tests/test_sample.py",
+                    cwd=root,
+                    env={"PATH": ""},
+                    python_executable=py_exe,
+                )
+            self.assertNotIn("'", fallback_cmd)
+            self.assertIn(f'"{py_exe}" -m unittest', fallback_cmd)
+            self.assertIn("tests/test_sample.py", fallback_cmd)
+
+            # Space-free Windows executable is double-quoted and round-trips through probe_safety parser
+            py_exe_nospace = r"C:\Users\dev\python.exe"
+            with patch("harness.discovery_py_imports.sys.platform", "win32"), \
+                 patch("harness.discovery_py_imports.shutil.which", return_value=None):
+                nospace_cmd = resolve_runnable_pytest_fallback_cmd(
+                    "pytest tests/test_sample.py",
+                    cwd=root,
+                    env={"PATH": ""},
+                    python_executable=py_exe_nospace,
+                )
+            self.assertIn(f'"{py_exe_nospace}" -m unittest', nospace_cmd)
+            self.assertEqual(
+                _parse_targeted_test_segments(nospace_cmd),
+                [[py_exe_nospace, "-m", "unittest", "tests/test_sample.py"]],
+            )
+
+            # cmd.exe metacharacters are double-quoted on win32
+            with patch("harness.discovery_py_imports.sys.platform", "win32"):
+                self.assertEqual(_quote_shell_arg("tests/R&D/test_a.py"), '"tests/R&D/test_a.py"')
+                self.assertEqual(_quote_shell_arg("tests/a(1)/test_a.py"), '"tests/a(1)/test_a.py"')
+                for bad in ("tests/%VAR%/test_a.py", 'tests/a"b/test_a.py', "tests/a\nb/test_a.py"):
+                    with self.assertRaises(ValueError):
+                        _quote_shell_arg(bad)
+
+            # Fail-closed: unsafe cmd.exe chars in python_executable return segment untouched
+            with patch("harness.discovery_py_imports.sys.platform", "win32"), \
+                 patch("harness.discovery_py_imports.shutil.which", return_value=None):
+                for bad_py in (r"C:\bad%VAR%\python.exe", 'C:\\bad"q\\python.exe', "C:\\bad\nline\\python.exe"):
+                    self.assertEqual(
+                        resolve_runnable_pytest_fallback_cmd(
+                            "pytest tests/test_sample.py",
+                            cwd=root,
+                            env={"PATH": ""},
+                            python_executable=bad_py,
+                        ),
+                        "pytest tests/test_sample.py",
+                    )
+
+            # .venv/bin/pytest alone is ignored on win32 (falls back to unittest)
+            posix_venv_pytest = root / ".venv" / "bin" / "pytest"
+            posix_venv_pytest.parent.mkdir(parents=True)
+            posix_venv_pytest.write_bytes(b"#!/bin/sh\n")
+            with patch("harness.discovery_py_imports.sys.platform", "win32"), \
+                 patch("harness.discovery_py_imports.shutil.which", return_value=None):
+                win_ignores_bin = resolve_runnable_pytest_fallback_cmd(
+                    "pytest tests/test_sample.py",
+                    cwd=root,
+                    env={"PATH": ""},
+                    python_executable=py_exe,
+                )
+            self.assertIn("-m unittest", win_ignores_bin)
+            self.assertNotIn("bin/pytest", win_ignores_bin.replace("\\", "/"))
+
+            # POSIX non-regression: single-quote + os.X_OK enforcement
+            with patch("harness.discovery_py_imports.sys.platform", "linux"):
+                self.assertEqual(_quote_shell_arg("tests/my dir/test_a.py"), "'tests/my dir/test_a.py'")
+            with patch("harness.discovery_py_imports.sys.platform", "linux"), \
+                 patch("harness.discovery_py_imports.shutil.which", return_value=None), \
+                 patch("harness.discovery_py_imports.os.access", return_value=False):
+                posix_no_exec = resolve_runnable_pytest_fallback_cmd(
+                    "pytest tests/test_sample.py",
+                    cwd=root,
+                    env={"PATH": ""},
+                    python_executable="/usr/bin/python3",
+                )
+            self.assertIn("/usr/bin/python3 -m unittest", posix_no_exec)
+            with patch("harness.discovery_py_imports.sys.platform", "linux"), \
+                 patch("harness.discovery_py_imports.shutil.which", return_value=None), \
+                 patch("harness.discovery_py_imports.os.access", return_value=True):
+                posix_exec = resolve_runnable_pytest_fallback_cmd(
+                    "pytest tests/test_sample.py",
+                    cwd=root,
+                    env={"PATH": ""},
+                    python_executable="/usr/bin/python3",
+                )
+            self.assertIn(str(posix_venv_pytest), posix_exec)
+
+            venv_pytest = root / ".venv" / "Scripts" / "pytest.exe"
+            venv_pytest.parent.mkdir(parents=True)
+            venv_pytest.write_bytes(b"")
+            with patch("harness.discovery_py_imports.sys.platform", "win32"), \
+                 patch("harness.discovery_py_imports.shutil.which", return_value=None):
+                venv_cmd = resolve_runnable_pytest_fallback_cmd(
+                    "pytest tests/test_sample.py",
+                    cwd=root,
+                    env={"PATH": ""},
+                    python_executable=py_exe,
+                )
+            self.assertNotIn("'", venv_cmd)
+            self.assertIn("pytest.exe", venv_cmd)
+
+            with patch("harness.discovery_py_imports.sys.platform", "win32"):
+                ut_spaced = build_unittest_cmd("'tests/my dir/test_sample.py'")
+            self.assertNotIn("'", ut_spaced)
+            self.assertIn('"tests/my dir"', ut_spaced)
+
 
 if __name__ == "__main__":
     unittest.main()

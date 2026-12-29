@@ -166,11 +166,14 @@ class TestWindowsCompat(unittest.TestCase):
 
     def test_find_hermetic_uv_python_windows_layout(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            uv_py_dir = Path(tmp) / "uv" / "python"
+            root = Path(tmp)
+            uv_py_dir = root / "uv" / "python"
             py_exe = uv_py_dir / "cpython-3.14.11-windows-x86_64-none" / "python.exe"
             py_exe.parent.mkdir(parents=True)
             py_exe.write_bytes(b"MZ")
-            with patch.dict(os.environ, {"UV_PYTHON_INSTALL_DIR": str(uv_py_dir)}, clear=False):
+            py_exe.chmod(0o755)
+            with patch("harness.runtime.tool_checks_common.Path.home", return_value=root), \
+                 patch.dict(os.environ, {"UV_PYTHON_INSTALL_DIR": str(uv_py_dir), "XDG_DATA_HOME": ""}, clear=False):
                 found = find_hermetic_uv_python()
             self.assertEqual(found, py_exe)
 
@@ -205,6 +208,7 @@ class TestWindowsCompat(unittest.TestCase):
             for p in (desktop, agy_exe, agentapi):
                 p.parent.mkdir(parents=True, exist_ok=True)
                 p.write_text("@echo off\r\n", encoding="utf-8")
+                p.chmod(0o755)
             with patch("harness.runtime.surface_checks.sys.platform", "win32"), \
                  patch("harness.runtime.surface_checks.shutil.which", return_value=None), \
                  patch("harness.runtime.surface_checks.Path.home", return_value=home), \
@@ -285,8 +289,11 @@ class TestWindowsCompat(unittest.TestCase):
         self.assertIn("RuntimeError: boom", resp["result"]["content"][0]["text"])
 
     def test_projects_uri_to_local_path_handles_windows_drive_uri(self) -> None:
-        from harness.delivery.projects import _uri_to_local_path, normalize_folder_uri
+        from urllib.parse import urlparse
+        from harness.delivery.projects import _decode_file_uri_path, _uri_to_local_path, normalize_folder_uri
 
+        self.assertEqual(_decode_file_uri_path(urlparse("file:///C:/Users/dev/repo")), "C:/Users/dev/repo")
+        self.assertEqual(_decode_file_uri_path(urlparse("file://C:/Users/dev/repo")), "C:/Users/dev/repo")
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp) / "repo"
             target.mkdir()

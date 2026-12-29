@@ -8,12 +8,15 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from typing import Any, Dict, List, Optional, Sequence, Tuple
+from xml.sax.saxutils import escape as xml_escape
 
 from harness.utils import theme
 
@@ -39,9 +42,107 @@ def quote_schtasks_token(value: str) -> str:
     if not value:
         return '""'
     if any(ch.isspace() or ch == '"' for ch in value):
-        escaped = value.replace('"', '\\"')
-        return f'"{escaped}"'
+        out: List[str] = []
+        backslashes = 0
+        for ch in value:
+            if ch == "\\":
+                backslashes += 1
+            elif ch == '"':
+                out.append("\\" * (backslashes * 2 + 1))
+                out.append('"')
+                backslashes = 0
+            else:
+                out.append("\\" * backslashes)
+                out.append(ch)
+                backslashes = 0
+        # Double trailing backslashes so they never escape the closing quote.
+        out.append("\\" * (backslashes * 2))
+        return f'"{"".join(out)}"'
     return value
+
+
+def _split_leading_executable(action_cmd: str) -> Tuple[str, str]:
+    """Split a `/TR` command string into `(command, arguments)`."""
+    text = (action_cmd or "").strip()
+    if not text:
+        return "", ""
+    if text[0] == '"':
+        idx = 1
+        while idx < len(text):
+            if text[idx] == '"' and (idx == 0 or text[idx - 1] != "\\"):
+                return text[1:idx], text[idx + 1 :].strip()
+            idx += 1
+        return text[1:], ""
+    parts = text.split(None, 1)
+    if len(parts) == 1:
+        return parts[0], ""
+    return parts[0], parts[1].strip()
+
+
+def _resolve_current_user_id() -> str:
+    """Return `DOMAIN\\Username` (or `Username`) from environment variables."""
+    username = os.environ.get("USERNAME") or os.environ.get("USER") or ""
+    domain = os.environ.get("USERDOMAIN") or ""
+    if username and domain:
+        return f"{domain}\\{username}"
+    return username
+
+
+def build_onlogon_task_xml(
+    task_name: str,
+    action_cmd: str,
+    *,
+    user_id: Optional[str] = None,
+    working_dir: Optional[str] = None,
+) -> str:
+    """Build a least-privilege user-scoped Task Scheduler XML for `ONLOGON` tasks.
+
+    Windows 10/11 blocks unprivileged `schtasks /Create /SC ONLOGON` calls with
+    Access Denied; registering via `/XML` with `<RunLevel>LeastPrivilege</RunLevel>`
+    and a user-scoped `<LogonTrigger><UserId>...</UserId>` succeeds without elevation.
+    """
+    command, arguments = _split_leading_executable(action_cmd)
+    resolved_user = user_id if user_id is not None else _resolve_current_user_id()
+    user_block = f"      <UserId>{xml_escape(resolved_user)}</UserId>\n" if resolved_user else ""
+    args_block = f"      <Arguments>{xml_escape(arguments)}</Arguments>\n" if arguments else ""
+    cwd_block = f"      <WorkingDirectory>{xml_escape(str(working_dir))}</WorkingDirectory>\n" if working_dir else ""
+    uri_esc = xml_escape(str(task_name))
+    cmd_esc = xml_escape(command)
+    return (
+        '<?xml version="1.0" encoding="UTF-16"?>\n'
+        '<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">\n'
+        '  <RegistrationInfo>\n'
+        f'    <URI>{uri_esc}</URI>\n'
+        '  </RegistrationInfo>\n'
+        '  <Triggers>\n'
+        '    <LogonTrigger>\n'
+        f'{user_block}'
+        '      <Enabled>true</Enabled>\n'
+        '    </LogonTrigger>\n'
+        '  </Triggers>\n'
+        '  <Principals>\n'
+        '    <Principal id="Author">\n'
+        f'{user_block}'
+        '      <LogonType>InteractiveToken</LogonType>\n'
+        '      <RunLevel>LeastPrivilege</RunLevel>\n'
+        '    </Principal>\n'
+        '  </Principals>\n'
+        '  <Settings>\n'
+        '    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>\n'
+        '    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>\n'
+        '    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>\n'
+        '    <StartWhenAvailable>true</StartWhenAvailable>\n'
+        '    <Enabled>true</Enabled>\n'
+        '  </Settings>\n'
+        '  <Actions Context="Author">\n'
+        '    <Exec>\n'
+        f'      <Command>{cmd_esc}</Command>\n'
+        f'{args_block}'
+        f'{cwd_block}'
+        '    </Exec>\n'
+        '  </Actions>\n'
+        '</Task>\n'
+    )
 
 
 def format_task_action(executable: str, args: Sequence[str] = ()) -> str:
@@ -76,9 +177,15 @@ def build_create_cmd(
     schedule: str = "ONLOGON",
     start_time: Optional[str] = None,
     modifier: Optional[int] = None,
+    xml_path: Optional[str] = None,
     force: bool = True,
 ) -> List[str]:
     """Build a `schtasks /Create` argv list."""
+    if xml_path is not None:
+        cmd = ["schtasks", "/Create", "/TN", str(task_name), "/XML", str(xml_path)]
+        if force:
+            cmd.append("/F")
+        return cmd
     sched = schedule.strip().upper()
     if sched not in VALID_SCHEDULES:
         raise ValueError(f"Unsupported schtasks schedule '{schedule}'. Expected one of: {sorted(VALID_SCHEDULES)}")
@@ -174,21 +281,39 @@ def schtasks_install_task(
     dry_run: bool = False,
 ) -> Tuple[bool, str]:
     """Create (or update) a scheduled task and optionally run it immediately."""
+    sched = schedule.strip().upper()
+    if sched not in VALID_SCHEDULES:
+        return False, f"Unsupported schtasks schedule '{schedule}'. Expected one of: {sorted(VALID_SCHEDULES)}"
+
+    tmp_xml: Optional[Path] = None
     try:
-        create_argv = build_create_cmd(
-            task_name,
-            action_cmd,
-            schedule=schedule,
-            start_time=start_time,
-            modifier=modifier,
-            force=True,
-        )
-    except ValueError as exc:
-        return False, str(exc)
-    try:
+        if sched == "ONLOGON":
+            if dry_run:
+                create_argv = build_create_cmd(task_name, action_cmd, schedule=sched, xml_path="<onlogon-task.xml>", force=True)
+            else:
+                xml_body = build_onlogon_task_xml(task_name, action_cmd)
+                with tempfile.NamedTemporaryFile(mode="w", encoding="utf-16", suffix=".xml", delete=False) as fh:
+                    fh.write(xml_body)
+                    tmp_xml = Path(fh.name)
+                create_argv = build_create_cmd(task_name, action_cmd, schedule=sched, xml_path=str(tmp_xml), force=True)
+        else:
+            create_argv = build_create_cmd(
+                task_name,
+                action_cmd,
+                schedule=sched,
+                start_time=start_time,
+                modifier=modifier,
+                force=True,
+            )
         res = run_schtasks(create_argv, timeout=timeout, dry_run=dry_run)
-    except (FileNotFoundError, subprocess.TimeoutExpired, OSError) as exc:
+    except (FileNotFoundError, subprocess.TimeoutExpired, OSError, ValueError) as exc:
         return False, str(exc)
+    finally:
+        if tmp_xml is not None:
+            try:
+                tmp_xml.unlink(missing_ok=True)
+            except OSError:
+                pass
     if res.returncode != 0:
         err = (res.stderr or res.stdout or f"schtasks /Create exited {res.returncode}").strip()
         return False, err
@@ -334,8 +459,6 @@ def schtasks_task_status(task_name: str, *, timeout: float = 5.0) -> Dict[str, A
         norm_state = "active"
     elif "disabled" in raw_status:
         norm_state = "disabled"
-    elif raw_status:
-        norm_state = "ready"
     else:
         norm_state = "ready"
     return {
@@ -604,6 +727,7 @@ __all__ = [
     "build_create_cmd",
     "build_delete_cmd",
     "build_end_cmd",
+    "build_onlogon_task_xml",
     "build_query_cmd",
     "build_run_cmd",
     "format_task_action",

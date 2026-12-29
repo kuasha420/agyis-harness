@@ -732,11 +732,10 @@ class TestAdversarialReaDoctorProbing(unittest.TestCase):
             cand_dir = pnpm_bin_dir / "rea"
             cand_dir.mkdir()
 
-            if os.name != "nt":
-                with patch("shutil.which", return_value=None), \
-                     patch.dict(os.environ, {"PNPM_HOME": ""}), \
-                     patch("harness.runtime.tool_checks.Path.home", return_value=tmp_path):
-                    self.assertIsNone(find_rea_binary())
+            with patch("shutil.which", return_value=None), \
+                 patch.dict(os.environ, {"PNPM_HOME": ""}), \
+                 patch("harness.runtime.tool_checks.Path.home", return_value=tmp_path):
+                self.assertIsNone(find_rea_binary())
 
             with patch("shutil.which", return_value=None), \
                  patch.dict(os.environ, {"PNPM_HOME": ""}), \

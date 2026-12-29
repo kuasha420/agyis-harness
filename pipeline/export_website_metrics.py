@@ -505,7 +505,7 @@ def export_website_metrics(
     written_files: List[str] = []
     for fname, text in sanitized_serialized.items():
         dest = out_path / fname
-        dest.write_text(text, encoding="utf-8")
+        dest.write_text(text, encoding="utf-8", newline="\n")
         written_files.append(str(dest))
 
     return {
@@ -552,7 +552,7 @@ def export_website_surfaces_only(
         text = json.dumps(clean_obj, indent=2) + "\n"
         _assert_no_leaks(text, fname)
         dest = out_path / fname
-        dest.write_text(text, encoding="utf-8")
+        dest.write_text(text, encoding="utf-8", newline="\n")
         written_files.append(str(dest))
 
     manifest_path = out_path / "manifest.json"
@@ -594,7 +594,7 @@ def export_website_surfaces_only(
     )
     manifest_text = json.dumps(manifest, indent=2) + "\n"
     _assert_no_leaks(manifest_text, "manifest.json")
-    manifest_path.write_text(manifest_text, encoding="utf-8")
+    manifest_path.write_text(manifest_text, encoding="utf-8", newline="\n")
     written_files.append(str(manifest_path))
 
     return {

@@ -29,7 +29,12 @@ $ErrorActionPreference = 'Stop'
 
 $Script:PinnedPython = '3.14'
 $Script:MinPythonSpec = '>=3.12'
-$Script:LocalBinDir = Join-Path $env:USERPROFILE '.local\bin'
+$Script:UserHome = [Environment]::GetEnvironmentVariable('USERPROFILE')
+if (-not $Script:UserHome) {
+    $Script:UserHome = $HOME
+}
+$Script:LocalBinDir = Join-Path $Script:UserHome '.local\bin'
+$Script:LastNativeExitCode = 0
 
 function Write-Info {
     param([string]$Message)
@@ -101,8 +106,8 @@ function Find-UvBinary {
     }
     $candidates = @(
         (Join-Path $Script:LocalBinDir 'uv.exe'),
-        (Join-Path $env:USERPROFILE 'scoop\shims\uv.exe'),
-        (Join-Path $env:USERPROFILE '.cargo\bin\uv.exe')
+        (Join-Path $Script:UserHome 'scoop\shims\uv.exe'),
+        (Join-Path $Script:UserHome '.cargo\bin\uv.exe')
     )
     foreach ($candidate in $candidates) {
         if ($candidate -and (Test-Path -LiteralPath $candidate -PathType Leaf)) {
@@ -166,6 +171,30 @@ function Add-LocalBinToUserPath {
     }
 }
 
+function Invoke-NativeCommand {
+    param(
+        [Parameter(Mandatory = $true)][string]$FilePath,
+        [string[]]$Arguments = @(),
+        [string]$ErrorMessage = '',
+        [switch]$AllowFailure
+    )
+    $prevPref = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    $Script:LastNativeExitCode = 0
+    try {
+        & $FilePath @Arguments
+        $Script:LastNativeExitCode = if (Test-Path Variable:global:LASTEXITCODE) { [int]$global:LASTEXITCODE } else { 0 }
+    } finally {
+        $ErrorActionPreference = $prevPref
+    }
+    if (-not $AllowFailure -and $Script:LastNativeExitCode -ne 0) {
+        if ($ErrorMessage) {
+            Stop-Install ($ErrorMessage + " (exit " + $Script:LastNativeExitCode + ")")
+        }
+        Stop-Install ("Command failed (exit " + $Script:LastNativeExitCode + "): " + $FilePath + " " + ($Arguments -join ' '))
+    }
+}
+
 function Install-UvIfMissing {
     param(
         [switch]$DryRunMode,
@@ -205,10 +234,7 @@ function Install-UvIfMissing {
     try {
         Write-Info ("Bootstrapping uv from " + $uvUrl + " ...")
         Invoke-WebRequest -UseBasicParsing -Uri $uvUrl -OutFile $tmpScript
-        & powershell -NoProfile -ExecutionPolicy Bypass -File $tmpScript
-        if ($LASTEXITCODE -ne 0) {
-            Stop-Install ("uv bootstrap script failed with exit code " + $LASTEXITCODE)
-        }
+        Invoke-NativeCommand -FilePath 'powershell' -Arguments @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $tmpScript) -ErrorMessage 'uv bootstrap script failed'
     } finally {
         if (Test-Path -LiteralPath $tmpScript) {
             Remove-Item -LiteralPath $tmpScript -Force -ErrorAction SilentlyContinue
@@ -293,7 +319,7 @@ function Get-ReleaseAssets {
     Assert-HttpsUrl -Url $apiUrl
     Write-Info ("Querying GitHub releases: " + $apiUrl)
     $headers = @{ 'User-Agent' = 'agyis-harness-installer-ps1' }
-    $release = Invoke-RestMethod -Uri $apiUrl -Headers $headers
+    $release = Invoke-RestMethod -UseBasicParsing -Uri $apiUrl -Headers $headers
 
     $wheelUrl = ''
     $wheelName = ''
@@ -317,7 +343,7 @@ function Get-ReleaseAssets {
     if (-not $sumsUrl) {
         Stop-Install ("Release " + $release.tag_name + " is missing SHA256SUMS.txt; refusing unverified install.")
     }
-    if ($wheelName.Contains('/') -or $wheelName.Contains('\') -or $wheelName.Contains('..')) {
+    if ($wheelName -notmatch '^[A-Za-z0-9._-]+\.whl$' -or $wheelName.Contains('..')) {
         Stop-Install ("Unsafe wheel filename in release metadata: " + $wheelName)
     }
 
@@ -406,10 +432,7 @@ if ($DryRun) {
 $uvBin = Install-UvIfMissing -AssumeYes:$Yes
 
 Write-Info ("Ensuring CPython " + $Script:PinnedPython + " (" + $Script:MinPythonSpec + ") via uv ...")
-& $uvBin python install $Script:PinnedPython
-if ($LASTEXITCODE -ne 0) {
-    Stop-Install ("Failed to install CPython " + $Script:PinnedPython + " via uv (exit " + $LASTEXITCODE + ").")
-}
+Invoke-NativeCommand -FilePath $uvBin -Arguments @('python', 'install', $Script:PinnedPython) -ErrorMessage ("Failed to install CPython " + $Script:PinnedPython + " via uv")
 
 $tmpDir = $null
 try {
@@ -419,10 +442,7 @@ try {
             Stop-Install "Could not locate a local agyis-harness checkout containing pyproject.toml for -Dev."
         }
         Write-Info ("Installing editable checkout via uv: " + $checkout)
-        & $uvBin tool install --force --editable --python $Script:PinnedPython $checkout
-        if ($LASTEXITCODE -ne 0) {
-            Stop-Install ("uv tool install --editable failed with exit code " + $LASTEXITCODE)
-        }
+        Invoke-NativeCommand -FilePath $uvBin -Arguments @('tool', 'install', '--force', '--editable', '--python', $Script:PinnedPython, $checkout) -ErrorMessage 'uv tool install --editable failed'
     } else {
         $assets = Get-ReleaseAssets -RepoSlug $Repo -ReleaseVersion $Version
         $tmpDir = Join-Path ([System.IO.Path]::GetTempPath()) ("agyis-install-" + [Guid]::NewGuid().ToString('N'))
@@ -438,10 +458,7 @@ try {
         Test-FileSha256 -FilePath $wheelFile -ChecksumsPath $sumsFile
 
         Write-Info ("Installing CLI via uv: " + $assets.WheelName)
-        & $uvBin tool install --force --python $Script:PinnedPython $wheelFile
-        if ($LASTEXITCODE -ne 0) {
-            Stop-Install ("uv tool install failed with exit code " + $LASTEXITCODE)
-        }
+        Invoke-NativeCommand -FilePath $uvBin -Arguments @('tool', 'install', '--force', '--python', $Script:PinnedPython, $wheelFile) -ErrorMessage 'uv tool install failed'
     }
 } finally {
     if ($tmpDir -and (Test-Path -LiteralPath $tmpDir)) {
@@ -464,15 +481,12 @@ if ($agyisCmd) {
 }
 
 Write-Info ("Registering global Antigravity plugin: agyis " + ($pluginArgs -join ' '))
-& $agyisBin @pluginArgs
-if ($LASTEXITCODE -ne 0) {
-    Stop-Install ("agyis " + ($pluginArgs -join ' ') + " failed with exit code " + $LASTEXITCODE)
-}
+Invoke-NativeCommand -FilePath $agyisBin -Arguments $pluginArgs -ErrorMessage ("agyis " + ($pluginArgs -join ' ') + " failed")
 
 if (-not $NoDoctor) {
     Write-Info "Running health audit: agyis doctor"
-    & $agyisBin doctor
-    if ($LASTEXITCODE -ne 0) {
+    Invoke-NativeCommand -FilePath $agyisBin -Arguments @('doctor') -AllowFailure
+    if ($Script:LastNativeExitCode -ne 0) {
         Write-WarnLine "agyis doctor reported issues above. Review them or run 'agyis doctor --heal'."
     }
 }

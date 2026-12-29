@@ -10,9 +10,11 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+from pathlib import Path
 import subprocess
 import unittest
 from unittest.mock import patch
+import xml.etree.ElementTree as ET
 
 from harness.delivery import upgrade_systemd
 from harness.gui import systemd as gui_systemd
@@ -54,12 +56,38 @@ class TestSchtasksCommandBuilders(unittest.TestCase):
         self.assertEqual(action, r'"C:\Program Files\Python 3.14\python.exe" -m harness.cli sync --watch')
         arg_with_space = schtasks.quote_schtasks_token(r"C:\Users\Jane Doe\agyis.db")
         self.assertEqual(arg_with_space, r'"C:\Users\Jane Doe\agyis.db"')
+        trailing_bs = schtasks.quote_schtasks_token(r"C:\My Dir" + "\\")
+        self.assertEqual(trailing_bs, '"' + r"C:\My Dir" + '\\\\"')
+        embedded_quote = schtasks.quote_schtasks_token(r'a\"b c')
+        self.assertEqual(embedded_quote, r'"a\\\"b c"')
+
+    def test_build_onlogon_task_xml_least_privilege_and_escaping(self) -> None:
+        xml_text = schtasks.build_onlogon_task_xml(
+            schtasks.SYNC_TASK_NAME,
+            r'"C:\Program Files\Agyis\agyis.exe" sync --watch --label "a&b"',
+            user_id=r"DESKTOP\Jane Doe",
+            working_dir=r"C:\Work & Data",
+        )
+        root = ET.fromstring(xml_text.encode("utf-16"))
+        ns = {"t": "http://schemas.microsoft.com/windows/2004/02/mit/task"}
+        self.assertEqual(root.findtext("t:RegistrationInfo/t:URI", namespaces=ns), schtasks.SYNC_TASK_NAME)
+        self.assertEqual(root.findtext("t:Triggers/t:LogonTrigger/t:UserId", namespaces=ns), r"DESKTOP\Jane Doe")
+        self.assertEqual(root.findtext("t:Triggers/t:LogonTrigger/t:Enabled", namespaces=ns), "true")
+        self.assertEqual(root.findtext("t:Principals/t:Principal/t:RunLevel", namespaces=ns), "LeastPrivilege")
+        self.assertEqual(root.findtext("t:Actions/t:Exec/t:Command", namespaces=ns), r"C:\Program Files\Agyis\agyis.exe")
+        self.assertEqual(root.findtext("t:Actions/t:Exec/t:Arguments", namespaces=ns), 'sync --watch --label "a&b"')
+        self.assertEqual(root.findtext("t:Actions/t:Exec/t:WorkingDirectory", namespaces=ns), r"C:\Work & Data")
 
     def test_build_create_delete_query_run_end_cmds(self) -> None:
         c_logon = schtasks.build_create_cmd(schtasks.SYNC_TASK_NAME, "agyis sync --watch", schedule="ONLOGON")
         self.assertEqual(
             c_logon,
             ["schtasks", "/Create", "/TN", r"\Agyis\TelemetrySync", "/TR", "agyis sync --watch", "/SC", "ONLOGON", "/F"],
+        )
+        c_xml = schtasks.build_create_cmd(schtasks.SYNC_TASK_NAME, "unused", xml_path=r"C:\tmp\task.xml")
+        self.assertEqual(
+            c_xml,
+            ["schtasks", "/Create", "/TN", r"\Agyis\TelemetrySync", "/XML", r"C:\tmp\task.xml", "/F"],
         )
         c_min = schtasks.build_create_cmd(schtasks.SYNC_TASK_NAME, "agyis sync", schedule="MINUTE", modifier=15)
         self.assertIn("/MO", c_min)
@@ -133,22 +161,49 @@ class TestSchtasksLifecycle(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("Access is denied", msg)
 
-    def test_restart_only_if_running_guards(self) -> None:
-        with patch("harness.utils.schtasks.schtasks_task_status", return_value={"installed": False, "active": False}):
+    def test_install_onlogon_uses_xml_and_cleans_up_temp_file(self) -> None:
+        seen_paths: list[Path] = []
+        captured_xml: list[str] = []
+
+        def fake_run(args, *, timeout=15.0, dry_run=False):
+            xml_idx = args.index("/XML")
+            xml_path = Path(args[xml_idx + 1])
+            seen_paths.append(xml_path)
+            captured_xml.append(xml_path.read_text(encoding="utf-16"))
+            return _cp()
+
+        with patch("harness.utils.schtasks.run_schtasks", side_effect=fake_run):
+            ok, msg = schtasks.schtasks_install_task(
+                schtasks.SYNC_TASK_NAME, r'"C:\Program Files\Agyis\agyis.exe" sync --watch', schedule="ONLOGON"
+            )
+        self.assertTrue(ok, msg)
+        self.assertEqual(len(seen_paths), 1)
+        self.assertFalse(seen_paths[0].exists(), "Temporary XML file must be deleted in finally block")
+        self.assertIn("<LogonTrigger>", captured_xml[0])
+        self.assertIn("<RunLevel>LeastPrivilege</RunLevel>", captured_xml[0])
+
+    def test_restart_only_if_running_skips_not_installed(self) -> None:
+        with patch("harness.utils.schtasks.run_schtasks", return_value=_cp(returncode=1, stderr=_SAMPLE_MISSING)) as mock_run:
             ok, msg = schtasks.schtasks_restart_task(schtasks.SYNC_TASK_NAME, only_if_running=True)
         self.assertFalse(ok)
         self.assertEqual(msg, "not_installed")
+        self.assertEqual([c.args[0][1] for c in mock_run.call_args_list], ["/Query"])
 
-        with patch("harness.utils.schtasks.schtasks_task_status", return_value={"installed": True, "active": False}):
+    def test_restart_only_if_running_skips_ready_task(self) -> None:
+        with patch("harness.utils.schtasks.run_schtasks", return_value=_cp(stdout=_SAMPLE_READY)) as mock_run:
             ok, msg = schtasks.schtasks_restart_task(schtasks.SYNC_TASK_NAME, only_if_running=True)
         self.assertFalse(ok)
         self.assertEqual(msg, "not_running")
+        self.assertEqual([c.args[0][1] for c in mock_run.call_args_list], ["/Query"])
 
-        with patch("harness.utils.schtasks.schtasks_task_status", return_value={"installed": True, "active": True}), \
-             patch("harness.utils.schtasks.run_schtasks", return_value=_cp()) as mock_run:
+    def test_restart_only_if_running_cycles_active_task(self) -> None:
+        def fake_run(args, *, timeout=15.0, dry_run=False):
+            return _cp(stdout=_SAMPLE_RUNNING) if "/Query" in args else _cp()
+
+        with patch("harness.utils.schtasks.run_schtasks", side_effect=fake_run) as mock_run:
             ok, _ = schtasks.schtasks_restart_task(schtasks.SYNC_TASK_NAME, only_if_running=True)
         self.assertTrue(ok)
-        self.assertEqual([c.args[0][1] for c in mock_run.call_args_list], ["/End", "/Run"])
+        self.assertEqual([c.args[0][1] for c in mock_run.call_args_list], ["/Query", "/End", "/Run"])
 
 
 class TestCrossPlatformSchtasksDispatch(unittest.TestCase):
@@ -165,9 +220,12 @@ class TestCrossPlatformSchtasksDispatch(unittest.TestCase):
 
     def test_sync_dispatch_install_status_uninstall_and_try_restart(self) -> None:
         captured: list[list[str]] = []
+        captured_xml: list[str] = []
 
         def fake_run(args, *, timeout=15.0, dry_run=False):
             captured.append(list(args))
+            if "/XML" in args:
+                captured_xml.append(Path(args[args.index("/XML") + 1]).read_text(encoding="utf-16"))
             if "/Query" in args:
                 return _cp(stdout=_SAMPLE_RUNNING)
             return _cp()
@@ -202,7 +260,10 @@ class TestCrossPlatformSchtasksDispatch(unittest.TestCase):
             self.assertEqual(rc_un, 0)
 
         self.assertIn("/Create", captured[0])
-        self.assertIn(r'"C:\Program Files\Agyis\agyis.exe"', captured[0][captured[0].index("/TR") + 1])
+        self.assertIn("/XML", captured[0])
+        self.assertEqual(len(captured_xml), 1)
+        self.assertIn(r"<Command>C:\Program Files\Agyis\agyis.exe</Command>", captured_xml[0])
+        self.assertIn("<RunLevel>LeastPrivilege</RunLevel>", captured_xml[0])
 
     def test_upgrade_dispatch_install_daily_status_uninstall(self) -> None:
         captured: list[list[str]] = []

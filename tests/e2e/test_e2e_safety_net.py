@@ -921,7 +921,7 @@ class TestTier1FeatureCoverage(OpaqueBoxTestCase):
         t0 = time.perf_counter()
         res = resolve_affected_tests(modified_files=["harness/discovery.py"], mode="diff")
         elapsed_discovery = time.perf_counter() - t0
-        disc_budget = 8.0 if os.name == "nt" else 0.2
+        disc_budget = 3.0 if os.name == "nt" else 0.2
         self.assertLess(elapsed_discovery, disc_budget, f"Discovery took {elapsed_discovery:.3f}s; target <{disc_budget}s")
 
         t1 = time.perf_counter()

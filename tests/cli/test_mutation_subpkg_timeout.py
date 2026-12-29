@@ -367,9 +367,10 @@ class TestDotPrefixedUnittestMutation(unittest.TestCase):
 
     def test_build_unittest_cmd_and_failfast_for_dot_dirs(self) -> None:
         self.assertEqual(build_unittest_cmd(""), "python3 -m unittest")
+        expected_empty = '""' if sys.platform == "win32" else "''"
         self.assertEqual(
             build_unittest_cmd("''"),
-            "python3 -m unittest discover -s . -p ''",
+            f"python3 -m unittest discover -s . -p {expected_empty}",
         )
         self.assertEqual(
             build_unittest_cmd("tests/test_sample.py"),

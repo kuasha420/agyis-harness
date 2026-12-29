@@ -11,6 +11,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import unittest
 
 
@@ -112,6 +113,7 @@ class TestInstallPs1(unittest.TestCase):
         )
         self.assertEqual(proc.returncode, 0, msg=f"Parse errors:\n{proc.stdout}\n{proc.stderr}")
 
+    @unittest.skipUnless(sys.platform == "win32", "install.ps1 CLI execution targets Windows PowerShell")  # agyis: no-smell SM006
     def test_powershell_help_and_dry_run_flags(self) -> None:
         ps = _find_powershell()
         if not ps:

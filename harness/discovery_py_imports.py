@@ -18,6 +18,8 @@ from pathlib import Path
 import re
 import shlex
 import shutil
+import subprocess
+import sys
 from typing import List, Mapping, Optional, Sequence, Set, Tuple
 
 _IGNORED_DIRS: frozenset[str] = frozenset({
@@ -240,6 +242,24 @@ def _is_unittest_importable_path(rel_path: str) -> bool:
     return bool(stem) and not stem.startswith(".") and "." not in stem and not keyword.iskeyword(stem)
 
 
+_WIN_SAFE_UNQUOTED_RE = re.compile(r"[A-Za-z0-9_./:-]+")
+_WIN_FORBIDDEN_QUOTE_CHARS = ("\r", "\n", "\x00", '"', "%", "!")
+
+
+def _quote_shell_arg(arg: str) -> str:
+    """Quote a single shell argument for the active platform (`cmd.exe` vs POSIX)."""
+    if sys.platform != "win32":
+        return shlex.quote(arg)
+    if arg == "":
+        return '""'
+    if any(ch in arg for ch in _WIN_FORBIDDEN_QUOTE_CHARS):
+        raise ValueError(f"Unsafe cmd.exe character in shell argument: {arg!r}")
+    if _WIN_SAFE_UNQUOTED_RE.fullmatch(arg):
+        return arg
+    escaped = re.sub(r"(\\+)$", r"\1\1", arg)
+    return f'"{escaped}"'
+
+
 def build_unittest_cmd(quoted_tests: str) -> str:
     """Build a `python3 -m unittest` command, using `discover -s <dir> -p <file>` for non-importable paths."""
     try:
@@ -250,6 +270,8 @@ def build_unittest_cmd(quoted_tests: str) -> str:
         return "python3 -m unittest"
 
     if all(_is_unittest_importable_path(tp) for tp in paths):
+        if sys.platform == "win32":
+            return "python3 -m unittest " + " ".join(_quote_shell_arg(p) for p in paths)
         return f"python3 -m unittest {quoted_tests}"
 
     segments: List[str] = []
@@ -257,7 +279,7 @@ def build_unittest_cmd(quoted_tests: str) -> str:
 
     def _flush_normal() -> None:
         if normal_batch:
-            segments.append("python3 -m unittest " + " ".join(shlex.quote(p) for p in normal_batch))
+            segments.append("python3 -m unittest " + " ".join(_quote_shell_arg(p) for p in normal_batch))
             normal_batch.clear()
 
     for raw in paths:
@@ -271,7 +293,7 @@ def build_unittest_cmd(quoted_tests: str) -> str:
         p = Path(norm)
         start_dir = p.parent.as_posix() if p.parent != Path(".") else "."
         segments.append(
-            f"python3 -m unittest discover -s {shlex.quote(start_dir)} -p {shlex.quote(p.name)}"
+            f"python3 -m unittest discover -s {_quote_shell_arg(start_dir)} -p {_quote_shell_arg(p.name)}"
         )
     _flush_normal()
     return " && ".join(segments)
@@ -350,12 +372,36 @@ def _translate_single_pytest_segment(
     if shutil.which(head, path=eff_path):
         return segment
 
-    venv_candidates: List[Path] = [Path(cwd) / ".venv" / "bin" / "pytest"]
-    if python_executable:
-        venv_candidates.append(Path(python_executable).parent / "pytest")
-    for cand in venv_candidates:
-        if cand.is_file() and os.access(str(cand), os.X_OK):
-            return " ".join([shlex.quote(str(cand))] + [shlex.quote(t) for t in tokens[1:]])
+    venv_candidates: List[Path] = []
+    if sys.platform == "win32":
+        venv_candidates.extend(
+            [
+                Path(cwd) / ".venv" / "Scripts" / "pytest.exe",
+                Path(cwd) / ".venv" / "Scripts" / "pytest.cmd",
+            ]
+        )
+        if python_executable:
+            py_parent = Path(python_executable).parent
+            venv_candidates.extend(
+                [
+                    py_parent / "pytest.exe",
+                    py_parent / "Scripts" / "pytest.exe",
+                    py_parent / "pytest.cmd",
+                ]
+            )
+        for cand in venv_candidates:
+            if cand.is_file():
+                try:
+                    return " ".join([_quote_shell_arg(str(cand))] + [_quote_shell_arg(t) for t in tokens[1:]])
+                except ValueError:
+                    return segment
+    else:
+        venv_candidates.append(Path(cwd) / ".venv" / "bin" / "pytest")
+        if python_executable:
+            venv_candidates.append(Path(python_executable).parent / "pytest")
+        for cand in venv_candidates:
+            if cand.is_file() and os.access(str(cand), os.X_OK):
+                return " ".join([_quote_shell_arg(str(cand))] + [_quote_shell_arg(t) for t in tokens[1:]])
 
     py_targets: List[str] = []
     dir_targets: List[str] = []
@@ -383,33 +429,36 @@ def _translate_single_pytest_segment(
                 return segment
         i += 1
 
-    py_q = shlex.quote(python_executable) if python_executable else "python3"
-    if py_targets and not dir_targets:
-        if any(_pytest_file_imports_pytest(cwd, tp) for tp in py_targets):
-            return segment
-        raw_ut = build_unittest_cmd(" ".join(shlex.quote(tp) for tp in py_targets))
-        out_segs: List[str] = []
-        prefix = "python3 -m unittest"
-        for ut_seg in raw_ut.split(" && "):
-            if ut_seg.startswith(prefix):
-                rest = ut_seg[len(prefix):]
-                if fail_fast:
-                    if rest.startswith(" discover "):
-                        ut_seg = f"{py_q} -m unittest{rest} -f"
+    try:
+        py_q = _quote_shell_arg(python_executable) if python_executable else "python3"
+        if py_targets and not dir_targets:
+            if any(_pytest_file_imports_pytest(cwd, tp) for tp in py_targets):
+                return segment
+            raw_ut = build_unittest_cmd(" ".join(shlex.quote(tp) for tp in py_targets))
+            out_segs: List[str] = []
+            prefix = "python3 -m unittest"
+            for ut_seg in raw_ut.split(" && "):
+                if ut_seg.startswith(prefix):
+                    rest = ut_seg[len(prefix):]
+                    if fail_fast:
+                        if rest.startswith(" discover "):
+                            ut_seg = f"{py_q} -m unittest{rest} -f"
+                        else:
+                            ut_seg = f"{py_q} -m unittest -f{rest}"
                     else:
-                        ut_seg = f"{py_q} -m unittest -f{rest}"
-                else:
-                    ut_seg = f"{py_q} -m unittest{rest}"
-            out_segs.append(ut_seg)
-        return " && ".join(out_segs)
+                        ut_seg = f"{py_q} -m unittest{rest}"
+                out_segs.append(ut_seg)
+            return " && ".join(out_segs)
 
-    if not py_targets and len(dir_targets) <= 1:
-        start_dir = dir_targets[0] if dir_targets else "tests"
-        start_path = Path(start_dir) if Path(start_dir).is_absolute() else (Path(cwd) / start_dir)
-        if not start_path.is_dir() or _pytest_dir_requires_pytest(start_path):
-            return segment
-        ff = " -f" if fail_fast else ""
-        return f"{py_q} -m unittest discover -s {shlex.quote(start_dir)}{ff}"
+        if not py_targets and len(dir_targets) <= 1:
+            start_dir = dir_targets[0] if dir_targets else "tests"
+            start_path = Path(start_dir) if Path(start_dir).is_absolute() else (Path(cwd) / start_dir)
+            if not start_path.is_dir() or _pytest_dir_requires_pytest(start_path):
+                return segment
+            ff = " -f" if fail_fast else ""
+            return f"{py_q} -m unittest discover -s {_quote_shell_arg(start_dir)}{ff}"
+    except ValueError:
+        return segment
 
     return segment
 

@@ -963,7 +963,7 @@ class TestCompletionFenceHardeningM2(unittest.TestCase):
                 check_command_verification("agyis test", exit_code=0, conv_id=conv_id, state_dir=self.state_dir, cwd=bench_dir)
 
             duration = time.perf_counter() - start
-            budget_s = 12.0 if sys.platform == "win32" else (2.5 if (os.environ.get("CI") or sys.platform == "darwin") else 1.0)
+            budget_s = 9.0 if sys.platform == "win32" else (2.5 if (os.environ.get("CI") or sys.platform == "darwin") else 1.0)
             self.assertLess(
                 duration,
                 budget_s,

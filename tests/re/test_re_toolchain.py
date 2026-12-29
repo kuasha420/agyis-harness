@@ -2725,7 +2725,7 @@ class TestAddressInspectionAndToolchainHardening(unittest.TestCase):
             real_access = os.access
 
             def _fake_access(path, mode):
-                if Path(path) == nonexec_bin:
+                if os.name == "nt" and (mode & os.X_OK) and Path(path) == nonexec_bin:
                     return False
                 return real_access(path, mode)
 

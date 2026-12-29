@@ -166,9 +166,16 @@ class TestSyncServiceGenerator(unittest.TestCase):
             with patch.dict(os.environ, self._clean_telemetry_env(AGYIS_TELEMETRY_DB=str(unspaced_db)), clear=True):
                 unit_unspaced = systemd.generate_systemd_service(interval_sec=5.0, agyis_bin="/opt/test/bin/agyis")
 
-            self.assertIn(format_systemd_env("AGYIS_TELEMETRY_DB", str(spaced_data / "telemetry.db")), unit_spaced)
-            self.assertNotIn('Environment=AGYIS_TELEMETRY_DB="', unit_spaced)
-            self.assertIn(format_systemd_env("AGYIS_TELEMETRY_DB", str(unspaced_db)), unit_unspaced)
+            if os.name != "nt":
+                self.assertIn(f'Environment="AGYIS_TELEMETRY_DB={expected_db}"', unit_spaced)
+                self.assertNotIn('Environment=AGYIS_TELEMETRY_DB="', unit_spaced)
+                self.assertIn(f"Environment=AGYIS_TELEMETRY_DB={expected_unspaced}", unit_unspaced)
+            else:
+                win_spaced = expected_db.replace("\\", "\\\\")
+                win_unspaced = expected_unspaced.replace("\\", "\\\\")
+                self.assertIn(f'Environment="AGYIS_TELEMETRY_DB={win_spaced}"', unit_spaced)
+                self.assertNotIn('Environment=AGYIS_TELEMETRY_DB="', unit_spaced)
+                self.assertIn(f'Environment="AGYIS_TELEMETRY_DB={win_unspaced}"', unit_unspaced)
 
     def test_generate_systemd_service_honors_explicit_db_and_ignores_state_dir(self):
         """Explicit AGYIS_TELEMETRY_DB wins while AGYIS_HARNESS_STATE_DIR never leaks into units."""
@@ -547,7 +554,7 @@ class TestSyncServiceLifecycle(unittest.TestCase):
         with patch.dict(os.environ, {"AGYIS_TELEMETRY_DB": str(Path(self.temp_dir.name) / "pinned.db")}):
             self.assertTrue(systemd.ensure_unit_pins_telemetry_db(unit_path=self.unit_path))
             rewritten = self.unit_path.read_text(encoding="utf-8")
-            self.assertIn("AGYIS_TELEMETRY_DB=", rewritten)
+            self.assertRegex(rewritten, r'(?m)^Environment="?AGYIS_TELEMETRY_DB=')
             self.assertIn("--interval 12.0", rewritten)
             self.assertFalse(systemd.ensure_unit_pins_telemetry_db(unit_path=self.unit_path))
 
@@ -559,7 +566,7 @@ class TestSyncServiceLifecycle(unittest.TestCase):
              patch("sys.stdout", new_callable=io.StringIO):
             rc = systemd.restart_service(unit_path=self.unit_path)
             self.assertEqual(rc, 0)
-            self.assertIn("AGYIS_TELEMETRY_DB=", self.unit_path.read_text(encoding="utf-8"))
+            self.assertRegex(self.unit_path.read_text(encoding="utf-8"), r'(?m)^Environment="?AGYIS_TELEMETRY_DB=')
             self.assertEqual(
                 [c.args[0] for c in mock_run.call_args_list],
                 [["systemctl", "--user", "daemon-reload"], ["systemctl", "--user", "restart", "agyis-sync.service"]],
@@ -569,7 +576,7 @@ class TestSyncServiceLifecycle(unittest.TestCase):
             mock_run.reset_mock()
             res = systemd.try_restart_service()
             self.assertTrue(res["restarted"])
-            self.assertIn("AGYIS_TELEMETRY_DB=", self.unit_path.read_text(encoding="utf-8"))
+            self.assertRegex(self.unit_path.read_text(encoding="utf-8"), r'(?m)^Environment="?AGYIS_TELEMETRY_DB=')
             self.assertEqual(
                 [c.args[0] for c in mock_run.call_args_list],
                 [["systemctl", "--user", "daemon-reload"], ["systemctl", "--user", "try-restart", "agyis-sync.service"]],

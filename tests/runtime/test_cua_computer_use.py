@@ -49,7 +49,6 @@ class TestCuaToolChecks(unittest.TestCase):
         self.assertIsNone(parse_cua_version("unknown"))
 
     def test_fast_path_optional_missing_and_ok(self) -> None:
-        env_base = {"PATH": "", "HOME": "", "USERPROFILE": ""}
         with tempfile.TemporaryDirectory() as tmp:
             env_base = {"PATH": tmp, "HOME": tmp, "USERPROFILE": tmp}
             with patch.dict(os.environ, env_base):
