@@ -101,7 +101,7 @@ class TestInlineScriptGuardPolish(unittest.TestCase):
                 dec_cwd, mod_cwd, rsn_cwd = promote_inline_script_to_scratch(cwd_cmd, workspace_dir=ws)
                 self.assertEqual(dec_cwd, "allow")
                 self.assertIsNotNone(mod_cwd, f"Expected promotion: {rsn_cwd}")
-                argv_cwd = shlex.split(mod_cwd or "")
+                argv_cwd = shlex.split((mod_cwd or "").replace("\\", "/"))
                 proc_cwd = subprocess.run(
                     [_sys.executable, argv_cwd[1]],
                     cwd=ws,
@@ -125,7 +125,7 @@ class TestInlineScriptGuardPolish(unittest.TestCase):
                 dec_fut, mod_fut, rsn_fut = promote_inline_script_to_scratch(future_cmd, workspace_dir=ws)
                 self.assertEqual(dec_fut, "allow")
                 self.assertIsNotNone(mod_fut, f"Expected promotion: {rsn_fut}")
-                argv_fut = shlex.split(mod_fut or "")
+                argv_fut = shlex.split((mod_fut or "").replace("\\", "/"))
                 proc_fut = subprocess.run(
                     [_sys.executable, argv_fut[1]],
                     cwd=ws,
@@ -151,7 +151,7 @@ class TestInlineScriptGuardPolish(unittest.TestCase):
                     dec_sm, mod_sm, rsn_sm = promote_inline_script_to_scratch(semi_cmd, workspace_dir=ws)
                     self.assertEqual(dec_sm, "allow")
                     self.assertIsNotNone(mod_sm, f"Expected promotion: {rsn_sm}")
-                    argv_sm = shlex.split(mod_sm or "")
+                    argv_sm = shlex.split((mod_sm or "").replace("\\", "/"))
                     proc_sm = subprocess.run([_sys.executable, argv_sm[1]], cwd=ws, capture_output=True, text=True, check=False)
                     self.assertEqual(proc_sm.returncode, 0, f"{semi_cmd}\n{proc_sm.stderr}")
                     self.assertIn("from-cwd-local-mod", proc_sm.stdout)
@@ -161,7 +161,11 @@ class TestInlineScriptGuardPolish(unittest.TestCase):
                 dec_two, mod_two, rsn_two = promote_inline_script_to_scratch(two_cmd, workspace_dir=ws)
                 self.assertEqual(dec_two, "allow")
                 self.assertIsNotNone(mod_two, f"Expected promotion: {rsn_two}")
-                proc_two = subprocess.run(["bash", "-c", mod_two or ""], cwd=ws, capture_output=True, text=True, check=False)
+                runner_cmd = (mod_two or "").replace("\\", "/")
+                if _sys.platform == "win32":
+                    py_posix = _sys.executable.replace("\\", "/")
+                    runner_cmd = f'python3() {{ "{py_posix}" "$@"; }}; {runner_cmd}'
+                proc_two = subprocess.run(["bash", "-c", runner_cmd], cwd=ws, capture_output=True, text=True, check=False)
                 self.assertEqual(proc_two.returncode, 0, f"{mod_two}\n{proc_two.stderr}")
                 self.assertEqual(proc_two.stdout.splitlines(), ["1", "2", "3", "4"])
 
@@ -275,22 +279,23 @@ class TestShellGuardScratchSymmetryAndAdversarial(unittest.TestCase):
             root = Path(td)
             art, ws = root / "art", root / "ws"
             art.mkdir(); ws.mkdir()
+            art_p = art.as_posix()
             allowed_cmds = [
-                f"mkdir -p {art}/scratch/sub",
-                f"chmod +x {art}/scratch/restart_desktop_agy.sh && bash -n {art}/scratch/restart_desktop_agy.sh",
+                f"mkdir -p {art_p}/scratch/sub",
+                f"chmod +x {art_p}/scratch/restart_desktop_agy.sh && bash -n {art_p}/scratch/restart_desktop_agy.sh",
                 "chmod 755 /tmp/agyis_helper_script.sh",
-                f"touch {art}/scratch/marker.txt",
-                f"rm -f {art}/scratch/old.json",
+                f"touch {art_p}/scratch/marker.txt",
+                f"rm -f {art_p}/scratch/old.json",
                 "rm -rf /tmp/api_fleet_prof.json",
                 "PORT=$(sed -n 's/.*\"port\": *\\([0-9]*\\).*/\\1/p' ~/.local/share/agyis/fleet/broker.json) "
                 "&& curl -sS -o /tmp/api_fleet_prof.json http://127.0.0.1:$PORT/api/fleet "
                 "&& rm -f /tmp/api_fleet_prof.json",
-                f"cp {art}/scratch/a.json {art}/scratch/b.json",
-                f"cp harness/cli.py {art}/scratch/cli_snap.py",
-                f"mv {art}/scratch/a.tmp {art}/scratch/a.json",
-                f"mv /tmp/agyis_stage.json {art}/scratch/final.json",
-                f"echo '{{\"ok\":true}}' > {art}/scratch/out.json",
-                f'DIR={art}/scratch && mkdir -p "$DIR/sub" && touch "$DIR/sub/f" && chmod +x "$DIR/sub/f"',
+                f"cp {art_p}/scratch/a.json {art_p}/scratch/b.json",
+                f"cp harness/cli.py {art_p}/scratch/cli_snap.py",
+                f"mv {art_p}/scratch/a.tmp {art_p}/scratch/a.json",
+                f"mv /tmp/agyis_stage.json {art_p}/scratch/final.json",
+                f"echo '{{\"ok\":true}}' > {art_p}/scratch/out.json",
+                f'DIR={art_p}/scratch && mkdir -p "$DIR/sub" && touch "$DIR/sub/f" && chmod +x "$DIR/sub/f"',
             ]
             for role in ("coordinator", "swarm_orchestrator", "orchestrator", "investigator"):
                 for cmd in allowed_cmds:
@@ -488,7 +493,7 @@ class TestShellGuardScratchSymmetryAndAdversarial(unittest.TestCase):
 
             # Legitimate absolute-path scratch ops after cd and read-only git -C / command -v remain allowed
             for ok_cmd in (
-                f"cd {ws} && mkdir -p {art}/scratch/sub && rm -f /tmp/agyis_tmp_ok.json",
+                f"cd {ws.as_posix()} && mkdir -p {art.as_posix()}/scratch/sub && rm -f /tmp/agyis_tmp_ok.json",
                 "git -C . status",
                 "git -C . diff main",
                 "command -v rm",

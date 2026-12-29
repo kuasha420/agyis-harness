@@ -21,7 +21,7 @@ from pathlib import Path
 import re
 import sys
 from typing import Any, Dict, List, Optional, Tuple
-from urllib.parse import unquote
+from urllib.request import url2pathname
 
 from harness.hooks.mcp_pruner_rea import prune_rea_text, resolve_prune_profile
 from harness.utils.state import atomic_write_text, get_state_dir, sanitize_conv_id, utc_now_iso
@@ -145,7 +145,7 @@ def _resolve_spilled_output(payload: Dict[str, Any], raw_output: str) -> Tuple[s
     candidates: List[Path] = []
     m = _SPILL_PATH_RE.search(raw_output)
     if m:
-        candidates.append(Path(unquote(m.group(1))))
+        candidates.append(Path(url2pathname(m.group(1))))
     else:
         body = _strip_antigravity_headers(raw_output).strip()
         step_idx = _coerce_step_int(payload)

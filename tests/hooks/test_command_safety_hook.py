@@ -30,6 +30,22 @@ from harness.hooks.command_safety_hook import (
 )
 
 
+_PLAT_PATCHER = None
+
+
+def setUpModule():
+    global _PLAT_PATCHER
+    _PLAT_PATCHER = patch("harness.hooks.command_safety_hook.sys.platform", "linux")
+    _PLAT_PATCHER.start()
+
+
+def tearDownModule():
+    global _PLAT_PATCHER
+    if _PLAT_PATCHER is not None:
+        _PLAT_PATCHER.stop()
+        _PLAT_PATCHER = None
+
+
 class TestCommandSafetyHookPhase1(unittest.TestCase):
     """Targeted verification for Phase 1 command safety hook fixes."""
 
@@ -141,7 +157,8 @@ class TestCommandSafetyReaHarmonization(unittest.TestCase):
                 mod, changed = inject_path_shims("rea verify-reconstruction")
                 self.assertTrue(changed)
                 self.assertIn('export PATH="/home/user/.npm-global/bin:/home/user/.local/bin:$PATH"; rea verify-reconstruction', mod)
-            with patch.dict(os.environ, {"PATH": "/home/user/.npm-global/bin:/home/user/.local/bin:/usr/bin"}, clear=False):
+            with patch.dict(os.environ, {"PATH": "/home/user/.npm-global/bin:/home/user/.local/bin:/usr/bin"}, clear=False), \
+                 patch("harness.hooks.command_safety_hook.os.pathsep", ":"):
                 mod2, changed2 = inject_path_shims("rea --version")
                 self.assertFalse(changed2)
                 self.assertEqual(mod2, "rea --version")
@@ -493,7 +510,7 @@ class TestInlineScriptHygieneHook(unittest.TestCase):
             decision, mod_cmd, reason = sanitize_command(cmd, workspace_dir=ws)
             self.assertEqual(decision, "allow")
             self.assertIsNotNone(mod_cmd)
-            self.assertIn("/inline_exec/exec_", mod_cmd)
+            self.assertIn("/inline_exec/exec_", mod_cmd.replace("\\", "/"))
             self.assertFalse((ws / ".agents" / "scratch").exists())
             self.assertIn("[AGYIS COGNITIVE HINT]", reason)
 
@@ -517,9 +534,9 @@ class TestInlineScriptHygieneHook(unittest.TestCase):
 
         with patch.object(Path, "is_dir", return_value=True):
             with patch("harness.hooks.command_safety_hook.sys.platform", "darwin"):
-                self.assertIn("/opt/homebrew/bin", get_user_path_shims())
+                self.assertIn("/opt/homebrew/bin", [s.replace("\\", "/") for s in get_user_path_shims()])
             with patch("harness.hooks.command_safety_hook.sys.platform", "linux"):
-                self.assertNotIn("/opt/homebrew/bin", get_user_path_shims())
+                self.assertNotIn("/opt/homebrew/bin", [s.replace("\\", "/") for s in get_user_path_shims()])
 
     def test_workspace_paths_preference_and_plugin_cwd_brain_fallback(self):
         """workspacePaths picks <ws>/scratch/ or onboarded <ws>/.agents/scratch/, else artifact/brain/state."""
@@ -568,7 +585,7 @@ class TestInlineScriptHygieneHook(unittest.TestCase):
             )
             self.assertEqual(dec, "allow")
             self.assertIsNotNone(mod_cmd)
-            self.assertIn("/inline_exec/exec_", mod_cmd)
+            self.assertIn("/inline_exec/exec_", mod_cmd.replace("\\", "/"))
             self.assertFalse((ext_repo / ".agents").exists())
             self.assertFalse((art_dir / "scratch").exists())
 
@@ -739,7 +756,7 @@ class TestInlineScriptGuardPosixScannerV112(unittest.TestCase):
                 py_bin.parent.mkdir(parents=True, exist_ok=True)
                 py_bin.write_text("#!/bin/sh\n", encoding="utf-8")
                 py_bin.chmod(0o755)
-            with patch.dict(os.environ, {"UV_PYTHON_INSTALL_DIR": "", "XDG_DATA_HOME": ""}), \
+            with patch.dict(os.environ, {"UV_PYTHON_INSTALL_DIR": "", "XDG_DATA_HOME": "", "APPDATA": "", "LOCALAPPDATA": ""}), \
                  patch.object(Path, "home", return_value=root):
                 resolved = find_hermetic_uv_python_bin()
         self.assertIsNotNone(resolved)

@@ -43,8 +43,9 @@ class TestCommandSafetyRemote(unittest.TestCase):
         sock_dir = ensure_ssh_socket_dir()
         self.assertTrue(sock_dir.exists())
         self.assertTrue(sock_dir.is_dir())
-        mode = stat.S_IMODE(sock_dir.stat().st_mode)
-        self.assertEqual(mode, 0o700)
+        if os.name != "nt":
+            mode = stat.S_IMODE(sock_dir.stat().st_mode)
+            self.assertEqual(mode, 0o700)
 
     def test_ssh_multiplexing_options_injected(self):
         """Verifies OpenSSH ControlMaster multiplexing options are injected."""
@@ -52,7 +53,8 @@ class TestCommandSafetyRemote(unittest.TestCase):
         mod, changed = inject_ssh_timeouts(cmd)
         self.assertTrue(changed)
         self.assertIn("-o ControlMaster=auto", mod)
-        self.assertIn(f"-o ControlPath={self.temp_dir.name}/ssh/cm_%C", mod)
+        expected_sock = f"{self.temp_dir.name}{os.sep}ssh/cm_%C"
+        self.assertIn(f"-o ControlPath={expected_sock}", mod)
         self.assertIn("-o ControlPersist=10m", mod)
         self.assertIn("-o BatchMode=yes", mod)
         self.assertIn("-o ConnectTimeout=10", mod)

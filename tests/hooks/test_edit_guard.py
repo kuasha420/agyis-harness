@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -92,11 +93,14 @@ class TestEditGuard(unittest.TestCase):
             target = self.root / fname
             target.write_text(content, encoding="utf-8")
             with self.subTest(file=fname):
-                res = eg.evaluate_edit_guard(
-                    self._post_payload(target, result="Updated file."),
-                    policy=policy,
-                    state_dir=self.state_dir,
-                )
+                orig_checker = eg._run_bounded_checker
+                checker = (lambda cmd, timeout_s=1.5: orig_checker(cmd, timeout_s=max(timeout_s, 1.5))) if os.name == "nt" else orig_checker
+                with patch.object(eg, "_run_bounded_checker", checker):
+                    res = eg.evaluate_edit_guard(
+                        self._post_payload(target, result="Updated file."),
+                        policy=policy,
+                        state_dir=self.state_dir,
+                    )
                 self.assertIn("overwriteResult", res)
                 body = res["overwriteResult"]
                 self.assertTrue(body.startswith("Updated file."))

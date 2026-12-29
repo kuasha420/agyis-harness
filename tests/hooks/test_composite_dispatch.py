@@ -406,7 +406,8 @@ class TestCompositeHookDispatch(unittest.TestCase):
             self.assertEqual(proc_pre.returncode, 0, proc_pre.stderr)
             pre_res = json.loads(proc_pre.stdout.strip())
             self.assertEqual(pre_res.get("decision"), "allow")
-            self.assertIn("PAGER=cat", pre_res.get("overwrite", {}).get("CommandLine", ""))
+            expected_pager = "$env:PAGER='cat'" if sys.platform == "win32" else "PAGER=cat"
+            self.assertIn(expected_pager, pre_res.get("overwrite", {}).get("CommandLine", ""))
 
             post_payload = json.dumps({
                 "conversationId": "comp-smoke",

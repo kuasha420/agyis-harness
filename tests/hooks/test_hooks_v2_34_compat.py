@@ -96,7 +96,7 @@ class TestHooksV234Compat(unittest.TestCase):
     def test_hooks_json_symlink_and_matchers(self) -> None:
         root_hooks = REPO_ROOT / "hooks.json"
         self.assertTrue(root_hooks.is_symlink(), "Root hooks.json must be a symlink")
-        self.assertEqual(os.readlink(root_hooks), "harness/hooks/hooks.json")
+        self.assertEqual(os.readlink(root_hooks).replace("\\", "/"), "harness/hooks/hooks.json")
 
         from harness.hooks.composite_dispatch import POST_TOOL_HOOK_SPECS, PRE_TOOL_HOOK_SPECS
 

@@ -1355,7 +1355,7 @@ class TestAdversarialConcurrencyAndTimeoutResilience(unittest.TestCase):
             res2 = evaluate_pre_invocation(payload, db_dir=self.db_dir, sqlite_timeout=0.002)
             dt2 = time.perf_counter() - t0
             self.assertEqual(res2, {"injectSteps": []})
-            self.assertLess(dt2, 0.005)  # <5ms, typically <0.1ms
+            self.assertLess(dt2, 0.025 if sys.platform == "win32" else 0.005)  # <5ms (25ms on Windows)
         finally:
             lock_conn.close()
 
@@ -1520,7 +1520,13 @@ class TestSessionRoleSchemaFuzzing(unittest.TestCase):
                     encoding="utf-8",
                 )
 
-            env = {"AGYIS_BRAIN_DIR": str(brain), "PLUGIN_DATA": str(plugin_data), "AGYIS_HARNESS_STATE_DIR": str(plugin_data)}
+            env = {
+                "HOME": str(root),
+                "USERPROFILE": str(root),
+                "AGYIS_BRAIN_DIR": str(brain),
+                "PLUGIN_DATA": str(plugin_data),
+                "AGYIS_HARNESS_STATE_DIR": str(plugin_data),
+            }
             with patch.dict(os.environ, env, clear=True):
                 # 1. Sticky root flight_director & swarm_orchestrator & [AGYIS-ROLE] survive compaction even with audit text
                 comp_prompt = "# Resuming from a compaction...\n<CONTEXT_SUMMARY>code review and audit report</CONTEXT_SUMMARY>"
