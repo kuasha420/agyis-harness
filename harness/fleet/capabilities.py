@@ -16,6 +16,11 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Union
 
 from harness.fleet.board_client import resolve_nodes_snapshot_path
 from harness.fleet.manifest import FleetManifest, FleetNode, LOCAL_NODE_ALIASES, load_manifest
+from harness.fleet.win_probes import (
+    build_win_capability_probe_command,
+    is_windows_node,
+    looks_like_windows_shell_error,
+)
 from harness.remote.runner import RemoteRunner
 from harness.runtime.surface_checks import find_agentapi_binary, find_agy_binary
 from harness.utils.macos_probes import MACOS_LS_COUNT_SH
@@ -285,9 +290,14 @@ def preflight_node_transport(
     if not allow_live_probe:
         return {"ok": True, "node": fleet_node.alias, "transport": norm, "skipped": True}
 
+    win_node = is_windows_node(fleet_node)
     if fleet_node.is_local:
         if local_runner is not None:
-            cmd = f"set +e; {build_capability_probe_snippet()}; {MACOS_LS_COUNT_SH}; echo LS_COUNT=${{LS_VAL:-0}}"
+            cmd = (
+                build_win_capability_probe_command()
+                if win_node
+                else f"set +e; {build_capability_probe_snippet()}; {MACOS_LS_COUNT_SH}; echo LS_COUNT=${{LS_VAL:-0}}"
+            )
             try:
                 proc = local_runner(cmd, timeout)
             except (OSError, subprocess.SubprocessError):
@@ -322,7 +332,11 @@ def preflight_node_transport(
         }
 
     # Remote SSH live probe
-    probe_cmd = f"set +e; {build_capability_probe_snippet()}; {MACOS_LS_COUNT_SH}; echo LS_COUNT=${{LS_VAL:-0}}; true"
+    probe_cmd = (
+        build_win_capability_probe_command()
+        if win_node
+        else f"set +e; {build_capability_probe_snippet()}; {MACOS_LS_COUNT_SH}; echo LS_COUNT=${{LS_VAL:-0}}; true"
+    )
     eff_runner = runner or RemoteRunner(default_timeout=max(1, int(timeout)))
     try:
         proc = eff_runner.run(
@@ -333,6 +347,19 @@ def preflight_node_transport(
             capture_output=True,
             text=True,
         )
+        if (
+            not win_node
+            and proc.returncode != 0
+            and looks_like_windows_shell_error(proc.stderr or "", proc.stdout or "")
+        ):
+            proc = eff_runner.run(
+                target=fleet_node.ssh_host,
+                remote_cmd=build_win_capability_probe_command(),
+                port=fleet_node.ssh_port,
+                timeout=max(1, int(timeout)),
+                capture_output=True,
+                text=True,
+            )
     except (OSError, subprocess.SubprocessError):
         return {"ok": True, "node": fleet_node.alias, "transport": norm, "fail_open": True}
     if proc.returncode != 0:

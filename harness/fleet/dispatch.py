@@ -41,6 +41,7 @@ from harness.fleet.cloud import CliRunner, dispatch_cloud_4b, poll_cloud_4b_job
 from harness.fleet.jobs_db import FleetJobsDB, generate_job_id, is_terminal_status
 from harness.fleet.manifest import FleetManifest, FleetNode, load_manifest
 from harness.fleet.quota import UsageRunner, evaluate_quota_gate
+from harness.fleet.win_probes import build_win_headless_dispatch_command, build_win_python_stdin_runner_command, is_windows_node, run_local_shell
 from harness.policy.loader import load_policy_safe
 from harness.policy.models import AgyisPolicy
 from harness.remote.runner import RemoteRunner
@@ -63,38 +64,19 @@ def _with_remote_path(cmd: str) -> str:
 
 
 def _run_node_command(
-    node: FleetNode,
-    remote_cmd: str,
-    *,
-    input_text: Optional[str] = None,
-    runner: Optional[RemoteRunner] = None,
-    local_runner: Optional[LocalExecRunner] = None,
-    timeout: int = 60,
-    login_shell: bool = False,
+    node: FleetNode, remote_cmd: str, *, input_text: Optional[str] = None,
+    runner: Optional[RemoteRunner] = None, local_runner: Optional[LocalExecRunner] = None,
+    timeout: int = 60, login_shell: bool = False,
 ) -> subprocess.CompletedProcess[str]:
+    win_node = is_windows_node(node)
     if node.is_local:
         if local_runner is not None:
             return local_runner(remote_cmd, input_text, float(timeout))
-        argv = ["bash", "-l", "-c", remote_cmd] if login_shell else ["sh", "-c", remote_cmd]
-        return subprocess.run(
-            argv,
-            input=input_text,
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            check=False,
-        )
+        return run_local_shell(remote_cmd, is_windows=win_node, input_text=input_text, timeout=float(timeout), login_shell=login_shell)
     eff_runner = runner or RemoteRunner(default_timeout=timeout)
-    return eff_runner.run(
-        target=node.ssh_host,
-        remote_cmd=_with_remote_path(remote_cmd),
-        input=input_text,
-        port=node.ssh_port,
-        timeout=timeout,
-        login_shell=login_shell,
-        capture_output=True,
-        text=True,
-    )
+    if win_node:
+        return eff_runner.run(target=node.ssh_host, remote_cmd=remote_cmd, input=input_text, port=node.ssh_port, timeout=timeout, login_shell=False, windows_target=True, capture_output=True, text=True)
+    return eff_runner.run(target=node.ssh_host, remote_cmd=_with_remote_path(remote_cmd), input=input_text, port=node.ssh_port, timeout=timeout, login_shell=login_shell, capture_output=True, text=True)
 
 
 def exec_on_node(
@@ -149,21 +131,20 @@ def _load_visible_dispatch_script() -> str:
 def _build_visible_dispatch_cmd(node: FleetNode) -> str:
     """Build remote stdin-driven visible dispatch command targeting ConversationService / agentapi."""
     script_src = _load_visible_dispatch_script()
+    if is_windows_node(node):
+        return build_win_python_stdin_runner_command(script_src, script_name="<visible_dispatch>")
     port_hint = f"127.0.0.1:{node.agentapi_port}" if node.agentapi_port else "env"
     return f"python3 -s -c {shlex.quote(script_src)} # target={shlex.quote(port_hint)}"
 
 
 def _build_headless_dispatch_cmd(
-    *,
-    model: Optional[str] = None,
-    effort: Optional[str] = None,
-    json_schema: Optional[str] = None,
-    repo_root: Optional[str] = None,
+    *, model: Optional[str] = None, effort: Optional[str] = None,
+    json_schema: Optional[str] = None, repo_root: Optional[str] = None, node: Optional[FleetNode] = None,
 ) -> str:
     """Build remote `agy -p --output-format stream-json` command consuming prompt from stdin."""
-    parts: List[str] = []
-    if repo_root and repo_root.strip():
-        parts.append(f"cd {shlex.quote(repo_root.strip())} &&")
+    if node is not None and is_windows_node(node):
+        return build_win_headless_dispatch_command(model=model, effort=effort, json_schema=json_schema, repo_root=repo_root)
+    parts: List[str] = [f"cd {shlex.quote(repo_root.strip())} &&"] if (repo_root and repo_root.strip()) else []
     cmd_tokens = ["agy", "-p", "--output-format", "stream-json"]
     if model and model.strip():
         cmd_tokens.extend(["--model", shlex.quote(model.strip())])
@@ -257,7 +238,7 @@ def _execute_ring3_dispatch(
                     return {"blocked": True, "status": "preflight_failed", "code": pf.get("code"), "error": str(pf.get("error") or "")}
             effective_mode, fallback_reason = "headless", "no_active_ls"
             proc = _run_node_command(
-                node, _build_headless_dispatch_cmd(model=model, effort=eff_effort, json_schema=json_schema, repo_root=eff_repo),
+                node, _build_headless_dispatch_cmd(model=model, effort=eff_effort, json_schema=json_schema, repo_root=eff_repo, node=node),
                 input_text=prompt, runner=runner, local_runner=local_runner, timeout=timeout, login_shell=True,
             )
     else:
@@ -268,7 +249,7 @@ def _execute_ring3_dispatch(
             if not pf.get("ok"):
                 return {"blocked": True, "status": "preflight_failed", "code": pf.get("code"), "error": str(pf.get("error") or "")}
         proc = _run_node_command(
-            node, _build_headless_dispatch_cmd(model=model, effort=eff_effort, json_schema=json_schema, repo_root=eff_repo),
+            node, _build_headless_dispatch_cmd(model=model, effort=eff_effort, json_schema=json_schema, repo_root=eff_repo, node=node),
             input_text=prompt, runner=runner, local_runner=local_runner, timeout=timeout, login_shell=True,
         )
     parsed_out = _parse_dispatch_stdout(proc.stdout or "")

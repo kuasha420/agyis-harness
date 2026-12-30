@@ -31,6 +31,12 @@ from harness.fleet.capabilities import (
 )
 from harness.fleet.manifest import FleetManifest, FleetNode, load_manifest
 from harness.fleet.quota import QuotaGateResult, UsageRunner, evaluate_quota_gate
+from harness.fleet.win_probes import (
+    build_win_node_probe_command,
+    is_windows_node,
+    looks_like_windows_shell_error,
+    run_local_shell,
+)
 from harness.policy.loader import load_policy_safe
 from harness.policy.models import AgyisPolicy
 from harness.remote.runner import RemoteRunner
@@ -260,13 +266,31 @@ def parse_node_probe_output(raw_stdout: str) -> Dict[str, Any]:
     return info
 
 
-def _default_local_probe(cmd: str, timeout: float) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        ["sh", "-c", cmd],
+def _default_local_probe(cmd: str, timeout: float, *, is_windows: bool = False) -> subprocess.CompletedProcess[str]:
+    return run_local_shell(cmd, is_windows=is_windows, timeout=timeout)
+
+
+def _exec_probe_command(
+    node: FleetNode,
+    probe_cmd: str,
+    *,
+    is_win: bool,
+    runner: Optional[RemoteRunner],
+    local_runner: Optional[LocalProbeRunner],
+    timeout: float,
+) -> subprocess.CompletedProcess[str]:
+    if node.is_local:
+        if local_runner is not None:
+            return local_runner(probe_cmd, timeout)
+        return _default_local_probe(probe_cmd, timeout, is_windows=is_win)
+    eff_runner = runner or RemoteRunner(default_timeout=max(1, int(timeout)))
+    return eff_runner.run(
+        target=node.ssh_host,
+        remote_cmd=probe_cmd,
+        port=node.ssh_port,
+        timeout=max(1, int(timeout)),
         capture_output=True,
         text=True,
-        timeout=timeout,
-        check=False,
     )
 
 
@@ -279,7 +303,12 @@ def probe_node_status(
 ) -> Dict[str, Any]:
     """Probe a single physical node (local or SSH ControlMaster) with bounded timeout."""
     t0 = time.perf_counter()
-    probe_cmd = build_node_probe_command(node.repo_roots)
+    win_node = is_windows_node(node)
+    probe_cmd = (
+        build_win_node_probe_command(node.repo_roots)
+        if win_node
+        else build_node_probe_command(node.repo_roots)
+    )
     base: Dict[str, Any] = {
         "alias": node.alias,
         "ssh_host": node.ssh_host,
@@ -293,18 +322,28 @@ def probe_node_status(
     }
 
     try:
-        if node.is_local:
-            exec_local = local_runner or _default_local_probe
-            proc = exec_local(probe_cmd, timeout)
-        else:
-            eff_runner = runner or RemoteRunner(default_timeout=max(1, int(timeout)))
-            proc = eff_runner.run(
-                target=node.ssh_host,
-                remote_cmd=probe_cmd,
-                port=node.ssh_port,
-                timeout=max(1, int(timeout)),
-                capture_output=True,
-                text=True,
+        proc = _exec_probe_command(
+            node,
+            probe_cmd,
+            is_win=win_node,
+            runner=runner,
+            local_runner=local_runner,
+            timeout=timeout,
+        )
+        # Automatic one-shot fallback when an untagged Windows OpenSSH host rejects POSIX sh.
+        if (
+            not win_node
+            and proc.returncode != 0
+            and looks_like_windows_shell_error(proc.stderr or "", proc.stdout or "")
+        ):
+            win_probe_cmd = build_win_node_probe_command(node.repo_roots)
+            proc = _exec_probe_command(
+                node,
+                win_probe_cmd,
+                is_win=True,
+                runner=runner,
+                local_runner=local_runner,
+                timeout=timeout,
             )
     except (OSError, subprocess.SubprocessError) as exc:
         base["latency_ms"] = round((time.perf_counter() - t0) * 1000.0, 2)
