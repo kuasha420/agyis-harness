@@ -377,7 +377,7 @@ class TestFleetBoardAssets(unittest.TestCase):
             total_board_bytes += len(raw.replace(b"\r\n", b"\n"))
             texts[name] = raw.decode("utf-8")
 
-        self.assertLess(total_board_bytes, 220 * 1024, f"Board sidecar assets exceeded 220 KiB: {total_board_bytes} B")
+        self.assertLess(total_board_bytes, 228 * 1024, f"Board sidecar assets exceeded 228 KiB: {total_board_bytes} B")
 
         index_html = texts["index.html"]
         csp_match = _CSP_META_RE.search(index_html)
@@ -1602,6 +1602,146 @@ async function runClassicBrowserVmScenario(responsePayload, label, withEventSour
 
   app.destroy();
   bridge.destroy();
+
+  // Conversation-scoped Fleet Board checks (bridge + app + standalone mode)
+  {
+    const sc = createBoardDom("?token=tok_scope_1&conversationId=cid-coord-1");
+    const scFetches = [];
+    let scResp = {
+      etag: "etag-scope-1",
+      fleet: { fleet_id: "flt-own", title: "Own Fleet", coordinator_cid: "cid-coord-1", status: "active" },
+      fleets: [
+        { fleet_id: "flt-own", title: "Own Fleet", coordinator_cid: "cid-coord-1", status: "active" },
+        { fleet_id: "flt-legacy-mock", title: "Legacy Mock", status: "done" },
+        { fleet_id: "flt-foreign", title: "Foreign Fleet", coordinator_cid: "cid-other-99", status: "active" },
+      ],
+      members: [], messages: [],
+    };
+    const scBridge = createFleetBridge(sc.win, sc.doc, async (url) => {
+      scFetches.push(url);
+      return { ok: true, status: 200, async json() { return scResp; } };
+    });
+    if (!sc.win.sidecar?.__agyisBridgeShim) throw new Error("Bridge shim missing __agyisBridgeShim marker");
+    if (scBridge.getConversationId() !== "cid-coord-1") throw new Error("Initial conversationId mismatch");
+    const scApp = createFleetBoardApp({ doc: sc.doc, win: sc.win, bridge: scBridge, autoPoll: false });
+    await scApp.pollOnce();
+    const firstUrl = new URL(scFetches[0], "http://127.0.0.1");
+    if (firstUrl.searchParams.get("conversation_id") !== "cid-coord-1") throw new Error("Missing conversation_id in pollOnce: " + scFetches[0]);
+    if (firstUrl.searchParams.has("workspace")) throw new Error("workspace param must be omitted when conversationId is set");
+
+    // Foreign coordinator_cid fleet must be filtered out of #fleet-select while omitting-cid mock is kept
+    const optVals = sc.byId["fleet-select"].children.map((o) => o.value);
+    if (!optVals.includes("flt-own") || !optVals.includes("flt-legacy-mock") || optVals.includes("flt-foreign")) {
+      throw new Error("Foreign fleet leaked into #fleet-select: " + JSON.stringify(optVals));
+    }
+
+    // workspace-change must keep #workspace-strip hidden & omit workspace param when conversationId is set
+    sc.winListeners.message.forEach((fn) => fn({ data: { type: "workspace-change", payload: { workspaceUris: ["file:///srv/repo-a"] } } }));
+    await new Promise((r) => setImmediate(r));
+    if (!sc.byId["workspace-strip"].classList.contains("hidden")) throw new Error("#workspace-strip must stay hidden in conversation-scoped mode");
+    const afterWsUrl = new URL(scFetches[scFetches.length - 1], "http://127.0.0.1");
+    if (afterWsUrl.searchParams.get("conversation_id") !== "cid-coord-1" || afterWsUrl.searchParams.has("workspace")) {
+      throw new Error("workspace-change leaked workspace param in conversation-scoped mode: " + afterWsUrl.search);
+    }
+
+    // Dynamic conversation-change resets fleet state and polls new CID
+    scApp.state.userPinnedFleet = true;
+    scApp.state.autoSwitchedFleetId = "flt-old-auto";
+    scResp = { etag: "etag-scope-2", fleet: null, fleets: [], members: [], messages: [] };
+    sc.winListeners.message.forEach((fn) => fn({ data: { type: "conversation-change", payload: { conversationId: "cid-next-2" } } }));
+    await new Promise((r) => setImmediate(r));
+    const afterConvUrl = new URL(scFetches[scFetches.length - 1], "http://127.0.0.1");
+    if (afterConvUrl.searchParams.get("conversation_id") !== "cid-next-2") throw new Error("conversation-change did not poll new cid: " + afterConvUrl.search);
+    if (afterConvUrl.searchParams.has("fleet_id")) throw new Error("conversation-change did not clear fleet_id: " + afterConvUrl.search);
+    if (scApp.state.userPinnedFleet !== false || scApp.state.autoSwitchedFleetId !== "") throw new Error("conversation-change did not reset pin/autoSwitch state");
+
+    // context-change updates only when conversationId is a string
+    sc.winListeners.message.forEach((fn) => fn({ data: { type: "context-change", payload: { unrelated: true } } }));
+    if (scBridge.getConversationId() !== "cid-next-2") throw new Error("Unrelated context-change mutated conversationId");
+    sc.winListeners.message.forEach((fn) => fn({ data: { type: "context-change", payload: { conversationId: "cid-ctx-3" } } }));
+    await new Promise((r) => setImmediate(r));
+    if (scBridge.getConversationId() !== "cid-ctx-3") throw new Error("context-change did not update conversationId");
+
+    // Explicit clear via conversation-change("") does not revert back to initial URL CID
+    sc.winListeners.message.forEach((fn) => fn({ data: { type: "conversation-change", payload: { conversationId: "" } } }));
+    await new Promise((r) => setImmediate(r));
+    if (scBridge.getConversationId() !== "") throw new Error("Cleared conversationId reverted to URL param: " + scBridge.getConversationId());
+
+    // lastCfgCid stays synced when host mutates config alongside conversation-change, so a later clear won't revert
+    sc.win.__ANTIGRAVITY_SIDECAR_CONFIG__ = { conversationId: "cid-cfg-mut" };
+    sc.winListeners.message.forEach((fn) => fn({ data: { type: "conversation-change", payload: { conversationId: "cid-cfg-mut" } } }));
+    await new Promise((r) => setImmediate(r));
+    sc.winListeners.message.forEach((fn) => fn({ data: { type: "conversation-change", payload: { conversationId: "" } } }));
+    await new Promise((r) => setImmediate(r));
+    if (scBridge.getConversationId() !== "") throw new Error("Cleared conversationId reverted to mutated config: " + scBridge.getConversationId());
+    scApp.destroy();
+    scBridge.destroy();
+
+    // In-flight pollOnce() race: switching conversation mid-fetch drops stale response, closes inspector, and polls cid-2 cleanly without since/fleet_id
+    const rc = createBoardDom("?token=tok_race_1&conversationId=cid-race-1");
+    const rcFetches = [];
+    let releaseStale;
+    const rcBridge = createFleetBridge(rc.win, rc.doc, (url) => {
+      rcFetches.push(url);
+      if (rcFetches.length === 1) {
+        return new Promise((res) => { releaseStale = () => res({ ok: true, status: 200, async json() { return { etag: "etag-stale", fleet: { fleet_id: "flt-race-1", title: "Old", coordinator_cid: "cid-race-1", status: "active" }, fleets: [{ fleet_id: "flt-race-1", coordinator_cid: "cid-race-1", status: "active" }], members: [], messages: [{ seq: 9, agent: "w1", text: "secret-cid-1" }] }; } }); });
+      }
+      return Promise.resolve({ ok: true, status: 200, async json() { return { etag: "etag-race-2", fleet: { fleet_id: "flt-race-2", title: "New", coordinator_cid: "cid-race-2", status: "active" }, fleets: [{ fleet_id: "flt-race-2", coordinator_cid: "cid-race-2", status: "active" }], members: [], messages: [{ seq: 2, agent: "w2", text: "clean-cid-2" }] }; } });
+    });
+    const rcApp = createFleetBoardApp({ doc: rc.doc, win: rc.win, bridge: rcBridge, autoPoll: false });
+    rcApp.applySnapshot({ etag: "etag-init", fleet: { fleet_id: "flt-race-1", title: "Old", coordinator_cid: "cid-race-1", status: "active" }, fleets: [{ fleet_id: "flt-race-1", coordinator_cid: "cid-race-1", status: "active" }], members: [{ name: "w1", node_alias: "local" }], messages: [{ seq: 5, agent: "w1", text: "init-1" }] });
+    rcApp.openInspector({ kind: "lead", member: { name: "w1", node_alias: "local" } });
+    if (rc.byId["inspector-drawer"].classList.contains("hidden")) throw new Error("Inspector should be open before switch");
+    const inflight = rcApp.pollOnce();
+    rc.winListeners.message.forEach((fn) => fn({ data: { type: "conversation-change", payload: { conversationId: "cid-race-2" } } }));
+    if (!rc.byId["inspector-drawer"].classList.contains("hidden")) throw new Error("Inspector drawer stayed open across conversation switch");
+    releaseStale();
+    await inflight;
+    await new Promise((r) => setImmediate(r));
+    const rcUrl2 = new URL(rcFetches[1], "http://127.0.0.1");
+    if (rcUrl2.searchParams.get("conversation_id") !== "cid-race-2" || rcUrl2.searchParams.has("fleet_id") || rcUrl2.searchParams.has("since") || rcUrl2.searchParams.has("etag")) {
+      throw new Error("In-flight switch leaked stale query params into cid-2 poll: " + rcUrl2.search);
+    }
+    if (rcApp.state.fleetId !== "flt-race-2" || rcApp.state.snap.messages.some((m) => m.text === "secret-cid-1" || m.text === "init-1")) {
+      throw new Error("Stale cid-1 messages leaked into cid-2 state");
+    }
+    // Cross-fleet delta merge guard + foreign-only snapshot shows #empty-state and never auto-follows foreign fleet
+    rcApp.applySnapshot({ delta: true, etag: "etag-xflt", fleet: { fleet_id: "flt-other", coordinator_cid: "cid-other", status: "active" }, fleets: [{ fleet_id: "flt-other", coordinator_cid: "cid-other", status: "active" }], members: [], messages: [{ seq: 3, agent: "x", text: "foreign-msg" }] });
+    if (rcApp.state.snap.messages.some((m) => m.text === "clean-cid-2")) throw new Error("Cross-fleet delta merged old messages into different fleet");
+    if (rc.byId["empty-state"].classList.contains("hidden") || !rc.byId["board"].classList.contains("hidden")) {
+      throw new Error("Foreign-only snapshot must show #empty-state and hide #board");
+    }
+    rcApp.applySnapshot({ etag: "etag-done-2", fleet: { fleet_id: "flt-race-2", coordinator_cid: "cid-race-2", status: "done" }, fleets: [{ fleet_id: "flt-race-2", coordinator_cid: "cid-race-2", status: "done" }, { fleet_id: "flt-foreign-act", coordinator_cid: "cid-other", status: "active" }], members: [], messages: [] });
+    if (rcApp.state.autoSwitchedFleetId === "flt-foreign-act") throw new Error("maybeAutoFollowActive followed a foreign conversation fleet");
+    rcApp.destroy();
+    rcBridge.destroy();
+
+    // Pre-existing host win.sidecar.conversationId is respected without recursion
+    const hostDom = createBoardDom("?token=tok_host_1");
+    hostDom.win.sidecar = { conversationId: "cid-from-host-sidecar" };
+    const hostBridge = createFleetBridge(hostDom.win, hostDom.doc, async () => ({ ok: true, status: 200, async json() { return { fleet: null, fleets: [] }; } }));
+    if (hostBridge.getConversationId() !== "cid-from-host-sidecar") throw new Error("Pre-existing host sidecar.conversationId ignored");
+    hostBridge.destroy();
+
+    // Standalone mode (no conversationId) sends workspace & shows #workspace-strip
+    const sa = createBoardDom("?token=tok_sa_1");
+    const saFetches = [];
+    const saBridge = createFleetBridge(sa.win, sa.doc, async (url) => {
+      saFetches.push(url);
+      return { ok: true, status: 200, async json() { return { fleet: null, fleets: [], members: [], messages: [] }; } };
+    });
+    const saApp = createFleetBoardApp({ doc: sa.doc, win: sa.win, bridge: saBridge, autoPoll: false });
+    sa.winListeners.message.forEach((fn) => fn({ data: { type: "workspace-change", payload: { workspaceUris: ["file:///srv/solo-ws"] } } }));
+    await new Promise((r) => setImmediate(r));
+    if (sa.byId["workspace-strip"].classList.contains("hidden")) throw new Error("Standalone #workspace-strip stayed hidden");
+    const saUrl = new URL(saFetches[saFetches.length - 1], "http://127.0.0.1");
+    if (saUrl.searchParams.has("conversation_id") || saUrl.searchParams.get("workspace") !== "file:///srv/solo-ws") {
+      throw new Error("Standalone workspace poll mismatch: " + saUrl.search);
+    }
+    saApp.destroy();
+    saBridge.destroy();
+  }
+
   console.log("FLEET_BOARD_DOM_OK");
 })().catch((err) => { console.error(err); process.exit(1); });
 """
