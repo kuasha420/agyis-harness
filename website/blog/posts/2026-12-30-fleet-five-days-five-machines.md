@@ -124,7 +124,7 @@ Shipping a multi-OS fleet only earns trust if you publish the warts you hit alon
 - **Hardened task XML:** Added `<ExecutionTimeLimit>PT0S</ExecutionTimeLimit>` and `<RestartOnFailure>` with direct Python execution.
 - **PATH prioritization:** `win_probes.py` now prepends `uv`-managed Python and `.venv\Scripts` ahead of `WindowsApps`.
 - **Hub `v2.2.0` + backfill:** Live redeploy and fleetwide `--backfill` recovered **`165 / 205` remote `workspace_slug`s** and sanitized **`822` leaked `model_display_name` rows**.
-- **Incremental extract:** Preloading `(size, source_kind, end_time)` cut repeat `agyis audit extract` from **`2m25s` to `0.38s` (381x faster)**.
+- **Incremental extract:** Preloading `(file_size_bytes, source_kind)` to skip unchanged append-only transcripts by size and source rank cut repeat `agyis audit extract` from **`2m25s` to `0.38s` (381x faster)**.
 :::
 
 A few smaller polish items stayed on our `v2.2.1` list rather than holding GA hostage: an optional `rg` check in `agyis doctor` for fresh `macos-arm64` machines, `'local'` node alias normalization (now live), and tighter one-line guidance for commit-verification receipts.

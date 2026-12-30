@@ -403,7 +403,7 @@
       <li><strong>Hardened task XML:</strong> Added <code>&lt;ExecutionTimeLimit&gt;PT0S&lt;/ExecutionTimeLimit&gt;</code> and <code>&lt;RestartOnFailure&gt;</code> with direct Python execution.</li>
       <li><strong>PATH prioritization:</strong> <code>win_probes.py</code> now prepends <code>uv</code>-managed Python and <code>.venv\Scripts</code> ahead of <code>WindowsApps</code>.</li>
       <li><strong>Hub <code>v2.2.0</code> + backfill:</strong> Live redeploy and fleetwide <code>--backfill</code> recovered <strong><code>165 / 205</code> remote <code>workspace_slug</code>s</strong> and sanitized <strong><code>822</code> leaked <code>model_display_name</code> rows</strong>.</li>
-      <li><strong>Incremental extract:</strong> Preloading <code>(size, source_kind, end_time)</code> cut repeat <code>agyis audit extract</code> from <strong><code>2m25s</code> to <code>0.38s</code> (381x faster)</strong>.</li>
+      <li><strong>Incremental extract:</strong> Preloading <code>(file_size_bytes, source_kind)</code> to skip unchanged append-only transcripts by size and source rank cut repeat <code>agyis audit extract</code> from <strong><code>2m25s</code> to <code>0.38s</code> (381x faster)</strong>.</li>
     </ul>
   </div>
 </div>
