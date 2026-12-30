@@ -98,7 +98,7 @@ const HUD_SCHEMATIC_PROFILES = {
         inflationPct: 3.4,
         burnVelocity: "14.2k tok/min",
         segments: [
-          { label: "System & Rules", short: "System", tokens: 24800, color: "#DC143C", status: "Pinned" },
+          { label: "System & Rules", short: "System", tokens: 24800, color: "var(--accent, #2dd4bf)", status: "Pinned" },
           { label: "Platform & MCP Tools", short: "Tools", tokens: 38200, color: "#FB7185", status: "Cached" },
           { label: "User & Assistant Turns", short: "Turns", tokens: 164000, color: "#FDA4AF", status: "Active" },
           { label: "Compacted Tool Outputs", short: "Outputs", tokens: 82600, color: "#2AD089", status: "Compacted" },
@@ -111,7 +111,7 @@ const HUD_SCHEMATIC_PROFILES = {
         inflationPct: 2.1,
         burnVelocity: "6.8k tok/min",
         segments: [
-          { label: "System & Rules", short: "System", tokens: 24800, color: "#DC143C", status: "Pinned" },
+          { label: "System & Rules", short: "System", tokens: 24800, color: "var(--accent, #2dd4bf)", status: "Pinned" },
           { label: "Platform & MCP Tools", short: "Tools", tokens: 38200, color: "#FB7185", status: "Cached" },
           { label: "Checkpoint Summary", short: "Summary", tokens: 18400, color: "#FDA4AF", status: "Sealed" },
           { label: "Post-Compaction Outputs", short: "Outputs", tokens: 43800, color: "#2AD089", status: "Active" },
@@ -124,7 +124,7 @@ const HUD_SCHEMATIC_PROFILES = {
         inflationPct: 4.8,
         burnVelocity: "11.4k tok/min",
         segments: [
-          { label: "System & Rules", short: "System", tokens: 49600, color: "#DC143C", status: "Pinned" },
+          { label: "System & Rules", short: "System", tokens: 49600, color: "var(--accent, #2dd4bf)", status: "Pinned" },
           { label: "Platform & MCP Tools", short: "Tools", tokens: 76400, color: "#FB7185", status: "Cached" },
           { label: "Dialogue & Checkpoint", short: "Dialogue", tokens: 182400, color: "#FDA4AF", status: "Combined" },
           { label: "Tool Outputs (Compacted)", short: "Outputs", tokens: 126400, color: "#2AD089", status: "Compacted" },
@@ -144,7 +144,7 @@ const HUD_SCHEMATIC_PROFILES = {
         inflationPct: 1.9,
         burnVelocity: "9.6k tok/min",
         segments: [
-          { label: "System & Role Spec", short: "System", tokens: 16200, color: "#DC143C", status: "Pinned" },
+          { label: "System & Role Spec", short: "System", tokens: 16200, color: "var(--accent, #2dd4bf)", status: "Pinned" },
           { label: "Scoped Tools (8/20)", short: "Tools", tokens: 14100, color: "#FB7185", status: "Cached" },
           { label: "Plan & File Reads", short: "Reads", tokens: 96000, color: "#FDA4AF", status: "Active" },
           { label: "Edit & Test Traces", short: "Traces", tokens: 41800, color: "#2AD089", status: "Compacted" },
@@ -157,7 +157,7 @@ const HUD_SCHEMATIC_PROFILES = {
         inflationPct: 1.4,
         burnVelocity: "4.3k tok/min",
         segments: [
-          { label: "System & Role Spec", short: "System", tokens: 16200, color: "#DC143C", status: "Pinned" },
+          { label: "System & Role Spec", short: "System", tokens: 16200, color: "var(--accent, #2dd4bf)", status: "Pinned" },
           { label: "Scoped Tools (8/20)", short: "Tools", tokens: 14100, color: "#FB7185", status: "Cached" },
           { label: "Checkpoint Summary", short: "Summary", tokens: 12100, color: "#FDA4AF", status: "Sealed" },
           { label: "Verification Output", short: "Outputs", tokens: 17900, color: "#2AD089", status: "Passed" },
@@ -170,7 +170,7 @@ const HUD_SCHEMATIC_PROFILES = {
         inflationPct: 3.1,
         burnVelocity: "7.8k tok/min",
         segments: [
-          { label: "System & Role Spec", short: "System", tokens: 32400, color: "#DC143C", status: "Pinned" },
+          { label: "System & Role Spec", short: "System", tokens: 32400, color: "var(--accent, #2dd4bf)", status: "Pinned" },
           { label: "Scoped Tools (8/20)", short: "Tools", tokens: 28200, color: "#FB7185", status: "Cached" },
           { label: "Plan & File Reads", short: "Reads", tokens: 108100, color: "#FDA4AF", status: "Combined" },
           { label: "Edit & Test Traces", short: "Traces", tokens: 59700, color: "#2AD089", status: "Compacted" },
@@ -190,7 +190,7 @@ const HUD_SCHEMATIC_PROFILES = {
         inflationPct: 1.6,
         burnVelocity: "7.1k tok/min",
         segments: [
-          { label: "System & Role Spec", short: "System", tokens: 14800, color: "#DC143C", status: "Pinned" },
+          { label: "System & Role Spec", short: "System", tokens: 14800, color: "var(--accent, #2dd4bf)", status: "Pinned" },
           { label: "Verifier Tools (6/20)", short: "Tools", tokens: 11200, color: "#FB7185", status: "Cached" },
           { label: "Diff & Artifact Reads", short: "Reads", tokens: 58200, color: "#FDA4AF", status: "Active" },
           { label: "Test & AFF Logs", short: "Logs", tokens: 34200, color: "#2AD089", status: "Compacted" },
@@ -203,7 +203,7 @@ const HUD_SCHEMATIC_PROFILES = {
         inflationPct: 1.2,
         burnVelocity: "3.2k tok/min",
         segments: [
-          { label: "System & Role Spec", short: "System", tokens: 14800, color: "#DC143C", status: "Pinned" },
+          { label: "System & Role Spec", short: "System", tokens: 14800, color: "var(--accent, #2dd4bf)", status: "Pinned" },
           { label: "Verifier Tools (6/20)", short: "Tools", tokens: 11200, color: "#FB7185", status: "Cached" },
           { label: "Evidence Digest", short: "Digest", tokens: 9800, color: "#FDA4AF", status: "Sealed" },
           { label: "Signed Verdict Output", short: "Verdict", tokens: 6100, color: "#2AD089", status: "Signed" },
@@ -216,7 +216,7 @@ const HUD_SCHEMATIC_PROFILES = {
         inflationPct: 2.5,
         burnVelocity: "5.5k tok/min",
         segments: [
-          { label: "System & Role Spec", short: "System", tokens: 29600, color: "#DC143C", status: "Pinned" },
+          { label: "System & Role Spec", short: "System", tokens: 29600, color: "var(--accent, #2dd4bf)", status: "Pinned" },
           { label: "Verifier Tools (6/20)", short: "Tools", tokens: 22400, color: "#FB7185", status: "Cached" },
           { label: "Diff & Evidence Digest", short: "Digest", tokens: 68000, color: "#FDA4AF", status: "Combined" },
           { label: "Test & Verdict Logs", short: "Logs", tokens: 40300, color: "#2AD089", status: "Compacted" },
@@ -1315,10 +1315,36 @@ async function hydrateAffMetrics(gaugeController) {
   }
 }
 
-function bootHudRePage() {
+async function hydrateReSubcommandsFromSurfaces() {
+  try {
+    const surfaces = await fetchBundle("surfaces.json");
+    const remote = surfaces?.re_commands;
+    if (!Array.isArray(remote) || remote.length === 0) return;
+
+    const existingByName = new Map(RE_SUBCOMMANDS.map((c) => [c.name, c]));
+    const hydrated = remote.map((entry) => {
+      const fallback = existingByName.get(entry.name);
+      return {
+        name: entry.name,
+        category: fallback?.category || entry.group || "analysis",
+        flags: fallback?.flags || "--json",
+        example: fallback?.example || `agyis re ${entry.name} --json`,
+        purpose: entry.summary || fallback?.purpose || "",
+      };
+    });
+    RE_SUBCOMMANDS.splice(0, RE_SUBCOMMANDS.length, ...hydrated);
+    const kpiRe = document.getElementById("hud-kpi-re");
+    if (kpiRe) kpiRe.textContent = String(hydrated.length);
+  } catch {
+    // Keep static fallback array intact if fetch fails offline.
+  }
+}
+
+async function bootHudRePage() {
   const hudController = initHudSchematic();
   initHudViewSwitcher(hudController);
   initHudLightbox();
+  await hydrateReSubcommandsFromSurfaces();
   initReCommandPalette();
   initObligationLedgerExplorer();
   initMiniCliTabs();

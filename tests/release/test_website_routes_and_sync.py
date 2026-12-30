@@ -450,6 +450,7 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
             "fleet_and_team.json",
             "deep_metrics.json",
             "regent.json",
+            "xray.json",
         }
         self.assertEqual(set(manifest["bundles"].keys()), expected_bundle_names)
         for bundle_name, meta in manifest["bundles"].items():
@@ -467,20 +468,20 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
             )
 
         overview = json.loads((DATA_DIR / "overview.json").read_text(encoding="utf-8"))
-        self.assertEqual(overview["totals"]["total_sessions"], 4815)
+        self.assertEqual(overview["totals"]["total_sessions"], 6978)
         self.assertIn("compaction_highlights", overview)
         inv = overview["workspace_inventory"]
         for key in ("skills", "agents", "hooks", "aff"):
             self.assertIn(key, inv)
         self.assertEqual(inv["skills"]["count"], 31)
-        self.assertEqual(inv["aff"]["scanned_files"], 356)
-        self.assertEqual(inv["aff"]["scanned_assets"], 21)
+        self.assertEqual(inv["aff"]["scanned_files"], 399)
+        self.assertEqual(inv["aff"]["scanned_assets"], 24)
         sidecar_manifests = sorted((REPO_ROOT / "sidecars").glob("*/sidecar.json"))
         self.assertEqual(len(sidecar_manifests), 1)
 
         eras = json.loads((DATA_DIR / "eras.json").read_text(encoding="utf-8"))
         self.assertIsInstance(eras["eras"], list)
-        self.assertEqual(len(eras["eras"]), 15)
+        self.assertEqual(len(eras["eras"]), 17)
         self.assertIn("model_controlled_comparison", eras)
         self.assertIn("summary", eras)
 
@@ -541,7 +542,7 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
         self.assertEqual(len(surfaces["skills"]), 31)
 
         json_files = sorted(DATA_DIR.glob("*.json"))
-        self.assertEqual(len(json_files), 8)
+        self.assertEqual(len(json_files), 9)
         for jpath in json_files:
             content = jpath.read_text(encoding="utf-8")
             self.assertIsNone(
@@ -558,7 +559,8 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
             )
 
         html_files = sorted(WEBSITE_DIR.rglob("*.html"))
-        self.assertEqual(len(html_files), len(EXPECTED_ROUTES))
+        route_html_files = [p for p in html_files if "_partials" not in p.parts]
+        self.assertEqual(len(route_html_files), len(EXPECTED_ROUTES))
         js_files = sorted(WEBSITE_DIR.rglob("*.js"))
         self.assertEqual(len(js_files), 7)
         for asset_path in (*html_files, *js_files):
@@ -761,14 +763,18 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
 
         live_tests = int(report["tests"]["live_tests"])
         live_modules = int(report["tests"]["live_modules"])
-        self.assertEqual(live_tests, 4012)
-        self.assertEqual(live_modules, 309)
+        self.assertEqual(live_tests, 4031)
+        self.assertEqual(live_modules, 314)
 
         index_text = self._read_cached(WEBSITE_DIR / "index.html")
         matched_counts: List[int] = []
         for match in sync_check._TOTAL_TEST_RE.finditer(index_text):
             raw = (match.group("badge") or match.group("bold") or match.group("count") or "").replace(",", "")
             if raw.isdigit() and int(raw) >= 1500:
+                matched_counts.append(int(raw))
+        for m in re.finditer(r'data-metric="live_tests">([\d,]+)<', index_text):
+            raw = m.group(1).replace(",", "")
+            if raw.isdigit():
                 matched_counts.append(int(raw))
         self.assertGreater(
             len(matched_counts),

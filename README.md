@@ -9,7 +9,7 @@
 
 [![Version](https://img.shields.io/badge/Version-v2.2.0-rc12-brightgreen.svg)](https://github.com/kuasha420/agyis-harness/releases/tag/v2.2.0-rc12)
 [![Platform](https://img.shields.io/badge/Platform-Google_Antigravity_v2.43.1-4285F4.svg)](https://antigravity.google)
-[![Tests](https://img.shields.io/badge/Tests-4012_Hermetic_Passing-brightgreen.svg)](docs/official-specs/testing-contracts.md)
+[![Tests](https://img.shields.io/badge/Tests-4031_Hermetic_Passing-brightgreen.svg)](docs/official-specs/testing-contracts.md)
 [![AFF](https://img.shields.io/badge/AFF-100%2F100-brightgreen.svg)](docs/taxonomy/project-ledger.md)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 
@@ -149,7 +149,7 @@ Whether you are hardening a zero-dependency library or rescuing a fast-moving vi
 | 7 | `agyis gui` · `agyis gui --mcp` | Launch the localhost Trajectory Playback & Watchtower v2 server (:40624) or stdio MCP App (`interactive_cockpit_mcp`, default-ON). |
 | 8 | `agyis flags [list\|enable\|disable\|reset]` | Inspect and toggle channel-gated runtime feature flags (`stable` / `rc` / `dev`, global or workspace scope). |
 | 9 | `agyis upgrade [--check\|--rollback\|--auto\|--service install]` | Verified `SHA256SUMS.txt` self-upgrade, instant prior-version `--rollback`, or opt-in daily timer (Linux systemd / macOS LaunchAgent `com.agyis.upgrade`). |
-| 10 | `agyis re <subcmd>` | Cleanroom reverse-engineering suite (`16` subcommands incl. `scan`, `pre-analyze`, `daemon`, `decompile`, `prime`). |
+| 10 | `agyis re <subcmd>` | Cleanroom reverse-engineering suite (`<!-- agyis:fact:re_subcommands -->26<!-- /agyis:fact -->` subcommands incl. `scan`, `pre-analyze`, `daemon`, `decompile`, `prime`, and knowledge overlay commands). |
 
 Explore the **[Documentation Hub](docs/README.md)** or the complete **[34-Command CLI Palette](docs/official-specs/cli-palette.md)**.
 
@@ -191,7 +191,7 @@ Global skills and rules stay in one place so your repositories never pay duplica
 | **[`agyis-labs/opencode-connector`](https://github.com/agyis-labs/opencode-connector)** | Bridges Agyis deterministic lifecycle guardrails, verification fences, and telemetry into OpenCode sessions. |
 | **[`agyis-labs/opencode-zero`](https://github.com/agyis-labs/opencode-zero)** | Lean local execution substrate engineered for fast, low-overhead agent loops and reproducible verification. |
 | **[`agyis-labs/skills`](https://github.com/agyis-labs/skills)** | Shared catalog of `agentskills.io` v1.0 playbooks and domain skills built for single-source workspace onboarding. |
-| **[`kuasha420/knot-mesh`](https://github.com/kuasha420/knot-mesh)** | Optional Layer 1/2 Arch/Wayland spatial KVM and SSH ControlMaster substrate. Standalone `agyis fleet onboard` & `agyis fleet node` run with **zero `knot-mesh` dependency** across Linux & macOS Apple Silicon. |
+| **[`kuasha420/knot-mesh`](https://github.com/kuasha420/knot-mesh)** | Optional Layer 1/2 Arch/Wayland spatial KVM and SSH ControlMaster substrate. Standalone `agyis fleet onboard` & `agyis fleet node` run with **zero `knot-mesh` dependency** across Linux, macOS Apple Silicon, and Windows 11. |
 
 ---
 
@@ -205,10 +205,10 @@ Global skills and rules stay in one place so your repositories never pay duplica
 </details>
 
 <details>
-<summary><strong>Empirical Proof & Live Surface Inventory (4,815 Sessions · 15 Eras · 4,012 Hermetic Tests)</strong></summary>
+<summary><strong>Empirical Proof & Live Surface Inventory (<!-- agyis:fact:total_sessions -->6,978<!-- /agyis:fact --> Sessions · <!-- agyis:fact:eras_count -->17<!-- /agyis:fact --> Eras · <!-- agyis:fact:live_tests -->4,031<!-- /agyis:fact --> Hermetic Tests)</strong></summary>
 
-- **Audited Corpus (`2026-05-24`–`2026-12-15`)**: **`4,815` sessions** (`4,509` IDE / `306` CLI) spanning **`15 eras`**, `865,799` steps, `462,965` deduplicated tool calls (`3.20%` raw / `2.88%` adjusted error rate), `62.31%` `>2KB` output compaction savings (`0` error-truncation violations), and **`92.11%`** prompt-cache hit rate across **`11.89B`** protobuf-instrumented input+cache tokens. Zero background telemetry leaves your machine unless you explicitly opt in and authenticate to a self-hosted hub.
-- **Live Surface Inventory**: **`4,012` hermetic tests** across **`309` test modules** (`300` `<domain>/test_*.py` + `9` `e2e/test_*.py`), **`31` modular skills** (`5` `agyis-*` core/stack/test + `26` operational incl. `fleet` & `fleet-monitor`), **`1` sidecar** (`sidecar://agyis-harness/fleet_board/`), **`0` custom `.md` agents** (`9` built-in role-pinned playbooks), **`5` `hooks.json` blocks** (`8` Python hook modules / `9` member checks), **`34` logical CLI commands** (`34` CLI subparsers), **`1` MCP server** (`agyis gui --mcp`), **`6` opt-in Desktop themes** across `3` paired eras (`Orbital Aegis`, `Crimson Regent`, `Phosphor X-Ray`), **`100.0/100` AFF** (`--strict-no-baseline`, `399` Py / `24` JS), and **Agyis Codex v2** (`PSL-INV-001`–`008` + on-demand `PSL-RE-001`).
+- **Audited Corpus (`2026-05-24`–`2026-12-30`, `~/.local/share/agyis/telemetry.db`)**: **`<!-- agyis:fact:total_sessions -->6,978<!-- /agyis:fact -->` sessions** spanning **`<!-- agyis:fact:eras_count -->17<!-- /agyis:fact --> eras`**, `<!-- agyis:fact:total_steps -->1,150,955<!-- /agyis:fact -->` steps, `<!-- agyis:fact:total_tool_calls -->626,682<!-- /agyis:fact -->` deduplicated tool calls (`<!-- agyis:fact:tool_error_rate_pct -->3.22%<!-- /agyis:fact -->` raw / `<!-- agyis:fact:adjusted_fail_rate_pct -->2.86%<!-- /agyis:fact -->` adjusted error rate), `65.69%` `>2KB` output compaction savings (`0` error-truncation violations), and **`93.59%`** prompt-cache hit rate across **`28.89B`** protobuf-instrumented input+cache tokens. Zero background telemetry leaves your machine unless you explicitly opt in and authenticate to a self-hosted hub.
+- **Live Surface Inventory**: **`<!-- agyis:fact:live_tests -->4,031<!-- /agyis:fact -->` hermetic tests** across **`<!-- agyis:fact:live_modules -->314<!-- /agyis:fact -->` test modules**, **`<!-- agyis:fact:skills_count -->31<!-- /agyis:fact -->` modular skills** (`5` `agyis-*` core/stack/test + `26` operational incl. `fleet` & `fleet-monitor`), **`1` sidecar** (`sidecar://agyis-harness/fleet_board/`), **`<!-- agyis:fact:agents_count -->0<!-- /agyis:fact -->` custom `.md` agents** (`<!-- agyis:fact:roles_count -->9<!-- /agyis:fact -->` built-in role-pinned playbooks), **`<!-- agyis:fact:hooks_count -->5<!-- /agyis:fact -->` `hooks.json` blocks** (`8` Python hook modules / `9` member checks), **`<!-- agyis:fact:cli_subcommands -->34<!-- /agyis:fact -->` logical CLI commands**, **`1` MCP server** (`agyis gui --mcp`, `<!-- agyis:fact:fleet_mcp_tools -->9<!-- /agyis:fact -->` `fleet_*` tools), **`<!-- agyis:fact:re_subcommands -->26<!-- /agyis:fact -->` `agyis re` subcommands**, **`<!-- agyis:fact:themes_count -->6<!-- /agyis:fact -->` opt-in Desktop themes** across `3` paired eras (`Orbital Aegis`, `Crimson Regent`, `Phosphor X-Ray`), **`<!-- agyis:fact:aff_score -->100.0/100<!-- /agyis:fact -->` AFF** (`--strict-no-baseline`, `399` Py / `24` JS), and **Agyis Codex v2** (`PSL-INV-001`–`008` + on-demand `PSL-RE-001`).
 - **Deep References**: [Empirical Baselines](docs/taxonomy/empirical-baselines.md) · [Project Ledger](docs/taxonomy/project-ledger.md) · [Roadmap](roadmap.md) · [Changelog](CHANGELOG.md) · [ADR Registry](docs/adr/README.md)
 
 </details>

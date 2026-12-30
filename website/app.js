@@ -2661,40 +2661,94 @@ function initBrandSpecimen() {
   }
 }
 
-/* Hydrate live exported telemetry counts on any page declaring [data-metric] hooks */
+/* Hydrate live exported telemetry and surface counts on any page declaring [data-metric] hooks */
 async function initHomeMetrics() {
   const metricNodes = document.querySelectorAll("[data-metric]");
   if (metricNodes.length === 0) return;
 
   try {
-    const [overview, eras, deep] = await Promise.all([
+    const [overviewRes, erasRes, deepRes, surfacesRes, xrayRes] = await Promise.allSettled([
       fetchBundle("overview.json"),
       fetchBundle("eras.json"),
       fetchBundle("deep_metrics.json"),
+      fetchBundle("surfaces.json"),
+      fetchBundle("xray.json"),
     ]);
+
+    const overview = overviewRes.status === "fulfilled" ? overviewRes.value : null;
+    const eras = erasRes.status === "fulfilled" ? erasRes.value : null;
+    const deep = deepRes.status === "fulfilled" ? deepRes.value : null;
+    const surfaces = surfacesRes.status === "fulfilled" ? surfacesRes.value : null;
+    const xray = xrayRes.status === "fulfilled" ? xrayRes.value : null;
 
     const totals = overview?.totals || {};
     const comp = overview?.compaction_highlights || {};
     const inv = overview?.workspace_inventory || {};
+    const surfInv = surfaces?.inventory || {};
+    const surfTests = surfaces?.tests || {};
+    const xrayConsts = xray?.constants || {};
+    const xrayComp = xray?.compactor_benchmarks?.summary || {};
     const proto = deep?.context_dynamics?.protobuf_token_summary || {};
     const inputTok = Number(proto.total_input_tokens || 0);
     const cacheTok = Number(proto.total_cache_read_tokens || 0);
     const totalPromptTok = inputTok + cacheTok;
     const cacheHitPct = totalPromptTok > 0 ? (cacheTok / totalPromptTok) * 100 : 0;
 
+    const affScore = surfInv.aff ?? inv?.aff?.score ?? 100;
     const values = {
-      total_sessions: formatInt(totals.total_sessions),
-      total_steps: formatInt(totals.total_steps),
-      total_tool_calls: formatInt(totals.total_tool_calls),
-      adjusted_fail_rate_pct: formatPct(totals.adjusted_fail_rate_pct, 2),
-      compaction_2kb_pct: formatPct(comp["2kb_savings_pct"], 2),
-      eras_count: formatInt(Array.isArray(eras?.eras) ? eras.eras.length : 0),
-      aff_score: `${Number(inv?.aff?.score ?? 100).toFixed(1)}/100`,
-      aff_score_short: Number(inv?.aff?.score ?? 100).toFixed(1),
-      aff_files: formatInt(inv?.aff?.scanned_files),
-      skills_count: formatInt(inv?.skills?.count),
-      roles_count: formatInt(inv?.agents?.roles_count),
-      hooks_count: formatInt(inv?.hooks?.count),
+      total_sessions: totals.total_sessions != null ? formatInt(totals.total_sessions) : "",
+      total_steps: totals.total_steps != null ? formatInt(totals.total_steps) : "",
+      total_tool_calls: totals.total_tool_calls != null ? formatInt(totals.total_tool_calls) : "",
+      adjusted_fail_rate_pct:
+        totals.adjusted_fail_rate_pct != null ? formatPct(totals.adjusted_fail_rate_pct, 2) : "",
+      compaction_2kb_pct:
+        comp["2kb_savings_pct"] != null ? formatPct(comp["2kb_savings_pct"], 2) : "",
+      eras_count: Array.isArray(eras?.eras) ? formatInt(eras.eras.length) : "",
+      aff_score: `${Number(affScore).toFixed(1)}/100`,
+      aff_score_short: Number(affScore).toFixed(1),
+      aff_files: inv?.aff?.scanned_files != null ? formatInt(inv.aff.scanned_files) : "",
+      skills_count:
+        surfInv.skills_count != null
+          ? formatInt(surfInv.skills_count)
+          : inv?.skills?.count != null
+            ? formatInt(inv.skills.count)
+            : "",
+      roles_count:
+        surfInv.roles_count != null
+          ? formatInt(surfInv.roles_count)
+          : inv?.agents?.roles_count != null
+            ? formatInt(inv.agents.roles_count)
+            : "",
+      hooks_count:
+        surfInv.hooks_count != null
+          ? formatInt(surfInv.hooks_count)
+          : inv?.hooks?.count != null
+            ? formatInt(inv.hooks.count)
+            : "",
+      cli_subcommands: surfInv.cli_subcommands != null ? formatInt(surfInv.cli_subcommands) : "",
+      live_tests: surfTests.live_tests != null ? formatInt(surfTests.live_tests) : "",
+      live_modules: surfTests.live_modules != null ? formatInt(surfTests.live_modules) : "",
+      re_subcommands: surfInv.re_subcommands != null ? formatInt(surfInv.re_subcommands) : "",
+      fleet_mcp_tools:
+        surfInv.fleet_mcp_tools != null
+          ? formatInt(surfInv.fleet_mcp_tools)
+          : xrayConsts.fleet_mcp_tools_count != null
+            ? formatInt(xrayConsts.fleet_mcp_tools_count)
+            : "",
+      code_index_warm_ms:
+        xrayConsts.code_index_warm_ms != null
+          ? `${Number(xrayConsts.code_index_warm_ms).toFixed(2)} ms`
+          : "",
+      peer_wakeup_latency_ms:
+        xrayConsts.peer_wakeup_latency_ms != null
+          ? `${formatInt(xrayConsts.peer_wakeup_latency_ms)} ms`
+          : "",
+      compactor_l3_saved_pct:
+        xrayComp.l3_saved_pct != null ? `-${Number(xrayComp.l3_saved_pct).toFixed(2)}%` : "",
+      compactor_l2_saved_pct:
+        xrayComp.l2_saved_pct != null ? `-${Number(xrayComp.l2_saved_pct).toFixed(2)}%` : "",
+      compactor_l1_saved_pct:
+        xrayComp.l1_saved_pct != null ? `-${Number(xrayComp.l1_saved_pct).toFixed(2)}%` : "",
       protobuf_cache_hit_pct: cacheHitPct > 0 ? formatPct(cacheHitPct, 2) : "",
       protobuf_total_tokens_b:
         totalPromptTok > 0 ? `${(totalPromptTok / 1e9).toFixed(2)}B` : "",

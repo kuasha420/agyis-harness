@@ -36,7 +36,7 @@ const SEGMENT_META = {
     short: "Skills",
     cls: "xray-seg--skills",
     swatch: "#e11d48",
-    note: "28.0% of Desktop fixed Turn-0 (10,732 median tok). Live v2.1.6 workspaces double-registered 35x2 Agyis skills (~1.5k-4.5k wasted tok/turn). v2.2 Horizon removes duplicates (0 duplicates) and consolidates 35 -> 31 skills by merging micro-skills into opt-in packs.",
+    note: "28.0% of Desktop fixed Turn-0 (10,732 median tok). Live v2.1.6 workspaces double-registered 35x2 Agyis skills (~1.5k-4.5k wasted tok/turn). v2.2 X-Ray removes duplicates (0 duplicates) and consolidates 35 -> 31 skills by merging micro-skills into opt-in packs.",
   },
   rules: {
     label: "Workspace & Global Rules",
@@ -297,27 +297,27 @@ const COMPACTOR_MODES = {
 };
 
 const COMPACTOR_TABLE_ROWS = [
-  { id: "raw", label: "Raw baseline", trigger: "No compaction", saved: "0.0%", latency: "0.00 ms" },
+  { id: "raw", label: "Raw baseline", trigger: "No compaction", saved: "0.00%", latency: "0.00 ms" },
   {
     id: "l3",
     label: "L3 AST Fold",
-    trigger: "Unsliced >16 KB code (live: -86.96%)",
-    saved: "77.2% / 86.96%*",
-    latency: "11.16 ms",
+    trigger: "Unsliced >16 KB code files",
+    saved: "-83.19%",
+    latency: "10.62 ms",
   },
   {
     id: "l2",
     label: "L2 Unified Diff",
-    trigger: "Changed file (<40% raw)",
-    saved: "98.4%",
-    latency: "3.08 ms",
+    trigger: "Changed file (<40% raw size)",
+    saved: "-97.79%",
+    latency: "2.66 ms",
   },
   {
     id: "l1",
     label: "L1 Dedup Stub",
-    trigger: "Unchanged (live: -97.7%)",
-    saved: "99.2% / 97.7%*",
-    latency: "1.31 ms",
+    trigger: "Unchanged file in active checkpoint",
+    saved: "-99.52%",
+    latency: "1.19 ms",
   },
 ];
 
@@ -338,7 +338,7 @@ const HASH_MODES = {
     ].join("\n"),
   },
   optin: {
-    desc: "When working with weaker models or dense boilerplate where line-anchor verification helps, opt in explicitly via agyis code slice --hashes + agyis code patch backed by the lazy <25 ms SQLite+FTS5 index (.agyis/code_index.db).",
+    desc: "When working with weaker models or dense boilerplate where line-anchor verification helps, opt in explicitly via agyis code slice --hashes + agyis code patch backed by the lazy 22.66 ms warm SQLite+FTS5 index (.agyis/code_index.db).",
     code: [
       "$ agyis code slice harness/hooks/edit_guard.py 50 55 --hashes",
       "L50:a4f2|     if suffix == \".py\":",
@@ -362,7 +362,7 @@ const RINGS_DATA = {
     specs: [
       { label: "Local Workers", text: "Run /swarm, invoke_subagent, and run_workflow with strict author/verifier separation." },
       { label: "Auto Model Routing", text: "Stops omitted subagent calls from burning xhigh quota by accident (48.8% down to 0.0%)." },
-      { label: "27 ms Code Index", text: "agyis code indexes symbols, refs, and slices locally in pure Python + SQLite." },
+      { label: "22.66 ms Code Index", text: "agyis code indexes symbols, refs, and slices locally in pure Python + SQLite (22.66 ms warm lookup)." },
       { label: "Silent Efficiency", text: "3-layer read compactor, edit_guard syntax checks, and 0 hook-caused cache busts." },
     ],
   },
@@ -389,7 +389,7 @@ const RINGS_DATA = {
     cli: "/fleet\nagyis fleet onboard\nagyis fleet status\nagyis fleet dispatch <node> --mode auto --prompt \"<task>\"\nagyis fleet land <worker>",
     specs: [
       { label: "Native Board & 9 Tools", text: "Live Topology and hardware bars in the Aux Pane sidecar, paired with 1:1 CLI twins (fleet_add, fleet_init_session, fleet_kill, fleet_land, fleet_model, fleet_plan, fleet_post, fleet_read, fleet_status)." },
-      { label: "Standalone Fleet Onboard", text: "agyis fleet onboard supports Linux & macOS Apple Silicon with zero knot-mesh required (fail-open LAN mDNS/Bonjour + SSH diagnostics)." },
+      { label: "Standalone Fleet Onboard", text: "agyis fleet onboard supports Linux, macOS Apple Silicon, and Windows 11 with zero knot-mesh required (fail-open LAN mDNS/Bonjour + SSH diagnostics)." },
       { label: "40 ms Peer Wakeup Relay", text: "Workers park at $0 idle tokens and wake peers directly without bothering the coordinator." },
       { label: "Local Custody (fleet_land)", text: "Authors edit in isolated remote worktrees. Branches land home for Gate 2 and GPG merge." },
     ],
@@ -1256,6 +1256,98 @@ function initXrayParallax() {
   });
 }
 
+async function hydrateXrayFromBundles() {
+  const dataRoot = (document.body?.dataset?.dataRoot || "../data").replace(/\/$/, "");
+  const loadJson = async (name) => {
+    const res = await fetch(`${dataRoot}/${name}`, { headers: { Accept: "application/json" } });
+    if (!res.ok) throw new Error(`HTTP ${res.status} loading ${name}`);
+    return res.json();
+  };
+
+  try {
+    const [xrayRes] = await Promise.allSettled([
+      loadJson("xray.json"),
+      loadJson("overview.json"),
+      loadJson("surfaces.json"),
+    ]);
+    if (xrayRes.status !== "fulfilled" || !xrayRes.value) return;
+    const xray = xrayRes.value;
+
+    if (xray.turn0_archetypes && typeof xray.turn0_archetypes === "object") {
+      for (const [key, arch] of Object.entries(xray.turn0_archetypes)) {
+        if (!TURN0_ARCHETYPES[key] || !arch) continue;
+        TURN0_ARCHETYPES[key] = {
+          title: arch.title || TURN0_ARCHETYPES[key].title,
+          geminiMedian: Number(arch.gemini_median ?? TURN0_ARCHETYPES[key].geminiMedian),
+          claudeMedian: Number(arch.claude_median ?? TURN0_ARCHETYPES[key].claudeMedian),
+          claudeCacheT0: Number(arch.claude_cache_t0 ?? TURN0_ARCHETYPES[key].claudeCacheT0),
+          geminiCacheT0: Number(arch.gemini_cache_t0 ?? TURN0_ARCHETYPES[key].geminiCacheT0),
+          skillSavingsRatio: Number(arch.skill_savings_ratio ?? TURN0_ARCHETYPES[key].skillSavingsRatio),
+          segments: Array.isArray(arch.segments)
+            ? arch.segments.map((s) => ({
+                id: s.id,
+                gemini: Number(s.gemini),
+                claude: Number(s.claude),
+                shareLabel: s.share_label || s.shareLabel || "",
+              }))
+            : TURN0_ARCHETYPES[key].segments,
+        };
+      }
+    }
+
+    if (xray.ttl_curves) {
+      if (Array.isArray(xray.ttl_curves.gemini)) {
+        TTL_GEMINI_POINTS.splice(0, TTL_GEMINI_POINTS.length, ...xray.ttl_curves.gemini);
+      }
+      if (Array.isArray(xray.ttl_curves.claude)) {
+        TTL_CLAUDE_POINTS.splice(0, TTL_CLAUDE_POINTS.length, ...xray.ttl_curves.claude);
+      }
+      if (Array.isArray(xray.ttl_curves.live_markers)) {
+        LIVE_TTL_MARKERS.splice(0, LIVE_TTL_MARKERS.length, ...xray.ttl_curves.live_markers);
+      }
+    }
+
+    if (xray.claude_pricing && typeof xray.claude_pricing === "object") {
+      Object.assign(CLAUDE_PRICING, xray.claude_pricing);
+    }
+
+    if (Array.isArray(xray.compactor_benchmarks?.layers)) {
+      const rows = xray.compactor_benchmarks.layers.map((layer) => ({
+        id: layer.id,
+        label: layer.label,
+        trigger: layer.trigger,
+        saved: layer.id === "raw" ? "0.00%" : `-${Number(layer.saved_pct).toFixed(2)}%`,
+        latency: `${Number(layer.latency_ms).toFixed(2)} ms`,
+      }));
+      COMPACTOR_TABLE_ROWS.splice(0, COMPACTOR_TABLE_ROWS.length, ...rows);
+      for (const layer of xray.compactor_benchmarks.layers) {
+        if (COMPACTOR_MODES[layer.id] && layer.id !== "raw") {
+          COMPACTOR_MODES[layer.id].savedPct = Number(layer.saved_pct);
+          COMPACTOR_MODES[layer.id].latencyMs = Number(layer.latency_ms);
+        }
+      }
+    }
+
+    if (Array.isArray(xray.rings)) {
+      for (const ring of xray.rings) {
+        if (!RINGS_DATA[ring.id]) continue;
+        RINGS_DATA[ring.id].kicker = ring.kicker || RINGS_DATA[ring.id].kicker;
+        RINGS_DATA[ring.id].title = ring.title || RINGS_DATA[ring.id].title;
+        RINGS_DATA[ring.id].summary = ring.summary || RINGS_DATA[ring.id].summary;
+        if (ring.cli) RINGS_DATA[ring.id].cli = ring.cli;
+      }
+    }
+
+    renderTurn0Panel();
+    renderTtlPanel();
+    renderBatchFloorVisualizer();
+    renderCompactorPanel();
+    renderRingsPanel();
+  } catch {
+    // Keep static fallback constants intact if fetch fails offline.
+  }
+}
+
 function initXrayPage() {
   initXrayParallax();
   bindXrayControls();
@@ -1264,6 +1356,7 @@ function initXrayPage() {
   renderBatchFloorVisualizer();
   renderCompactorPanel();
   renderRingsPanel();
+  void hydrateXrayFromBundles();
 }
 
 if (document.readyState === "loading") {
