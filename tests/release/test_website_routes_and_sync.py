@@ -46,6 +46,9 @@ EXPECTED_ROUTES: Tuple[str, ...] = (
     "blog/regent-v2-1-field-note/index.html",
     "blog/regent-990m-field-study/index.html",
     "blog/antigravity-quota-telemetry-benchmark/index.html",
+    "blog/fleet-five-days-five-machines/index.html",
+    "blog/guardrails-said-no-274-times/index.html",
+    "blog/steering-1164-agent-hours/index.html",
 )
 
 EXTERNAL_SCHEMES: Tuple[str, ...] = (
@@ -940,7 +943,7 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
             self.assertIn("./xray-v2-2-field-note/", blog_index)
             self.assertIn("./regent-990m-field-study/", blog_index)
             self.assertIn("./antigravity-quota-telemetry-benchmark/", blog_index)
-            self.assertIn("Showing all 8 field notes", blog_index)
+            self.assertIn("Showing all 11 field notes", blog_index)
 
             quota_route = "blog/antigravity-quota-telemetry-benchmark/index.html"
             quota_text = self._read_cached(WEBSITE_DIR / quota_route)

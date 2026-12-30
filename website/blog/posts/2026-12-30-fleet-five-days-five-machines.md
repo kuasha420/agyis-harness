@@ -115,7 +115,7 @@ Shipping a multi-OS fleet only earns trust if you publish the warts you hit alon
 ### Caught During the 5-Day Soak
 - **Unquoted `fleet exec` splitting:** Passing `sh -c 'export PATH=...; cmd'` could split into bare `export`, risking leaked env vars in stdout.
 - **Windows `schtasks` 72-hour kill:** Default scheduled-task settings left `\Agyis\TelemetrySync` stuck in `ready` without restart-on-failure.
-- **Windows Store Python alias:** Remote workers hit `Microsoft\WindowsApps` stubs (`5x`) and missing `.venv\Scripts\pytest.exe` (`4x`).
+- **Windows Store Python alias:** Remote workers hit `Microsoft\WindowsApps` stubs (`5x`) and missing `.venv\Scripts\pytest` (`4x`).
 - **Hub `v2.0.0` schema drop:** `0 / 205` remote sessions carried `workspace_slug` after sync because the production Hub dropped the field.
 - **Slow repeat extracts:** `agyis audit extract` re-parsed every transcript on disk (`~145s` per run).
 ---

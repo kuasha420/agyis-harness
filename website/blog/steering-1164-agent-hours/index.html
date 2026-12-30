@@ -147,20 +147,6 @@
 <svg class="chart-svg steering-profile-svg" viewBox="0 0 820 330" role="img" aria-labelledby="steering-title steering-desc">
   <title id="steering-title">Root Orchestrator vs. Autonomous Subagent Steering and Intervention Prompt Length</title>
   <desc id="steering-desc">Two-panel comparison across 999 post-v2.1.6 sessions (1,164.3 agent-hours). Left panel: 173 root orchestrators (17.3% of sessions) absorb 587 human interventions while 826 autonomous subagents (82.7% of sessions) run largely hands-off. Right panel: average intervention prompt length by category showing QUOTA_RECOVERY (2,667 chars, n=5), DEFECT_CORRECTION (1,201 chars, n=22), and CONTINUATION (44 chars, n=9).</desc>
-  <style>
-    .steering-profile-svg { display: block; inline-size: 100%; block-size: auto; overflow: visible; }
-    .steering-profile-svg .s-panel { fill: color-mix(in srgb, var(--chart-grid, rgba(103, 232, 249, 0.08)) 55%, transparent); stroke: var(--chart-grid, rgba(103, 232, 249, 0.18)); stroke-width: 1; }
-    .steering-profile-svg .s-grid { stroke: var(--chart-grid, rgba(103, 232, 249, 0.16)); stroke-width: 1; stroke-dasharray: 3 3; }
-    .steering-profile-svg .s-axis { stroke: var(--chart-axis, #8ab0b5); stroke-width: 1.2; }
-    .steering-profile-svg .s-head { fill: var(--chart-axis, #8ab0b5); font-family: var(--font-mono, monospace); font-size: 10px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
-    .steering-profile-svg .s-lbl { fill: var(--chart-ink, #eaf6f6); font-family: var(--font-mono, monospace); font-size: 11px; font-weight: 600; }
-    .steering-profile-svg .s-big { fill: var(--chart-ink, #eaf6f6); font-family: var(--font-mono, monospace); font-size: 20px; font-weight: 700; }
-    .steering-profile-svg .s-sub { fill: var(--chart-axis, #8ab0b5); font-family: var(--font-mono, monospace); font-size: 9.8px; }
-    .steering-profile-svg .s-root { fill: var(--semantic-warn, #f5b74f); }
-    .steering-profile-svg .s-subag { fill: var(--chart-bar-strong, #2dd4bf); }
-    .steering-profile-svg .s-line-cyan { fill: var(--chart-line, #67e8f9); }
-    .steering-profile-svg .s-bar-bg { fill: var(--chart-grid, rgba(103, 232, 249, 0.12)); }
-  </style>
 
   <!-- LEFT PANEL: Session Share vs Intervention Load -->
   <rect class="s-panel" x="12" y="12" width="382" height="278" rx="10"/>

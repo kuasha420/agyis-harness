@@ -1,20 +1,6 @@
-<svg class="chart-svg guardrail-denials-svg" viewBox="0 0 820 382" role="img" aria-labelledby="guardrails-title guardrails-desc">
+<svg class="chart-svg guardrail-denials-svg" viewBox="0 0 820 406" role="img" aria-labelledby="guardrails-title guardrails-desc">
   <title id="guardrails-title">Taxonomy of 274 Pre-Tool Hook Denials Across 81,464 Tool Calls</title>
   <desc id="guardrails-desc">Breakdown of 274 pre-tool hook denials during the 5-day post-v2.1.6 soak split into Saved Us guardrails versus False Friction fixed mid-soak: Commit Verification Required (114, 41.6%), Anti-Loop breakers (~45), Shell Guard read-only roles (~43), Anti-Clobber contraction blocks (15+), Cognitive Hint false denials fixed to 0 (17), Custodian Write Guard (4), fleet_land premature-kill saves (4), Swarm Validation (2), Zero-Kill Swarm Parking (2), and other minor checks.</desc>
-  <style>
-    .guardrail-denials-svg { display: block; inline-size: 100%; block-size: auto; overflow: visible; }
-    .guardrail-denials-svg .g-grid { stroke: var(--chart-grid, rgba(103, 232, 249, 0.16)); stroke-width: 1; stroke-dasharray: 3 3; }
-    .guardrail-denials-svg .g-axis { stroke: var(--chart-axis, #8ab0b5); stroke-width: 1.2; }
-    .guardrail-denials-svg .g-lbl { fill: var(--chart-ink, #eaf6f6); font-family: var(--font-mono, monospace); font-size: 11px; font-weight: 600; }
-    .guardrail-denials-svg .g-sub { fill: var(--chart-axis, #8ab0b5); font-family: var(--font-mono, monospace); font-size: 9.8px; }
-    .guardrail-denials-svg .g-sec { fill: var(--chart-axis, #8ab0b5); font-family: var(--font-mono, monospace); font-size: 10px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
-    .guardrail-denials-svg .g-bar-save { fill: var(--chart-bar-strong, #2dd4bf); }
-    .guardrail-denials-svg .g-bar-save-alt { fill: var(--chart-line, #67e8f9); opacity: 0.85; }
-    .guardrail-denials-svg .g-bar-bug { fill: var(--semantic-warn, #f5b74f); }
-    .guardrail-denials-svg .g-bar-bg { fill: var(--chart-grid, rgba(103, 232, 249, 0.10)); }
-    .guardrail-denials-svg .g-badge-bug { fill: color-mix(in srgb, var(--semantic-warn, #f5b74f) 18%, transparent); stroke: var(--semantic-warn, #f5b74f); stroke-width: 1; }
-    .guardrail-denials-svg .g-txt-bug { fill: var(--semantic-warn, #f5b74f); font-family: var(--font-mono, monospace); font-size: 9.5px; font-weight: 700; }
-  </style>
 
   <!-- Header & Legend -->
   <g aria-hidden="true">
@@ -128,7 +114,7 @@
 
   <g aria-hidden="true">
     <line class="g-axis" x1="14" y1="338" x2="806" y2="338"/>
-    <text class="g-sub" x="14" y="372">274 denials = 0.34% of 81,464 tool calls (residual minor guards omitted from chart rows)</text>
-    <text class="g-sub" x="806" y="372" text-anchor="end">189 desktop · 44 laptop · 24 handheld · 11 win11 · 6 macOS</text>
+    <text class="g-sub" x="14" y="374">274 denials = 0.34% of 81,464 tool calls (residual minor guards omitted from chart rows)</text>
+    <text class="g-sub" x="14" y="392">Fleet split: 189 desktop · 44 laptop · 24 handheld · 11 win11 · 6 macOS</text>
   </g>
 </svg>
