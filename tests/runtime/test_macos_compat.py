@@ -796,7 +796,7 @@ class TestMacosProbesSecurityAndPaths(unittest.TestCase):
                 patch(
                     "harness.telemetry.sync.client.Path.is_file",
                     autospec=True,
-                    side_effect=lambda p: str(p) == "/etc/ssl/cert.pem",
+                    side_effect=lambda p: p.as_posix() == "/etc/ssl/cert.pem",
                 ),
                 patch("harness.telemetry.sync.client.ssl.create_default_context", return_value=sentinel_ctx) as mock_ssl,
             ):
