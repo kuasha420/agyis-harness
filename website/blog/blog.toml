@@ -30,10 +30,28 @@ includes_dir = "includes"
 output_dir = "."
 nav_partial = "../_partials/nav.html"
 footer_partial = "../_partials/footer.html"
+nav_keys = ["home", "regent", "xray", "telemetry", "cognitive", "hud_re", "blog", "brand"]
 banner_dark = "assets/art/hero-v2-orbital.webp"
 banner_light = "assets/art/hero-v2-orbital-light.webp"
 index_takeaway_label = "Empirical proof"
 index_takeaway_html = 'Every metric cited in Field Notes traces to the SHA-256 verified bundles on the <a href="../telemetry/">Proof observatory</a>.'
+
+[era_switcher]
+label = "Era preview"
+aria_label = "Release era theme preview"
+
+[[era_switcher.options]]
+id = "xray"
+label = "X-Ray"
+active = true
+
+[[era_switcher.options]]
+id = "crimson"
+label = "Regent"
+
+[[era_switcher.options]]
+id = "aegis"
+label = "Aegis"
 
 [filters]
 tags = [

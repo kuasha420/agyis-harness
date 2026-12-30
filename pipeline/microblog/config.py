@@ -19,6 +19,24 @@ _WORD_RE = re.compile(r"[A-Za-z0-9]+")
 
 
 @dataclass(frozen=True)
+class EraSwitcherOption:
+    """Single button option in the optional footer era switcher."""
+
+    option_id: str
+    label: str
+    active: bool = False
+
+
+@dataclass(frozen=True)
+class EraSwitcherConfig:
+    """Optional footer era-preview switcher loaded from ``[era_switcher]``."""
+
+    label: str = ""
+    aria_label: str = "Theme preview"
+    options: tuple[EraSwitcherOption, ...] = ()
+
+
+@dataclass(frozen=True)
 class EraConfig:
     """Theme-era metadata loaded from ``[eras.<name>]``."""
 
@@ -142,6 +160,8 @@ class BlogConfig:
     relic_pill_label: str
     relic_pill_title: str
     relic_note: str
+    nav_keys: tuple[str, ...] = ()
+    era_switcher: EraSwitcherConfig = field(default_factory=EraSwitcherConfig)
     eras: dict[str, EraConfig] = field(default_factory=dict)
 
 
@@ -184,6 +204,20 @@ def load_config(config_path: Path) -> BlogConfig:
     filters = raw.get("filters", {})
     feed = raw.get("feed", {})
     relic = raw.get("relic", {})
+    switcher_raw = raw.get("era_switcher", {})
+    era_switcher = EraSwitcherConfig(
+        label=str(switcher_raw.get("label", "")),
+        aria_label=str(switcher_raw.get("aria_label", "Theme preview")),
+        options=tuple(
+            EraSwitcherOption(
+                option_id=str(opt["id"]),
+                label=str(opt["label"]),
+                active=bool(opt.get("active", False)),
+            )
+            for opt in switcher_raw.get("options", [])
+        ),
+    )
+    nav_keys = tuple(str(k) for k in paths.get("nav_keys", ()))
     default_logo = str(site.get("default_logo", "assets/logo.svg"))
     base_url = str(site.get("base_url", "")).rstrip("/")
     blog_path = str(site.get("blog_path", "/blog/"))
@@ -229,6 +263,8 @@ def load_config(config_path: Path) -> BlogConfig:
         relic_pill_label=str(relic.get("pill_label", "Standby Relic")),
         relic_pill_title=str(relic.get("pill_title", "")),
         relic_note=str(relic.get("note", "")),
+        nav_keys=nav_keys,
+        era_switcher=era_switcher,
         eras=_load_eras(raw.get("eras", {}), default_logo),
     )
 

@@ -12,19 +12,8 @@ import json
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 
-from .config import BlogConfig, EraConfig, Post
+from .config import BlogConfig, EraConfig, EraSwitcherConfig, Post
 
-_NAV_KEYS = ("home", "regent", "xray", "telemetry", "cognitive", "hud_re", "blog", "brand")
-_ERA_SWITCHER_HTML = (
-    '      <div class="footer-era-preview">\n'
-    '        <span class="footer-era-label">Era preview</span>\n'
-    '        <div class="era-switcher" data-era-switcher role="group" aria-label="Release era theme preview">\n'
-    '          <button type="button" class="era-switcher-btn is-active" data-era-option="xray" aria-pressed="true">X-Ray</button>\n'
-    '          <button type="button" class="era-switcher-btn" data-era-option="crimson" aria-pressed="false">Regent</button>\n'
-    '          <button type="button" class="era-switcher-btn" data-era-option="aegis" aria-pressed="false">Aegis</button>\n'
-    "        </div>\n"
-    "      </div>\n"
-)
 _EXT_SVG = (
     '<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" '
     'stroke="currentColor" stroke-width="2.2" stroke-linecap="round" '
@@ -40,6 +29,29 @@ _RELIC_SVG = (
 )
 
 
+def _build_era_switcher_html(switcher: EraSwitcherConfig) -> str:
+    if not switcher.options:
+        return ""
+    buttons = []
+    for opt in switcher.options:
+        cls = "era-switcher-btn is-active" if opt.active else "era-switcher-btn"
+        pressed = "true" if opt.active else "false"
+        opt_id = html.escape(opt.option_id, quote=True)
+        opt_label = html.escape(opt.label, quote=False)
+        buttons.append(
+            f'          <button type="button" class="{cls}" data-era-option="{opt_id}" '
+            f'aria-pressed="{pressed}">{opt_label}</button>'
+        )
+    return (
+        '      <div class="footer-era-preview">\n'
+        f'        <span class="footer-era-label">{html.escape(switcher.label, quote=False)}</span>\n'
+        f'        <div class="era-switcher" data-era-switcher role="group" aria-label="{html.escape(switcher.aria_label, quote=True)}">\n'
+        + "\n".join(buttons)
+        + "\n        </div>\n"
+        "      </div>\n"
+    )
+
+
 def render_partial(
     template: str,
     *,
@@ -49,6 +61,8 @@ def render_partial(
     show_era_switcher: bool,
     version: str,
     site_name: str,
+    nav_keys: tuple[str, ...] = (),
+    era_switcher_html: str = "",
     footer_legal_extra: str = "",
 ) -> str:
     """Substitute standard tokens into a shared nav/footer HTML partial."""
@@ -57,10 +71,10 @@ def render_partial(
         "{{logo}}": logo,
         "{{version}}": version,
         "{{site_name}}": html.escape(site_name, quote=False),
-        "{{era_switcher}}": _ERA_SWITCHER_HTML if show_era_switcher else "",
+        "{{era_switcher}}": era_switcher_html if show_era_switcher else "",
         "{{footer_legal_extra}}": f" {footer_legal_extra}" if footer_legal_extra else "",
     }
-    for key in _NAV_KEYS:
+    for key in nav_keys:
         is_active = key == active
         replacements[f"{{{{active_{key}_cls}}}}"] = " is-active" if is_active else ""
         replacements[f"{{{{active_{key}_aria}}}}"] = ' aria-current="page"' if is_active else ""
@@ -166,6 +180,7 @@ def render_post_page(
     if era.body_class:
         body_attrs.append(f'class="{html.escape(era.body_class, quote=True)}"')
 
+    switcher_html = _build_era_switcher_html(config.era_switcher)
     nav_html = render_partial(
         nav_template,
         root=root,
@@ -174,6 +189,8 @@ def render_post_page(
         show_era_switcher=era.era_switcher,
         version=config.version,
         site_name=config.site_name,
+        nav_keys=config.nav_keys,
+        era_switcher_html=switcher_html,
     )
     footer_html = render_partial(
         footer_template,
@@ -183,6 +200,8 @@ def render_post_page(
         show_era_switcher=era.era_switcher,
         version=config.version,
         site_name=config.site_name,
+        nav_keys=config.nav_keys,
+        era_switcher_html=switcher_html,
         footer_legal_extra=post.footer_legal_extra,
     )
     stage_classes = ["article-cover-stage"]
@@ -331,6 +350,7 @@ def render_index_page(
         canonical=canonical,
         era=era,
     )
+    switcher_html = _build_era_switcher_html(config.era_switcher)
     nav_html = render_partial(
         nav_template,
         root=root,
@@ -339,6 +359,8 @@ def render_index_page(
         show_era_switcher=era.era_switcher,
         version=config.version,
         site_name=config.site_name,
+        nav_keys=config.nav_keys,
+        era_switcher_html=switcher_html,
     )
     footer_html = render_partial(
         footer_template,
@@ -348,6 +370,8 @@ def render_index_page(
         show_era_switcher=era.era_switcher,
         version=config.version,
         site_name=config.site_name,
+        nav_keys=config.nav_keys,
+        era_switcher_html=switcher_html,
     )
     filter_btns = [
         '            <button type="button" class="blog-filter-btn is-active" data-filter="all" aria-pressed="true">All</button>'
