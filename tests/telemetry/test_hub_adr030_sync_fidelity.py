@@ -62,7 +62,7 @@ class _DirectStorageUrlopenAdapter:
             "http://127.0.0.1:8080", 401, "Unauthorized", {}, io.BytesIO(b'{"error":"Unauthorized"}')
         )
 
-    def __call__(self, req, timeout=None):
+    def __call__(self, req, timeout=None, **_kwargs):
         url = req.full_url if hasattr(req, "full_url") else str(req)
         parsed = urllib.parse.urlparse(url)
         path = parsed.path
@@ -491,7 +491,7 @@ class TestHubADR030SyncFidelity(unittest.TestCase):
         stdout_buf = io.StringIO()
         stderr_buf = io.StringIO()
 
-        def _stale_health_adapter(req, timeout=None):
+        def _stale_health_adapter(req, timeout=None, **_kwargs):
             url = req.full_url if hasattr(req, "full_url") else str(req)
             if url.endswith("/api/v1/health"):
                 return _FakeResp(stale_payload)
