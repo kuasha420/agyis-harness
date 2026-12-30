@@ -32,6 +32,7 @@ from harness.fleet.node_onboarding import (
     _build_next_steps,
     derive_hardware_tags,
     discover_remote_repos,
+    probe_onboarding_candidate,
 )
 from harness.fleet.ops import keepawake_node, recover_node
 from harness.fleet.remote_steer import _invoke_bridge, _load_bridge_script, list_remote_threads
@@ -46,6 +47,7 @@ from harness.fleet.sync_git import (
     sync_node_git,
 )
 from harness.fleet.win_probes import (
+    COMPACT_PS_PREFIX,
     ENCODED_PS_PREFIX,
     WINDOWS_NODE_TAGS,
     build_win_capability_probe_command,
@@ -53,6 +55,7 @@ from harness.fleet.win_probes import (
     build_win_node_probe_command,
     build_win_python_stdin_runner_command,
     build_win_repo_discovery_command,
+    encode_compact_powershell_command,
     encode_powershell_command,
     is_windows_node,
     load_win_node_probe_script,
@@ -64,19 +67,24 @@ from harness.remote.runner import RemoteRunner
 
 
 def _decode_ps_cmd(cmd: str) -> str:
-    if not cmd.startswith(ENCODED_PS_PREFIX):
-        raise AssertionError(f"Expected encoded PowerShell command, got: {cmd[:80]!r}")
-    b64 = cmd[len(ENCODED_PS_PREFIX):].strip()
-    return base64.b64decode(b64).decode("utf-16le")
+    if cmd.startswith(ENCODED_PS_PREFIX):
+        b64 = cmd[len(ENCODED_PS_PREFIX):].strip()
+        return base64.b64decode(b64).decode("utf-16le")
+    if cmd.startswith(COMPACT_PS_PREFIX):
+        m = re.search(r"FromBase64String\('([A-Za-z0-9+/=]+)'\)", cmd)
+        if not m:
+            raise AssertionError(f"Expected DeflateStream base64 payload in: {cmd[:120]!r}")
+        return zlib.decompress(base64.b64decode(m.group(1)), -zlib.MAX_WBITS).decode("utf-8")
+    raise AssertionError(f"Expected encoded or compact PowerShell command, got: {cmd[:80]!r}")
+
+
+def _is_win_ps_cmd(cmd: str) -> bool:
+    return cmd.startswith((ENCODED_PS_PREFIX, COMPACT_PS_PREFIX))
 
 
 def _inflate_probe_cmd(cmd: str) -> tuple[str, str]:
-    outer = _decode_ps_cmd(cmd)
-    m = re.search(r"FromBase64String\('([A-Za-z0-9+/=]+)'\)", outer)
-    if not m:
-        raise AssertionError(f"Expected DeflateStream base64 payload in: {outer[:120]!r}")
-    raw = zlib.decompress(base64.b64decode(m.group(1)), -zlib.MAX_WBITS).decode("utf-8")
-    return outer, raw
+    inner = _decode_ps_cmd(cmd)
+    return cmd, inner
 
 
 def _mk_win_node(**overrides: object) -> FleetNode:
@@ -160,6 +168,8 @@ class TestWinProbeAssetAndHelpers(unittest.TestCase):
         self.assertNotIn("-or $a -match 'ver'", script)
         self.assertNotIn("$e.Result", script)
         self.assertIn("if($null -eq $v){'missing'}", script)
+        self.assertNotIn("Win32_Processor", script)
+        self.assertIn("LOADAVG=0.00", script)
         self.assertNotIn("??", script)
         self.assertNotIn("?.", script)
         for key in (
@@ -189,6 +199,11 @@ class TestWinProbeAssetAndHelpers(unittest.TestCase):
         local_node = _mk_posix_node(is_local=True, hardware_tags=())
         with patch("harness.fleet.win_probes.sys.platform", "win32"):
             self.assertTrue(is_windows_node(local_node))
+            # Explicit POSIX tags beat local win32 fallback (fixes macOS compat tests on Windows CI).
+            local_mac = _mk_posix_node(is_local=True, hardware_tags=("macos", "arm64"))
+            self.assertFalse(is_windows_node(local_mac))
+            local_linux = _mk_posix_node(is_local=True, hardware_tags=("linux",))
+            self.assertFalse(is_windows_node(local_linux))
         with patch("harness.fleet.win_probes.sys.platform", "linux"):
             self.assertFalse(is_windows_node(local_node))
 
@@ -209,13 +224,20 @@ class TestWinProbeAssetAndHelpers(unittest.TestCase):
 
         probe_cmd = build_win_node_probe_command(["Z:\\", "C:\\Bob's Repo", "r3", "r4", "r5", "r6"])
         self.assertLess(len(probe_cmd), 8191, "5-root probe must fit under cmd.exe 8,191-char limit")
+        self.assertNotIn("$", probe_cmd)
         outer, inner = _inflate_probe_cmd(probe_cmd)
-        self.assertTrue(outer.startswith("$RepoRoots=@('Z:\\','C:\\Bob''s Repo','r3','r4','r5');"))
         self.assertIn(",[IO.Compression.CompressionMode]0)", outer)
-        self.assertNotIn("'r6'", outer)
+        self.assertTrue(inner.startswith("$RepoRoots=@('Z:\\','C:\\Bob''s Repo','r3','r4','r5');"))
+        self.assertNotIn("'r6'", inner)
         self.assertIn("OS=windows", inner)
         self.assertIn("AGY_CLI=", inner)
         self.assertIn("GIT=", inner)
+
+        # Even 5 long realistic repo roots stay well under cmd.exe's 8,191-char ceiling.
+        long_roots = [f"C:\\Users\\developer\\Projects\\organization-repo-number-{i}" for i in range(1, 6)]
+        long_probe_cmd = build_win_node_probe_command(long_roots)
+        self.assertLess(len(long_probe_cmd), 8191)
+        self.assertNotIn("$", long_probe_cmd)
 
         cap_decoded = _decode_ps_cmd(build_win_capability_probe_command())
         self.assertNotIn("+(if(", cap_decoded)
@@ -232,22 +254,43 @@ class TestWinProbeAssetAndHelpers(unittest.TestCase):
             # Verify no double-wrapping!
             self.assertEqual(base64.b64decode(argv[4]).decode("utf-16le"), "Write-Output 'ok'")
 
+            compact = encode_compact_powershell_command("Write-Output 'compact'")
+            run_local_shell(compact, is_windows=True, timeout=5.0)
+            argv_c = mock_run.call_args[0][0]
+            self.assertEqual(argv_c[:4], ["powershell", "-NoProfile", "-NonInteractive", "-Command"])
+            self.assertNotIn("-EncodedCommand", argv_c)
+
             run_local_shell("echo hi", is_windows=False, login_shell=True, timeout=5.0)
             self.assertEqual(mock_run.call_args[0][0], ["bash", "-l", "-c", "echo hi"])
 
     def test_python_stdin_runner_sizing_and_encoding(self) -> None:
         small = build_win_python_stdin_runner_command("import sys; print(sys.stdin.read())")
+        self.assertLess(len(small), 8191)
+        self.assertNotIn("$", small)
         small_dec = _decode_ps_cmd(small)
+        self.assertIn("$env:PYTHONUTF8='1'", small_dec)
+        self.assertIn("'-X','utf8','-s','-c'", small_dec)
         self.assertIn("import base64; exec(compile(base64.b64decode(", small_dec)
         self.assertIn("'<bridge>'", small_dec)
 
         bridge_cmd = build_win_python_stdin_runner_command(_load_bridge_script(), script_name="<bridge>")
-        # Must stay strictly under Windows CreateProcessW 32,767-character command-line limit.
-        self.assertLess(len(bridge_cmd), 32767)
+        # Must stay strictly under cmd.exe's 8,191-character command-line limit!
+        self.assertLess(len(bridge_cmd), 8191)
+        self.assertNotIn("$", bridge_cmd)
+        self.assertNotIn("%", bridge_cmd)
         bridge_dec = _decode_ps_cmd(bridge_cmd)
+        self.assertIn("$env:PYTHONUTF8='1'", bridge_dec)
+        self.assertIn("'-X','utf8','-s','-c'", bridge_dec)
         self.assertIn("base64.b64decode(", bridge_dec)
         self.assertIn("zlib.decompress(", bridge_dec)
         self.assertIn("'<bridge>'", bridge_dec)
+        # Verify the stripped+compressed+decompressed bridge script still compiles cleanly.
+        m = re.search(r"base64\.b64decode\(''([A-Za-z0-9+/=]+)''\)", bridge_dec)
+        self.assertIsNotNone(m)
+        decompressed = zlib.decompress(base64.b64decode(m.group(1))).decode("utf-8")  # type: ignore[union-attr]
+        compile(decompressed, "<bridge>", "exec")
+        self.assertIn("SUPPORTED_ACTIONS", decompressed)
+        self.assertIn("/api/crosstalk/send", decompressed)
 
 
 class TestRemoteRunnerWindowsTarget(unittest.TestCase):
@@ -304,7 +347,7 @@ class TestStatusAndCapabilitiesWindows(unittest.TestCase):
         self.assertEqual(res["git_repos"][0]["branch"], "missing")
         self.assertEqual(res["git_repos"][1]["dirty_count"], 2)
         outer, inner = _inflate_probe_cmd(str(runner.calls[0]["remote_cmd"]))
-        self.assertIn("$RepoRoots=@('Z:\\','C:\\Dev\\agyis-harness')", outer)
+        self.assertIn("$RepoRoots=@('Z:\\','C:\\Dev\\agyis-harness')", inner)
         self.assertIn("GIT=", inner)
         self.assertLess(len(str(runner.calls[0]["remote_cmd"])), 8191)
 
@@ -318,7 +361,7 @@ class TestStatusAndCapabilitiesWindows(unittest.TestCase):
         with patch("harness.fleet.win_probes.sys.platform", "win32"):
             local_res = probe_node_status(local_win, local_runner=_fake_local)
         self.assertTrue(local_res["reachable"])
-        self.assertTrue(seen_cmds[0].startswith(ENCODED_PS_PREFIX))
+        self.assertTrue(_is_win_ps_cmd(seen_cmds[0]))
 
     def test_probe_untagged_windows_host_auto_fallback(self) -> None:
         untagged = _mk_posix_node(alias="mystery-win", ssh_host="mystery-win", hardware_tags=())
@@ -331,7 +374,7 @@ class TestStatusAndCapabilitiesWindows(unittest.TestCase):
         self.assertEqual(res["os_name"], "windows")
         self.assertEqual(len(runner.calls), 2)
         self.assertTrue(str(runner.calls[0]["remote_cmd"]).startswith("set +e;"))
-        self.assertTrue(str(runner.calls[1]["remote_cmd"]).startswith(ENCODED_PS_PREFIX))
+        self.assertTrue(_is_win_ps_cmd(str(runner.calls[1]["remote_cmd"])))
 
         posix_err_runner = _RecordingRunner([
             subprocess.CompletedProcess([], 255, "", "Permission denied (publickey)."),
@@ -345,7 +388,7 @@ class TestStatusAndCapabilitiesWindows(unittest.TestCase):
         runner = _RecordingRunner([
             subprocess.CompletedProcess([], 0, "AGY_CLI=missing\nAGENTAPI=available\nLS_COUNT=1\n", "")
         ])
-        pf = preflight_node_transport(win_node, "headless_stream", runner=runner, allow_live_probe=True)  # type: ignore[arg-type]
+        pf = preflight_node_transport(win_node, "headless_stream", snapshot={}, runner=runner, allow_live_probe=True)  # type: ignore[arg-type]
         self.assertFalse(pf["ok"])
         self.assertEqual(pf["code"], "MISSING_AGY_CLI")
         self.assertTrue(pf["suggest_visible"])
@@ -356,7 +399,7 @@ class TestStatusAndCapabilitiesWindows(unittest.TestCase):
             subprocess.CompletedProcess([], 1, "", "The term 'set' is not recognized"),
             subprocess.CompletedProcess([], 0, "AGY_CLI=1.2.3\nAGENTAPI=available\nLS_COUNT=1\n", ""),
         ])
-        pf_retry = preflight_node_transport(untagged, "headless_stream", runner=retry_runner, allow_live_probe=True)  # type: ignore[arg-type]
+        pf_retry = preflight_node_transport(untagged, "headless_stream", snapshot={}, runner=retry_runner, allow_live_probe=True)  # type: ignore[arg-type]
         self.assertTrue(pf_retry["ok"])
         self.assertEqual(len(retry_runner.calls), 2)
         self.assertTrue(str(retry_runner.calls[1]["remote_cmd"]).startswith(ENCODED_PS_PREFIX))
@@ -367,6 +410,7 @@ class TestStatusAndCapabilitiesWindows(unittest.TestCase):
             pf_local = preflight_node_transport(
                 local_win,
                 "headless_stream",
+                snapshot={},
                 local_runner=lambda c, _t: (local_cmds.append(c), subprocess.CompletedProcess([], 0, "AGY_CLI=1.2.3\n", ""))[1],
                 allow_live_probe=True,
             )
@@ -458,6 +502,25 @@ class TestOpsAndOnboardingWindows(unittest.TestCase):
         self.assertNotIn("iex", str(bootstrap).lower())
         self.assertNotIn("invoke-expression", str(bootstrap).lower())
         self.assertNotIn("raw.githubusercontent.com", str(bootstrap).lower())
+
+        # Untagged Windows candidate probed during onboarding runs Windows repo discovery (not POSIX find/awk).
+        untagged_runner = _RecordingRunner([
+            subprocess.CompletedProcess([], 1, "", "The system cannot find the path specified."),
+            subprocess.CompletedProcess([], 0, _WIN_PROBE_STDOUT, ""),
+            subprocess.CompletedProcess([], 0, "C:\\Dev\\agyis-harness\n", ""),
+        ])
+        onb_res = probe_onboarding_candidate(
+            {"alias": "new-win", "ssh_host": "new-win"},
+            runner=untagged_runner,  # type: ignore[arg-type]
+            discover_repos=True,
+        )
+        self.assertTrue(onb_res["reachable"])
+        self.assertIn("windows", onb_res["recommended_tags"])
+        self.assertEqual(onb_res["discovered_repos"], ["C:\\Dev\\agyis-harness"])
+        self.assertEqual(len(untagged_runner.calls), 3)
+        disc_cmd = str(untagged_runner.calls[2]["remote_cmd"])
+        self.assertTrue(_is_win_ps_cmd(disc_cmd))
+        self.assertIn("C:\\Dev", _decode_ps_cmd(disc_cmd))
 
 
 class TestSyncGitWindows(unittest.TestCase):
@@ -585,7 +648,9 @@ class TestSteerDispatchAndBoardDriverWindows(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertTrue(parsed["ok"])
         sent_cmd = str(runner.calls[0]["remote_cmd"])
-        self.assertTrue(sent_cmd.startswith(ENCODED_PS_PREFIX))
+        self.assertTrue(_is_win_ps_cmd(sent_cmd))
+        self.assertLess(len(sent_cmd), 8191)
+        self.assertNotIn("$", sent_cmd)
         self.assertNotIn("export PATH=", sent_cmd)
         self.assertFalse(runner.calls[0]["login_shell"])
         self.assertEqual(json.loads(str(runner.calls[0]["input"]))["action"], "threads")
@@ -602,8 +667,9 @@ class TestSteerDispatchAndBoardDriverWindows(unittest.TestCase):
         manifest = FleetManifest(schema_version="fleet.v1", anchor="local", nodes=[win_node], virtual_targets=[])
 
         vis_cmd = _build_visible_dispatch_cmd(win_node)
-        self.assertTrue(vis_cmd.startswith(ENCODED_PS_PREFIX))
+        self.assertTrue(_is_win_ps_cmd(vis_cmd))
         self.assertLess(len(vis_cmd), 8191)
+        self.assertNotIn("$", vis_cmd)
 
         hl_cmd = _build_headless_dispatch_cmd(
             model="gemini-2.5-pro",
@@ -613,6 +679,7 @@ class TestSteerDispatchAndBoardDriverWindows(unittest.TestCase):
             node=win_node,
         )
         hl_dec = _decode_ps_cmd(hl_cmd)
+        self.assertIn("$env:PYTHONUTF8='1'", hl_dec)
         self.assertIn("WORKSPACE_NOT_FOUND", hl_dec)
         self.assertIn("Set-Location -LiteralPath $ws -ErrorAction Stop", hl_dec)
         self.assertIn("'--model'", hl_dec)
@@ -675,9 +742,12 @@ class TestSteerDispatchAndBoardDriverWindows(unittest.TestCase):
             self.assertIn("-R", argv_tun)
             self.assertIn("2222", argv_tun)
             self.assertNotIn("bash -l -c", " ".join(argv_tun))
-            self.assertTrue(argv_tun[-1].startswith(ENCODED_PS_PREFIX))
+            self.assertTrue(_is_win_ps_cmd(argv_tun[-1]))
             self.assertLess(len(argv_tun[-1]), 8191)
+            self.assertNotIn("$", argv_tun[-1])
             tun_dec = _decode_ps_cmd(argv_tun[-1])
+            self.assertIn("$env:PYTHONUTF8='1'", tun_dec)
+            self.assertIn("'-X','utf8','-s','-c'", tun_dec)
             self.assertIn("WORKSPACE_NOT_FOUND", tun_dec)
             self.assertIn("Set-Location -LiteralPath $ws -ErrorAction Stop", tun_dec)
             self.assertIn("'<bootstrap>'", tun_dec)

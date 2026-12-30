@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import ast
 import base64
 import importlib.resources
 import re
@@ -19,7 +20,9 @@ if TYPE_CHECKING:
     from harness.fleet.manifest import FleetNode
 
 WINDOWS_NODE_TAGS = frozenset({"windows", "win11", "win10", "win32", "powershell"})
+_POSIX_NODE_TAGS = frozenset({"macos", "darwin", "linux", "posix", "ubuntu", "arch", "debian", "fedora", "steamos"})
 ENCODED_PS_PREFIX = "powershell -NoProfile -NonInteractive -EncodedCommand "
+COMPACT_PS_PREFIX = "powershell -NoProfile -NonInteractive -Command "
 MAX_WIN_PROBED_REPO_ROOTS = 5
 _WIN_DRIVE_RE = re.compile(r"^[A-Za-z]:(?:[\\/]|$)")
 _WIN_SHELL_ERROR_MARKERS = (
@@ -65,10 +68,13 @@ _AGY_LOCATOR_PS = (
 
 
 def is_windows_node(node: "FleetNode") -> bool:
-    """Return True when ``node`` targets Windows (local Win32 host or Windows hardware tag)."""
-    if node.is_local and sys.platform == "win32":
+    """Return True when ``node`` targets Windows (explicit OS tags beat local platform fallback)."""
+    tags = {str(tag).strip().lower() for tag in (node.hardware_tags or ()) if str(tag).strip()}
+    if tags & WINDOWS_NODE_TAGS:
         return True
-    return any(str(tag).strip().lower() in WINDOWS_NODE_TAGS for tag in (node.hardware_tags or ()))
+    if tags & _POSIX_NODE_TAGS:
+        return False
+    return bool(node.is_local and sys.platform == "win32")
 
 
 def is_windows_style_path(raw_path: str) -> bool:
@@ -101,6 +107,17 @@ def encode_powershell_command(script: str) -> str:
     return f"{ENCODED_PS_PREFIX}{encoded}"
 
 
+def encode_compact_powershell_command(script: str) -> str:
+    """Deflate-compress a PowerShell script into a shell-safe ``-Command`` (zero ``$``/``%``/``!``/inner ``"``)."""
+    deflated = zlib.compress(script.encode("utf-8"), 9)[2:-4]
+    b64 = base64.b64encode(deflated).decode("ascii")
+    return (
+        f'{COMPACT_PS_PREFIX}"&([scriptblock]::Create([IO.StreamReader]::new('
+        f"[IO.Compression.DeflateStream]::new([IO.MemoryStream]::new("
+        f"[Convert]::FromBase64String('{b64}')),[IO.Compression.CompressionMode]0)).ReadToEnd()))\""
+    )
+
+
 def load_win_node_probe_script() -> str:
     """Load the externalized ``win_node_probe.ps1`` script via ``importlib.resources``."""
     return (
@@ -122,9 +139,15 @@ def run_local_shell(
     if is_windows:
         if cmd.startswith(ENCODED_PS_PREFIX):
             b64_payload = cmd[len(ENCODED_PS_PREFIX):].strip()
+            argv = ["powershell", "-NoProfile", "-NonInteractive", "-EncodedCommand", b64_payload]
+        elif cmd.startswith(COMPACT_PS_PREFIX):
+            inner = cmd[len(COMPACT_PS_PREFIX):].strip()
+            if len(inner) >= 2 and inner[0] == inner[-1] == '"':
+                inner = inner[1:-1]
+            argv = ["powershell", "-NoProfile", "-NonInteractive", "-Command", inner]
         else:
             b64_payload = base64.b64encode(cmd.encode("utf-16le")).decode("ascii")
-        argv = ["powershell", "-NoProfile", "-NonInteractive", "-EncodedCommand", b64_payload]
+            argv = ["powershell", "-NoProfile", "-NonInteractive", "-EncodedCommand", b64_payload]
     else:
         argv = ["bash", "-l", "-c", cmd] if login_shell else ["sh", "-c", cmd]
     return subprocess.run(
@@ -155,20 +178,13 @@ def _ps_checked_cd(raw_path: str) -> str:
 
 
 def build_win_node_probe_command(repo_roots: Sequence[str] = ()) -> str:
-    """Inject ``$RepoRoots`` ahead of deflated ``win_node_probe.ps1`` (stays under cmd.exe 8,191 chars)."""
+    """Inject ``$RepoRoots`` ahead of compact deflated ``win_node_probe.ps1`` (strictly ``< 8,191`` chars)."""
     roots = [str(r) for r in list(repo_roots)[:MAX_WIN_PROBED_REPO_ROOTS] if str(r).strip()]
     items = ",".join(ps_single_quote(r) for r in roots)
     compact = "\n".join(
         s for s in (ln.strip() for ln in load_win_node_probe_script().splitlines()) if s and not s.startswith("#")
     )
-    deflated = zlib.compress(compact.encode("utf-8"), 9)[2:-4]
-    b64 = base64.b64encode(deflated).decode("ascii")
-    wrapper = (
-        f"$RepoRoots=@({items});"
-        f"&([scriptblock]::Create([IO.StreamReader]::new([IO.Compression.DeflateStream]::new("
-        f"[IO.MemoryStream]::new([Convert]::FromBase64String('{b64}')),[IO.Compression.CompressionMode]0)).ReadToEnd()))"
-    )
-    return encode_powershell_command(wrapper)
+    return encode_compact_powershell_command(f"$RepoRoots=@({items});\n{compact}")
 
 
 def build_win_capability_probe_command() -> str:
@@ -289,12 +305,31 @@ def build_win_repo_discovery_command(max_repos: int = 5) -> str:
     return encode_powershell_command(script)
 
 
+def _strip_py_docstrings(script_source: str) -> str:
+    """Strip Python comments and docstrings cleanly via AST to keep Windows SSH commands compact."""
+    try:
+        tree = ast.parse(script_source)
+    except SyntaxError:
+        return script_source
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            if (
+                node.body
+                and isinstance(node.body[0], ast.Expr)
+                and isinstance(node.body[0].value, ast.Constant)
+                and isinstance(node.body[0].value.value, str)
+            ):
+                node.body = node.body[1:] or [ast.Pass()]
+    return ast.unparse(tree)
+
+
 def _python_bootstrap_expr(script_source: str, *, script_name: str = "<bridge>") -> str:
     raw = script_source.encode("utf-8")
     if len(raw) <= 1500:
         b64 = base64.b64encode(raw).decode("ascii")
         return f"import base64; exec(compile(base64.b64decode('{b64}'),'{script_name}','exec'))"
-    zb64 = base64.b64encode(zlib.compress(raw, 9)).decode("ascii")
+    compact_raw = _strip_py_docstrings(script_source).encode("utf-8")
+    zb64 = base64.b64encode(zlib.compress(compact_raw, 9)).decode("ascii")
     return f"import base64,zlib; exec(compile(zlib.decompress(base64.b64decode('{zb64}')),'{script_name}','exec'))"
 
 
@@ -304,18 +339,18 @@ def build_win_python_stdin_runner_command(
     script_name: str = "<bridge>",
     extra_argv: Sequence[str] = (),
 ) -> str:
-    """Build encoded PowerShell runner invoking Python ``-s -c`` while inheriting SSH stdin."""
+    """Build compact UTF-8 PowerShell runner invoking Python ``-X utf8 -s -c`` on SSH stdin."""
     py_expr = _python_bootstrap_expr(script_source, script_name=script_name)
     extra_ps = ", ".join(ps_single_quote(str(a)) for a in extra_argv)
     extra_assign = f"$extra=@({extra_ps});" if extra_argv else "$extra=@();"
     script = (
-        "$ErrorActionPreference='SilentlyContinue';"
+        "$ErrorActionPreference='SilentlyContinue';$env:PYTHONUTF8='1';"
         + _PY_LOCATOR_PS
         + extra_assign
-        + f"$pa=@($pb+@('-s','-c',{ps_single_quote(py_expr)})+$extra);"
+        + f"$pa=@($pb+@('-X','utf8','-s','-c',{ps_single_quote(py_expr)})+$extra);"
         + "& $pe @pa;exit $LASTEXITCODE"
     )
-    return encode_powershell_command(script)
+    return encode_compact_powershell_command(script)
 
 
 def build_win_headless_dispatch_command(
@@ -325,7 +360,7 @@ def build_win_headless_dispatch_command(
     json_schema: Optional[str] = None,
     repo_root: Optional[str] = None,
 ) -> str:
-    """Build encoded PowerShell command running ``agy -p --output-format stream-json`` on stdin."""
+    """Build encoded UTF-8 PowerShell command running ``agy -p --output-format stream-json`` on stdin."""
     args: List[str] = ["-p", "--output-format", "stream-json"]
     if model and model.strip():
         args.extend(["--model", model.strip()])
@@ -336,7 +371,7 @@ def build_win_headless_dispatch_command(
     cd_part = _ps_checked_cd(repo_root) if (repo_root and repo_root.strip()) else ""
     args_ps = ", ".join(ps_single_quote(a) for a in args)
     script = (
-        "$ErrorActionPreference='SilentlyContinue';"
+        "$ErrorActionPreference='SilentlyContinue';$env:PYTHONUTF8='1';"
         + cd_part
         + _AGY_LOCATOR_PS
         + f"$agyArgs=@({args_ps});"
@@ -351,7 +386,7 @@ def build_win_stream_worker_command(
     workspace_path: str = "",
     bootstrap_script: Optional[str] = None,
 ) -> str:
-    """Build encoded PowerShell command for persistent multi-turn stream-json SSH workers."""
+    """Build compact UTF-8 PowerShell command for persistent multi-turn stream-json SSH workers."""
     ws = workspace_path.strip()
     cd_part = _ps_checked_cd(ws) if ws else ""
     if bootstrap_script:
@@ -359,26 +394,27 @@ def build_win_stream_worker_command(
         extra_ps = ", ".join(ps_single_quote(str(a)) for a in agy_argv)
         extra_assign = f"$extra=@({extra_ps});" if agy_argv else "$extra=@();"
         script = (
-            "$ErrorActionPreference='SilentlyContinue';"
+            "$ErrorActionPreference='SilentlyContinue';$env:PYTHONUTF8='1';"
             + cd_part
             + _PY_LOCATOR_PS
             + extra_assign
-            + f"$pa=@($pb+@('-s','-c',{ps_single_quote(py_expr)})+$extra);"
+            + f"$pa=@($pb+@('-X','utf8','-s','-c',{ps_single_quote(py_expr)})+$extra);"
             + "& $pe @pa;exit $LASTEXITCODE"
         )
-        return encode_powershell_command(script)
+        return encode_compact_powershell_command(script)
     tail_ps = ", ".join(ps_single_quote(str(a)) for a in agy_argv[1:])
     script = (
-        "$ErrorActionPreference='SilentlyContinue';"
+        "$ErrorActionPreference='SilentlyContinue';$env:PYTHONUTF8='1';"
         + cd_part
         + _AGY_LOCATOR_PS
         + f"$agyArgs=@({tail_ps});"
         + "& $agyExe @agyArgs; exit $LASTEXITCODE"
     )
-    return encode_powershell_command(script)
+    return encode_compact_powershell_command(script)
 
 
 __all__ = [
+    "COMPACT_PS_PREFIX",
     "ENCODED_PS_PREFIX",
     "MAX_WIN_PROBED_REPO_ROOTS",
     "WINDOWS_NODE_TAGS",
@@ -392,6 +428,7 @@ __all__ = [
     "build_win_python_stdin_runner_command",
     "build_win_repo_discovery_command",
     "build_win_stream_worker_command",
+    "encode_compact_powershell_command",
     "encode_powershell_command",
     "is_windows_drive_path",
     "is_windows_node",

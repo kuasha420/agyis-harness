@@ -39,8 +39,7 @@ $ds=@("$u\.gemini\antigravity\bin","$u\.gemini\antigravity-cli\bin","$u\.local\b
 $ra="$env:PROCESSOR_ARCHITECTURE".ToLower()
 "ARCH=$(if($ra -match 'arm64'){'arm64'}elseif($ra -match 'amd64|x64|x86_64'){'x86_64'}else{_D $ra 'unknown'})"
 $cc=[int](_D $env:NUMBER_OF_PROCESSORS 0);"CPU_CORES=$cc"
-$cp=@(gcim Win32_Processor|?{$null -ne $_.LoadPercentage})
-"LOADAVG=$(if($cp){(($cp|measure LoadPercentage -Average).Average/100*$cc).ToString('F2',[cultureinfo]::InvariantCulture)}else{'0.00'})"
+"LOADAVG=0.00"
 $o=gcim Win32_OperatingSystem;"MEM=$(if($o){$m=$o.TotalVisibleMemorySize;'{0}/{1}' -f [int](($m-$o.FreePhysicalMemory)/1KB),[int]($m/1KB)}else{'unknown'})"
 $d=gcim Win32_LogicalDisk|?{$_.DeviceID -eq (_D $env:SystemDrive 'C:')}|select -First 1
 "DISK=$(if($d -and $d.Size){$z=$d.Size-$d.FreeSpace;'{0}G/{1}G ({2}%)' -f [int]($z/1GB),[int]($d.Size/1GB),[int]($z/$d.Size*100)}else{'unknown'})"
