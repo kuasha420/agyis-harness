@@ -1,5 +1,6 @@
 # Enforce LF line endings for byte-hashed bundles, scripts, and text assets
 *.sh text eol=lf
+*.ps1 text eol=lf
 *.json text eol=lf
 *.js text eol=lf
 *.mjs text eol=lf

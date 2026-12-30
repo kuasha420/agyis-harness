@@ -122,8 +122,16 @@ class TestWindowsCIMatrix(unittest.TestCase):
         self.assertIn("pytest", win_job)
         self.assertIn("agyis audit aff --tests", win_job)
         self.assertIn("agyis install --global --copy --all-surfaces", win_job)
-        self.assertIn("Test-Path install.ps1", win_job)
+        self.assertIn("Test-Path -LiteralPath $rootPath", win_job)
+        self.assertIn("Test-Path -LiteralPath $sitePath", win_job)
+        self.assertIn('Write-Error "install.ps1 missing"', win_job)
         self.assertIn("Parser]::ParseFile", win_job)
+        self.assertIn("Get-FileHash", win_job)
+        self.assertNotIn("skipping AST check", win_job)
+        self.assertIn("agyis.cmd", win_job)
+        self.assertIn("--version", win_job)
+        self.assertIn("hooks.json", win_job)
+        self.assertIn("PYTHONPATH=", win_job)
 
 
 if __name__ == "__main__":

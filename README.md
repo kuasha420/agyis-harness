@@ -35,12 +35,18 @@ Your agent reads [`INSTALL.md`](INSTALL.md), runs read-only preflight checks, in
 ### Option 2 — Terminal 1-Liner
 
 ```bash
-# Verified POSIX installer (auto-bootstraps uv, checks SHA256SUMS.txt, registers surfaces, runs doctor)
+# Linux & macOS — verified POSIX installer (auto-bootstraps uv, checks SHA256SUMS.txt, registers surfaces, runs doctor)
 curl -fsSL https://kuasha420.github.io/agyis-harness/install.sh | sh
 
 # Verify runtimes & onboard any repository (if agyis is missing, run: uv tool update-shell or export PATH="$HOME/.local/bin:$PATH")
 agyis doctor
 cd /path/to/your-project && agyis onboard .
+```
+
+```powershell
+# Windows 10/11 (PowerShell 5.1+ / 7+) — download-then-execute, SHA-256 verified, zero admin rights
+Invoke-WebRequest -UseBasicParsing https://kuasha420.github.io/agyis-harness/install.ps1 -OutFile "$env:TEMP\agyis-install.ps1"; & "$env:TEMP\agyis-install.ps1"
+agyis onboard .
 ```
 
 <details>
@@ -61,7 +67,7 @@ agyis doctor
 
 | Component | Support |
 | :--- | :--- |
-| **OS & Arch** | Linux (`x86_64`, `arm64`) · macOS (Apple Silicon `arm64`, Intel `x86_64`) |
+| **OS & Arch** | Linux (`x86_64`, `arm64`) · macOS (Apple Silicon `arm64`, Intel `x86_64`) · Windows 10/11 (PowerShell 5.1+ / 7+) |
 | **Runtime** | CPython `>=3.12` (`3.14` recommended; auto-managed via `uv` — system Python untouched) |
 | **Surfaces** | Google Antigravity Desktop `v2.43.1` (`v2.34+` compat) & `agy` CLI `v1.6.4` |
 | **Dependencies** | Zero third-party Python dependencies (`dependencies = []`, Apache-2.0) |
@@ -202,7 +208,7 @@ Global skills and rules stay in one place so your repositories never pay duplica
 <summary><strong>Empirical Proof & Live Surface Inventory (4,815 Sessions · 15 Eras · 3,962 Hermetic Tests)</strong></summary>
 
 - **Audited Corpus (`2026-05-24`–`2026-12-15`)**: **`4,815` sessions** (`4,509` IDE / `306` CLI) spanning **`15 eras`**, `865,799` steps, `462,965` deduplicated tool calls (`3.20%` raw / `2.88%` adjusted error rate), `62.31%` `>2KB` output compaction savings (`0` error-truncation violations), and **`92.11%`** prompt-cache hit rate across **`11.89B`** protobuf-instrumented input+cache tokens. Zero background telemetry leaves your machine unless you explicitly opt in and authenticate to a self-hosted hub.
-- **Live Surface Inventory**: **`3,962` hermetic tests** across **`301` test modules** (`292` `<domain>/test_*.py` + `9` `e2e/test_*.py`), **`31` modular skills** (`5` `agyis-*` core/stack/test + `26` operational incl. `fleet` & `fleet-monitor`), **`1` sidecar** (`sidecar://agyis-harness/fleet_board/`), **`0` custom `.md` agents** (`9` built-in role-pinned playbooks), **`5` `hooks.json` blocks** (`8` Python hook modules / `9` member checks), **`34` logical CLI commands** (`34` CLI subparsers), **`1` MCP server** (`agyis gui --mcp`), **`6` opt-in Desktop themes** across `3` paired eras (`Orbital Aegis`, `Crimson Regent`, `Phosphor X-Ray`), **`100.0/100` AFF** (`--strict-no-baseline`, `387` Py / `24` JS), and **Agyis Codex v2** (`PSL-INV-001`–`008` + on-demand `PSL-RE-001`).
+- **Live Surface Inventory**: **`3,962` hermetic tests** across **`306` test modules** (`297` `<domain>/test_*.py` + `9` `e2e/test_*.py`), **`31` modular skills** (`5` `agyis-*` core/stack/test + `26` operational incl. `fleet` & `fleet-monitor`), **`1` sidecar** (`sidecar://agyis-harness/fleet_board/`), **`0` custom `.md` agents** (`9` built-in role-pinned playbooks), **`5` `hooks.json` blocks** (`8` Python hook modules / `9` member checks), **`34` logical CLI commands** (`34` CLI subparsers), **`1` MCP server** (`agyis gui --mcp`), **`6` opt-in Desktop themes** across `3` paired eras (`Orbital Aegis`, `Crimson Regent`, `Phosphor X-Ray`), **`100.0/100` AFF** (`--strict-no-baseline`, `395` Py / `24` JS), and **Agyis Codex v2** (`PSL-INV-001`–`008` + on-demand `PSL-RE-001`).
 - **Deep References**: [Empirical Baselines](docs/taxonomy/empirical-baselines.md) · [Project Ledger](docs/taxonomy/project-ledger.md) · [Roadmap](roadmap.md) · [Changelog](CHANGELOG.md) · [ADR Registry](docs/adr/README.md)
 
 </details>

@@ -49,7 +49,7 @@ curl -fsSL --proto '=https' --tlsv1.2 https://kuasha420.github.io/agyis-harness/
 curl -fsSL --proto '=https' --tlsv1.2 https://kuasha420.github.io/agyis-harness/install.sh | sh -s -- --channel rc
 
 # Or pin an exact release tag
-curl -fsSL --proto '=https' --tlsv1.2 https://kuasha420.github.io/agyis-harness/install.sh | sh -s -- --version v2.2.0-rc5
+curl -fsSL --proto '=https' --tlsv1.2 https://kuasha420.github.io/agyis-harness/install.sh | sh -s -- --version v2.2.0-rc8
 ```
 
 - **Restricted `curl` fallback**: download the `.whl` and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/kuasha420/agyis-harness/releases), verify the digest locally, and run:
@@ -68,25 +68,35 @@ curl -fsSL --proto '=https' --tlsv1.2 https://kuasha420.github.io/agyis-harness/
 
 ### Windows (PowerShell 5.1+ / PowerShell 7+)
 
-Run the native fail-closed PowerShell installer (`install.ps1`) — **zero admin rights required**:
+Run the native fail-closed PowerShell installer (`install.ps1`) using download-then-execute — **zero admin rights required**:
 
 ```powershell
-# Preview planned actions without modifying the system or hitting the network
-.\install.ps1 -DryRun
+# Recommended: download and execute latest verified stable release
+Invoke-WebRequest -UseBasicParsing https://kuasha420.github.io/agyis-harness/install.ps1 -OutFile "$env:TEMP\agyis-install.ps1"; & "$env:TEMP\agyis-install.ps1"
 
-# Install latest verified release (default: copy mode, all surfaces, User PATH)
-powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
+# Preview planned actions without modifying the system or hitting the network
+& "$env:TEMP\agyis-install.ps1" -DryRun
+
+# Opt into latest release candidate (RC) — add -Yes if uv is missing in unattended shells
+& "$env:TEMP\agyis-install.ps1" -Channel rc -Yes
 
 # Pin an exact release tag
-.\install.ps1 -Version v2.2.0
+& "$env:TEMP\agyis-install.ps1" -Version v2.2.0-rc8
+
+# Install from the dev branch (unverified source checkout on @develop)
+& "$env:TEMP\agyis-install.ps1" -Channel dev
 
 # Install editable from a local agyis-harness checkout
 .\install.ps1 -Dev
 
 # Skip modifying User PATH (leaves %USERPROFILE%\.local\bin unchanged)
-.\install.ps1 -SkipPath
+& "$env:TEMP\agyis-install.ps1" -SkipPath
 ```
 
+- **ExecutionPolicy fallback**: If PowerShell blocks script execution, run:
+  ```powershell
+  powershell -NoProfile -ExecutionPolicy Bypass -File "$env:TEMP\agyis-install.ps1"
+  ```
 - **Copy mode by default**: `install.ps1` runs `agyis install --global --copy --all-surfaces` so no elevated privileges or symlinks are needed on Windows.
 - **User-scope PATH only**: `%USERPROFILE%\.local\bin` is appended idempotently to the **User** `PATH` via `[Environment]::SetEnvironmentVariable(..., 'User')` (never touches `Machine`/`HKLM`). Pass `-SkipPath` to skip this step.
 - **Optional Developer Mode (`-Symlink`)**: If you prefer live symlinked installs from a local checkout, enable **Settings → System → For developers → Developer Mode** first and pass `-Symlink`.

@@ -4,6 +4,7 @@
 # Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
 #
 # Fail-closed Windows PowerShell installer for Agyis Harness (`agyis-harness`).
+# Served at: https://kuasha420.github.io/agyis-harness/install.ps1
 # Compatible with Windows PowerShell 5.1+ and PowerShell 7+.
 # Never edits Antigravity `config.json` directly and never requires admin rights.
 
@@ -16,6 +17,8 @@ param(
     [switch]$Copy,
     [switch]$Symlink,
     [switch]$AllSurfaces,
+    [ValidateSet('stable', 'rc', 'dev')]
+    [string]$Channel = 'stable',
     [string]$Version = '',
     [string]$Repo = 'kuasha420/agyis-harness',
     [switch]$SkipPath,
@@ -66,6 +69,7 @@ Options:
   -Copy                  Install global plugin in copy mode (default on Windows)
   -Symlink               Install global plugin in symlink mode (requires Developer Mode on Windows)
   -AllSurfaces           Sync all Antigravity surfaces (enabled by default; pass -AllSurfaces:$false to skip)
+  -Channel <name>        Release channel: stable, rc, or dev (default: stable)
   -Version <tag>         Pin an exact GitHub release tag (e.g. v2.2.0 or 2.2.0)
   -Repo <owner/repo>     GitHub repository (default: kuasha420/agyis-harness)
   -SkipPath              Do not add %USERPROFILE%\.local\bin to the User PATH
@@ -300,31 +304,17 @@ function Resolve-DevCheckout {
     return $null
 }
 
-function Get-ReleaseAssets {
+function Select-VerifiedWheelAssets {
     param(
-        [string]$RepoSlug,
-        [string]$ReleaseVersion
+        [Parameter(Mandatory = $true)][object]$Release
     )
-    Enable-Tls12
-    if ($ReleaseVersion) {
-        if ($ReleaseVersion.StartsWith('v')) {
-            $apiTag = $ReleaseVersion
-        } else {
-            $apiTag = 'v' + $ReleaseVersion
-        }
-        $apiUrl = 'https://api.github.com/repos/' + $RepoSlug + '/releases/tags/' + $apiTag
-    } else {
-        $apiUrl = 'https://api.github.com/repos/' + $RepoSlug + '/releases/latest'
+    if ($null -eq $Release.PSObject.Properties['assets'] -or -not $Release.assets) {
+        return $null
     }
-    Assert-HttpsUrl -Url $apiUrl
-    Write-Info ("Querying GitHub releases: " + $apiUrl)
-    $headers = @{ 'User-Agent' = 'agyis-harness-installer-ps1' }
-    $release = Invoke-RestMethod -UseBasicParsing -Uri $apiUrl -Headers $headers
-
     $wheelUrl = ''
     $wheelName = ''
     $sumsUrl = ''
-    foreach ($asset in $release.assets) {
+    foreach ($asset in $Release.assets) {
         $name = [string]$asset.name
         $url = [string]$asset.browser_download_url
         if ($name -eq 'SHA256SUMS.txt' -and $url) {
@@ -336,26 +326,76 @@ function Get-ReleaseAssets {
             }
         }
     }
-
-    if (-not $wheelUrl -or -not $wheelName) {
-        Stop-Install ("Release " + $release.tag_name + " is missing a downloadable .whl asset.")
-    }
-    if (-not $sumsUrl) {
-        Stop-Install ("Release " + $release.tag_name + " is missing SHA256SUMS.txt; refusing unverified install.")
+    if (-not $wheelUrl -or -not $wheelName -or -not $sumsUrl) {
+        return $null
     }
     if ($wheelName -notmatch '^[A-Za-z0-9._-]+\.whl$' -or $wheelName.Contains('..')) {
         Stop-Install ("Unsafe wheel filename in release metadata: " + $wheelName)
     }
-
     Assert-HttpsUrl -Url $wheelUrl
     Assert-HttpsUrl -Url $sumsUrl
-
     return @{
-        Tag       = [string]$release.tag_name
+        Tag       = [string]$Release.tag_name
         WheelName = $wheelName
         WheelUrl  = $wheelUrl
         SumsUrl   = $sumsUrl
     }
+}
+
+function Get-ReleaseAssets {
+    param(
+        [string]$RepoSlug,
+        [string]$ReleaseVersion,
+        [string]$ReleaseChannel = 'stable'
+    )
+    Enable-Tls12
+    $headers = @{ 'User-Agent' = 'agyis-harness-installer-ps1' }
+    if ($ReleaseVersion) {
+        if ($ReleaseVersion.StartsWith('v')) {
+            $apiTag = $ReleaseVersion
+        } else {
+            $apiTag = 'v' + $ReleaseVersion
+        }
+        $apiUrl = 'https://api.github.com/repos/' + $RepoSlug + '/releases/tags/' + $apiTag
+        Assert-HttpsUrl -Url $apiUrl
+        Write-Info ("Querying GitHub releases: " + $apiUrl)
+        $release = Invoke-RestMethod -UseBasicParsing -Uri $apiUrl -Headers $headers
+        $selected = Select-VerifiedWheelAssets -Release $release
+        if (-not $selected) {
+            Stop-Install ("Release " + $release.tag_name + " is missing a downloadable .whl asset or SHA256SUMS.txt; refusing unverified install.")
+        }
+        return $selected
+    }
+
+    if ($ReleaseChannel -eq 'rc') {
+        $apiUrl = 'https://api.github.com/repos/' + $RepoSlug + '/releases?per_page=30'
+        Assert-HttpsUrl -Url $apiUrl
+        Write-Info ("Querying GitHub releases (channel=rc): " + $apiUrl)
+        $releases = @(Invoke-RestMethod -UseBasicParsing -Uri $apiUrl -Headers $headers)
+        foreach ($rel in $releases) {
+            if ($null -eq $rel) {
+                continue
+            }
+            if ($null -ne $rel.PSObject.Properties['draft'] -and [bool]$rel.draft) {
+                continue
+            }
+            $selected = Select-VerifiedWheelAssets -Release $rel
+            if ($selected) {
+                return $selected
+            }
+        }
+        Stop-Install ("No non-draft release with both a .whl asset and SHA256SUMS.txt found for channel 'rc' in " + $RepoSlug + ".")
+    }
+
+    $apiUrl = 'https://api.github.com/repos/' + $RepoSlug + '/releases/latest'
+    Assert-HttpsUrl -Url $apiUrl
+    Write-Info ("Querying GitHub releases: " + $apiUrl)
+    $release = Invoke-RestMethod -UseBasicParsing -Uri $apiUrl -Headers $headers
+    $selected = Select-VerifiedWheelAssets -Release $release
+    if (-not $selected) {
+        Stop-Install ("Release " + $release.tag_name + " is missing a downloadable .whl asset or SHA256SUMS.txt; refusing unverified install.")
+    }
+    return $selected
 }
 
 # --- Main ---
@@ -396,7 +436,7 @@ if ($useAllSurfaces) {
     $pluginArgs += '--all-surfaces'
 }
 
-Write-Info ("Agyis Harness Windows installer — mode: " + $linkModeLabel + ", repo: " + $Repo)
+Write-Info ("Agyis Harness Windows installer — mode: " + $linkModeLabel + ", channel: " + $Channel + ", repo: " + $Repo)
 
 if ($env:AGYIS_SKIP_CONFIG_JSON_WRITE) {
     Write-Info ("Respecting AGYIS_SKIP_CONFIG_JSON_WRITE=" + $env:AGYIS_SKIP_CONFIG_JSON_WRITE + " (Antigravity config.json will not be modified).")
@@ -412,11 +452,15 @@ if ($DryRun) {
         } else {
             Write-Info ("[dry-run] Would install editable checkout via: uv tool install --force --editable --python " + $Script:PinnedPython + " <local-checkout>")
         }
+    } elseif (-not $Version -and $Channel -eq 'dev') {
+        $devTarget = 'git+https://github.com/' + $Repo + '.git@develop'
+        Write-Info ("[dry-run] Would install from dev branch (channel=dev): " + $devTarget)
+        Write-Info ("[dry-run] Would run: uv tool install --force --python `"" + $Script:MinPythonSpec + "`" " + $devTarget)
     } else {
         if ($Version) {
             Write-Info ("[dry-run] Would fetch release '" + $Version + "' from " + $Repo + ", verify SHA256SUMS.txt, and install wheel.")
         } else {
-            Write-Info ("[dry-run] Would fetch latest release from " + $Repo + ", verify SHA256SUMS.txt, and install wheel.")
+            Write-Info ("[dry-run] Would fetch latest '" + $Channel + "' release from " + $Repo + ", verify SHA256SUMS.txt, and install wheel.")
         }
         Write-Info ("[dry-run] Would run: uv tool install --force --python " + $Script:PinnedPython + " <verified-release-wheel>")
     }
@@ -443,8 +487,12 @@ try {
         }
         Write-Info ("Installing editable checkout via uv: " + $checkout)
         Invoke-NativeCommand -FilePath $uvBin -Arguments @('tool', 'install', '--force', '--editable', '--python', $Script:PinnedPython, $checkout) -ErrorMessage 'uv tool install --editable failed'
+    } elseif (-not $Version -and $Channel -eq 'dev') {
+        $devTarget = 'git+https://github.com/' + $Repo + '.git@develop'
+        Write-WarnLine ("Installing unverified source from " + $devTarget + " (channel=dev).")
+        Invoke-NativeCommand -FilePath $uvBin -Arguments @('tool', 'install', '--force', '--python', $Script:MinPythonSpec, $devTarget) -ErrorMessage 'uv tool install (channel=dev) failed'
     } else {
-        $assets = Get-ReleaseAssets -RepoSlug $Repo -ReleaseVersion $Version
+        $assets = Get-ReleaseAssets -RepoSlug $Repo -ReleaseVersion $Version -ReleaseChannel $Channel
         $tmpDir = Join-Path ([System.IO.Path]::GetTempPath()) ("agyis-install-" + [Guid]::NewGuid().ToString('N'))
         New-Item -ItemType Directory -Path $tmpDir -Force | Out-Null
 

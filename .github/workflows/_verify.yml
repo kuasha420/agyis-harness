@@ -343,24 +343,39 @@ jobs:
           uv sync --frozen --extra dev --python 3.14
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Validate install.ps1 PowerShell AST syntax
+      - name: Validate install.ps1 and website/install.ps1 AST syntax and byte-identity
         shell: powershell
         run: |
-          if (Test-Path install.ps1) {
+          $rootPath = "install.ps1"
+          $sitePath = "website/install.ps1"
+          if (-not (Test-Path -LiteralPath $rootPath -PathType Leaf)) {
+            Write-Error "install.ps1 missing"
+            exit 1
+          }
+          if (-not (Test-Path -LiteralPath $sitePath -PathType Leaf)) {
+            Write-Error "website/install.ps1 missing"
+            exit 1
+          }
+          foreach ($psFile in @($rootPath, $sitePath)) {
             $errors = $null
+            $tokens = $null
             $null = [System.Management.Automation.Language.Parser]::ParseFile(
-              (Resolve-Path install.ps1).Path,
-              [ref]$null,
+              (Resolve-Path -LiteralPath $psFile).Path,
+              [ref]$tokens,
               [ref]$errors
             )
             if ($errors -and $errors.Count -gt 0) {
-              $errors | ForEach-Object { Write-Error $_.ToString() }
+              $errors | ForEach-Object { Write-Error ($psFile + ": " + $_.ToString()) }
               exit 1
             }
-            Write-Host "install.ps1 PowerShell AST syntax valid."
-          } else {
-            Write-Host "install.ps1 not present yet; skipping AST check."
           }
+          $rootHash = (Get-FileHash -LiteralPath $rootPath -Algorithm SHA256).Hash
+          $siteHash = (Get-FileHash -LiteralPath $sitePath -Algorithm SHA256).Hash
+          if ($rootHash -ne $siteHash) {
+            Write-Error ("install.ps1 (" + $rootHash + ") and website/install.ps1 (" + $siteHash + ") are not byte-identical")
+            exit 1
+          }
+          Write-Host ("install.ps1 and website/install.ps1 AST valid and byte-identical (" + $rootHash + ").")
 
       - name: Run Architectural Fitness Function (AFF) gate
         run: |
@@ -385,6 +400,24 @@ jobs:
             New-Item -ItemType Directory -Force -Path $env:HOME, $env:AGYIS_CONFIG_DIR, $env:AGYIS_HARNESS_STATE_DIR, $env:AGYIS_BIN_DIR | Out-Null
             uv run --frozen agyis install --global --copy --all-surfaces --no-restart --bin-dir $env:AGYIS_BIN_DIR
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $agyisCmd = Join-Path $env:AGYIS_BIN_DIR 'agyis.cmd'
+            if (-not (Test-Path -LiteralPath $agyisCmd -PathType Leaf)) {
+              Write-Error ("Missing Windows shim: " + $agyisCmd)
+              exit 1
+            }
+            & $agyisCmd --version
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $pluginHooks = Join-Path $env:USERPROFILE '.gemini\config\plugins\agyis-harness\hooks.json'
+            if (-not (Test-Path -LiteralPath $pluginHooks -PathType Leaf)) {
+              Write-Error ("Missing installed plugin hooks.json: " + $pluginHooks)
+              exit 1
+            }
+            $hooksContent = Get-Content -LiteralPath $pluginHooks -Raw -Encoding UTF8
+            if ($hooksContent -match 'PYTHONPATH=') {
+              Write-Error ("Installed hooks.json contains POSIX PYTHONPATH= prefix: " + $pluginHooks)
+              exit 1
+            }
+            Write-Host "Windows smoke check passed (agyis.cmd --version exit 0, hooks.json clean)."
           } finally {
             Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $tmpRoot
           }

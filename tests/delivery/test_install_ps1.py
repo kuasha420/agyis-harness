@@ -17,7 +17,10 @@ import unittest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 INSTALL_PS1 = REPO_ROOT / "install.ps1"
+WEBSITE_INSTALL_PS1 = REPO_ROOT / "website" / "install.ps1"
 INSTALL_MD = REPO_ROOT / "INSTALL.md"
+UTF8_BOM = b"\xef\xbb\xbf"
+HOSTED_PS1_URL = "https://kuasha420.github.io/agyis-harness/install.ps1"
 
 
 def _find_powershell() -> str | None:
@@ -42,11 +45,22 @@ class TestInstallPs1(unittest.TestCase):
             "$Copy",
             "$Symlink",
             "$AllSurfaces",
+            "$Channel",
             "$Version",
             "$Repo",
             "$SkipPath",
+            "$Yes",
         ):
             self.assertIn(param, text, f"Missing required parameter {param}")
+        self.assertIn(f"# Served at: {HOSTED_PS1_URL}", text)
+
+        with self.subTest("website_mirror_byte_identical_utf8_bom_and_lf"):
+            self.assertTrue(WEBSITE_INSTALL_PS1.is_file(), f"Missing {WEBSITE_INSTALL_PS1}")
+            root_bytes = INSTALL_PS1.read_bytes()
+            site_bytes = WEBSITE_INSTALL_PS1.read_bytes()
+            self.assertEqual(root_bytes, site_bytes, "website/install.ps1 must be byte-identical to install.ps1")
+            self.assertTrue(root_bytes.startswith(UTF8_BOM), "install.ps1 must preserve UTF-8 BOM")
+            self.assertNotIn(b"\r\n", root_bytes, "install.ps1 must use LF line endings")
 
     def test_safety_and_ps51_compat_invariants(self) -> None:
         text = INSTALL_PS1.read_text(encoding="utf-8")
@@ -85,12 +99,31 @@ class TestInstallPs1(unittest.TestCase):
         self.assertIn("scoop install uv", text)
         self.assertIn("winget install", text)
 
+        with self.subTest("channel_parity_contract"):
+            self.assertRegex(text, r"\[ValidateSet\(\s*'stable'\s*,\s*'rc'\s*,\s*'dev'\s*\)\]")
+            self.assertIn("[string]$Channel = 'stable'", text)
+            self.assertIn("/releases/latest", text)
+            self.assertIn("/releases?per_page=30", text)
+            self.assertIn(".git@develop", text)
+            self.assertIn("Select-VerifiedWheelAssets", text)
+            self.assertIn("-Channel <name>", text)
+            self.assertIn("channel=dev", text)
+            self.assertIn("channel: \" + $Channel", text)
+            self.assertIn("fetch latest '\" + $Channel + \"' release", text)
+            self.assertNotRegex(code, r"\b(?:iex|Invoke-Expression)\b")
+
     def test_install_md_documents_windows_section(self) -> None:
         md = INSTALL_MD.read_text(encoding="utf-8")
         self.assertIn("install.ps1", md)
+        self.assertIn(HOSTED_PS1_URL, md)
         self.assertIn("Developer Mode", md)
+        self.assertIn("-Channel rc", md)
+        self.assertIn("-Yes", md)
         self.assertIn("-DryRun", md)
         self.assertIn("-SkipPath", md)
+        self.assertIn("-ExecutionPolicy Bypass", md)
+        self.assertNotIn("v2.2.0-rc5", md)
+        self.assertNotRegex(md, r"\b(?:iex|Invoke-Expression)\b")
 
     def test_powershell_ast_parse_has_zero_errors(self) -> None:
         ps = _find_powershell()
@@ -127,7 +160,7 @@ class TestInstallPs1(unittest.TestCase):
             check=False,
         )
         self.assertEqual(help_proc.returncode, 0, msg=help_proc.stderr)
-        for token in ("-DryRun", "-Dev", "-Copy", "-Symlink", "-AllSurfaces", "-Version", "-Repo", "-SkipPath"):
+        for token in ("-DryRun", "-Dev", "-Copy", "-Symlink", "-AllSurfaces", "-Channel", "-Version", "-Repo", "-SkipPath"):
             self.assertIn(token, help_proc.stdout)
 
         dry_proc = subprocess.run(
@@ -139,8 +172,31 @@ class TestInstallPs1(unittest.TestCase):
         )
         self.assertEqual(dry_proc.returncode, 0, msg=dry_proc.stderr)
         self.assertIn("mode: copy", dry_proc.stdout)
+        self.assertIn("channel: stable", dry_proc.stdout)
         self.assertIn("agyis install --global --copy --all-surfaces", dry_proc.stdout)
         self.assertIn("[dry-run] Done (no changes made).", dry_proc.stdout)
+
+        rc_proc = subprocess.run(
+            [ps, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(INSTALL_PS1), "-DryRun", "-Channel", "rc"],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+        self.assertEqual(rc_proc.returncode, 0, msg=rc_proc.stderr)
+        self.assertIn("channel: rc", rc_proc.stdout)
+        self.assertIn("latest 'rc' release", rc_proc.stdout)
+
+        chan_dev_proc = subprocess.run(
+            [ps, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(INSTALL_PS1), "-DryRun", "-Channel", "dev"],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+        self.assertEqual(chan_dev_proc.returncode, 0, msg=chan_dev_proc.stderr)
+        self.assertIn("channel: dev", chan_dev_proc.stdout)
+        self.assertIn(".git@develop", chan_dev_proc.stdout)
 
         dev_proc = subprocess.run(
             [
