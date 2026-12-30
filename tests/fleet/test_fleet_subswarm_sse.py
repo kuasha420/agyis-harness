@@ -28,7 +28,12 @@ from harness.fleet.board_client import (
 )
 from harness.fleet.board_db import FleetBoardDB
 from harness.fleet.board_server import STATIC_ROUTES, FleetBoardServer
-from harness.fleet.board_sse import BoardEventHub
+from harness.fleet.board_sse import (
+    BoardEventHub,
+    DEFAULT_MAX_CLIENTS,
+    DEFAULT_MAX_CLIENT_TTL_SECONDS,
+    DEFAULT_SSE_RETRY_MS,
+)
 from harness.fleet.manifest import init_manifest, load_manifest
 from harness.fleet.status import collect_fleet_status, write_fleet_nodes_snapshot
 from harness.fleet.subswarm_reader import (
@@ -551,7 +556,7 @@ class TestSubswarmSSEAndRoutes(unittest.TestCase):
         self.db.upsert_member(fleet["fleet_id"], "worker-1", node_alias="laptop", role="worker", state="working")
         tok = register_fleet_token(fleet["fleet_id"], "sse_bearer_tok", token_file=self.token_file)
 
-        srv = self._start_server(max_sse_clients=1, sse_keepalive_seconds=0.2)
+        srv = self._start_server(max_sse_clients=1, sse_keepalive_seconds=0.2, sse_evict_oldest=False)
         conn: http.client.HTTPConnection | None = None
         try:
             # Unauthorized SSE rejected with 401
@@ -1132,6 +1137,86 @@ class TestSubswarmSSEAndRoutes(unittest.TestCase):
         self.assertGreaterEqual(len(status_lines), 3)
         for ln in status_lines:
             self.assertIn("--no-snapshot", ln, f"Missing --no-snapshot in fleet-monitor SKILL.md line: {ln}")
+
+
+    def test_sse_defaults_ttl_eviction_and_request_queue_size(self) -> None:
+        self.assertEqual(DEFAULT_MAX_CLIENTS, 3)
+        self.assertEqual(DEFAULT_MAX_CLIENT_TTL_SECONDS, 75.0)
+        self.assertEqual(DEFAULT_SSE_RETRY_MS, 1000)
+
+        # Default BoardEventHub evicts oldest client when max_clients=1
+        default_hub = BoardEventHub(max_clients=1)
+        c_old = default_hub.register_client()
+        c_new = default_hub.register_client()
+        self.assertIsNotNone(c_old)
+        self.assertIsNotNone(c_new)
+        _, _, old_closed = default_hub.wait_next(0, timeout=0.01, client_id=c_old)
+        self.assertTrue(old_closed)
+        default_hub.client_exit(c_old)
+        default_hub.client_exit(c_new)
+
+        self.db.create_fleet("Evict Fleet", fleet_id="flt_evict_1")
+        srv = self._start_server(max_sse_clients=2, sse_keepalive_seconds=0.1, sse_max_lifetime_seconds=0.25)
+        try:
+            self.assertIs(srv._httpd.allow_reuse_address, True)
+            self.assertGreaterEqual(srv._httpd.request_queue_size, 64)
+            # 1) Retry hint + bounded TTL clean EOF + Connection: close
+            t0 = time.monotonic()
+            c_ttl = http.client.HTTPConnection("127.0.0.1", srv.port, timeout=2.0)
+            try:
+                c_ttl.request("GET", f"/api/events?token={quote(self.ui_token, safe='')}")
+                r_ttl = c_ttl.getresponse()
+                self.assertEqual(r_ttl.status, 200)
+                self.assertEqual(r_ttl.getheader("Connection"), "close")
+                first_line = r_ttl.fp.readline().decode("utf-8").strip()
+                self.assertEqual(first_line, f"retry: {DEFAULT_SSE_RETRY_MS}")
+                ev_name, _ = _read_sse_event(r_ttl.fp)
+                self.assertEqual(ev_name, "hello")
+                # Drain until TTL closes stream
+                while True:
+                    ev_next, _ = _read_sse_event(r_ttl.fp)
+                    if ev_next == "eof":
+                        break
+                self.assertLess(time.monotonic() - t0, ci_budget(1.0))
+            finally:
+                c_ttl.close()
+        finally:
+            srv.stop()
+
+        # 2) Oldest-stream eviction with default sse_evict_oldest=True
+        srv2 = self._start_server(max_sse_clients=2, sse_keepalive_seconds=5.0, sse_max_lifetime_seconds=10.0)
+        conns = []
+        try:
+            resps = []
+            for _ in range(3):
+                c = http.client.HTTPConnection("127.0.0.1", srv2.port, timeout=2.0)
+                c.request("GET", f"/api/events?token={quote(self.ui_token, safe='')}")
+                r = c.getresponse()
+                self.assertEqual(r.status, 200)
+                self.assertEqual(r.fp.readline().decode("utf-8").strip(), f"retry: {DEFAULT_SSE_RETRY_MS}")
+                ev_h, _ = _read_sse_event(r.fp)
+                self.assertEqual(ev_h, "hello")
+                conns.append(c)
+                resps.append(r)
+            # Stream #1 must be evicted and close with EOF
+            ev_evicted, _ = _read_sse_event(resps[0].fp)
+            self.assertEqual(ev_evicted, "eof")
+            self.assertLessEqual(srv2._event_hub.active_clients, 2)
+            # /health and /api/fleet remain responsive
+            st_h, _, _ = _http_req(srv2.port, "GET", "/health")
+            self.assertEqual(st_h, 200)
+            st_f, _, _ = _http_req(srv2.port, "GET", "/api/fleet", headers={"X-Sidecar-Token": self.ui_token})
+            self.assertEqual(st_f, 200)
+            # Streams #2 and #3 still receive live ticks
+            srv2.publish_tick("flt_evict_1", head_seq=1, kind="tick")
+            ev2, _ = _read_sse_event(resps[1].fp)
+            ev3, _ = _read_sse_event(resps[2].fp)
+            self.assertEqual(ev2, "tick")
+            self.assertEqual(ev3, "tick")
+        finally:
+            for c in conns:
+                c.close()
+            srv2.stop()
 
 
 if __name__ == "__main__":

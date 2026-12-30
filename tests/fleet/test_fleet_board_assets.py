@@ -131,7 +131,7 @@ function collectText(n) {
 function createBoardDom(search = "?token=tok_xyz_99&conversationId=cid-coord-1") {
   const byId = {};
   const ids = [
-    "loading","empty-state","board","fleet-select","live-pill","live-label","quota-pill","nodes-pill","theme-toggle",
+    "loading","empty-state","board","fleet-select","live-pill","live-label","scope-pill","quota-pill","nodes-pill","theme-toggle","open-external",
     "workspace-strip","workspace-label","workspace-clear","tab-badge-overview","tab-count-board","tab-count-members",
     "tab-overview","tab-board","tab-members","tab-graph","tab-raw",
     "ov-alerts","ov-goal","ov-threads","ov-harvests","ov-shots",
@@ -1640,8 +1640,8 @@ async function runClassicBrowserVmScenario(responsePayload, label, withEventSour
     await new Promise((r) => setImmediate(r));
     if (!sc.byId["workspace-strip"].classList.contains("hidden")) throw new Error("#workspace-strip must stay hidden in conversation-scoped mode");
     const afterWsUrl = new URL(scFetches[scFetches.length - 1], "http://127.0.0.1");
-    if (afterWsUrl.searchParams.get("conversation_id") !== "cid-coord-1" || afterWsUrl.searchParams.has("workspace")) {
-      throw new Error("workspace-change leaked workspace param in conversation-scoped mode: " + afterWsUrl.search);
+    if (afterWsUrl.searchParams.get("conversation_id") !== "cid-coord-1" || afterWsUrl.searchParams.get("workspace") !== "file:///srv/repo-a") {
+      throw new Error("workspace-change must send both conversation_id and workspace for #196 fallback: " + afterWsUrl.search);
     }
 
     // Dynamic conversation-change resets fleet state and polls new CID
@@ -1740,6 +1740,172 @@ async function runClassicBrowserVmScenario(responsePayload, label, withEventSour
     }
     saApp.destroy();
     saBridge.destroy();
+  }
+
+  // Issues #196/#197: visibility/unload SSE lifecycle, BroadcastChannel dedup, workspace fallback pill, boot params, #open-external
+  {
+    // A) visibilitychange + pagehide/beforeunload close & recreate EventSource cleanly
+    const vis = createBoardDom("?fleet_id=flt-boot-1&tab=members");
+    const createdES = [];
+    vis.win.EventSource = class MockES {
+      constructor(url) { this.url = url; this.closed = false; this.l = {}; createdES.push(this); }
+      addEventListener(k, fn) { (this.l[k] = this.l[k] || []).push(fn); }
+      close() { this.closed = true; }
+    };
+    const visBridge = createFleetBridge(vis.win, vis.doc, async () => ({ ok: true, status: 200, async json() { return { fleet: null, fleets: [], members: [], messages: [] }; } }));
+    const visApp = createFleetBoardApp({ doc: vis.doc, win: vis.win, bridge: visBridge, autoPoll: false, connectEvents: true });
+    if (visApp.state.fleetId !== "flt-boot-1" || visApp.state.tab !== "members") {
+      throw new Error("Boot URL params not restored: " + visApp.state.fleetId + "/" + visApp.state.tab);
+    }
+    if (createdES.length !== 1 || createdES[0].closed) throw new Error("Initial EventSource missing");
+    // Hidden closes EventSource
+    vis.doc.hidden = true;
+    (vis.docListeners.visibilitychange || []).forEach((fn) => fn());
+    if (!createdES[0].closed) throw new Error("visibilitychange hidden did not close EventSource");
+    // Visible reopens EventSource
+    vis.doc.hidden = false;
+    (vis.docListeners.visibilitychange || []).forEach((fn) => fn());
+    if (createdES.length !== 2 || createdES[1].closed) throw new Error("visibilitychange visible did not reopen EventSource");
+    // pagehide destroys and closes EventSource
+    (vis.winListeners.pagehide || []).forEach((fn) => fn());
+    if (!createdES[1].closed) throw new Error("pagehide did not close EventSource");
+    visApp.destroy(); visBridge.destroy();
+
+    // B) BroadcastChannel leader dedup: follower receives ticks without opening a second EventSource
+    const bcBus = [];
+    class FakeBC {
+      constructor() { this.onmessage = null; bcBus.push(this); }
+      postMessage(data) { for (const peer of bcBus) if (peer !== this && peer.onmessage) peer.onmessage({ data }); }
+      close() { const i = bcBus.indexOf(this); if (i >= 0) bcBus.splice(i, 1); }
+    }
+    const bcES = [];
+    class SharedES {
+      constructor(url) { this.url = url; this.closed = false; this.l = {}; bcES.push(this); }
+      addEventListener(k, fn) { (this.l[k] = this.l[k] || []).push(fn); }
+      close() { this.closed = true; }
+    }
+    const d1 = createBoardDom(""), d2 = createBoardDom("");
+    d1.win.BroadcastChannel = d2.win.BroadcastChannel = FakeBC;
+    d1.win.EventSource = d2.win.EventSource = SharedES;
+    const b1 = createFleetBridge(d1.win, d1.doc), b2 = createFleetBridge(d2.win, d2.doc);
+    const t1 = [], t2 = [];
+    const h1 = b1.connectEvents("/api/events", { onTick: (p) => t1.push(p) });
+    await new Promise((r) => setTimeout(r, 150));
+    const h2 = b2.connectEvents("/api/events", { onTick: (p) => t2.push(p) });
+    await new Promise((r) => setTimeout(r, 150));
+    if (bcES.length !== 1) throw new Error("Expected 1 leader EventSource with BroadcastChannel, got " + bcES.length);
+    (bcES[0].l.tick || []).forEach((fn) => fn({ data: JSON.stringify({ kind: "post", head_seq: 7 }) }));
+    if (t1.length !== 1 || t2.length !== 1 || t2[0].head_seq !== 7) throw new Error("Follower did not receive BroadcastChannel tick");
+    // Simulate split-brain lower-id beat -> incumbent leader steps down and closes ES
+    bcBus[0].onmessage({ data: { type: "beat", id: "00000000" } });
+    if (!bcES[0].closed) throw new Error("Incumbent leader did not step down on lower-id beat");
+    h1.close(); h2.close(); b1.destroy(); b2.destroy();
+
+    // B2) Resign triggers follower takeover after jitter
+    const bcES2 = [];
+    class TakeoverES {
+      constructor(url) { this.url = url; this.closed = false; this.l = {}; bcES2.push(this); }
+      addEventListener(k, fn) { (this.l[k] = this.l[k] || []).push(fn); }
+      close() { this.closed = true; }
+    }
+    const td1 = createBoardDom(""), td2 = createBoardDom("");
+    td1.win.BroadcastChannel = td2.win.BroadcastChannel = FakeBC;
+    td1.win.EventSource = td2.win.EventSource = TakeoverES;
+    const tb1 = createFleetBridge(td1.win, td1.doc), tb2 = createFleetBridge(td2.win, td2.doc);
+    const th1 = tb1.connectEvents("/api/events", {});
+    await new Promise((r) => setTimeout(r, 150));
+    const th2 = tb2.connectEvents("/api/events", {});
+    await new Promise((r) => setTimeout(r, 150));
+    if (bcES2.length !== 1) throw new Error("Takeover setup expected 1 ES, got " + bcES2.length);
+    th1.close();
+    await new Promise((r) => setTimeout(r, 140));
+    if (bcES2.length !== 2 || bcES2[1].closed) throw new Error("Follower did not take over after leader resign");
+    th2.close(); tb1.destroy(); tb2.destroy();
+
+    // C) Workspace fallback renders fleet + shows #scope-pill, and pollOnce sends BOTH conversation_id & workspace
+    const fb = createBoardDom("?conversationId=cid-btw&workspace=file:///srv/ws-both");
+    const fbFetches = [];
+    const fbBridge = createFleetBridge(fb.win, fb.doc, async (url) => { fbFetches.push(url); return { ok: true, status: 200, async json() { return { fleet: null, fleets: [] }; } }; });
+    // Standalone: #open-external hidden (set win.parent = win)
+    fb.win.parent = fb.win;
+    const fbApp = createFleetBoardApp({ doc: fb.doc, win: fb.win, bridge: fbBridge, autoPoll: false });
+    await fbApp.pollOnce();
+    const fbUrl = new URL(fbFetches[fbFetches.length - 1], "http://127.0.0.1");
+    if (fbUrl.searchParams.get("conversation_id") !== "cid-btw" || fbUrl.searchParams.get("workspace") !== "file:///srv/ws-both") {
+      throw new Error("pollOnce must send BOTH conversation_id and workspace, got: " + fbUrl.search);
+    }
+    fbApp.applySnapshot({
+      scope_fallback: "workspace",
+      board_url: "http://127.0.0.1:45678",
+      fleet: { fleet_id: "flt-fb", coordinator_cid: "cid-other", status: "active", title: "Fallback" },
+      fleets: [{ fleet_id: "flt-fb", coordinator_cid: "cid-other", status: "active", title: "Fallback" }],
+      members: [], messages: [],
+    });
+    if (fb.byId["board"].classList.contains("hidden")) throw new Error("scope_fallback='workspace' must render #board");
+    if (fb.byId["scope-pill"].classList.contains("hidden")) throw new Error("#scope-pill stayed hidden on workspace fallback");
+    // Unchanged snapshot clears scope_fallback
+    fbApp.applySnapshot({ unchanged: true, fleets: [{ fleet_id: "flt-fb", coordinator_cid: "cid-other", status: "active", title: "Fallback" }] });
+    if (fbApp.state.snap.scope_fallback !== "") throw new Error("unchanged snapshot did not clear scope_fallback");
+    // Standalone: #open-external hidden
+    if (!fb.byId["open-external"].hidden) throw new Error("#open-external must be hidden when standalone");
+    fbApp.destroy(); fbBridge.destroy();
+
+    // C2) Booted done ?fleet_id= sets userPinnedFleet and is NOT overwritten by active sibling
+    const pinDom = createBoardDom("?fleet_id=flt-done-pin&tab=members");
+    const pinBridge = createFleetBridge(pinDom.win, pinDom.doc, async () => ({ ok: true, status: 200, async json() { return { fleet: null, fleets: [] }; } }));
+    const pinApp = createFleetBoardApp({ doc: pinDom.doc, win: pinDom.win, bridge: pinBridge, autoPoll: false });
+    if (!pinApp.state.userPinnedFleet) throw new Error("Boot ?fleet_id= must set userPinnedFleet=true");
+    pinApp.applySnapshot({
+      fleet: { fleet_id: "flt-done-pin", status: "done", title: "Done" },
+      fleets: [{ fleet_id: "flt-done-pin", status: "done", title: "Done" }, { fleet_id: "flt-active-sib", status: "active", title: "Active" }],
+      members: [], messages: [],
+    });
+    if (pinApp.state.fleetId !== "flt-done-pin" || pinApp.state.autoSwitchedFleetId) {
+      throw new Error("Booted done fleet was overwritten by active sibling: " + pinApp.state.fleetId);
+    }
+    pinApp.destroy(); pinBridge.destroy();
+
+    // D) Embedded: #open-external visible and posts /api/auth/bootstrap -> open-external IPC without token
+    const emb = createBoardDom("?token=tok_emb_secret&tab=board&fleet_id=flt-emb");
+    const postedHost = [];
+    emb.win.parent = { postMessage(msg) { postedHost.push(msg); } };
+    const embBridge = createFleetBridge(emb.win, emb.doc, async (url) => {
+      if (url === "/api/auth/bootstrap") return { ok: true, status: 200, async json() { return { ok: true, url: "http://127.0.0.1:45678/auth/bootstrap?code=one_time_code" }; } };
+      return { ok: true, status: 200, async json() { return { fleet: null, fleets: [] }; } };
+    });
+    const embApp = createFleetBoardApp({ doc: emb.doc, win: emb.win, bridge: embBridge, autoPoll: false });
+    if (emb.byId["open-external"].hidden) throw new Error("#open-external must be visible when embedded");
+    emb.byId["open-external"].dispatch("click");
+    await new Promise((r) => setTimeout(r, 20));
+    const extMsg = postedHost.find((m) => m.type === "open-external");
+    if (!extMsg || !String(extMsg.payload?.url || "").includes("/auth/bootstrap?code=one_time_code") || String(extMsg.payload?.url || "").includes("tok_emb_secret")) {
+      throw new Error("Bad open-external IPC payload: " + JSON.stringify(extMsg));
+    }
+    embApp.destroy(); embBridge.destroy();
+
+    // E) __ANTIGRAVITY_SIDECAR_SEARCH__ overrides location.search; destroy() is idempotent; bridge.connectEvents("") defaults to /api/events
+    const bootDom = createBoardDom("?fleet_id=flt-loc-other&tab=board");
+    bootDom.win.__ANTIGRAVITY_SIDECAR_SEARCH__ = "?fleet_id=flt-boot-var&tab=members";
+    const openedEsUrls = [];
+    bootDom.win.EventSource = class MockES {
+      constructor(u) { this.url = u; this.closed = false; openedEsUrls.push(u); }
+      addEventListener() {}
+      close() { this.closed = true; }
+    };
+    const bootBridge = createFleetBridge(bootDom.win, bootDom.doc, async () => ({ ok: true, status: 200, async json() { return { fleet: null, fleets: [] }; } }));
+    const esFallback = bootBridge.connectEvents("", {});
+    if (!openedEsUrls[0] || !openedEsUrls[0].startsWith("/api/events")) {
+      throw new Error("connectEvents('') did not fall back to /api/events: " + JSON.stringify(openedEsUrls));
+    }
+    esFallback.close();
+    const bootApp = createFleetBoardApp({ doc: bootDom.doc, win: bootDom.win, bridge: bootBridge, autoPoll: false });
+    if (bootApp.state.fleetId !== "flt-boot-var" || bootApp.state.tab !== "members") {
+      throw new Error("__ANTIGRAVITY_SIDECAR_SEARCH__ did not take precedence: " + JSON.stringify({ fleetId: bootApp.state.fleetId, tab: bootApp.state.tab }));
+    }
+    bootApp.destroy();
+    if (!bootApp.state.destroyed) throw new Error("app.destroy() did not set state.destroyed=true");
+    bootApp.destroy();
+    bootBridge.destroy();
   }
 
   console.log("FLEET_BOARD_DOM_OK");

@@ -1555,6 +1555,137 @@ class TestFleetSidecarBoard(unittest.TestCase):
             self.assertEqual(sws["fleet"]["fleet_id"], "flt_c2_act")
             self.assertEqual([f["fleet_id"] for f in sws["fleets"]], ["flt_c2_act"])
 
+    def test_btw_workspace_fallback_board_url_and_auth_bootstrap(self) -> None:
+        self.db.create_fleet(
+            "WS Active", fleet_id="flt_ws_fb", coordinator_cid="cid-coord-main",
+            repo_root="/srv/ws-fallback", status="active",
+        )
+        # Create a small PNG frame inside brain_root to test cookie-authorized /api/frame
+        frame_path = self.brain_root / "cookie_test.png"
+        frame_path.write_bytes(PNG_MAGIC)
+
+        # 1) Tokenless bootstrap returns direct loopback URL
+        with FleetBoardServer(
+            port=0, mode="sidecar", board_db=self.db, brain_root=self.brain_root,
+            broker_file=self.broker_file, token_file=self.token_file, nodes_file=self.nodes_file,
+            ui_token="", fleet_token="",
+        ) as srv_open:
+            st_b, _, raw_b = _http_request(
+                srv_open.port, "POST", "/api/auth/bootstrap",
+                json_body={"fleet_id": "flt_ws_fb", "tab": "board"},
+            )
+            self.assertEqual(st_b, 200)
+            jb = json.loads(raw_b.decode("utf-8"))
+            self.assertEqual(jb["mode"], "direct")
+            self.assertEqual(jb["url"], f"{srv_open.url}/?fleet_id=flt_ws_fb&tab=board")
+
+        # 2) Token-gated bootstrap, cookie exchange, replay rejection, and /btw fallback
+        with FleetBoardServer(
+            port=0, mode="sidecar", board_db=self.db, brain_root=self.brain_root,
+            broker_file=self.broker_file, token_file=self.token_file, nodes_file=self.nodes_file,
+            ui_token="tok_secret_197", fleet_token="", sse_max_lifetime_seconds=0.3,
+        ) as srv:
+            hdrs = {"X-Sidecar-Token": "tok_secret_197"}
+            # board_url exposed in /health and /api/fleet
+            st_h, _, raw_h = _http_request(srv.port, "GET", "/health")
+            self.assertEqual(st_h, 200)
+            self.assertEqual(json.loads(raw_h.decode("utf-8"))["board_url"], srv.url)
+
+            # /btw workspace fallback: unrelated cid + matching workspace
+            st_fb, _, raw_fb = _http_request(
+                srv.port, "GET",
+                "/api/fleet?conversation_id=cid-btw-side&workspace=file:///srv/ws-fallback",
+                headers=hdrs,
+            )
+            self.assertEqual(st_fb, 200)
+            sfb = json.loads(raw_fb.decode("utf-8"))
+            self.assertEqual(sfb["board_url"], srv.url)
+            self.assertEqual(sfb["scope_fallback"], "workspace")
+            self.assertEqual(sfb["fleet"]["fleet_id"], "flt_ws_fb")
+
+            # Explicit fleet_id during workspace fallback honors requested done fleet over active sibling
+            self.db.create_fleet(
+                "WS Done", fleet_id="flt_ws_done", coordinator_cid="cid-coord-done",
+                repo_root="/srv/ws-fallback", status="done",
+            )
+            st_fbd, _, raw_fbd = _http_request(
+                srv.port, "GET",
+                "/api/fleet?conversation_id=cid-btw-side&workspace=file:///srv/ws-fallback&fleet_id=flt_ws_done",
+                headers=hdrs,
+            )
+            self.assertEqual(st_fbd, 200)
+            sfbd = json.loads(raw_fbd.decode("utf-8"))
+            self.assertEqual(sfbd["scope_fallback"], "workspace")
+            self.assertEqual(sfbd["fleet"]["fleet_id"], "flt_ws_done")
+
+            # Direct mint_bootstrap_code rejects open-redirect / CRLF targets
+            for bad in ("//evil.com", "/\\evil.com", "/ok\r\nX-Inject: 1"):
+                c_bad = srv._auth.mint_bootstrap_code(bad)
+                self.assertEqual(srv._auth.consume_bootstrap_code(c_bad), "/")
+
+            # Direct match does NOT set scope_fallback
+            st_dir, _, raw_dir = _http_request(
+                srv.port, "GET",
+                "/api/fleet?conversation_id=cid-coord-main&workspace=file:///srv/ws-fallback",
+                headers=hdrs,
+            )
+            self.assertEqual(st_dir, 200)
+            self.assertNotIn("scope_fallback", json.loads(raw_dir.decode("utf-8")))
+
+            # Unauthorized bootstrap rejected
+            st_u, _, _ = _http_request(srv.port, "POST", "/api/auth/bootstrap", json_body={"fleet_id": "flt_ws_fb"})
+            self.assertEqual(st_u, 401)
+
+            # Authorized bootstrap mints single-use code (no raw ui_token)
+            st_boot, _, raw_boot = _http_request(
+                srv.port, "POST", "/api/auth/bootstrap",
+                headers=hdrs,
+                json_body={"fleet_id": "flt_ws_fb", "tab": "members"},
+            )
+            self.assertEqual(st_boot, 200)
+            jboot = json.loads(raw_boot.decode("utf-8"))
+            self.assertEqual(jboot["mode"], "bootstrap")
+            self.assertIn("/auth/bootstrap?code=", jboot["url"])
+            self.assertNotIn("tok_secret_197", jboot["url"])
+            boot_path = jboot["url"].removeprefix(srv.url)
+
+            # Redeem code -> 302 + HttpOnly cookie
+            st_ex, ex_hdrs, _ = _http_request(srv.port, "GET", boot_path)
+            self.assertEqual(st_ex, 302)
+            self.assertEqual(ex_hdrs.get("location"), "/?fleet_id=flt_ws_fb&tab=members")
+            set_cookie = ex_hdrs.get("set-cookie", "")
+            self.assertIn("agyis_board_sid=", set_cookie)
+            self.assertIn("HttpOnly", set_cookie)
+            self.assertIn("SameSite=Lax", set_cookie)
+            self.assertIn("Path=/", set_cookie)
+            cookie_kv = set_cookie.split(";", 1)[0]
+            ck_hdrs = {"Cookie": cookie_kv}
+
+            # Replaying code returns 401
+            st_rep, _, _ = _http_request(srv.port, "GET", boot_path)
+            self.assertEqual(st_rep, 401)
+
+            # Cookie authorizes /api/fleet (without leaking token), /api/frame, /api/events, /api/action
+            st_f, _, raw_f = _http_request(srv.port, "GET", "/api/fleet?fleet_id=flt_ws_fb", headers=ck_hdrs)
+            self.assertEqual(st_f, 200)
+            self.assertNotIn("tok_secret_197", raw_f.decode("utf-8"))
+
+            from urllib.parse import quote
+            st_fr, _, raw_fr = _http_request(srv.port, "GET", f"/api/frame?path={quote(str(frame_path), safe='')}", headers=ck_hdrs)
+            self.assertEqual(st_fr, 200)
+            self.assertEqual(raw_fr, PNG_MAGIC)
+
+            st_ev, _, raw_ev = _http_request(srv.port, "GET", "/api/events", headers=ck_hdrs)
+            self.assertEqual(st_ev, 200)
+            self.assertIn(b"event: hello", raw_ev)
+
+            st_act, _, _ = _http_request(
+                srv.port, "POST", "/api/action",
+                headers=ck_hdrs,
+                json_body={"action": "unknown_noop"},
+            )
+            self.assertEqual(st_act, 400)  # Authorized past 401 gate
+
 
 if __name__ == "__main__":
     unittest.main()
