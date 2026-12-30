@@ -11,10 +11,13 @@ Hermetic unit & integration tests for Direct Sidecar -> MCP Peer-to-Peer
 
 from __future__ import annotations
 
+import gc
+import inspect
 import io
 import json
 import os
 from pathlib import Path
+import sys
 import tempfile
 import time
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
@@ -101,12 +104,31 @@ def _wait_until(
     return bool(predicate())
 
 
+def _cleanup_temp_dir(tmp: tempfile.TemporaryDirectory[str]) -> None:
+    """Clean up temp dir with bounded GC + retry for delayed Win32 SQLite handle release."""
+    if sys.platform != "win32":
+        tmp.cleanup()
+        return
+    last_exc: Optional[PermissionError] = None
+    for attempt in range(10):
+        gc.collect()
+        try:
+            tmp.cleanup()
+            return
+        except PermissionError as exc:
+            last_exc = exc
+            if attempt < 9:
+                time.sleep(0.05)
+    if last_exc is not None:
+        raise last_exc
+
+
 class _FleetRelayTestBase(unittest.TestCase):
     """Shared hermetic temp directory + isolated environment fixture."""
 
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self._tmp.cleanup)
+        self.addCleanup(_cleanup_temp_dir, self._tmp)
         self.root = Path(self._tmp.name)
         self.state_dir = self.root / "state"
         self.cfg_dir = self.root / "cfg"
@@ -515,6 +537,8 @@ class TestFleetBoardDriverPeerRelay(_FleetRelayTestBase):
         self.board_db.create_fleet("Lifecycle", fleet_id=fid, repo_root=str(self.ws))
 
         # 1) Enabled relay starts lazily and driver.close() stops it cleanly within <1.0s
+        default_stop_timeout = inspect.signature(PeerWakeupRelay.stop).parameters["timeout"].default
+        self.assertGreaterEqual(default_stop_timeout, 2.0)
         driver = self._make_driver(enable_peer_relay=True, peer_relay_poll_interval=0.02)
         assert driver.peer_relay is not None
         self._register_stream_worker(driver, fid, "bob")

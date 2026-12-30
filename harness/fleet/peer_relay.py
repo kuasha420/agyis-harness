@@ -249,7 +249,7 @@ class PeerWakeupRelay:
             thread.start()
             return True
 
-    def stop(self, timeout: float = 0.5) -> None:
+    def stop(self, timeout: float = 2.0) -> None:
         """Signal the daemon thread to exit and join within `timeout` seconds (idempotent)."""
         with self._lock:
             self._stop_event.set()
