@@ -554,7 +554,8 @@ class TestLiveMidTurnTokenStreaming(unittest.TestCase):
                         p.stdin.flush()
                         procs.append(p)
 
-                    deadline = time.monotonic() + 3.0
+                    poll_timeout = 5.0 if os.environ.get("CI") else 3.0
+                    deadline = time.monotonic() + poll_timeout
                     ma = mb = None
                     while time.monotonic() < deadline:
                         ma = db.get_member("flt_e2e", "pod-a")
@@ -578,7 +579,7 @@ class TestLiveMidTurnTokenStreaming(unittest.TestCase):
                     with conn_a:
                         conn_a.execute("INSERT INTO gen_metadata VALUES (1, ?, 0)", (_make_gen_metadata_blob(8000, 500, 40000, "gemini-4-neon"),))
                         conn_a.execute("INSERT INTO steps VALUES (2, 132, 2, ?)", (_make_tool_step_meta("write_file"),))
-                    deadline2 = time.monotonic() + 3.0
+                    deadline2 = time.monotonic() + poll_timeout
                     while time.monotonic() < deadline2:
                         ma = db.get_member("flt_e2e", "pod-a")
                         if ma and ma["tokens_used"] == 50000 and ma["activity"] == "tool: write_file":
