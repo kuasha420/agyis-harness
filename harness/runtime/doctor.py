@@ -56,6 +56,7 @@ from harness.runtime.doctor_report import print_cli_report
 from harness.runtime.tool_checks_common import register_cua_flags, register_rea_flags
 from harness.runtime.tool_checks_cua import check_cua_tooling
 from harness.utils import theme
+from harness.utils.stdio import ensure_utf8_stdio
 
 DEFAULT_MATRIX = Path(__file__).resolve().parent / "matrix.json"
 
@@ -638,6 +639,7 @@ def execute_doctor_cli(
 
 
 def main() -> int:
+    ensure_utf8_stdio()
     parser = argparse.ArgumentParser(
         description="Agyis Workstation Diagnostic & Runtime Guarantee (Antigravity Immune System)"
     )

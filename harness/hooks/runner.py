@@ -40,6 +40,7 @@ from harness.hooks.wire_compat import (
     extract_hook_event_name,
     read_hook_stdin,
 )
+from harness.utils.stdio import ensure_utf8_stdio
 
 HOOK_MODULES: Dict[str, str] = {
     "pre-tool-use": "harness.hooks.composite_dispatch",
@@ -341,6 +342,7 @@ def run_hook(hook_name: str, payload_str: Optional[str] = None) -> int:
 
 def main(argv: Optional[List[str]] = None) -> int:
     """CLI entrypoint for standalone fail-safe hook runner."""
+    ensure_utf8_stdio()
     if argv is None:
         argv = sys.argv[1:]
 
