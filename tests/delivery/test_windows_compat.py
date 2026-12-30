@@ -307,6 +307,15 @@ class TestWindowsCompat(unittest.TestCase):
         # Drive-like netloc longer than 2 chars must be treated as UNC host, not a drive letter
         self.assertEqual(_decode_file_uri_path(urlparse("file://C:host/share")), "//C:host/share")
 
+        for uri, expected in (
+            (r"file://C:\Users\runneradmin\My Workspace", r"C:\Users\runneradmin\My Workspace"),
+            ("file://C:/Users/runneradmin/My%20Workspace", "C:/Users/runneradmin/My Workspace"),
+            ("file://C:foo/bar", "//C:foo/bar"),
+            ("file://server/share/repo", "//server/share/repo"),
+        ):
+            with self.subTest(uri=uri):
+                self.assertEqual(_decode_file_uri_path(urlparse(uri)), expected)
+
     def test_junction_switch_to_copy_and_wheel_preserves_source_dir(self) -> None:
         import zipfile
         from harness.delivery.constants import DeliveryMode

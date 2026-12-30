@@ -37,7 +37,12 @@ def _decode_file_uri_path(parsed: Any) -> str:
     decoded_path = unquote(parsed.path or "")
     decoded_netloc = unquote(parsed.netloc or "")
     if decoded_netloc and decoded_netloc.lower() != "localhost":
-        if len(decoded_netloc) == 2 and decoded_netloc[0].isalpha() and decoded_netloc[1] == ":":
+        if (
+            len(decoded_netloc) >= 2
+            and decoded_netloc[0].isalpha()
+            and decoded_netloc[1] == ":"
+            and (len(decoded_netloc) == 2 or decoded_netloc[2] in ("\\", "/"))
+        ):
             decoded_path = f"{decoded_netloc}{decoded_path}"
         else:
             decoded_path = f"//{decoded_netloc}{decoded_path}"
