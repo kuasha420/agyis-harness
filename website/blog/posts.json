@@ -1,0 +1,370 @@
+{
+  "schema_version": "1.0.0",
+  "title": "Field Notes",
+  "count": 8,
+  "posts": [
+    {
+      "slug": "xray-v2-2-field-note",
+      "title": "Agyis Harness v2.2 X-Ray: Flagship /fleet and Zero-Waste Context",
+      "date": "2026-12-30",
+      "author": "Arafat Zahan (@kuasha420)",
+      "badge": "Release",
+      "tags": [
+        "Release",
+        "Architecture"
+      ],
+      "read_time": "5 min read",
+      "featured": true,
+      "era_lock": "xray",
+      "immortal_relic": false,
+      "historical_freeze": false,
+      "url": "/blog/xray-v2-2-field-note/",
+      "excerpt": "Coordinate every machine you own through /fleet and a native Fleet Board sidecar, backed by silent hooks with 0 cache busts and 22.66 ms code lookups.",
+      "cover": {
+        "dark": "assets/art/art-xray-showcase.webp",
+        "light": "assets/art/art-xray-showcase-light.webp",
+        "xray_native": true
+      },
+      "stats": [
+        {
+          "figure": "/fleet",
+          "label": "Native sidecar board",
+          "sub": "9 MCP tools + CLI"
+        },
+        {
+          "figure": "40 ms",
+          "label": "Peer wakeup relay",
+          "sub": "$0 idle token park"
+        },
+        {
+          "figure": "0 busts",
+          "label": "Hook cache misses",
+          "sub": "10,945 soak calls"
+        },
+        {
+          "figure": "-48.4%",
+          "label": "Fewer edit failures",
+          "sub": "22.66 ms code index"
+        }
+      ]
+    },
+    {
+      "slug": "antigravity-quota-telemetry-benchmark",
+      "title": "Antigravity Quota & Caching Decoded: Full 5-Tier Empirical Baseline",
+      "date": "2026-12-24",
+      "author": "Arafat Zahan (@kuasha420)",
+      "badge": "Field Study",
+      "tags": [
+        "Field Study",
+        "Architecture",
+        "Release"
+      ],
+      "read_time": "11 min read",
+      "featured": false,
+      "era_lock": "none",
+      "immortal_relic": false,
+      "historical_freeze": true,
+      "url": "/blog/antigravity-quota-telemetry-benchmark/",
+      "excerpt": "Hard numbers across Pro Trial ($15/$60), Paid Pro ($30/$120 Gem, $2.50/$5 3P), inferred Ultra 5x, and Ultra 20x ($600/$2,400 Gem, $25/$50 3P), plus the 3.0x Carbon surcharge and 75,544-step cache audit.",
+      "cover": {
+        "dark": "assets/art/art-trajectory-optics.webp",
+        "light": "assets/art/art-trajectory-optics-light.webp",
+        "xray_native": false
+      },
+      "stats": [
+        {
+          "figure": "$600 / $2,400",
+          "label": "Ultra 20x Gemini cap",
+          "sub": "5h / wk · 20.0x Paid Pro"
+        },
+        {
+          "figure": "$25 / $50",
+          "label": "Ultra 20x 3P Claude cap",
+          "sub": "5h / wk · 10.0x Paid Pro"
+        },
+        {
+          "figure": "95.56%",
+          "label": "Desktop KV hit (<60s)",
+          "sub": "75,544 transitions audited"
+        },
+        {
+          "figure": "3.0x",
+          "label": "Carbon quota surcharge",
+          "sub": "$12 / $0.60 / $60 effective"
+        }
+      ]
+    },
+    {
+      "slug": "regent-990m-field-study",
+      "title": "990.4M Tokens in 24 Hours: Agyis Regent in Action",
+      "date": "2026-12-23",
+      "author": "Arafat Zahan (@kuasha420)",
+      "badge": "Field Study",
+      "tags": [
+        "Field Study",
+        "Release",
+        "Reverse Engineering",
+        "Architecture"
+      ],
+      "read_time": "10 min read",
+      "featured": false,
+      "era_lock": "regent",
+      "immortal_relic": true,
+      "historical_freeze": true,
+      "url": "/blog/regent-990m-field-study/",
+      "excerpt": "76-hour endurance audit: 1.341B combined sprint tokens at 92.27% KV cache hit, 36 cleanroom commits in 24h 15m, 0.00% RE MCP error rate, and 6 live bugs shipped in v2.1.3.",
+      "cover": {
+        "dark": "assets/art/art-regent-endurance.webp",
+        "light": "assets/art/art-regent-endurance-light.webp",
+        "xray_native": false
+      },
+      "stats": [
+        {
+          "figure": "1.341B",
+          "label": "Combined Regent sprint",
+          "sub": "207 sessions · 92.27% KV hit"
+        },
+        {
+          "figure": "990.4M",
+          "label": "Call-level 24h near-hit",
+          "sub": "1.001B session-bucketed peak"
+        },
+        {
+          "figure": "36",
+          "label": "Commits in 24h 15m",
+          "sub": "198 files · +31,881 / -3,209 LOC"
+        },
+        {
+          "figure": "0.00%",
+          "label": "RE MCP error rate",
+          "sub": "-27x share · 0 spills"
+        }
+      ]
+    },
+    {
+      "slug": "regent-v2-1-field-note",
+      "title": "Agyis Harness v2.1.0 Regent: What We Fixed After 2,437 Real RE Calls",
+      "date": "2026-12-21",
+      "author": "Arafat Zahan (@kuasha420)",
+      "badge": "Release",
+      "tags": [
+        "Release",
+        "Reverse Engineering",
+        "Architecture"
+      ],
+      "read_time": "6 min read",
+      "featured": false,
+      "era_lock": "regent",
+      "immortal_relic": true,
+      "historical_freeze": true,
+      "url": "/blog/regent-v2-1-field-note/",
+      "excerpt": "Cutting 60.2% of MCP bytes while keeping 2,335 semantic assertions intact, deleting 4,157 lines of Electron CDP injection, and fixing post-compaction amnesia.",
+      "cover": {
+        "dark": "assets/art/art-regent-showcase.webp",
+        "light": "assets/art/art-regent-showcase-light.webp",
+        "xray_native": false
+      },
+      "stats": [
+        {
+          "figure": "60.2%",
+          "label": "MCP bytes cut",
+          "sub": "80.1% inline reduction"
+        },
+        {
+          "figure": "104 / 278",
+          "label": "Spill loops gone",
+          "sub": "under 10 KiB ceiling"
+        },
+        {
+          "figure": "2,335 / 2,335",
+          "label": "Assertions kept",
+          "sub": "zero caveats dropped"
+        },
+        {
+          "figure": "-4,157",
+          "label": "CDP lines deleted",
+          "sub": "MCP App + Watchtower v2"
+        }
+      ]
+    },
+    {
+      "slug": "agyis-v2-0-ga",
+      "title": "Agyis Harness v2.0.0 GA: Build at the speed of thought",
+      "date": "2026-12-17",
+      "author": "Arafat Zahan (@kuasha420)",
+      "badge": "Release",
+      "tags": [
+        "Release",
+        "Architecture"
+      ],
+      "read_time": "2 min read",
+      "featured": false,
+      "era_lock": "none",
+      "immortal_relic": false,
+      "historical_freeze": true,
+      "url": "/blog/agyis-v2-0-ga/",
+      "excerpt": "Why deterministic guardrails, independent verification, live Trajectory Debug View optics, and human steering outpace prompt-only coding across 4,815 real sessions.",
+      "cover": {
+        "dark": "assets/art/hero-v2-orbital.webp",
+        "light": "assets/art/hero-v2-orbital-light.webp",
+        "xray_native": false
+      },
+      "stats": [
+        {
+          "figure": "4,815",
+          "label": "audited sessions",
+          "sub": ""
+        },
+        {
+          "figure": "92.11%",
+          "label": "cache hit",
+          "sub": ""
+        },
+        {
+          "figure": "3,069",
+          "label": "hermetic tests",
+          "sub": ""
+        },
+        {
+          "figure": "100.0",
+          "label": "AFF fitness",
+          "sub": ""
+        }
+      ]
+    },
+    {
+      "slug": "self-rehab-v1-to-v2",
+      "title": "Agyis Self-Rehab: v1 to v2 in 7.5 Days",
+      "date": "2026-12-16",
+      "author": "Arafat Zahan (@kuasha420)",
+      "badge": "Rehabilitation",
+      "tags": [
+        "Rehabilitation",
+        "Architecture"
+      ],
+      "read_time": "5 min read",
+      "featured": false,
+      "era_lock": "none",
+      "immortal_relic": false,
+      "historical_freeze": true,
+      "url": "/blog/self-rehab-v1-to-v2/",
+      "excerpt": "Burning 86 god-functions and 93 synthetic warnings down to zero across 47 atomic commits while climbing to 94.57% prompt-cache hit.",
+      "cover": {
+        "dark": "assets/art/art-rehab-prism.webp",
+        "light": "",
+        "xray_native": false
+      },
+      "stats": [
+        {
+          "figure": "86 to 0",
+          "label": "God-functions",
+          "sub": ""
+        },
+        {
+          "figure": "93 to 0",
+          "label": "Synthetic warnings",
+          "sub": ""
+        },
+        {
+          "figure": "94.57%",
+          "label": "Gen 5 cache hit",
+          "sub": ""
+        },
+        {
+          "figure": "47",
+          "label": "Commits in 7.5d",
+          "sub": ""
+        }
+      ]
+    },
+    {
+      "slug": "nextjs-production-rescue",
+      "title": "35-Hour Next.js + Prisma Production Rescue",
+      "date": "2026-12-16",
+      "author": "Arafat Zahan (@kuasha420)",
+      "badge": "Rehabilitation",
+      "tags": [
+        "Rehabilitation"
+      ],
+      "read_time": "5 min read",
+      "featured": false,
+      "era_lock": "none",
+      "immortal_relic": false,
+      "historical_freeze": true,
+      "url": "/blog/nextjs-production-rescue/",
+      "excerpt": "Turning a five-month, zero-test vibecoded e-commerce codebase into a staging-verified production release at 376 to 393 steps per human turn.",
+      "cover": {
+        "dark": "assets/art/art-rescue-aligned.webp",
+        "light": "",
+        "xray_native": false
+      },
+      "stats": [
+        {
+          "figure": "43.0%",
+          "label": "Test-to-code ratio",
+          "sub": ""
+        },
+        {
+          "figure": "375",
+          "label": "Vitest + E2E checks",
+          "sub": ""
+        },
+        {
+          "figure": "17",
+          "label": "Pre-commit catches",
+          "sub": ""
+        },
+        {
+          "figure": "35h",
+          "label": "34 atomic commits",
+          "sub": ""
+        }
+      ]
+    },
+    {
+      "slug": "project-immortal-cleanroom-re",
+      "title": "Project Immortal: Cleanroom Reverse Engineering at Scale",
+      "date": "2026-12-15",
+      "author": "Arafat Zahan (@kuasha420)",
+      "badge": "Reverse Engineering",
+      "tags": [
+        "Reverse Engineering",
+        "Architecture"
+      ],
+      "read_time": "6 min read",
+      "featured": false,
+      "era_lock": "none",
+      "immortal_relic": true,
+      "historical_freeze": true,
+      "url": "/blog/project-immortal-cleanroom-re/",
+      "excerpt": "Quarantining a 66.9 MB Unreal Engine 3 binary behind sub-5 ms Ghidra caching and 31 typed obligations to ship a cleanroom Rust server.",
+      "cover": {
+        "dark": "assets/art/cleanroom-vault-bg.webp",
+        "light": "",
+        "xray_native": false
+      },
+      "stats": [
+        {
+          "figure": "355",
+          "label": "Agyis sessions",
+          "sub": "91,481 steps · 3.22% error rate"
+        },
+        {
+          "figure": "2.74B",
+          "label": "Metered tokens",
+          "sub": "91.50% cache hit across 171 runs"
+        },
+        {
+          "figure": "<5 ms",
+          "label": "Tier 1 SQLite query",
+          "sub": "1,986 rea MCP · 0 leaks"
+        },
+        {
+          "figure": "249",
+          "label": "Rust tests on HEAD",
+          "sub": "181 commits · clippy -D warnings"
+        }
+      ]
+    }
+  ]
+}
