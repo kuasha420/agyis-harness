@@ -87,6 +87,7 @@ class RemoteRunner:
         port: Optional[int] = None,
         extra_options: Optional[List[str]] = None,
         login_shell: bool = False,
+        windows_target: bool = False,
     ) -> List[str]:
         """
         Builds the SSH argv list suitable for subprocess execution.
@@ -103,7 +104,7 @@ class RemoteRunner:
         cmd.append(target)
 
         if remote_cmd:
-            if login_shell:
+            if login_shell and not windows_target:
                 quoted = shlex.quote(remote_cmd)
                 cmd.append(
                     'sh -c \'case "${SHELL:-}" in */zsh|*/bash|*/ksh|*/dash|*/sh) '
@@ -124,6 +125,7 @@ class RemoteRunner:
         port: Optional[int] = None,
         timeout: Optional[int] = None,
         login_shell: bool = False,
+        windows_target: bool = False,
         extra_options: Optional[List[str]] = None,
         capture_output: bool = True,
         text: bool = True,
@@ -138,6 +140,7 @@ class RemoteRunner:
             port=port,
             extra_options=extra_options,
             login_shell=login_shell,
+            windows_target=windows_target,
         )
         effective_timeout = timeout if timeout is not None else self.default_timeout
 
