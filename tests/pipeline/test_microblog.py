@@ -249,10 +249,10 @@ Body text here.
         tree = ET.fromstring(feed_xml)
         ns = {"a": "http://www.w3.org/2005/Atom"}
         entries = tree.findall("a:entry", ns)
-        self.assertEqual(len(entries), 8)
+        self.assertEqual(len(entries), 11)
 
         manifest = json.loads((cfg.output_dir / cfg.manifest_filename).read_text(encoding="utf-8"))
-        self.assertEqual(manifest["count"], 8)
+        self.assertEqual(manifest["count"], 11)
         dates = [p["date"] for p in manifest["posts"]]
         self.assertEqual(dates, sorted(dates, reverse=True))
         self.assertTrue(all(d for d in dates))

@@ -1,0 +1,501 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <script>try{const s=localStorage.getItem("color-scheme");if(s==="light"||s==="dark"){document.querySelector('meta[name="color-scheme"]').content=s;}}catch{}</script>
+  <title>5 Machines, 999 Sessions, 9 Rate Limits: Five Days Inside a Self-Hosted Fleet | Field Notes</title>
+  <meta name="description" content="Empirical 5-day soak study of a 3-OS, 5-machine Agyis Harness /fleet: 999 sessions, 7.23B tokens at 95.69% KV cache hit, 98.2% Gemini-first routing with 9 quota 429s, and post-mortems of every cross-OS bug fixed before v2.2.0 GA.">
+  <meta property="og:title" content="5 Machines, 999 Sessions, 9 Rate Limits: Five Days Inside a Self-Hosted Fleet">
+  <meta property="og:description" content="999 sessions, 1,164.3 agent-hours, 95.69% KV cache hit across every single node, and just 9 quota 429s (0 on all 4 remote machines).">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://kuasha420.github.io/agyis-harness/blog/fleet-five-days-five-machines/">
+  <link rel="canonical" href="https://kuasha420.github.io/agyis-harness/blog/fleet-five-days-five-machines/">
+  <link rel="alternate" type="application/atom+xml" title="Agyis Harness | Field Notes" href="https://kuasha420.github.io/agyis-harness/blog/feed.xml">
+  <meta property="og:image" content="https://kuasha420.github.io/agyis-harness/assets/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="5 Machines, 999 Sessions, 9 Rate Limits: Five Days Inside a Self-Hosted Fleet">
+  <meta name="twitter:description" content="5 days, 5 machines, 3 operating systems, 999 sessions, 7.23B tokens, and only 9 rate limits. Honest telemetry from the v2.2.0 X-Ray soak.">
+  <meta name="twitter:image" content="https://kuasha420.github.io/agyis-harness/assets/og-image.png">
+  <meta name="theme-color" content="#f3faf9" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#050b0c" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="../../favicon.ico" sizes="any">
+  <link rel="icon" href="../../brand/svg/agyis-mark-xray.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="../../assets/apple-touch-icon.png">
+  <link rel="manifest" href="../../site.webmanifest">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../../styles.css?v=2.2.0-rc12">
+  <script type="module" src="../../app.js?v=2.2.0-rc12"></script>
+  <script type="module" src="../blog.js?v=2.2.0-rc12"></script>
+</head>
+<body id="top" data-route="blog-article" data-data-root="../../data" data-historical-freeze="true" class="xray-theme-lock">
+  <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
+  <div id="status-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+  <div class="article-progress" role="progressbar" aria-label="Reading progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div>
+
+<header class="site-header">
+  <nav id="site-nav" class="container nav-inner" aria-label="Primary">
+    <a href="../../" class="brand-link">
+      <img src="../../brand/svg/agyis-mark-xray.svg" alt="" width="30" height="30">
+      <span class="brand-name">Agyis</span>
+    </a>
+    <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav-links" aria-label="Toggle navigation menu">Menu</button>
+    <ul id="site-nav-links" class="nav-links">
+      <li><a href="../../" class="nav-link">Home</a></li>
+      <li><a href="../../regent/" class="nav-link">Regent</a></li>
+      <li><a href="../../xray/" class="nav-link">X-Ray</a></li>
+      <li><a href="../../telemetry/" class="nav-link">Proof</a></li>
+      <li><a href="../../cognitive/" class="nav-link">Pilot's Seat</a></li>
+      <li><a href="../../hud-re/" class="nav-link">HUD &amp; RE</a></li>
+      <li><a href="../../blog/" class="nav-link is-active" aria-current="page">Field Notes</a></li>
+      <li><a href="../../brand/" class="nav-link">Brand</a></li>
+      <li><a href="https://github.com/kuasha420/agyis-harness/tree/main/docs" class="nav-link" target="_blank" rel="noopener noreferrer">Docs<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+      <li><a href="https://github.com/kuasha420/agyis-harness" class="nav-link" target="_blank" rel="noopener noreferrer">GitHub<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+    </ul>
+    <div class="nav-actions">
+      <button type="button" class="theme-toggle" id="theme-toggle">
+        <span class="theme-toggle-opt theme-toggle-opt--to-light">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+          <span class="sr-only">Switch to light theme</span>
+        </span>
+        <span class="theme-toggle-opt theme-toggle-opt--to-dark">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+          <span class="sr-only">Switch to dark theme</span>
+        </span>
+      </button>
+    </div>
+  </nav>
+</header>
+
+  <main>
+    <article aria-labelledby="main-content">
+      <header class="article-hero">
+        <div class="container">
+          <div class="article-cover-stage article-cover-stage--dual xray-art-native" data-no-era-filter>
+            <div class="article-cover-bg" aria-hidden="true">
+              <img class="polarity-dark" src="../../assets/art/art-fleet-soak.webp" alt="Five optical prism nodes linked by phosphor cyan laser filaments on a dark radiographic rail representing the 5-machine fleet soak" width="1344" height="756" fetchpriority="high">
+              <img class="polarity-light" src="../../assets/art/art-fleet-soak-light.webp" alt="Five translucent optical glass prisms linked by teal refracted beams on a white clinical lightbox representing the 5-machine fleet soak" width="1344" height="756" fetchpriority="high">
+            </div>
+            <div class="article-cover-scrim" aria-hidden="true"></div>
+            <div class="article-cover-inner">
+              <a href="../" class="article-back-link">Back to Field Notes</a>
+              <div class="blog-meta">
+                <span class="blog-tag">Field Study</span>
+                <span>2026-12-30</span>
+                <span>7 min read</span>
+                <span>By Arafat Zahan (@kuasha420)</span>
+              </div>
+              <h1 id="main-content" tabindex="-1">5 Machines, 999 Sessions, 9 Rate Limits: Five Days Inside a Self-Hosted Fleet</h1>
+              <p class="story-lead">Five days running one agent harness across Linux desktop, laptop, handheld, Windows 11, and macOS Apple Silicon: 999 sessions, 1,164.3 agent-hours, 95.69% KV cache hit, just 9 rate limits, and the real cross-OS bugs we caught and fixed before GA.</p>
+              <div class="article-stat-strip" aria-label="5 Machines, 999 Sessions, 9 Rate Limits: Five Days Inside a Self-Hosted Fleet highlights">
+                <div class="metric-cell">
+                  <span class="metric-figure tabular-num">999</span>
+                  <span class="metric-label">Soak sessions (5d)</span>
+                  <span class="metric-sub">5 machines · 3 OS classes</span>
+                </div>
+                <div class="metric-cell">
+                  <span class="metric-figure tabular-num">95.69%</span>
+                  <span class="metric-label">Fleet KV cache hit</span>
+                  <span class="metric-sub">&gt;95.1% on every node</span>
+                </div>
+                <div class="metric-cell">
+                  <span class="metric-figure tabular-num">9</span>
+                  <span class="metric-label">Total quota 429s</span>
+                  <span class="metric-sub">0 on all 4 remotes</span>
+                </div>
+                <div class="metric-cell">
+                  <span class="metric-figure tabular-num">165/205</span>
+                  <span class="metric-label">Remote slugs recovered</span>
+                  <span class="metric-sub">Hub v2.2.0 backfill</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <div class="container article-layout">
+        <aside class="article-toc" aria-label="On this page">
+          <h2>Contents</h2>
+          <ul>
+            <li><a href="#soak-overview">Five days across three operating systems</a></li>
+            <li><a href="#per-machine">Per-machine breakdown</a></li>
+            <li><a href="#quota-economics">Why only 9 rate limits?</a></li>
+            <li><a href="#cross-os-postmortems">What broke across 3 OSes (and how we fixed it before GA)</a></li>
+            <li><a href="#campaigns">Campaigns that ran inside the soak</a></li>
+          </ul>
+        </aside>
+
+        <div class="article-body">
+<div class="article-notice" role="note" aria-label="Privacy and anonymization note">
+<p><strong>Privacy Note (<code>PSL-INV-008</code>):</strong> Every machine hostname in this study is anonymized strictly to its OS class (<code>linux-desktop</code>, <code>linux-laptop</code>, <code>linux-handheld</code>, <code>windows-11</code>, <code>macos-arm64</code>). Non-public repositories appear only under generic labels (<code>web-app-a</code>, <code>creative-studio-b</code>, <code>game-app-a</code>). Raw prompts, local paths, IP addresses, and credentials are excluded.</p>
+</div>
+<section id="soak-overview" aria-labelledby="soak-overview-heading">
+  <h2 id="soak-overview-heading">Five days across three operating systems</h2>
+<p>Most agent harnesses are benchmarked on one clean Linux box for twenty minutes. Between <code>2026-12-25T16:56Z</code> and <code>2026-12-30</code>, we pointed <strong>Agyis Harness <code>v2.2.0</code></strong> at five real machines across three operating systems and lived inside the resulting <strong><code>/fleet</code></strong> for five consecutive days.</p>
+<p>During that 5-day soak, the fleet executed <strong><code>999</code> sessions</strong> (<code>826</code> autonomous subagents = <code>82.7%</code>, <code>173</code> root orchestrators), <strong><code>135,415</code> steps</strong>, <strong><code>81,464</code> tool calls</strong>, and <strong><code>1,164.3</code> cumulative agent-hours</strong>. It moved <strong><code>7.23B</code> total tokens</strong> (<code>309.1M</code> uncached input, <code>6,870.3M</code> cache read, <code>30.5M</code> output, <code>17.3M</code> thought) at a <strong><code>95.69%</code> KV cache hit rate</strong>. That puts the full all-time exported corpus at <strong><code>6,978</code> sessions</strong>, <strong><code>1,150,955</code> steps</strong>, <strong><code>626,682</code> tool calls</strong> (<code>2.86%</code> adjusted error rate), and <strong><code>29.01B+</code> tokens</strong>.</p>
+<blockquote class="article-quote">
+  <p>When every machine keeps its own cache warm above 95.1% and 98.2% of sessions stay Gemini-first, quota stops being a daily fire drill. Across 135,415 steps, all four remote nodes combined logged zero HTTP 429s.</p>
+</blockquote>
+</section>
+<section id="per-machine" aria-labelledby="per-machine-heading">
+  <h2 id="per-machine-heading">Per-machine breakdown</h2>
+<figure class="burn-curve-figure">
+<svg class="chart-svg fleet-5node-svg" viewBox="0 0 820 350" role="img" aria-labelledby="fleet-5node-title fleet-5node-desc">
+  <title id="fleet-5node-title">5-Machine Multi-OS Fleet Soak Comparison (Post-v2.1.6, Dec 25 to Dec 30, 2026)</title>
+  <desc id="fleet-5node-desc">Horizontal comparison of 999 soak sessions across 5 OS-class machines: linux-desktop (794 sessions, 95.74% KV hit, 9 quota 429s), linux-laptop (74 sessions, 95.45% KV hit, 0 429s), linux-handheld (55 sessions, 95.30% KV hit, 0 429s), windows-11 (51 sessions, 95.19% KV hit, 0 429s), and macos-arm64 (25 sessions, 95.31% KV hit, 0 429s). Every machine sustained above 95.1% KV cache hit.</desc>
+  <style>
+    .fleet-5node-svg { display: block; inline-size: 100%; block-size: auto; overflow: visible; }
+    .fleet-5node-svg .f-grid { stroke: var(--chart-grid, rgba(103, 232, 249, 0.16)); stroke-width: 1; stroke-dasharray: 3 3; }
+    .fleet-5node-svg .f-axis { stroke: var(--chart-axis, #8ab0b5); stroke-width: 1.2; }
+    .fleet-5node-svg .f-lbl { fill: var(--chart-ink, #eaf6f6); font-family: var(--font-mono, monospace); font-size: 11.5px; font-weight: 600; }
+    .fleet-5node-svg .f-sub { fill: var(--chart-axis, #8ab0b5); font-family: var(--font-mono, monospace); font-size: 10px; }
+    .fleet-5node-svg .f-head { fill: var(--chart-axis, #8ab0b5); font-family: var(--font-mono, monospace); font-size: 10px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
+    .fleet-5node-svg .f-bar-bg { fill: var(--chart-grid, rgba(103, 232, 249, 0.12)); }
+    .fleet-5node-svg .f-bar-sess { fill: var(--chart-bar-strong, #2dd4bf); opacity: 0.88; }
+    .fleet-5node-svg .f-bar-kv { fill: var(--chart-line, #67e8f9); opacity: 0.9; }
+    .fleet-5node-svg .f-kv-ref { stroke: var(--semantic-pass, #2ad089); stroke-width: 1.3; stroke-dasharray: 4 3; }
+    .fleet-5node-svg .f-pill-zero { fill: color-mix(in srgb, var(--semantic-pass, #2ad089) 18%, transparent); stroke: var(--semantic-pass, #2ad089); stroke-width: 1; }
+    .fleet-5node-svg .f-pill-warn { fill: color-mix(in srgb, var(--semantic-warn, #f5b74f) 18%, transparent); stroke: var(--semantic-warn, #f5b74f); stroke-width: 1; }
+    .fleet-5node-svg .f-txt-zero { fill: var(--semantic-pass, #2ad089); font-family: var(--font-mono, monospace); font-size: 10.5px; font-weight: 700; }
+    .fleet-5node-svg .f-txt-warn { fill: var(--semantic-warn, #f5b74f); font-family: var(--font-mono, monospace); font-size: 10.5px; font-weight: 700; }
+  </style>
+
+  <!-- Column headers -->
+  <g aria-hidden="true">
+    <text class="f-head" x="14" y="24">OS Class</text>
+    <text class="f-head" x="165" y="24">Sessions (n = 999)</text>
+    <text class="f-head" x="455" y="24">KV Cache Hit (90% to 100% scale)</text>
+    <text class="f-head" x="752" y="24" text-anchor="middle">429s</text>
+    <line class="f-axis" x1="14" y1="34" x2="806" y2="34"/>
+  </g>
+
+  <!-- Gridlines: Sessions (165..395 = 230px for 0..800) -->
+  <g aria-hidden="true">
+    <line class="f-grid" x1="165" y1="34" x2="165" y2="296"/>
+    <line class="f-grid" x1="222.5" y1="34" x2="222.5" y2="296"/>
+    <line class="f-grid" x1="280" y1="34" x2="280" y2="296"/>
+    <line class="f-grid" x1="337.5" y1="34" x2="337.5" y2="296"/>
+    <line class="f-grid" x1="395" y1="34" x2="395" y2="296"/>
+    <text class="f-sub" x="165" y="313" text-anchor="middle">0</text>
+    <text class="f-sub" x="222.5" y="313" text-anchor="middle">200</text>
+    <text class="f-sub" x="280" y="313" text-anchor="middle">400</text>
+    <text class="f-sub" x="337.5" y="313" text-anchor="middle">600</text>
+    <text class="f-sub" x="395" y="313" text-anchor="middle">800</text>
+  </g>
+
+  <!-- Gridlines: KV Hit % (455..675 = 220px for 90%..100%) -->
+  <g aria-hidden="true">
+    <line class="f-grid" x1="455" y1="34" x2="455" y2="296"/>
+    <line class="f-grid" x1="565" y1="34" x2="565" y2="296"/>
+    <line class="f-grid" x1="675" y1="34" x2="675" y2="296"/>
+    <!-- 95.0% threshold marker -->
+    <line class="f-kv-ref" x1="565" y1="34" x2="565" y2="296"/>
+    <text class="f-sub" x="455" y="313" text-anchor="middle">90%</text>
+    <text class="f-txt-zero" x="565" y="313" text-anchor="middle">95%</text>
+    <text class="f-sub" x="675" y="313" text-anchor="middle">100%</text>
+  </g>
+
+  <!-- Row 1: linux-desktop -->
+  <g>
+    <title>linux-desktop: 794 sessions (694 subagents), 116,898 steps, 6.35B tokens, 95.74% KV cache hit, 9 quota 429s</title>
+    <text class="f-lbl" x="14" y="66">linux-desktop</text>
+    <text class="f-sub" x="14" y="81">6.35B tok · 1,072h</text>
+    <rect class="f-bar-bg" x="165" y="54" width="230" height="22" rx="3"/>
+    <rect class="f-bar-sess" x="165" y="54" width="228.3" height="22" rx="3"/>
+    <text class="f-lbl" x="403" y="69">794</text>
+    <rect class="f-bar-bg" x="455" y="54" width="220" height="22" rx="3"/>
+    <rect class="f-bar-kv" x="455" y="54" width="126.3" height="22" rx="3"/>
+    <text class="f-lbl" x="683" y="69">95.74%</text>
+    <rect class="f-pill-warn" x="729" y="53" width="46" height="24" rx="12"/>
+    <text class="f-txt-warn" x="752" y="69" text-anchor="middle">9</text>
+  </g>
+
+  <!-- Row 2: linux-laptop -->
+  <g>
+    <title>linux-laptop: 74 sessions (52 subagents), 7,008 steps, 363.5M tokens, 95.45% KV cache hit, 0 quota 429s</title>
+    <text class="f-lbl" x="14" y="118">linux-laptop</text>
+    <text class="f-sub" x="14" y="133">363.5M tok · 50.5h</text>
+    <rect class="f-bar-bg" x="165" y="106" width="230" height="22" rx="3"/>
+    <rect class="f-bar-sess" x="165" y="106" width="21.3" height="22" rx="3"/>
+    <text class="f-lbl" x="194" y="121">74</text>
+    <rect class="f-bar-bg" x="455" y="106" width="220" height="22" rx="3"/>
+    <rect class="f-bar-kv" x="455" y="106" width="119.9" height="22" rx="3"/>
+    <text class="f-lbl" x="683" y="121">95.45%</text>
+    <rect class="f-pill-zero" x="729" y="105" width="46" height="24" rx="12"/>
+    <text class="f-txt-zero" x="752" y="121" text-anchor="middle">0</text>
+  </g>
+
+  <!-- Row 3: linux-handheld -->
+  <g>
+    <title>linux-handheld: 55 sessions (22 subagents), 4,066 steps, 191.2M tokens, 95.30% KV cache hit, 0 quota 429s</title>
+    <text class="f-lbl" x="14" y="170">linux-handheld</text>
+    <text class="f-sub" x="14" y="185">191.2M tok · 10.5h</text>
+    <rect class="f-bar-bg" x="165" y="158" width="230" height="22" rx="3"/>
+    <rect class="f-bar-sess" x="165" y="158" width="15.8" height="22" rx="3"/>
+    <text class="f-lbl" x="189" y="173">55</text>
+    <rect class="f-bar-bg" x="455" y="158" width="220" height="22" rx="3"/>
+    <rect class="f-bar-kv" x="455" y="158" width="116.6" height="22" rx="3"/>
+    <text class="f-lbl" x="683" y="173">95.30%</text>
+    <rect class="f-pill-zero" x="729" y="157" width="46" height="24" rx="12"/>
+    <text class="f-txt-zero" x="752" y="173" text-anchor="middle">0</text>
+  </g>
+
+  <!-- Row 4: windows-11 -->
+  <g>
+    <title>windows-11: 51 sessions (45 subagents), 4,647 steps, 180.7M tokens, 95.19% KV cache hit, 0 quota 429s</title>
+    <text class="f-lbl" x="14" y="222">windows-11</text>
+    <text class="f-sub" x="14" y="237">180.7M tok · 16.8h</text>
+    <rect class="f-bar-bg" x="165" y="210" width="230" height="22" rx="3"/>
+    <rect class="f-bar-sess" x="165" y="210" width="14.7" height="22" rx="3"/>
+    <text class="f-lbl" x="188" y="225">51</text>
+    <rect class="f-bar-bg" x="455" y="210" width="220" height="22" rx="3"/>
+    <rect class="f-bar-kv" x="455" y="210" width="114.2" height="22" rx="3"/>
+    <text class="f-lbl" x="683" y="225">95.19%</text>
+    <rect class="f-pill-zero" x="729" y="209" width="46" height="24" rx="12"/>
+    <text class="f-txt-zero" x="752" y="225" text-anchor="middle">0</text>
+  </g>
+
+  <!-- Row 5: macos-arm64 -->
+  <g>
+    <title>macos-arm64: 25 sessions (13 subagents), 2,799 steps, 137.0M tokens, 95.31% KV cache hit, 0 quota 429s</title>
+    <text class="f-lbl" x="14" y="274">macos-arm64</text>
+    <text class="f-sub" x="14" y="289">137.0M tok · 14.4h</text>
+    <rect class="f-bar-bg" x="165" y="262" width="230" height="22" rx="3"/>
+    <rect class="f-bar-sess" x="165" y="262" width="7.2" height="22" rx="3"/>
+    <text class="f-lbl" x="180" y="277">25</text>
+    <rect class="f-bar-bg" x="455" y="262" width="220" height="22" rx="3"/>
+    <rect class="f-bar-kv" x="455" y="262" width="116.8" height="22" rx="3"/>
+    <text class="f-lbl" x="683" y="277">95.31%</text>
+    <rect class="f-pill-zero" x="729" y="261" width="46" height="24" rx="12"/>
+    <text class="f-txt-zero" x="752" y="277" text-anchor="middle">0</text>
+  </g>
+
+  <g aria-hidden="true">
+    <line class="f-axis" x1="14" y1="296" x2="806" y2="296"/>
+    <text class="f-sub" x="14" y="338">Hostnames anonymized to OS class (PSL-INV-008)</text>
+    <text class="f-sub" x="806" y="338" text-anchor="end">Fleet avg: 95.69% KV hit · 98.2% Gemini-first · 9 total 429s</text>
+  </g>
+</svg>
+  <figcaption>Five-day post-v2.1.6 soak across all five OS-class fleet machines: sessions, KV cache hit ratio (90% to 100% scale), and HTTP 429 quota hits.</figcaption>
+</figure>
+<div class="table-wrapper" tabindex="0" role="region" aria-labelledby="fleet-nodes-caption">
+  <table class="data-table article-data-table">
+    <caption id="fleet-nodes-caption">Post-v2.1.6 soak metrics by anonymized OS class (2026-12-25T16:56Z to 2026-12-30)</caption>
+    <thead>
+      <tr>
+        <th scope="col">OS Class</th>
+        <th scope="col" class="num">Sessions (Sub)</th>
+        <th scope="col" class="num">Steps</th>
+        <th scope="col" class="num">Tool Calls</th>
+        <th scope="col" class="num">Raw Err %</th>
+        <th scope="col" class="num">Tokens</th>
+        <th scope="col" class="num">KV Hit %</th>
+        <th scope="col" class="num">429s</th>
+        <th scope="col" class="num">Agent-Hrs</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><code>linux-desktop</code></td>
+        <td class="num">794 (694)</td>
+        <td class="num">116,898</td>
+        <td class="num">70,288</td>
+        <td class="num">2.69%</td>
+        <td class="num">6,354.9M</td>
+        <td class="num">95.74%</td>
+        <td class="num">9</td>
+        <td class="num">1,072.0</td>
+      </tr>
+      <tr>
+        <td><code>linux-laptop</code></td>
+        <td class="num">74 (52)</td>
+        <td class="num">7,008</td>
+        <td class="num">4,154</td>
+        <td class="num">4.07%</td>
+        <td class="num">363.5M</td>
+        <td class="num">95.45%</td>
+        <td class="num">0</td>
+        <td class="num">50.5</td>
+      </tr>
+      <tr>
+        <td><code>linux-handheld</code></td>
+        <td class="num">55 (22)</td>
+        <td class="num">4,066</td>
+        <td class="num">2,461</td>
+        <td class="num">4.71%</td>
+        <td class="num">191.2M</td>
+        <td class="num">95.30%</td>
+        <td class="num">0</td>
+        <td class="num">10.5</td>
+      </tr>
+      <tr>
+        <td><code>windows-11</code></td>
+        <td class="num">51 (45)</td>
+        <td class="num">4,647</td>
+        <td class="num">2,821</td>
+        <td class="num">4.64%</td>
+        <td class="num">180.7M</td>
+        <td class="num">95.19%</td>
+        <td class="num">0</td>
+        <td class="num">16.8</td>
+      </tr>
+      <tr>
+        <td><code>macos-arm64</code></td>
+        <td class="num">25 (13)</td>
+        <td class="num">2,799</td>
+        <td class="num">1,744</td>
+        <td class="num">3.15%</td>
+        <td class="num">137.0M</td>
+        <td class="num">95.31%</td>
+        <td class="num">0</td>
+        <td class="num">14.4</td>
+      </tr>
+      <tr class="is-subtotal">
+        <td><strong>Fleet Total</strong></td>
+        <td class="num"><strong>999 (826)</strong></td>
+        <td class="num"><strong>135,415</strong></td>
+        <td class="num"><strong>81,464</strong></td>
+        <td class="num"><strong>2.90%</strong></td>
+        <td class="num"><strong>7.23B</strong></td>
+        <td class="num"><strong>95.69%</strong></td>
+        <td class="num"><strong>9</strong></td>
+        <td class="num"><strong>1,164.3</strong></td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+<p>The gap in raw error rate between <code>linux-desktop</code> (<code>2.69%</code>) and the remote nodes (<code>3.15%</code> to <code>4.71%</code>) is not random noise. Remote nodes absorbed our hardest cross-OS portability tests (Windows Store Python stubs, PowerShell quoting, missing <code>rg</code> on macOS). Every one of those failures showed up in telemetry as actionable signal instead of disappearing into an unlogged SSH session.</p>
+</section>
+<section id="quota-economics" aria-labelledby="quota-economics-heading">
+  <h2 id="quota-economics-heading">Why only 9 rate limits?</h2>
+<p>In the preceding Regent <code>v2.1.x</code> window (<code>Dec 17</code> to <code>Dec 25</code>), <code>751</code> sessions generated <code>62</code> quota 429s (<code>7.3/day</code>). In the <code>v2.2.0</code> soak, <code>999</code> sessions generated just <strong><code>9</code> quota 429s</strong> (<code>1.8/day</code>, <strong><code>-85.5%</code></strong>):</p>
+<ul>
+  <li><strong>Gemini-first routing:</strong> <code>981</code> of <code>999</code> sessions (<code>98.2%</code>) ran on Gemini (<code>95.85%</code> of total token volume), with <strong>Gemini Neon</strong> carrying <code>72.93%</code> (<code>5,271.1M</code> tokens, <code>95.96%</code> cache hit) and <strong>Gemini Helium</strong> carrying <code>22.63%</code> (<code>1,635.7M</code> tokens, <code>94.84%</code> cache hit).</li>
+  <li><strong>Selective 3P escalation:</strong> Only <code>18</code> sessions (<code>1.8%</code>, <code>4.15%</code> token share) touched Claude/3P, earning a <code>96.61%</code> cache hit with <code>0</code> 429s.</li>
+  <li><strong>Zero hook cache busts:</strong> Silent append-only hooks plus <code>475</code> live <code>AGYIS:AST_FOLD</code> markers kept prefixes stable enough that throughput jumped to <strong><code>1,445.08M</code> tokens/day</strong> (<code>2.23x</code> vs Regent, <code>14.25x</code> vs pre-v2.1.6) while <code>edit_file</code> failure rate dropped <strong><code>-32.1%</code></strong>.</li>
+  <li>*<em>Reliable `fleet_</em><code> control plane:** Across **</code>937<code>** live </code>fleet_<em>` MCP calls, </em><em><code>917</code> succeeded (<code>97.87%</code>)</em><em>, including </em><em><code>100.00%</code></em>* on <code>fleet_land</code> (<code>35</code>), <code>fleet_post</code> (<code>134</code>), <code>fleet_plan</code> (<code>31</code>), and <code>fleet_init_session</code> (<code>23</code>).</li>
+</ul>
+</section>
+<section id="cross-os-postmortems" aria-labelledby="cross-os-postmortems-heading">
+  <h2 id="cross-os-postmortems-heading">What broke across 3 OSes (and how we fixed it before GA)</h2>
+<p>Shipping a multi-OS fleet only earns trust if you publish the warts you hit along the way. Here are the concrete bugs our 5-day soak caught and resolved before cutting <code>v2.2.0</code> GA:</p>
+<div class="article-compare-grid" aria-label="Soak defects versus GA fixes">
+  <div class="quarantine-box quarantine-box--locked">
+    <h3>Caught During the 5-Day Soak</h3>
+    <ul>
+      <li><strong>Unquoted <code>fleet exec</code> splitting:</strong> Passing <code>sh -c 'export PATH=...; cmd'</code> could split into bare <code>export</code>, risking leaked env vars in stdout.</li>
+      <li><strong>Windows <code>schtasks</code> 72-hour kill:</strong> Default scheduled-task settings left <code>\Agyis\TelemetrySync</code> stuck in <code>ready</code> without restart-on-failure.</li>
+      <li><strong>Windows Store Python alias:</strong> Remote workers hit <code>Microsoft\WindowsApps</code> stubs (<code>5x</code>) and missing <code>.venv\Scripts\pytest.exe</code> (<code>4x</code>).</li>
+      <li><strong>Hub <code>v2.0.0</code> schema drop:</strong> <code>0 / 205</code> remote sessions carried <code>workspace_slug</code> after sync because the production Hub dropped the field.</li>
+      <li><strong>Slow repeat extracts:</strong> <code>agyis audit extract</code> re-parsed every transcript on disk (<code>~145s</code> per run).</li>
+    </ul>
+  </div>
+  <div class="quarantine-box quarantine-box--clean">
+    <h3>Verified Fixes Landed for v2.2.0 GA</h3>
+    <ul>
+      <li><strong>OS-aware quoting:</strong> <code>shlex.join(tokens)</code> on POSIX and PowerShell single-quote escaping on Windows (<code>SAFE_OK</code> verified live with zero env leak).</li>
+      <li><strong>Hardened task XML:</strong> Added <code>&lt;ExecutionTimeLimit&gt;PT0S&lt;/ExecutionTimeLimit&gt;</code> and <code>&lt;RestartOnFailure&gt;</code> with direct Python execution.</li>
+      <li><strong>PATH prioritization:</strong> <code>win_probes.py</code> now prepends <code>uv</code>-managed Python and <code>.venv\Scripts</code> ahead of <code>WindowsApps</code>.</li>
+      <li><strong>Hub <code>v2.2.0</code> + backfill:</strong> Live redeploy and fleetwide <code>--backfill</code> recovered <strong><code>165 / 205</code> remote <code>workspace_slug</code>s</strong> and sanitized <strong><code>822</code> leaked <code>model_display_name</code> rows</strong>.</li>
+      <li><strong>Incremental extract:</strong> Preloading <code>(file_size_bytes, source_kind)</code> to skip unchanged append-only transcripts by size and source rank cut repeat <code>agyis audit extract</code> from <strong><code>2m25s</code> to <code>0.38s</code> (381x faster)</strong>.</li>
+    </ul>
+  </div>
+</div>
+<p>A few smaller polish items stayed on our <code>v2.2.1</code> list rather than holding GA hostage: an optional <code>rg</code> check in <code>agyis doctor</code> for fresh <code>macos-arm64</code> machines, <code>'local'</code> node alias normalization (now live), and tighter one-line guidance for commit-verification receipts.</p>
+</section>
+<section id="campaigns" aria-labelledby="campaigns-heading">
+  <h2 id="campaigns-heading">Campaigns that ran inside the soak</h2>
+<p>The soak was not synthetic benchmarking. Real work ran across the fleet every day: <strong><code>agyis-harness</code></strong> (<code>270</code> sessions, <code>38,313</code> steps, <code>247.7</code> hrs), <strong><code>Project Immortal</code></strong> cleanroom RE (<code>240</code> sessions, <code>43,238</code> steps, <code>277.2</code> hrs), <strong><code>knot-mesh</code></strong> (<code>57</code> sessions, <code>54.0</code> hrs), plus anonymized workloads including <code>creative-studio-b</code> (<code>54</code> sessions), <code>web-app-a</code> (<code>45</code> sessions), and <code>game-app-a</code> (<code>38</code> sessions, <code>270.0</code> hrs). The harness built, audited, and shipped itself while serving every other repo on the desk.</p>
+</section>
+        <div class="article-crosslinks" aria-label="Related links">
+          <a class="article-crosslink-card" href="../xray-v2-2-field-note/">
+            <span class="blog-tag">Release</span>
+            <strong>Agyis Harness v2.2 X-Ray</strong>
+            <span>Overview of flagship /fleet, silent zero-waste hooks, and 22.66 ms code indexing.</span>
+          </a>
+          <a class="article-crosslink-card" href="../guardrails-said-no-274-times/">
+            <span class="blog-tag">Field Study</span>
+            <strong>The 274 Guardrail Denials</strong>
+            <span>Every pre-tool hook block across 81,464 calls, including 17 false denials fixed mid-soak.</span>
+          </a>
+          <a class="article-crosslink-card" href="../steering-1164-agent-hours/">
+            <span class="blog-tag">Field Study</span>
+            <strong>Steering 1,164 Agent-Hours</strong>
+            <span>How 587 human interventions cluster inside root orchestrators instead of subagents.</span>
+          </a>
+          <a class="article-crosslink-card" href="../../telemetry/">
+            <span class="blog-tag">Observatory</span>
+            <strong>Proof Telemetry Observatory</strong>
+            <span>Inspect the SHA-256 verified 6,978-session export behind these numbers.</span>
+          </a>
+        </div>
+        </div>
+      </div>
+    </article>
+  </main>
+
+<footer class="site-footer">
+  <div class="container footer-inner">
+    <div class="footer-brand">
+      <a href="../../" class="brand-link">
+        <img src="../../brand/svg/agyis-mark-xray.svg" alt="" width="24" height="24">
+        <span class="brand-name">Agyis</span>
+      </a>
+      <p>Copyright (c) 2026 Arafat Zahan (@kuasha420). Corporate Stewardship &amp; Infrastructure: Purrfect Software Limited (PSL), governed by ICARO-42/b Ordinance (Company-Supported Personal IP Framework). Released under Apache License 2.0.</p>
+      <p class="footer-legal">Google Antigravity&trade; is a trademark of Google LLC. Agyis Harness is an independent open-source project and is not affiliated with, endorsed by, or sponsored by Google LLC.</p>
+      <div class="footer-pills" aria-label="Platform and stewardship links">
+        <a class="footer-pill" href="https://antigravity.google" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m12 6 2 4 4 2-4 2-2 4-2-4-4-2 4-2z"/></svg><span>Google Antigravity</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+        <a class="footer-pill" href="https://deepmind.google" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 21 8.5 18 19 6 19 3 8.5"/><path d="M12 2v17M3 8.5l9 4 9-4"/></svg><span>Google DeepMind</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+        <a class="footer-pill" href="https://github.com/purrfectsoft" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9V4l4 3h6l4-3v5l2 4-4 7H7L3 13z"/><circle cx="9.5" cy="13" r="1"/><circle cx="14.5" cy="13" r="1"/></svg><span>PurrfectSoft</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+        <a class="footer-pill" href="https://github.com/agyis-labs" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6m-5 0v5l-5 9a2 2 0 0 0 1.7 3h10.6A2 2 0 0 0 19 17l-5-9V3"/></svg><span>Agyis Labs</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+        <a class="footer-pill" href="https://github.com/kuasha420" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 20 7 20 17 12 22 4 17 4 7"/><path d="m9 10 3 2-3 2m4 0h3"/></svg><span>@kuasha420</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+      </div>
+    </div>
+    <nav aria-label="Footer">
+      <div class="footer-columns">
+        <div class="footer-col">
+          <h3>Navigate</h3>
+          <ul class="footer-col-list">
+            <li><a href="../../">Home</a></li>
+            <li><a href="../../regent/">Regent</a></li>
+            <li><a href="../../xray/">X-Ray</a></li>
+            <li><a href="../../telemetry/">Proof</a></li>
+            <li><a href="../../cognitive/">Pilot's Seat</a></li>
+            <li><a href="../../hud-re/">HUD &amp; RE</a></li>
+            <li><a href="../../blog/" aria-current="page">Field Notes</a></li>
+            <li><a href="../../brand/">Brand</a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h3>Ecosystem</h3>
+          <ul class="footer-col-list">
+            <li><a href="https://github.com/agyis-labs/opencode-connector" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="12" r="3"/><circle cx="18" cy="12" r="3"/><path d="M9 12h6"/></svg><span>OpenCode Connector</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+            <li><a href="https://github.com/agyis-labs/opencode-zero" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="m13 8-3 4h4l-3 4"/></svg><span>OpenCode Zero</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+            <li><a href="https://github.com/agyis-labs/skills" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 20 8 12 14 4 8"/><path d="m4 14 8 6 8-6"/></svg><span>Agyis Skills</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+            <li><a href="https://github.com/kuasha420/knot-mesh" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="5" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="m10.7 7.2-3.4 8.6m6-8.6 3.4 8.6M8.5 18h7"/></svg><span>Knot Mesh</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+            <li><a href="https://github.com/project-immortal" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg><span>Project Immortal</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h3>Resources</h3>
+          <ul class="footer-col-list">
+            <li><a href="https://github.com/kuasha420/agyis-harness/tree/main/docs" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg><span>Docs</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+            <li><a href="https://github.com/kuasha420/agyis-harness" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></svg><span>GitHub</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+            <li><a href="https://github.com/kuasha420/agyis-harness/releases/tag/v2.2.0-rc12" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><circle cx="7" cy="7" r="1"/></svg><span>Releases</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+            <li><a href="../../blog/self-rehab-v1-to-v2/">Case Studies</a></li>
+            <li><a href="../../blog/project-immortal-cleanroom-re/">Cleanroom RE Study</a></li>
+          </ul>
+        </div>
+      </div>
+    </nav>
+  </div>
+</footer>
+
+</body>
+</html>

@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <script>try{const s=localStorage.getItem("color-scheme");if(s==="light"||s==="dark"){document.querySelector('meta[name="color-scheme"]').content=s;}}catch{}</script>
+  <title>The 274 Times Our Own Guardrails Said No (Including the 17 Times They Were Wrong) | Field Notes</title>
+  <meta name="description" content="Radical-honesty audit of all 274 pre-tool hook denials across 81,464 tool calls during the Agyis Harness v2.2.0 soak, separating intentional saves from 17 false cognitive-hint denials fixed mid-soak.">
+  <meta property="og:title" content="The 274 Times Our Own Guardrails Said No (Including the 17 Times They Were Wrong)">
+  <meta property="og:description" content="274 pre-tool hook denials across 81,464 calls (0.34%): 114 commit gates, ~45 anti-loop breaks, 4 fleet_land kill saves, and 17 false denials fixed to 0.">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://kuasha420.github.io/agyis-harness/blog/guardrails-said-no-274-times/">
+  <link rel="canonical" href="https://kuasha420.github.io/agyis-harness/blog/guardrails-said-no-274-times/">
+  <link rel="alternate" type="application/atom+xml" title="Agyis Harness | Field Notes" href="https://kuasha420.github.io/agyis-harness/blog/feed.xml">
+  <meta property="og:image" content="https://kuasha420.github.io/agyis-harness/assets/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="The 274 Times Our Own Guardrails Said No (Including the 17 Times They Were Wrong)">
+  <meta name="twitter:description" content="Auditing all 274 times our own guardrails blocked our own agents, including the 17 times a hint accidentally returned DENY.">
+  <meta name="twitter:image" content="https://kuasha420.github.io/agyis-harness/assets/og-image.png">
+  <meta name="theme-color" content="#f3faf9" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#050b0c" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="../../favicon.ico" sizes="any">
+  <link rel="icon" href="../../brand/svg/agyis-mark-xray.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="../../assets/apple-touch-icon.png">
+  <link rel="manifest" href="../../site.webmanifest">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../../styles.css?v=2.2.0-rc12">
+  <script type="module" src="../../app.js?v=2.2.0-rc12"></script>
+  <script type="module" src="../blog.js?v=2.2.0-rc12"></script>
+</head>
+<body id="top" data-route="blog-article" data-data-root="../../data" data-historical-freeze="true" class="xray-theme-lock">
+  <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
+  <div id="status-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+  <div class="article-progress" role="progressbar" aria-label="Reading progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div>
+
+<header class="site-header">
+  <nav id="site-nav" class="container nav-inner" aria-label="Primary">
+    <a href="../../" class="brand-link">
+      <img src="../../brand/svg/agyis-mark-xray.svg" alt="" width="30" height="30">
+      <span class="brand-name">Agyis</span>
+    </a>
+    <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav-links" aria-label="Toggle navigation menu">Menu</button>
+    <ul id="site-nav-links" class="nav-links">
+      <li><a href="../../" class="nav-link">Home</a></li>
+      <li><a href="../../regent/" class="nav-link">Regent</a></li>
+      <li><a href="../../xray/" class="nav-link">X-Ray</a></li>
+      <li><a href="../../telemetry/" class="nav-link">Proof</a></li>
+      <li><a href="../../cognitive/" class="nav-link">Pilot's Seat</a></li>
+      <li><a href="../../hud-re/" class="nav-link">HUD &amp; RE</a></li>
+      <li><a href="../../blog/" class="nav-link is-active" aria-current="page">Field Notes</a></li>
+      <li><a href="../../brand/" class="nav-link">Brand</a></li>
+      <li><a href="https://github.com/kuasha420/agyis-harness/tree/main/docs" class="nav-link" target="_blank" rel="noopener noreferrer">Docs<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+      <li><a href="https://github.com/kuasha420/agyis-harness" class="nav-link" target="_blank" rel="noopener noreferrer">GitHub<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+    </ul>
+    <div class="nav-actions">
+      <button type="button" class="theme-toggle" id="theme-toggle">
+        <span class="theme-toggle-opt theme-toggle-opt--to-light">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+          <span class="sr-only">Switch to light theme</span>
+        </span>
+        <span class="theme-toggle-opt theme-toggle-opt--to-dark">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+          <span class="sr-only">Switch to dark theme</span>
+        </span>
+      </button>
+    </div>
+  </nav>
+</header>
+
+  <main>
+    <article aria-labelledby="main-content">
+      <header class="article-hero">
+        <div class="container">
+          <div class="article-cover-stage article-cover-stage--dual xray-art-native" data-no-era-filter>
+            <div class="article-cover-bg" aria-hidden="true">
+              <img class="polarity-dark" src="../../assets/art/art-guardrails-274.webp" alt="Layered dark glass optical diffraction gate intercepting a stray amber ray while allowing coherent phosphor cyan beams to pass cleanly" width="1344" height="756" fetchpriority="high">
+              <img class="polarity-light" src="../../assets/art/art-guardrails-274-light.webp" alt="Translucent aperture blades on a white clinical lightbox filtering out a stray warm ray while letting crisp cyan-teal beams pass" width="1344" height="756" fetchpriority="high">
+            </div>
+            <div class="article-cover-scrim" aria-hidden="true"></div>
+            <div class="article-cover-inner">
+              <a href="../" class="article-back-link">Back to Field Notes</a>
+              <div class="blog-meta">
+                <span class="blog-tag">Field Study</span>
+                <span>2026-12-30</span>
+                <span>6 min read</span>
+                <span>By Arafat Zahan (@kuasha420)</span>
+              </div>
+              <h1 id="main-content" tabindex="-1">The 274 Times Our Own Guardrails Said No (Including the 17 Times They Were Wrong)</h1>
+              <p class="story-lead">Across 81,464 real tool calls during the v2.2.0 soak, Agyis Harness pre-tool hooks said no 274 times (0.34%). Here is the unvarnished taxonomy of every save, every friction point, and the 17 times a 'hint' accidentally acted like a wall.</p>
+              <div class="article-stat-strip" aria-label="The 274 Times Our Own Guardrails Said No (Including the 17 Times They Were Wrong) highlights">
+                <div class="metric-cell">
+                  <span class="metric-figure tabular-num">274</span>
+                  <span class="metric-label">Total hook denials</span>
+                  <span class="metric-sub">0.34% of 81,464 calls</span>
+                </div>
+                <div class="metric-cell">
+                  <span class="metric-figure tabular-num">114</span>
+                  <span class="metric-label">Commit gate checks</span>
+                  <span class="metric-sub">41.6% of all blocks</span>
+                </div>
+                <div class="metric-cell">
+                  <span class="metric-figure tabular-num">4</span>
+                  <span class="metric-label">fleet_land kill saves</span>
+                  <span class="metric-sub">+2 zero-kill parking</span>
+                </div>
+                <div class="metric-cell">
+                  <span class="metric-figure tabular-num">17 -&gt; 0</span>
+                  <span class="metric-label">False hint denials</span>
+                  <span class="metric-sub">Fixed Dec 26 mid-soak</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <div class="container article-layout">
+        <aside class="article-toc" aria-label="On this page">
+          <h2>Contents</h2>
+          <ul>
+            <li><a href="#why-audit-denials">Guardrails that never fire are decoration</a></li>
+            <li><a href="#denial-taxonomy">Taxonomy of all 274 denials</a></li>
+            <li><a href="#saved-us">What saved real work</a></li>
+            <li><a href="#false-friction">The 17 times our own hint became a wall</a></li>
+            <li><a href="#next-tuning">Tuning friction without softening safety</a></li>
+          </ul>
+        </aside>
+
+        <div class="article-body">
+<div class="article-notice" role="note" aria-label="Audit scope and privacy">
+<p><strong>Audit Scope (<code>PSL-INV-008</code>):</strong> Counts cover all pre-tool hook denials recorded across 5 anonymized OS-class machines during the post-<code>v2.1.6</code> soak (<code>2026-12-25T16:56Z</code> to <code>2026-12-30</code>). Worktree hashes, private repo names, and raw command payloads are stripped; only sanitized hook categories appear below.</p>
+</div>
+<section id="why-audit-denials" aria-labelledby="why-audit-denials-heading">
+  <h2 id="why-audit-denials-heading">Guardrails that never fire are decoration</h2>
+<p>Every agent framework promises safety rails. Almost nobody publishes the log of what those rails actually blocked in production, or admits how often they blocked the wrong thing.</p>
+<p>During our 5-day <code>v2.2.0</code> soak (<code>999</code> sessions, <code>81,464</code> tool calls), Agyis Harness pre-tool hooks returned <code>DENY</code> exactly <strong><code>274</code> times</strong>: <strong><code>0.34%</code></strong> of all calls, distributed across <code>linux-desktop</code> (<code>189</code>), <code>linux-laptop</code> (<code>44</code>), <code>linux-handheld</code> (<code>24</code>), <code>windows-11</code> (<code>11</code>), and <code>macos-arm64</code> (<code>6</code>).</p>
+<p>At <code>0.34%</code>, hooks stay nearly invisible during normal work. The real question is whether those <code>274</code> blocks saved us from expensive mistakes or wasted agent turns.</p>
+</section>
+<section id="denial-taxonomy" aria-labelledby="denial-taxonomy-heading">
+  <h2 id="denial-taxonomy-heading">Taxonomy of all 274 denials</h2>
+<figure class="burn-curve-figure">
+<svg class="chart-svg guardrail-denials-svg" viewBox="0 0 820 382" role="img" aria-labelledby="guardrails-title guardrails-desc">
+  <title id="guardrails-title">Taxonomy of 274 Pre-Tool Hook Denials Across 81,464 Tool Calls</title>
+  <desc id="guardrails-desc">Breakdown of 274 pre-tool hook denials during the 5-day post-v2.1.6 soak split into Saved Us guardrails versus False Friction fixed mid-soak: Commit Verification Required (114, 41.6%), Anti-Loop breakers (~45), Shell Guard read-only roles (~43), Anti-Clobber contraction blocks (15+), Cognitive Hint false denials fixed to 0 (17), Custodian Write Guard (4), fleet_land premature-kill saves (4), Swarm Validation (2), Zero-Kill Swarm Parking (2), and other minor checks.</desc>
+  <style>
+    .guardrail-denials-svg { display: block; inline-size: 100%; block-size: auto; overflow: visible; }
+    .guardrail-denials-svg .g-grid { stroke: var(--chart-grid, rgba(103, 232, 249, 0.16)); stroke-width: 1; stroke-dasharray: 3 3; }
+    .guardrail-denials-svg .g-axis { stroke: var(--chart-axis, #8ab0b5); stroke-width: 1.2; }
+    .guardrail-denials-svg .g-lbl { fill: var(--chart-ink, #eaf6f6); font-family: var(--font-mono, monospace); font-size: 11px; font-weight: 600; }
+    .guardrail-denials-svg .g-sub { fill: var(--chart-axis, #8ab0b5); font-family: var(--font-mono, monospace); font-size: 9.8px; }
+    .guardrail-denials-svg .g-sec { fill: var(--chart-axis, #8ab0b5); font-family: var(--font-mono, monospace); font-size: 10px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
+    .guardrail-denials-svg .g-bar-save { fill: var(--chart-bar-strong, #2dd4bf); }
+    .guardrail-denials-svg .g-bar-save-alt { fill: var(--chart-line, #67e8f9); opacity: 0.85; }
+    .guardrail-denials-svg .g-bar-bug { fill: var(--semantic-warn, #f5b74f); }
+    .guardrail-denials-svg .g-bar-bg { fill: var(--chart-grid, rgba(103, 232, 249, 0.10)); }
+    .guardrail-denials-svg .g-badge-bug { fill: color-mix(in srgb, var(--semantic-warn, #f5b74f) 18%, transparent); stroke: var(--semantic-warn, #f5b74f); stroke-width: 1; }
+    .guardrail-denials-svg .g-txt-bug { fill: var(--semantic-warn, #f5b74f); font-family: var(--font-mono, monospace); font-size: 9.5px; font-weight: 700; }
+  </style>
+
+  <!-- Header & Legend -->
+  <g aria-hidden="true">
+    <text class="g-sec" x="14" y="22">Saved Us (Intentional Guardrails)</text>
+    <rect class="g-bar-save" x="556" y="13" width="10" height="10" rx="2"/>
+    <text class="g-sub" x="572" y="22">Saved us</text>
+    <rect class="g-bar-bug" x="646" y="13" width="10" height="10" rx="2"/>
+    <text class="g-sub" x="662" y="22">False friction (fixed)</text>
+    <line class="g-axis" x1="14" y1="32" x2="806" y2="32"/>
+  </g>
+
+  <!-- Gridlines: x=240..690 (450px for 0..120) -->
+  <g aria-hidden="true">
+    <line class="g-grid" x1="240" y1="32" x2="240" y2="338"/>
+    <line class="g-grid" x1="352.5" y1="32" x2="352.5" y2="338"/>
+    <line class="g-grid" x1="465" y1="32" x2="465" y2="338"/>
+    <line class="g-grid" x1="577.5" y1="32" x2="577.5" y2="338"/>
+    <line class="g-grid" x1="690" y1="32" x2="690" y2="338"/>
+    <text class="g-sub" x="240" y="354" text-anchor="middle">0</text>
+    <text class="g-sub" x="352.5" y="354" text-anchor="middle">30</text>
+    <text class="g-sub" x="465" y="354" text-anchor="middle">60</text>
+    <text class="g-sub" x="577.5" y="354" text-anchor="middle">90</text>
+    <text class="g-sub" x="690" y="354" text-anchor="middle">120</text>
+  </g>
+
+  <!-- 1. Commit Verification Required: 114 (427.5px) -->
+  <g>
+    <title>Commit Verification Required: 114 denials (41.6%): 69 full-suite, 38 micro-mutation, 4 staged, 3 push/PR</title>
+    <text class="g-lbl" x="230" y="56" text-anchor="end">Commit Verification Gate</text>
+    <rect class="g-bar-bg" x="240" y="43" width="450" height="19" rx="3"/>
+    <rect class="g-bar-save" x="240" y="43" width="427.5" height="19" rx="3"/>
+    <text class="g-lbl" x="698" y="56">114 (41.6%)</text>
+  </g>
+
+  <!-- 2. Anti-Loop Breakers: ~45 (168.75px) -->
+  <g>
+    <title>AGYIS ANTI-LOOP: ~45 denials breaking cyclic tool polling and duplicate calls</title>
+    <text class="g-lbl" x="230" y="88" text-anchor="end">Anti-Loop Breakers</text>
+    <rect class="g-bar-bg" x="240" y="75" width="450" height="19" rx="3"/>
+    <rect class="g-bar-save-alt" x="240" y="75" width="168.8" height="19" rx="3"/>
+    <text class="g-lbl" x="417" y="88">~45</text>
+  </g>
+
+  <!-- 3. Read-Only Shell Guard: ~43 (161.25px) -->
+  <g>
+    <title>AGYIS SHELL GUARD: ~43 denials blocking mutating commands in read-only roles</title>
+    <text class="g-lbl" x="230" y="120" text-anchor="end">Read-Only Shell Guard</text>
+    <rect class="g-bar-bg" x="240" y="107" width="450" height="19" rx="3"/>
+    <rect class="g-bar-save-alt" x="240" y="107" width="161.3" height="19" rx="3"/>
+    <text class="g-lbl" x="409" y="120">~43</text>
+  </g>
+
+  <!-- 4. Anti-Clobber Contraction: 15+ (56.25px) -->
+  <g>
+    <title>AGYIS ANTI-CLOBBER: 15+ denials stopping catastrophic write_file contractions</title>
+    <text class="g-lbl" x="230" y="152" text-anchor="end">Anti-Clobber (write_file)</text>
+    <rect class="g-bar-bg" x="240" y="139" width="450" height="19" rx="3"/>
+    <rect class="g-bar-save-alt" x="240" y="139" width="56.3" height="19" rx="3"/>
+    <text class="g-lbl" x="304" y="152">15+</text>
+  </g>
+
+  <!-- 5. Custodian Write Guard: 4 (15px) -->
+  <g>
+    <title>AGYIS WRITE GUARD: 4 denials enforcing read-only custodian boundaries</title>
+    <text class="g-lbl" x="230" y="184" text-anchor="end">Custodian Write Guard</text>
+    <rect class="g-bar-bg" x="240" y="171" width="450" height="19" rx="3"/>
+    <rect class="g-bar-save-alt" x="240" y="171" width="15.0" height="19" rx="3"/>
+    <text class="g-lbl" x="263" y="184">4</text>
+  </g>
+
+  <!-- 6. fleet_land Kill Saves: 4 (15px) -->
+  <g>
+    <title>fleet_land Gate: 4 premature worker kills blocked before worktree changes landed</title>
+    <text class="g-lbl" x="230" y="216" text-anchor="end">fleet_land Kill Saves</text>
+    <rect class="g-bar-bg" x="240" y="203" width="450" height="19" rx="3"/>
+    <rect class="g-bar-save-alt" x="240" y="203" width="15.0" height="19" rx="3"/>
+    <text class="g-lbl" x="263" y="216">4</text>
+  </g>
+
+  <!-- 7. Swarm Name Validation: 2 (7.5px) -->
+  <g>
+    <title>AGYIS SWARM VALIDATION: 2 denials catching worker names exceeding 24 chars</title>
+    <text class="g-lbl" x="230" y="248" text-anchor="end">Swarm Name Validation</text>
+    <rect class="g-bar-bg" x="240" y="235" width="450" height="19" rx="3"/>
+    <rect class="g-bar-save-alt" x="240" y="235" width="8.0" height="19" rx="3"/>
+    <text class="g-lbl" x="256" y="248">2</text>
+  </g>
+
+  <!-- 8. Zero-Kill Swarm Parking: 2 (7.5px) -->
+  <g>
+    <title>AGYIS COMMAND SAFETY: 2 Zero-Kill Swarm Parking guards preventing lost worker state</title>
+    <text class="g-lbl" x="230" y="280" text-anchor="end">Zero-Kill Swarm Parking</text>
+    <rect class="g-bar-bg" x="240" y="267" width="450" height="19" rx="3"/>
+    <rect class="g-bar-save-alt" x="240" y="267" width="8.0" height="19" rx="3"/>
+    <text class="g-lbl" x="256" y="280">2</text>
+  </g>
+
+  <!-- Divider before False Friction -->
+  <line class="g-grid" x1="14" y1="298" x2="806" y2="298"/>
+
+  <!-- 9. False Friction: Cognitive Hint (17 -> 0 after fix) -->
+  <g>
+    <title>AGYIS COGNITIVE HINT: 17 false denials on Dec 25-26 when inline Python SyntaxError returned DENY instead of advisory; fixed mid-soak to 0</title>
+    <text class="g-lbl" x="230" y="324" text-anchor="end">Cognitive Hint (Bug)</text>
+    <rect class="g-bar-bg" x="240" y="311" width="450" height="19" rx="3"/>
+    <rect class="g-bar-bug" x="240" y="311" width="63.8" height="19" rx="3"/>
+    <text class="g-lbl" x="312" y="324">17</text>
+    <rect class="g-badge-bug" x="342" y="310" width="142" height="21" rx="10"/>
+    <text class="g-txt-bug" x="413" y="324" text-anchor="middle">Dec 25-26 -> 0 fixed</text>
+  </g>
+
+  <g aria-hidden="true">
+    <line class="g-axis" x1="14" y1="338" x2="806" y2="338"/>
+    <text class="g-sub" x="14" y="372">274 denials = 0.34% of 81,464 tool calls (residual minor guards omitted from chart rows)</text>
+    <text class="g-sub" x="806" y="372" text-anchor="end">189 desktop · 44 laptop · 24 handheld · 11 win11 · 6 macOS</text>
+  </g>
+</svg>
+  <figcaption>All 274 pre-tool hook denials across 81,464 tool calls, separated into intentional safety saves versus the 17 false denials caught and squashed mid-soak.</figcaption>
+</figure>
+<div class="table-wrapper" tabindex="0" role="region" aria-labelledby="guardrails-table-caption">
+  <table class="data-table article-data-table">
+    <caption id="guardrails-table-caption">Pre-tool hook denial breakdown (post-v2.1.6 soak, 5 machines)</caption>
+    <thead>
+      <tr>
+        <th scope="col">Guardrail Category</th>
+        <th scope="col" class="num">Count</th>
+        <th scope="col" class="num">Share</th>
+        <th scope="col">Outcome</th>
+        <th scope="col">What It Actually Caught</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><code>Commit Verification Required</code></td>
+        <td class="num">114</td>
+        <td class="num">41.6%</td>
+        <td>Saved us</td>
+        <td>69 full-suite test, 38 micro-mutation, 4 staged unverified, 3 push/PR gates</td>
+      </tr>
+      <tr>
+        <td><code>[AGYIS ANTI-LOOP]</code></td>
+        <td class="num">~45</td>
+        <td class="num">~16.4%</td>
+        <td>Saved us</td>
+        <td>Cyclic <code>call_mcp_tool</code>, <code>swarm_wait</code> to <code>read_board</code>, and <code>manage_task</code> polling</td>
+      </tr>
+      <tr>
+        <td><code>[AGYIS SHELL GUARD]</code></td>
+        <td class="num">~43</td>
+        <td class="num">~15.7%</td>
+        <td>Saved us</td>
+        <td>Read-only <code>auditor</code>/<code>reviewer</code> roles attempting mutating shell commands</td>
+      </tr>
+      <tr>
+        <td><code>[AGYIS COGNITIVE HINT]</code></td>
+        <td class="num">17</td>
+        <td class="num">6.2%</td>
+        <td><strong>Bug (fixed)</strong></td>
+        <td>Inline Python <code>SyntaxError</code> auto-promotion returned <code>DENY</code> instead of advisory</td>
+      </tr>
+      <tr>
+        <td><code>[AGYIS ANTI-CLOBBER]</code></td>
+        <td class="num">15+</td>
+        <td class="num">~5.5%</td>
+        <td>Saved us</td>
+        <td>Catastrophic <code>write_file</code> contractions inside isolated worktrees</td>
+      </tr>
+      <tr>
+        <td><code>[AGYIS WRITE GUARD]</code></td>
+        <td class="num">4</td>
+        <td class="num">1.5%</td>
+        <td>Saved us</td>
+        <td><code>custodian</code> edit restrictions preserving read-only code custody</td>
+      </tr>
+      <tr>
+        <td><code>fleet_land</code> Kill Gate</td>
+        <td class="num">4</td>
+        <td class="num">1.5%</td>
+        <td>Saved us</td>
+        <td>Premature worker kills before <code>share</code> worktree commits landed</td>
+      </tr>
+      <tr>
+        <td><code>[AGYIS SWARM VALIDATION]</code></td>
+        <td class="num">2</td>
+        <td class="num">0.7%</td>
+        <td>Saved us</td>
+        <td>Worker names exceeding the 24-character protocol limit</td>
+      </tr>
+      <tr>
+        <td><code>[AGYIS COMMAND SAFETY]</code></td>
+        <td class="num">2</td>
+        <td class="num">0.7%</td>
+        <td>Saved us</td>
+        <td>Zero-Kill Swarm Parking preventing accidental loss of live workers</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+<blockquote class="article-quote">
+  <p>A good guardrail feels slightly annoying when you rush a commit and profoundly relieving when it stops an agent from deleting a worktree or killing a worker before its patch lands.</p>
+</blockquote>
+</section>
+<section id="saved-us" aria-labelledby="saved-us-heading">
+  <h2 id="saved-us-heading">What saved real work</h2>
+<p>The single largest category (<code>114</code> blocks, <code>41.6%</code>) was <strong><code>Commit Verification Required</code></strong>. That sounds loud until you see what it prevented: <code>69</code> attempts to commit without running the full test suite, <code>38</code> micro-mutation checks, <code>4</code> staged-but-unverified commits, and <code>3</code> push/PR mutations. In an autonomous fleet running <code>1,164.3</code> agent-hours, enforcing test receipts at the commit boundary is how <code>4,031</code> hermetic tests stay green.</p>
+<p>Right behind it came two quiet workhorses:</p>
+<ul>
+  <li><strong><code>[AGYIS ANTI-LOOP]</code> (~45 blocks):</strong> When a subagent falls into a polling loop (<code>manage_task</code> checks or repeated <code>swarm_wait</code> / <code>read_board</code> bounces), it burns context without moving the needle. Breaking those cycles automatically saved thousands of dead steps.</li>
+  <li><strong>Role separation (<code>~43</code> Shell Guard + <code>4</code> Write Guard):</strong> When a read-only <code>reviewer</code> or <code>auditor</code> forgets its role contract and tries to patch a file mid-audit, the hook politely refuses. Author stays distinct from verifier.</li>
+  <li><strong>Zero-data-loss gates (<code>15+</code> Anti-Clobber, <code>4</code> <code>fleet_land</code> kill saves, <code>2</code> Zero-Kill Swarm Parking):</strong> Four times during the soak, a coordinator tried to kill a remote <code>share</code> worker whose commits had not been landed yet. All four times, the gate stopped the kill and saved the branch.</li>
+</ul>
+</section>
+<section id="false-friction" aria-labelledby="false-friction-heading">
+  <h2 id="false-friction-heading">The 17 times our own hint became a wall</h2>
+<p>Between December 25 and December 26, <strong><code>[AGYIS COGNITIVE HINT]</code></strong> denied <strong><code>17</code></strong> legitimate tool calls across <code>linux-desktop</code> and <code>linux-handheld</code>.</p>
+<p>The root cause was embarrassingly simple. The hook tried to inspect inline Python commands for auto-promotion opportunities. When a command contained a snippet that triggered a Python <code>SyntaxError</code> during AST parsing, the hook logged <em>"auto-promotion skipped"</em> as a hint, <strong>but returned a hard <code>DENY</code> instead of failing open</strong>.</p>
+<div class="article-compare-grid" aria-label="Before and after the Dec 26 cognitive hint fix">
+  <div class="crew-duo-card">
+    <h3>Before Fix (Dec 25 to 26)</h3>
+    <ul>
+      <li><code>17</code> false denials across 2 machines</li>
+      <li>Advisory message returned <code>DENY</code></li>
+      <li>Agents retried harmless commands unnecessarily</li>
+    </ul>
+  </div>
+  <div class="crew-duo-card">
+    <h3>After Fix (Dec 26 to GA)</h3>
+    <ul>
+      <li><strong><code>0</code></strong> false cognitive-hint denials</li>
+      <li>Parse failures fail open with zero block</li>
+      <li>Verified silently across the remaining soak</li>
+    </ul>
+  </div>
+</div>
+<p>That single failure also sharpened our design rule for <code>v2.2.x</code>: <strong>only hard safety, custody, and verification-fence hooks may return <code>DENY</code></strong>. Advisory hints must fail open even when their own parser trips.</p>
+</section>
+<section id="next-tuning" aria-labelledby="next-tuning-heading">
+  <h2 id="next-tuning-heading">Tuning friction without softening safety</h2>
+<p>Auditing our own denials also caught a clear UX opportunity for <code>v2.2.1</code>: because <code>Commit Verification Required</code> accounts for <code>41.6%</code> of all blocks, agents occasionally spend an extra turn guessing which receipt command satisfies the gate. Adding an exact one-line copyable recovery command and auto-detecting fresh diff-scoped receipts will keep the gate just as strict while cutting retry turns.</p>
+<p>Combined with our telemetry cleanup (separating <code>1,762</code> benign exit-1 probes and <code>514</code> truncated-output false errors from real failures across the <code>6,978</code>-session corpus), we now measure our own guardrails with the same skepticism we apply to model outputs.</p>
+</section>
+        <div class="article-crosslinks" aria-label="Related links">
+          <a class="article-crosslink-card" href="../fleet-five-days-five-machines/">
+            <span class="blog-tag">Field Study</span>
+            <strong>5 Machines, 999 Sessions</strong>
+            <span>See the full 5-day multi-OS soak behind these 81,464 tool calls.</span>
+          </a>
+          <a class="article-crosslink-card" href="../steering-1164-agent-hours/">
+            <span class="blog-tag">Field Study</span>
+            <strong>Steering 1,164 Agent-Hours</strong>
+            <span>Why humans spend their words in root orchestrators while subagents run hands-off.</span>
+          </a>
+          <a class="article-crosslink-card" href="../xray-v2-2-field-note/">
+            <span class="blog-tag">Release</span>
+            <strong>Agyis Harness v2.2 X-Ray</strong>
+            <span>How silent append-only hooks kept cache hit at 95.69% with zero hook busts.</span>
+          </a>
+          <a class="article-crosslink-card" href="../../telemetry/">
+            <span class="blog-tag">Observatory</span>
+            <strong>Proof Telemetry Observatory</strong>
+            <span>Browse the live 6,978-session exported dataset and SHA-256 manifest.</span>
+          </a>
+        </div>
+        </div>
+      </div>
+    </article>
+  </main>
+
+<footer class="site-footer">
+  <div class="container footer-inner">
+    <div class="footer-brand">
+      <a href="../../" class="brand-link">
+        <img src="../../brand/svg/agyis-mark-xray.svg" alt="" width="24" height="24">
+        <span class="brand-name">Agyis</span>
+      </a>
+      <p>Copyright (c) 2026 Arafat Zahan (@kuasha420). Corporate Stewardship &amp; Infrastructure: Purrfect Software Limited (PSL), governed by ICARO-42/b Ordinance (Company-Supported Personal IP Framework). Released under Apache License 2.0.</p>
+      <p class="footer-legal">Google Antigravity&trade; is a trademark of Google LLC. Agyis Harness is an independent open-source project and is not affiliated with, endorsed by, or sponsored by Google LLC.</p>
+      <div class="footer-pills" aria-label="Platform and stewardship links">
+        <a class="footer-pill" href="https://antigravity.google" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m12 6 2 4 4 2-4 2-2 4-2-4-4-2 4-2z"/></svg><span>Google Antigravity</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+        <a class="footer-pill" href="https://deepmind.google" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 21 8.5 18 19 6 19 3 8.5"/><path d="M12 2v17M3 8.5l9 4 9-4"/></svg><span>Google DeepMind</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+        <a class="footer-pill" href="https://github.com/purrfectsoft" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9V4l4 3h6l4-3v5l2 4-4 7H7L3 13z"/><circle cx="9.5" cy="13" r="1"/><circle cx="14.5" cy="13" r="1"/></svg><span>PurrfectSoft</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+        <a class="footer-pill" href="https://github.com/agyis-labs" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6m-5 0v5l-5 9a2 2 0 0 0 1.7 3h10.6A2 2 0 0 0 19 17l-5-9V3"/></svg><span>Agyis Labs</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+        <a class="footer-pill" href="https://github.com/kuasha420" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 20 7 20 17 12 22 4 17 4 7"/><path d="m9 10 3 2-3 2m4 0h3"/></svg><span>@kuasha420</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+      </div>
+    </div>
+    <nav aria-label="Footer">
+      <div class="footer-columns">
+        <div class="footer-col">
+          <h3>Navigate</h3>
+          <ul class="footer-col-list">
+            <li><a href="../../">Home</a></li>
+            <li><a href="../../regent/">Regent</a></li>
+            <li><a href="../../xray/">X-Ray</a></li>
+            <li><a href="../../telemetry/">Proof</a></li>
+            <li><a href="../../cognitive/">Pilot's Seat</a></li>
+            <li><a href="../../hud-re/">HUD &amp; RE</a></li>
+            <li><a href="../../blog/" aria-current="page">Field Notes</a></li>
+            <li><a href="../../brand/">Brand</a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h3>Ecosystem</h3>
+          <ul class="footer-col-list">
+            <li><a href="https://github.com/agyis-labs/opencode-connector" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="12" r="3"/><circle cx="18" cy="12" r="3"/><path d="M9 12h6"/></svg><span>OpenCode Connector</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+            <li><a href="https://github.com/agyis-labs/opencode-zero" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="m13 8-3 4h4l-3 4"/></svg><span>OpenCode Zero</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+            <li><a href="https://github.com/agyis-labs/skills" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 20 8 12 14 4 8"/><path d="m4 14 8 6 8-6"/></svg><span>Agyis Skills</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+            <li><a href="https://github.com/kuasha420/knot-mesh" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="5" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="m10.7 7.2-3.4 8.6m6-8.6 3.4 8.6M8.5 18h7"/></svg><span>Knot Mesh</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+            <li><a href="https://github.com/project-immortal" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg><span>Project Immortal</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h3>Resources</h3>
+          <ul class="footer-col-list">
+            <li><a href="https://github.com/kuasha420/agyis-harness/tree/main/docs" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg><span>Docs</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+            <li><a href="https://github.com/kuasha420/agyis-harness" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></svg><span>GitHub</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+            <li><a href="https://github.com/kuasha420/agyis-harness/releases/tag/v2.2.0-rc12" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><circle cx="7" cy="7" r="1"/></svg><span>Releases</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+            <li><a href="../../blog/self-rehab-v1-to-v2/">Case Studies</a></li>
+            <li><a href="../../blog/project-immortal-cleanroom-re/">Cleanroom RE Study</a></li>
+          </ul>
+        </div>
+      </div>
+    </nav>
+  </div>
+</footer>
+
+</body>
+</html>

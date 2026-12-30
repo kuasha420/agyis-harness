@@ -1,0 +1,134 @@
+<svg class="chart-svg guardrail-denials-svg" viewBox="0 0 820 382" role="img" aria-labelledby="guardrails-title guardrails-desc">
+  <title id="guardrails-title">Taxonomy of 274 Pre-Tool Hook Denials Across 81,464 Tool Calls</title>
+  <desc id="guardrails-desc">Breakdown of 274 pre-tool hook denials during the 5-day post-v2.1.6 soak split into Saved Us guardrails versus False Friction fixed mid-soak: Commit Verification Required (114, 41.6%), Anti-Loop breakers (~45), Shell Guard read-only roles (~43), Anti-Clobber contraction blocks (15+), Cognitive Hint false denials fixed to 0 (17), Custodian Write Guard (4), fleet_land premature-kill saves (4), Swarm Validation (2), Zero-Kill Swarm Parking (2), and other minor checks.</desc>
+  <style>
+    .guardrail-denials-svg { display: block; inline-size: 100%; block-size: auto; overflow: visible; }
+    .guardrail-denials-svg .g-grid { stroke: var(--chart-grid, rgba(103, 232, 249, 0.16)); stroke-width: 1; stroke-dasharray: 3 3; }
+    .guardrail-denials-svg .g-axis { stroke: var(--chart-axis, #8ab0b5); stroke-width: 1.2; }
+    .guardrail-denials-svg .g-lbl { fill: var(--chart-ink, #eaf6f6); font-family: var(--font-mono, monospace); font-size: 11px; font-weight: 600; }
+    .guardrail-denials-svg .g-sub { fill: var(--chart-axis, #8ab0b5); font-family: var(--font-mono, monospace); font-size: 9.8px; }
+    .guardrail-denials-svg .g-sec { fill: var(--chart-axis, #8ab0b5); font-family: var(--font-mono, monospace); font-size: 10px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
+    .guardrail-denials-svg .g-bar-save { fill: var(--chart-bar-strong, #2dd4bf); }
+    .guardrail-denials-svg .g-bar-save-alt { fill: var(--chart-line, #67e8f9); opacity: 0.85; }
+    .guardrail-denials-svg .g-bar-bug { fill: var(--semantic-warn, #f5b74f); }
+    .guardrail-denials-svg .g-bar-bg { fill: var(--chart-grid, rgba(103, 232, 249, 0.10)); }
+    .guardrail-denials-svg .g-badge-bug { fill: color-mix(in srgb, var(--semantic-warn, #f5b74f) 18%, transparent); stroke: var(--semantic-warn, #f5b74f); stroke-width: 1; }
+    .guardrail-denials-svg .g-txt-bug { fill: var(--semantic-warn, #f5b74f); font-family: var(--font-mono, monospace); font-size: 9.5px; font-weight: 700; }
+  </style>
+
+  <!-- Header & Legend -->
+  <g aria-hidden="true">
+    <text class="g-sec" x="14" y="22">Saved Us (Intentional Guardrails)</text>
+    <rect class="g-bar-save" x="556" y="13" width="10" height="10" rx="2"/>
+    <text class="g-sub" x="572" y="22">Saved us</text>
+    <rect class="g-bar-bug" x="646" y="13" width="10" height="10" rx="2"/>
+    <text class="g-sub" x="662" y="22">False friction (fixed)</text>
+    <line class="g-axis" x1="14" y1="32" x2="806" y2="32"/>
+  </g>
+
+  <!-- Gridlines: x=240..690 (450px for 0..120) -->
+  <g aria-hidden="true">
+    <line class="g-grid" x1="240" y1="32" x2="240" y2="338"/>
+    <line class="g-grid" x1="352.5" y1="32" x2="352.5" y2="338"/>
+    <line class="g-grid" x1="465" y1="32" x2="465" y2="338"/>
+    <line class="g-grid" x1="577.5" y1="32" x2="577.5" y2="338"/>
+    <line class="g-grid" x1="690" y1="32" x2="690" y2="338"/>
+    <text class="g-sub" x="240" y="354" text-anchor="middle">0</text>
+    <text class="g-sub" x="352.5" y="354" text-anchor="middle">30</text>
+    <text class="g-sub" x="465" y="354" text-anchor="middle">60</text>
+    <text class="g-sub" x="577.5" y="354" text-anchor="middle">90</text>
+    <text class="g-sub" x="690" y="354" text-anchor="middle">120</text>
+  </g>
+
+  <!-- 1. Commit Verification Required: 114 (427.5px) -->
+  <g>
+    <title>Commit Verification Required: 114 denials (41.6%): 69 full-suite, 38 micro-mutation, 4 staged, 3 push/PR</title>
+    <text class="g-lbl" x="230" y="56" text-anchor="end">Commit Verification Gate</text>
+    <rect class="g-bar-bg" x="240" y="43" width="450" height="19" rx="3"/>
+    <rect class="g-bar-save" x="240" y="43" width="427.5" height="19" rx="3"/>
+    <text class="g-lbl" x="698" y="56">114 (41.6%)</text>
+  </g>
+
+  <!-- 2. Anti-Loop Breakers: ~45 (168.75px) -->
+  <g>
+    <title>AGYIS ANTI-LOOP: ~45 denials breaking cyclic tool polling and duplicate calls</title>
+    <text class="g-lbl" x="230" y="88" text-anchor="end">Anti-Loop Breakers</text>
+    <rect class="g-bar-bg" x="240" y="75" width="450" height="19" rx="3"/>
+    <rect class="g-bar-save-alt" x="240" y="75" width="168.8" height="19" rx="3"/>
+    <text class="g-lbl" x="417" y="88">~45</text>
+  </g>
+
+  <!-- 3. Read-Only Shell Guard: ~43 (161.25px) -->
+  <g>
+    <title>AGYIS SHELL GUARD: ~43 denials blocking mutating commands in read-only roles</title>
+    <text class="g-lbl" x="230" y="120" text-anchor="end">Read-Only Shell Guard</text>
+    <rect class="g-bar-bg" x="240" y="107" width="450" height="19" rx="3"/>
+    <rect class="g-bar-save-alt" x="240" y="107" width="161.3" height="19" rx="3"/>
+    <text class="g-lbl" x="409" y="120">~43</text>
+  </g>
+
+  <!-- 4. Anti-Clobber Contraction: 15+ (56.25px) -->
+  <g>
+    <title>AGYIS ANTI-CLOBBER: 15+ denials stopping catastrophic write_file contractions</title>
+    <text class="g-lbl" x="230" y="152" text-anchor="end">Anti-Clobber (write_file)</text>
+    <rect class="g-bar-bg" x="240" y="139" width="450" height="19" rx="3"/>
+    <rect class="g-bar-save-alt" x="240" y="139" width="56.3" height="19" rx="3"/>
+    <text class="g-lbl" x="304" y="152">15+</text>
+  </g>
+
+  <!-- 5. Custodian Write Guard: 4 (15px) -->
+  <g>
+    <title>AGYIS WRITE GUARD: 4 denials enforcing read-only custodian boundaries</title>
+    <text class="g-lbl" x="230" y="184" text-anchor="end">Custodian Write Guard</text>
+    <rect class="g-bar-bg" x="240" y="171" width="450" height="19" rx="3"/>
+    <rect class="g-bar-save-alt" x="240" y="171" width="15.0" height="19" rx="3"/>
+    <text class="g-lbl" x="263" y="184">4</text>
+  </g>
+
+  <!-- 6. fleet_land Kill Saves: 4 (15px) -->
+  <g>
+    <title>fleet_land Gate: 4 premature worker kills blocked before worktree changes landed</title>
+    <text class="g-lbl" x="230" y="216" text-anchor="end">fleet_land Kill Saves</text>
+    <rect class="g-bar-bg" x="240" y="203" width="450" height="19" rx="3"/>
+    <rect class="g-bar-save-alt" x="240" y="203" width="15.0" height="19" rx="3"/>
+    <text class="g-lbl" x="263" y="216">4</text>
+  </g>
+
+  <!-- 7. Swarm Name Validation: 2 (7.5px) -->
+  <g>
+    <title>AGYIS SWARM VALIDATION: 2 denials catching worker names exceeding 24 chars</title>
+    <text class="g-lbl" x="230" y="248" text-anchor="end">Swarm Name Validation</text>
+    <rect class="g-bar-bg" x="240" y="235" width="450" height="19" rx="3"/>
+    <rect class="g-bar-save-alt" x="240" y="235" width="8.0" height="19" rx="3"/>
+    <text class="g-lbl" x="256" y="248">2</text>
+  </g>
+
+  <!-- 8. Zero-Kill Swarm Parking: 2 (7.5px) -->
+  <g>
+    <title>AGYIS COMMAND SAFETY: 2 Zero-Kill Swarm Parking guards preventing lost worker state</title>
+    <text class="g-lbl" x="230" y="280" text-anchor="end">Zero-Kill Swarm Parking</text>
+    <rect class="g-bar-bg" x="240" y="267" width="450" height="19" rx="3"/>
+    <rect class="g-bar-save-alt" x="240" y="267" width="8.0" height="19" rx="3"/>
+    <text class="g-lbl" x="256" y="280">2</text>
+  </g>
+
+  <!-- Divider before False Friction -->
+  <line class="g-grid" x1="14" y1="298" x2="806" y2="298"/>
+
+  <!-- 9. False Friction: Cognitive Hint (17 -> 0 after fix) -->
+  <g>
+    <title>AGYIS COGNITIVE HINT: 17 false denials on Dec 25-26 when inline Python SyntaxError returned DENY instead of advisory; fixed mid-soak to 0</title>
+    <text class="g-lbl" x="230" y="324" text-anchor="end">Cognitive Hint (Bug)</text>
+    <rect class="g-bar-bg" x="240" y="311" width="450" height="19" rx="3"/>
+    <rect class="g-bar-bug" x="240" y="311" width="63.8" height="19" rx="3"/>
+    <text class="g-lbl" x="312" y="324">17</text>
+    <rect class="g-badge-bug" x="342" y="310" width="142" height="21" rx="10"/>
+    <text class="g-txt-bug" x="413" y="324" text-anchor="middle">Dec 25-26 -> 0 fixed</text>
+  </g>
+
+  <g aria-hidden="true">
+    <line class="g-axis" x1="14" y1="338" x2="806" y2="338"/>
+    <text class="g-sub" x="14" y="372">274 denials = 0.34% of 81,464 tool calls (residual minor guards omitted from chart rows)</text>
+    <text class="g-sub" x="806" y="372" text-anchor="end">189 desktop · 44 laptop · 24 handheld · 11 win11 · 6 macOS</text>
+  </g>
+</svg>

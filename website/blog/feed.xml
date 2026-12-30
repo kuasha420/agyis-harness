@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <feed xmlns="http://www.w3.org/2005/Atom">
-  <title>Agyis Harness — Field Notes</title>
+  <title>Agyis Harness | Field Notes</title>
   <subtitle>Engineering dispatches and empirical field studies from Agyis Harness.</subtitle>
   <id>https://kuasha420.github.io/agyis-harness/blog/feed.xml</id>
   <link href="https://kuasha420.github.io/agyis-harness/blog/feed.xml" rel="self" />
@@ -15,8 +15,47 @@
     <author>
       <name>Arafat Zahan (@kuasha420)</name>
     </author>
-    <summary>Coordinate every machine you own through /fleet and a native Fleet Board sidecar, backed by silent hooks with 0 cache busts and 22.66 ms code lookups.</summary>
+    <summary>Coordinate Linux, macOS Apple Silicon, and Windows 11 through /fleet and 9 fleet_* MCP tools, proven across 6,978 sessions at 95.69% KV cache hit.</summary>
     <category term="Release" />
+    <category term="Architecture" />
+  </entry>
+  <entry>
+    <title>How Humans Actually Steer 1,164 Agent-Hours (Hint: Not in the Subagents)</title>
+    <id>https://kuasha420.github.io/agyis-harness/blog/steering-1164-agent-hours/</id>
+    <link href="https://kuasha420.github.io/agyis-harness/blog/steering-1164-agent-hours/" />
+    <updated>2026-12-30T00:00:00Z</updated>
+    <published>2026-12-30T00:00:00Z</published>
+    <author>
+      <name>Arafat Zahan (@kuasha420)</name>
+    </author>
+    <summary>587 real human interventions mapped across 173 roots and 826 subagents: 230.69 steps/nudge, run_command triggers, and 1,201-char defect reviews.</summary>
+    <category term="Field Study" />
+    <category term="Architecture" />
+  </entry>
+  <entry>
+    <title>The 274 Times Our Own Guardrails Said No (Including the 17 Times They Were Wrong)</title>
+    <id>https://kuasha420.github.io/agyis-harness/blog/guardrails-said-no-274-times/</id>
+    <link href="https://kuasha420.github.io/agyis-harness/blog/guardrails-said-no-274-times/" />
+    <updated>2026-12-30T00:00:00Z</updated>
+    <published>2026-12-30T00:00:00Z</published>
+    <author>
+      <name>Arafat Zahan (@kuasha420)</name>
+    </author>
+    <summary>Full taxonomy of 274 pre-tool hook denials across 81,464 tool calls: commit gates, anti-loop breakers, fleet_land saves, and 17 false denials fixed mid-soak.</summary>
+    <category term="Field Study" />
+    <category term="Architecture" />
+  </entry>
+  <entry>
+    <title>5 Machines, 999 Sessions, 9 Rate Limits: Five Days Inside a Self-Hosted Fleet</title>
+    <id>https://kuasha420.github.io/agyis-harness/blog/fleet-five-days-five-machines/</id>
+    <link href="https://kuasha420.github.io/agyis-harness/blog/fleet-five-days-five-machines/" />
+    <updated>2026-12-30T00:00:00Z</updated>
+    <published>2026-12-30T00:00:00Z</published>
+    <author>
+      <name>Arafat Zahan (@kuasha420)</name>
+    </author>
+    <summary>Empirical telemetry from 5 machines across Linux, macOS Apple Silicon, and Windows 11: 999 sessions, 95.69% KV cache hit, and 0 rate limits on all 4 remotes.</summary>
+    <category term="Field Study" />
     <category term="Architecture" />
   </entry>
   <entry>
