@@ -21,6 +21,18 @@ _SAFE_WT_RE = re.compile(r"[^a-zA-Z0-9._-]+")
 _DRIVE_ONLY_RE = re.compile(r"^[A-Za-z]:$")
 
 
+def _ps_expand_path(raw_path: str, var_name: str) -> str:
+    """Emit PowerShell expanding leading ``~`` and neutralizing trailing backslashes for MSVCRT."""
+    return (
+        f"${var_name}={ps_single_quote(raw_path)};"
+        f"if(${var_name} -eq '~' -and $env:USERPROFILE){{${var_name}=$env:USERPROFILE}}"
+        f"elseif(${var_name} -match '^~[\\\\/]' -and $env:USERPROFILE){{"
+        f"${var_name}=Join-Path $env:USERPROFILE (${var_name}.Substring(2).Replace('/','\\'))}};"
+        f"if(${var_name} -match '^[A-Za-z]:[\\\\/]+$'){{${var_name}=${var_name}.Substring(0,2)+'/'}}"
+        f"else{{${var_name}=${var_name} -replace '[\\\\/]+$',''}};"
+    )
+
+
 def join_remote_child(base_path: str, *parts: str, force_windows: bool = False) -> str:
     """Join child path segments onto a POSIX or Windows remote path without corrupting separators."""
     win_style = force_windows or is_windows_style_path(base_path)
@@ -101,9 +113,11 @@ def build_win_git_worktree_audit_command(repos: Sequence[str]) -> str:
         "$ErrorActionPreference='SilentlyContinue';"
         f"$repos=@({items});"
         "foreach($raw in $repos){"
-        "$rp=$raw;if($rp -eq '~'){$rp=$env:USERPROFILE}"
-        "elseif(($rp.StartsWith('~/') -or $rp.StartsWith('~\\')) -and $env:USERPROFILE){"
-        "$rp=Join-Path $env:USERPROFILE $rp.Substring(2).Replace('/','\\')};"
+        "$rp=$raw;if($rp -eq '~' -and $env:USERPROFILE){$rp=$env:USERPROFILE}"
+        "elseif($rp -match '^~[\\\\/]' -and $env:USERPROFILE){"
+        "$rp=Join-Path $env:USERPROFILE ($rp.Substring(2).Replace('/','\\'))};"
+        "if($rp -match '^[A-Za-z]:[\\\\/]+$'){$rp=$rp.Substring(0,2)+'/'}"
+        "else{$rp=$rp -replace '[\\\\/]+$',''};"
         "if(Test-Path -LiteralPath $rp -PathType Container){"
         "$lck=if(Test-Path -LiteralPath (Join-Path $rp '.git\\index.lock')){'yes'}else{'no'};"
         "$st=@(git -C $rp status --porcelain 2>$null|Where-Object{([string]$_).Trim().Length -gt 0}).Count;"
@@ -115,45 +129,43 @@ def build_win_git_worktree_audit_command(repos: Sequence[str]) -> str:
 
 def build_win_git_status_command(repo_root: str) -> str:
     """Build encoded PowerShell ``git status --porcelain`` command."""
-    return encode_powershell_command(f"git -C {ps_single_quote(repo_root)} status --porcelain; exit $LASTEXITCODE")
+    return encode_powershell_command(_ps_expand_path(repo_root, "rp") + "git -C $rp status --porcelain; exit $LASTEXITCODE")
 
 
 def build_win_git_root_commits_command(repo_root: str) -> str:
     """Build encoded PowerShell ``git rev-list --max-parents=0 HEAD`` command."""
-    return encode_powershell_command(f"git -C {ps_single_quote(repo_root)} rev-list --max-parents=0 HEAD; exit $LASTEXITCODE")
+    return encode_powershell_command(_ps_expand_path(repo_root, "rp") + "git -C $rp rev-list --max-parents=0 HEAD; exit $LASTEXITCODE")
 
 
 def build_win_git_fetch_command(repo_root: str, *, remote: str = "--all", prune: bool = True) -> str:
     """Build encoded PowerShell ``git fetch`` command."""
     flags = "--all" if remote == "--all" else ps_single_quote(remote)
     prune_flag = " --prune" if prune else ""
-    return encode_powershell_command(f"git -C {ps_single_quote(repo_root)} fetch {flags}{prune_flag}; exit $LASTEXITCODE")
+    return encode_powershell_command(_ps_expand_path(repo_root, "rp") + f"git -C $rp fetch {flags}{prune_flag}; exit $LASTEXITCODE")
 
 
 def build_win_git_pull_command(repo_root: str, *, branch: Optional[str] = None) -> str:
     """Build encoded PowerShell ``git pull --ff-only`` (with optional checkout) command."""
-    qr = ps_single_quote(repo_root)
+    init = _ps_expand_path(repo_root, "rp")
     if branch and branch.strip():
         qb = ps_single_quote(branch.strip())
         return encode_powershell_command(
-            f"git -C {qr} checkout {qb}; if($LASTEXITCODE -ne 0){{exit $LASTEXITCODE}};"
-            f"git -C {qr} pull --ff-only; exit $LASTEXITCODE"
+            init + f"git -C $rp checkout {qb}; if($LASTEXITCODE -ne 0){{exit $LASTEXITCODE}};"
+            "git -C $rp pull --ff-only; exit $LASTEXITCODE"
         )
-    return encode_powershell_command(f"git -C {qr} pull --ff-only; exit $LASTEXITCODE")
+    return encode_powershell_command(init + "git -C $rp pull --ff-only; exit $LASTEXITCODE")
 
 
 def build_win_git_worktree_sync_command(repo_root: str, wt_path: str, wt_parent: str, branch: str) -> str:
     """Build encoded PowerShell command adding an isolated worktree if it does not already exist."""
-    qr, qwt, qp, qb = (
-        ps_single_quote(repo_root),
-        ps_single_quote(wt_path),
-        ps_single_quote(wt_parent),
-        ps_single_quote(branch),
-    )
+    qb = ps_single_quote(branch)
     return encode_powershell_command(
-        f"if(Test-Path -LiteralPath {qwt} -PathType Container){{Write-Output 'WORKTREE_EXISTS'; exit 0}};"
-        f"New-Item -ItemType Directory -Force -Path {qp} | Out-Null;"
-        f"git -C {qr} worktree add {qwt} -B {qb}; exit $LASTEXITCODE"
+        _ps_expand_path(repo_root, "rp")
+        + _ps_expand_path(wt_path, "wt")
+        + _ps_expand_path(wt_parent, "wp")
+        + "if(Test-Path -LiteralPath $wt -PathType Container){Write-Output 'WORKTREE_EXISTS'; exit 0};"
+        "New-Item -ItemType Directory -Force -Path $wp | Out-Null;"
+        f"git -C $rp worktree add $wt -B {qb}; exit $LASTEXITCODE"
     )
 
 
@@ -168,31 +180,29 @@ def build_win_git_provision_worktree_command(
     is_default_head: bool = False,
 ) -> str:
     """Build encoded PowerShell command updating info/exclude and adding an isolated worktree."""
-    qr, qp, qwt, qb = (
-        ps_single_quote(repo_root),
-        ps_single_quote(wt_parent),
-        ps_single_quote(wt_path),
-        ps_single_quote(branch_name),
-    )
+    qb = ps_single_quote(branch_name)
     ref_init = (
-        f"git -C {qr} rev-parse --verify -q origin/HEAD *> $null;"
+        "git -C $rp rev-parse --verify -q origin/HEAD *> $null;"
         "$sref=if($LASTEXITCODE -eq 0){'origin/HEAD'}else{'FETCH_HEAD'};"
         if (from_origin and is_default_head)
         else f"$sref={ps_single_quote(start_ref)};"
     )
     return encode_powershell_command(
-        f"$excl=(git -C {qr} rev-parse --git-path info/exclude 2>$null|Select-Object -First 1);"
+        _ps_expand_path(repo_root, "rp")
+        + _ps_expand_path(wt_parent, "wp")
+        + _ps_expand_path(wt_path, "wt")
+        + "$excl=(git -C $rp rev-parse --git-path info/exclude 2>$null|Select-Object -First 1);"
         "if($excl){$excl=([string]$excl).Trim();"
-        f"if(-not [System.IO.Path]::IsPathRooted($excl)){{$excl=Join-Path {qr} $excl}};"
+        "if(-not [System.IO.Path]::IsPathRooted($excl)){$excl=Join-Path $rp $excl};"
         "$edir=[System.IO.Path]::GetDirectoryName($excl);"
         "if($edir){New-Item -ItemType Directory -Force -Path $edir | Out-Null};"
         "$has=$false;if(Test-Path -LiteralPath $excl){"
         "$has=@(Get-Content -LiteralPath $excl -ErrorAction SilentlyContinue|Where-Object{$_.Trim() -eq '.worktrees/'}).Count -gt 0};"
         "if(-not $has){Add-Content -LiteralPath $excl -Value '.worktrees/'}};"
-        f"New-Item -ItemType Directory -Force -Path {qp} | Out-Null;"
-        f"if(Test-Path -LiteralPath {qwt} -PathType Container){{Write-Output 'WORKTREE_EXISTS'; exit 0}};"
+        "New-Item -ItemType Directory -Force -Path $wp | Out-Null;"
+        "if(Test-Path -LiteralPath $wt -PathType Container){Write-Output 'WORKTREE_EXISTS'; exit 0};"
         + ref_init
-        + f"git -C {qr} worktree add {qwt} -B {qb} $sref; exit $LASTEXITCODE"
+        + f"git -C $rp worktree add $wt -B {qb} $sref; exit $LASTEXITCODE"
     )
 
 
@@ -208,32 +218,30 @@ def build_win_git_cleanup_worktree_command(
     prune_base_ref: bool = False,
 ) -> str:
     """Build encoded PowerShell command safely removing a fleet worktree and pruning metadata."""
-    qr, qp, qwt, qb, qbase = (
-        ps_single_quote(repo_root),
-        ps_single_quote(wt_parent),
-        ps_single_quote(wt_path),
-        ps_single_quote(branch_name),
-        ps_single_quote(base_ref_name),
-    )
+    qb, qbase = ps_single_quote(branch_name), ps_single_quote(base_ref_name)
     parts = [
-        f"if(Test-Path -LiteralPath {qwt} -PathType Container){{git -C {qr} worktree remove --force {qwt}; if($LASTEXITCODE -ne 0){{exit $LASTEXITCODE}}}};",
-        f"git -C {qr} worktree prune; if($LASTEXITCODE -ne 0){{exit $LASTEXITCODE}};",
+        _ps_expand_path(repo_root, "rp"),
+        _ps_expand_path(wt_parent, "wp"),
+        _ps_expand_path(wt_path, "wt"),
+        "if(Test-Path -LiteralPath $wt -PathType Container){git -C $rp worktree remove --force $wt; if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}};",
+        "git -C $rp worktree prune; if($LASTEXITCODE -ne 0){exit $LASTEXITCODE};",
     ]
     if delete_branch:
-        parts.append(f"git -C {qr} branch -D {qb} *> $null;")
+        parts.append(f"git -C $rp branch -D {qb} *> $null;")
     if prune_base_ref:
-        parts.append(f"git -C {qr} update-ref -d {qbase} *> $null;")
+        parts.append(f"git -C $rp update-ref -d {qbase} *> $null;")
     else:
         marker = ps_single_quote(f".worktrees/fleet-{fleet_slug}-")
         parts.append(
-            f"$wl=(git -C {qr} worktree list --porcelain 2>$null) -join \"`n\";"
-            f"$wlNorm=$wl.Replace('\\','/');"
-            f"if(-not $wlNorm.Contains({marker})){{git -C {qr} update-ref -d {qbase} *> $null; Write-Output 'BASE_REF_PRUNED'}};"
+            "$wl=(git -C $rp worktree list --porcelain 2>$null);$wrc=$LASTEXITCODE;"
+            "$wlNorm=($wl -join \"`n\").Replace('\\','/').ToLowerInvariant();"
+            f"$mk=({marker}).ToLowerInvariant();"
+            f"if($wrc -eq 0 -and -not $wlNorm.Contains($mk)){{git -C $rp update-ref -d {qbase} *> $null; Write-Output 'BASE_REF_PRUNED'}};"
         )
     parts.append(
-        f"if((Test-Path -LiteralPath {qp} -PathType Container) -and "
-        f"@(Get-ChildItem -LiteralPath {qp} -Force -ErrorAction SilentlyContinue).Count -eq 0)"
-        f"{{Remove-Item -LiteralPath {qp} -Force -ErrorAction SilentlyContinue}}; exit 0"
+        "if((Test-Path -LiteralPath $wp -PathType Container) -and "
+        "@(Get-ChildItem -LiteralPath $wp -Force -ErrorAction SilentlyContinue).Count -eq 0)"
+        "{Remove-Item -LiteralPath $wp -Force -ErrorAction SilentlyContinue}; exit 0"
     )
     return encode_powershell_command("".join(parts))
 

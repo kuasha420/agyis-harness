@@ -16,6 +16,7 @@ import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
+import zlib
 
 from harness.fleet.board_driver import build_stream_ssh_command
 from harness.fleet.capabilities import preflight_node_transport
@@ -67,6 +68,15 @@ def _decode_ps_cmd(cmd: str) -> str:
         raise AssertionError(f"Expected encoded PowerShell command, got: {cmd[:80]!r}")
     b64 = cmd[len(ENCODED_PS_PREFIX):].strip()
     return base64.b64decode(b64).decode("utf-16le")
+
+
+def _inflate_probe_cmd(cmd: str) -> tuple[str, str]:
+    outer = _decode_ps_cmd(cmd)
+    m = re.search(r"FromBase64String\('([A-Za-z0-9+/=]+)'\)", outer)
+    if not m:
+        raise AssertionError(f"Expected DeflateStream base64 payload in: {outer[:120]!r}")
+    raw = zlib.decompress(base64.b64decode(m.group(1)), -zlib.MAX_WBITS).decode("utf-8")
+    return outer, raw
 
 
 def _mk_win_node(**overrides: object) -> FleetNode:
@@ -144,7 +154,7 @@ class TestWinProbeAssetAndHelpers(unittest.TestCase):
         self.assertNotIn("\r\n", script)
         self.assertTrue(all(ord(ch) < 128 for ch in script), "win_node_probe.ps1 must be ASCII-clean")
         self.assertIn("Set-StrictMode -Version Latest", script)
-        self.assertIn("microsoft basic display", script.lower())
+        self.assertIn("microsoft (basic|remote) display", script.lower())
         self.assertIn("Test-Path -LiteralPath", script)
         self.assertNotIn("??", script)
         self.assertNotIn("?.", script)
@@ -183,6 +193,9 @@ class TestWinProbeAssetAndHelpers(unittest.TestCase):
         self.assertTrue(looks_like_windows_shell_error("The term 'set' is not recognized as the name of a cmdlet", ""))
         self.assertTrue(looks_like_windows_shell_error("'export' is not recognized as an internal or external command", ""))
         self.assertTrue(looks_like_windows_shell_error("", "CategoryInfo : ParserError: (:) []"))
+        self.assertTrue(looks_like_windows_shell_error("The system cannot find the path specified.", ""))
+        self.assertTrue(looks_like_windows_shell_error("The system cannot find the file specified.", ""))
+        self.assertTrue(looks_like_windows_shell_error("HEAD was unexpected at this time.", ""))
         self.assertFalse(looks_like_windows_shell_error("Permission denied (publickey).", ""))
 
     def test_quoting_encoding_and_run_local_shell_no_double_wrap(self) -> None:
@@ -191,9 +204,13 @@ class TestWinProbeAssetAndHelpers(unittest.TestCase):
         self.assertEqual(_decode_ps_cmd(encoded), "Write-Output 'ok'")
 
         probe_cmd = build_win_node_probe_command(["Z:\\", "C:\\Bob's Repo", "r3", "r4", "r5", "r6"])
-        decoded = _decode_ps_cmd(probe_cmd)
-        self.assertTrue(decoded.startswith("$RepoRoots = @('Z:\\', 'C:\\Bob''s Repo', 'r3', 'r4', 'r5')\n"))
-        self.assertNotIn("'r6'", decoded)
+        self.assertLess(len(probe_cmd), 8191, "5-root probe must fit under cmd.exe 8,191-char limit")
+        outer, inner = _inflate_probe_cmd(probe_cmd)
+        self.assertTrue(outer.startswith("$RepoRoots=@('Z:\\','C:\\Bob''s Repo','r3','r4','r5');"))
+        self.assertNotIn("'r6'", outer)
+        self.assertIn("OS=windows", inner)
+        self.assertIn("AGY_CLI=", inner)
+        self.assertIn("GIT=", inner)
 
         cap_decoded = _decode_ps_cmd(build_win_capability_probe_command())
         self.assertNotIn("+(if(", cap_decoded)
@@ -281,8 +298,10 @@ class TestStatusAndCapabilitiesWindows(unittest.TestCase):
         self.assertEqual(len(res["git_repos"]), 2)
         self.assertEqual(res["git_repos"][0]["branch"], "missing")
         self.assertEqual(res["git_repos"][1]["dirty_count"], 2)
-        decoded = _decode_ps_cmd(str(runner.calls[0]["remote_cmd"]))
-        self.assertIn("$RepoRoots = @('Z:\\', 'C:\\Dev\\agyis-harness')", decoded)
+        outer, inner = _inflate_probe_cmd(str(runner.calls[0]["remote_cmd"]))
+        self.assertIn("$RepoRoots=@('Z:\\','C:\\Dev\\agyis-harness')", outer)
+        self.assertIn("GIT=", inner)
+        self.assertLess(len(str(runner.calls[0]["remote_cmd"])), 8191)
 
         local_win = _mk_win_node(alias="local-win", ssh_host="localhost", is_local=True, hardware_tags=())
         seen_cmds: list[str] = []
@@ -428,8 +447,12 @@ class TestOpsAndOnboardingWindows(unittest.TestCase):
         )
         self.assertTrue(any("install.ps1" in s for s in steps))
         self.assertIsNotNone(bootstrap)
-        self.assertIn("install.ps1", str(bootstrap))
-        self.assertIn("powershell", str(bootstrap).lower())
+        self.assertIn("https://kuasha420.github.io/agyis-harness/install.ps1", str(bootstrap))
+        self.assertIn("Invoke-WebRequest -UseBasicParsing", str(bootstrap))
+        self.assertIn("-ExecutionPolicy Bypass -File", str(bootstrap))
+        self.assertNotIn("iex", str(bootstrap).lower())
+        self.assertNotIn("invoke-expression", str(bootstrap).lower())
+        self.assertNotIn("raw.githubusercontent.com", str(bootstrap).lower())
 
 
 class TestSyncGitWindows(unittest.TestCase):
@@ -521,7 +544,26 @@ class TestSyncGitWindows(unittest.TestCase):
             self.assertTrue(clean_res["base_ref_pruned"])
             clean_decoded = _decode_ps_cmd(str(clean_ssh.calls[0]["remote_cmd"]))
             self.assertIn("worktree remove --force", clean_decoded)
+            self.assertIn("$wrc=$LASTEXITCODE", clean_decoded)
+            self.assertIn("$wrc -eq 0 -and -not $wlNorm.Contains($mk)", clean_decoded)
             self.assertIn("BASE_REF_PRUNED", clean_decoded)
+
+            # Tilde expansion + trailing backslash normalization on non-drive paths
+            tilde_res = sync_node_git(
+                "win11-gaming",
+                manifest=manifest,
+                repo_root="~/Dev/agyis-harness/",
+                runner=_RecordingRunner([
+                    subprocess.CompletedProcess([], 0, "", ""),
+                    subprocess.CompletedProcess([], 0, "", ""),
+                    subprocess.CompletedProcess([], 0, "", ""),
+                ]),  # type: ignore[arg-type]
+            )
+            self.assertTrue(tilde_res["ok"])
+            from harness.fleet.win_git_probes import build_win_git_status_command
+            tilde_dec = _decode_ps_cmd(build_win_git_status_command("~/Dev/agyis-harness/"))
+            self.assertIn("$env:USERPROFILE", tilde_dec)
+            self.assertIn("replace '[\\\\/]+$',''", tilde_dec)
 
 
 class TestSteerDispatchAndBoardDriverWindows(unittest.TestCase):
@@ -566,10 +608,16 @@ class TestSteerDispatchAndBoardDriverWindows(unittest.TestCase):
             node=win_node,
         )
         hl_dec = _decode_ps_cmd(hl_cmd)
-        self.assertIn("Set-Location -LiteralPath 'C:\\Dev\\agyis-harness'", hl_dec)
+        self.assertIn("WORKSPACE_NOT_FOUND", hl_dec)
+        self.assertIn("Set-Location -LiteralPath $ws -ErrorAction Stop", hl_dec)
         self.assertIn("'--model'", hl_dec)
         self.assertIn("'--effort'", hl_dec)
         self.assertIn("'stream-json'", hl_dec)
+
+        bridge_dec = _decode_ps_cmd(build_win_python_stdin_runner_command(_load_bridge_script()))
+        self.assertIn("gcm $c -All -CommandType Application", bridge_dec)
+        self.assertIn("windowsapps", bridge_dec)
+        self.assertIn("uv\\python", bridge_dec)
 
         rec_runner = _RecordingRunner([
             subprocess.CompletedProcess([], 0, json.dumps({"conversation_id": "win-cid-9"}) + "\n", "")
@@ -623,8 +671,10 @@ class TestSteerDispatchAndBoardDriverWindows(unittest.TestCase):
             self.assertIn("2222", argv_tun)
             self.assertNotIn("bash -l -c", " ".join(argv_tun))
             self.assertTrue(argv_tun[-1].startswith(ENCODED_PS_PREFIX))
+            self.assertLess(len(argv_tun[-1]), 8191)
             tun_dec = _decode_ps_cmd(argv_tun[-1])
-            self.assertIn("Set-Location -LiteralPath 'C:\\Dev\\agyis-harness'", tun_dec)
+            self.assertIn("WORKSPACE_NOT_FOUND", tun_dec)
+            self.assertIn("Set-Location -LiteralPath $ws -ErrorAction Stop", tun_dec)
             self.assertIn("'<bootstrap>'", tun_dec)
             self.assertIn("'--input-format'", tun_dec)
 

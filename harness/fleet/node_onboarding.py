@@ -450,7 +450,9 @@ def _build_next_steps(alias: str, probe: Mapping[str, Any], *, port: Optional[in
             steps.append("Install agyis-harness CLI on the remote Windows host via install.ps1 (not executed automatically).")
             bootstrap = (
                 f"ssh {port_flag}-- {quoted_host} "
-                '"powershell -NoProfile -Command \\"irm https://raw.githubusercontent.com/kuasha420/agyis-harness/main/install.ps1 | iex\\""'
+                '"powershell -NoProfile -Command \\"Invoke-WebRequest -UseBasicParsing '
+                'https://kuasha420.github.io/agyis-harness/install.ps1 -OutFile $env:TEMP\\agyis-install.ps1; '
+                'powershell -NoProfile -ExecutionPolicy Bypass -File $env:TEMP\\agyis-install.ps1\\""'
             )
         else:
             steps.append("Install agyis-harness CLI on the remote host (not executed automatically).")

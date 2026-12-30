@@ -31,17 +31,21 @@ _WIN_SHELL_ERROR_MARKERS = (
     "the term 'set' is not recognized",
     "missing statement block",
     "the syntax of the command is incorrect",
+    "the system cannot find the path specified",
+    "the system cannot find the file specified",
+    "was unexpected at this time",
 )
 _PY_LOCATOR_PS = (
-    "$pyExe=''; $pyBase=@();"
-    "foreach($c in @('python','python3','py')){"
-    "$g=Get-Command $c -CommandType Application -ErrorAction SilentlyContinue|Select-Object -First 1;"
-    "if($g -and $g.Source){$pyExe=[string]$g.Source; if($c -eq 'py'){$pyBase=@('-3')}; break}};"
-    "if(-not $pyExe -and $env:LOCALAPPDATA){"
-    "$cand=Get-ChildItem -Path (Join-Path $env:LOCALAPPDATA 'Programs\\Python') "
-    "-Filter 'python.exe' -Recurse -ErrorAction SilentlyContinue|Select-Object -First 1;"
-    "if($cand){$pyExe=[string]$cand.FullName}};"
-    "if(-not $pyExe){[Console]::Error.WriteLine('PYTHON_NOT_FOUND'); exit 127};"
+    "$pe='';$pb=@();"
+    "foreach($c in 'python','python3','py'){"
+    "$g=gcm $c -All -CommandType Application -ErrorAction SilentlyContinue|"
+    "?{$_.Source -and $_.Source -notmatch 'windowsapps'}|select -First 1;"
+    "if($g){$pe=$g.Source;if($c -eq 'py'){$pb=@('-3')};break}};"
+    "if(!$pe){foreach($d in @((Join-Path $env:LOCALAPPDATA 'Programs\\Python'),(Join-Path $env:APPDATA 'uv\\python'))){"
+    "if($d -and (Test-Path -LiteralPath $d)){"
+    "$f=dir -LiteralPath $d -Filter python.exe -Recurse|select -First 1;"
+    "if($f){$pe=$f.FullName;break}}}};"
+    "if(!$pe){[Console]::Error.WriteLine('PYTHON_NOT_FOUND');exit 127};"
 )
 _AGY_LOCATOR_PS = (
     "$agyExe='';"
@@ -133,12 +137,38 @@ def run_local_shell(
     )
 
 
+def _ps_checked_cd(raw_path: str) -> str:
+    """Build a strict PowerShell workspace cd snippet (expands ``~``, fails fast if missing)."""
+    ws = raw_path.strip()
+    if not ws:
+        return ""
+    return (
+        f"$ws={ps_single_quote(ws)};"
+        "if($ws -eq '~' -and $env:USERPROFILE){$ws=$env:USERPROFILE}"
+        "elseif($ws -match '^~[\\\\/]' -and $env:USERPROFILE){$ws=Join-Path $env:USERPROFILE ($ws.Substring(2).Replace('/','\\'))};"
+        "if($ws -match '^[A-Za-z]:[\\\\/]+$'){$ws=$ws.Substring(0,2)+'/'}"
+        "else{$ws=$ws -replace '[\\\\/]+$',''};"
+        "if(-not (Test-Path -LiteralPath $ws -PathType Container)){"
+        "[Console]::Error.WriteLine('WORKSPACE_NOT_FOUND:'+$ws);exit 1};"
+        "Set-Location -LiteralPath $ws -ErrorAction Stop;"
+    )
+
+
 def build_win_node_probe_command(repo_roots: Sequence[str] = ()) -> str:
-    """Inject ``$RepoRoots`` ahead of ``win_node_probe.ps1`` and return encoded PowerShell command."""
+    """Inject ``$RepoRoots`` ahead of deflated ``win_node_probe.ps1`` (stays under cmd.exe 8,191 chars)."""
     roots = [str(r) for r in list(repo_roots)[:MAX_WIN_PROBED_REPO_ROOTS] if str(r).strip()]
-    items = ", ".join(ps_single_quote(r) for r in roots)
-    header = f"$RepoRoots = @({items})\n"
-    return encode_powershell_command(header + load_win_node_probe_script())
+    items = ",".join(ps_single_quote(r) for r in roots)
+    compact = "\n".join(
+        s for s in (ln.strip() for ln in load_win_node_probe_script().splitlines()) if s and not s.startswith("#")
+    )
+    deflated = zlib.compress(compact.encode("utf-8"), 9)[2:-4]
+    b64 = base64.b64encode(deflated).decode("ascii")
+    wrapper = (
+        f"$RepoRoots=@({items});"
+        f"&([scriptblock]::Create([IO.StreamReader]::new([IO.Compression.DeflateStream]::new("
+        f"[IO.MemoryStream]::new([Convert]::FromBase64String('{b64}')),0)).ReadToEnd()))"
+    )
+    return encode_powershell_command(wrapper)
 
 
 def build_win_capability_probe_command() -> str:
@@ -282,8 +312,8 @@ def build_win_python_stdin_runner_command(
         "$ErrorActionPreference='SilentlyContinue';"
         + _PY_LOCATOR_PS
         + extra_assign
-        + f"$pyArgs=@($pyBase+@('-s','-c',{ps_single_quote(py_expr)})+$extra);"
-        + "& $pyExe @pyArgs; exit $LASTEXITCODE"
+        + f"$pa=@($pb+@('-s','-c',{ps_single_quote(py_expr)})+$extra);"
+        + "& $pe @pa;exit $LASTEXITCODE"
     )
     return encode_powershell_command(script)
 
@@ -303,7 +333,7 @@ def build_win_headless_dispatch_command(
         args.extend(["--effort", effort.strip()])
     if json_schema and json_schema.strip():
         args.extend(["--json-schema", json_schema.strip()])
-    cd_part = f"Set-Location -LiteralPath {ps_single_quote(repo_root.strip())};" if (repo_root and repo_root.strip()) else ""
+    cd_part = _ps_checked_cd(repo_root) if (repo_root and repo_root.strip()) else ""
     args_ps = ", ".join(ps_single_quote(a) for a in args)
     script = (
         "$ErrorActionPreference='SilentlyContinue';"
@@ -323,7 +353,7 @@ def build_win_stream_worker_command(
 ) -> str:
     """Build encoded PowerShell command for persistent multi-turn stream-json SSH workers."""
     ws = workspace_path.strip()
-    cd_part = f"Set-Location -LiteralPath {ps_single_quote(ws)};" if ws else ""
+    cd_part = _ps_checked_cd(ws) if ws else ""
     if bootstrap_script:
         py_expr = _python_bootstrap_expr(bootstrap_script, script_name="<bootstrap>")
         extra_ps = ", ".join(ps_single_quote(str(a)) for a in agy_argv)
@@ -333,8 +363,8 @@ def build_win_stream_worker_command(
             + cd_part
             + _PY_LOCATOR_PS
             + extra_assign
-            + f"$pyArgs=@($pyBase+@('-s','-c',{ps_single_quote(py_expr)})+$extra);"
-            + "& $pyExe @pyArgs; exit $LASTEXITCODE"
+            + f"$pa=@($pb+@('-s','-c',{ps_single_quote(py_expr)})+$extra);"
+            + "& $pe @pa;exit $LASTEXITCODE"
         )
         return encode_powershell_command(script)
     tail_ps = ", ".join(ps_single_quote(str(a)) for a in agy_argv[1:])
