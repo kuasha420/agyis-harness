@@ -745,6 +745,7 @@ class TestMacosProbesSecurityAndPaths(unittest.TestCase):
 
 
     def test_macos_darwin_ssl_context_and_telemetry_urlopen_wiring(self) -> None:
+        import ssl
         import urllib.error
         from harness.telemetry import migrate_db
         from harness.telemetry.sync import client as sync_client, pull_helpers, push
@@ -760,24 +761,47 @@ class TestMacosProbesSecurityAndPaths(unittest.TestCase):
         ):
             self.assertIsNone(sync_client.get_darwin_ssl_context())
 
-        # Darwin with unset/blank SSL_CERT_FILE and missing /etc/ssl/cert.pem -> None
-        with (
-            patch.object(sync_client.sys, "platform", "darwin"),
-            patch.dict(os.environ, {"SSL_CERT_FILE": ""}, clear=False),
-            patch("harness.telemetry.sync.client.Path.is_file", return_value=False),
-        ):
-            self.assertIsNone(sync_client.get_darwin_ssl_context())
+        # Darwin with existing default cafile -> None
+        with tempfile.TemporaryDirectory() as td:
+            existing_ca = Path(td) / "ca.pem"
+            existing_ca.write_text("dummy", encoding="utf-8")
+            paths_present = ssl.DefaultVerifyPaths(
+                str(existing_ca), None, "SSL_CERT_FILE", str(existing_ca), "SSL_CERT_DIR", None
+            )
+            with (
+                patch.object(sync_client.sys, "platform", "darwin"),
+                patch.dict(os.environ, {"SSL_CERT_FILE": ""}, clear=False),
+                patch("harness.telemetry.sync.client.ssl.get_default_verify_paths", return_value=paths_present),
+            ):
+                self.assertIsNone(sync_client.get_darwin_ssl_context())
 
-        # Darwin with unset/blank SSL_CERT_FILE and present /etc/ssl/cert.pem -> SSLContext
-        sentinel_ctx = object()
-        with (
-            patch.object(sync_client.sys, "platform", "darwin"),
-            patch.dict(os.environ, {"SSL_CERT_FILE": "   "}, clear=False),
-            patch("harness.telemetry.sync.client.Path.is_file", return_value=True),
-            patch("harness.telemetry.sync.client.ssl.create_default_context", return_value=sentinel_ctx) as mock_ssl,
-        ):
-            self.assertIs(sync_client.get_darwin_ssl_context(), sentinel_ctx)
-            mock_ssl.assert_called_once_with(cafile="/etc/ssl/cert.pem")
+            missing_paths = ssl.DefaultVerifyPaths(
+                str(Path(td) / "missing.pem"), None, "SSL_CERT_FILE", None, "SSL_CERT_DIR", None
+            )
+            # Darwin with missing default cafile and missing /etc/ssl/cert.pem -> None
+            with (
+                patch.object(sync_client.sys, "platform", "darwin"),
+                patch.dict(os.environ, {"SSL_CERT_FILE": ""}, clear=False),
+                patch("harness.telemetry.sync.client.ssl.get_default_verify_paths", return_value=missing_paths),
+                patch("harness.telemetry.sync.client.Path.is_file", return_value=False),
+            ):
+                self.assertIsNone(sync_client.get_darwin_ssl_context())
+
+            # Darwin with missing default cafile and present /etc/ssl/cert.pem -> SSLContext
+            sentinel_ctx = object()
+            with (
+                patch.object(sync_client.sys, "platform", "darwin"),
+                patch.dict(os.environ, {"SSL_CERT_FILE": "   "}, clear=False),
+                patch("harness.telemetry.sync.client.ssl.get_default_verify_paths", return_value=missing_paths),
+                patch(
+                    "harness.telemetry.sync.client.Path.is_file",
+                    autospec=True,
+                    side_effect=lambda p: str(p) == "/etc/ssl/cert.pem",
+                ),
+                patch("harness.telemetry.sync.client.ssl.create_default_context", return_value=sentinel_ctx) as mock_ssl,
+            ):
+                self.assertIs(sync_client.get_darwin_ssl_context(), sentinel_ctx)
+                mock_ssl.assert_called_once_with(cafile="/etc/ssl/cert.pem")
 
         class _FakeResp:
             def __init__(self, body: bytes) -> None:

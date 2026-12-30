@@ -260,7 +260,7 @@ class TestClientSyncHardening(unittest.TestCase):
         # 2. Pull dev:bob at 2026-11-25T10:00:00Z, then dev:charlie still defaults to 1970 (no starvation!)
         seen_urls = []
 
-        def fake_urlopen(req, timeout=30.0):
+        def fake_urlopen(req, timeout=30.0, **_kwargs):
             url = req.full_url
             seen_urls.append(url)
             if "developer=bob" in url:
@@ -377,7 +377,7 @@ class TestClientSyncHardening(unittest.TestCase):
 
         captured = {}
 
-        def fake_urlopen(req, timeout=30.0):
+        def fake_urlopen(req, timeout=30.0, **_kwargs):
             captured["payload"] = json.loads(req.data.decode("utf-8"))
             return _JsonResp({"status": "success"})
 
@@ -453,7 +453,7 @@ class TestClientSyncHardening(unittest.TestCase):
         empty_brain.mkdir()
         pull_calls = []
 
-        def fake_urlopen(req, timeout=30.0):
+        def fake_urlopen(req, timeout=30.0, **_kwargs):
             url = req.full_url
             if "/sync/pull" in url:
                 pull_calls.append(url)

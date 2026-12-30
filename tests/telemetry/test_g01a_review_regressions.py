@@ -74,7 +74,7 @@ class TestG01AReviewRegressions(unittest.TestCase):
         err_p2 = urllib.error.HTTPError("https://hub.example.test/api/v1/sync/pull", 500, "Err", MagicMock(), io.BytesIO(b"err"))
         seen_urls_abort = []
 
-        def fake_abort(req, timeout=30.0):
+        def fake_abort(req, timeout=30.0, **_kwargs):
             seen_urls_abort.append(req.full_url)
             if len(seen_urls_abort) == 1:
                 return _JsonResp(page1)
@@ -104,7 +104,7 @@ class TestG01AReviewRegressions(unittest.TestCase):
         }
         seen_urls_ok = []
 
-        def fake_ok(req, timeout=30.0):
+        def fake_ok(req, timeout=30.0, **_kwargs):
             seen_urls_ok.append(req.full_url)
             return _JsonResp(page1 if len(seen_urls_ok) == 1 else page2)
 

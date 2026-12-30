@@ -27,15 +27,19 @@ _DARWIN_CA_BUNDLE = "/etc/ssl/cert.pem"
 
 
 def get_darwin_ssl_context() -> Optional[ssl.SSLContext]:
-    """Return an SSLContext using macOS system CAs when SSL_CERT_FILE is unset.
+    """Return an SSLContext using macOS system CAs when no default CA bundle exists.
 
     Returns ``None`` outside Darwin, when ``SSL_CERT_FILE`` is explicitly set,
-    or when ``/etc/ssl/cert.pem`` does not exist so callers can omit
+    when ``ssl.get_default_verify_paths().cafile`` already points to an existing
+    file, or when ``/etc/ssl/cert.pem`` does not exist so callers can omit
     ``context=`` and preserve stdlib/mock call signatures.
     """
     if sys.platform != "darwin":
         return None
     if os.environ.get("SSL_CERT_FILE", "").strip():
+        return None
+    default_paths = ssl.get_default_verify_paths()
+    if default_paths.cafile and Path(default_paths.cafile).is_file():
         return None
     if not Path(_DARWIN_CA_BUNDLE).is_file():
         return None

@@ -110,7 +110,7 @@ class TestSyncTelemetry(unittest.TestCase):
             "remote_synced_at": "2026-11-10T11:06:00Z",
         }
 
-        def fake_urlopen(req, timeout=10.0):
+        def fake_urlopen(req, timeout=10.0, **_kwargs):
             url = req.full_url if hasattr(req, "full_url") else str(req)
             called_urls.append(url)
             if "/api/v1/auth/verify" in url:
@@ -314,7 +314,7 @@ class TestWatchAndSync(unittest.TestCase):
     def test_watch_and_sync_max_iterations(self):
         calls = 0
 
-        def real_urlopen(req, timeout=10.0):
+        def real_urlopen(req, timeout=10.0, **_kwargs):
             nonlocal calls
             calls += 1
             return _JsonHttpResponse({"status": "accepted"})
