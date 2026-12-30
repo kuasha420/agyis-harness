@@ -35,7 +35,7 @@ from harness.fleet.board_revive import (
     deliver_followup_impl, resolve_worker_settings_json, run_supervisor_loop,
 )
 from harness.fleet.board_server import _touch_board_wake_sentinel, start_ephemeral_broker
-from harness.fleet.board_stream import GENERIC_ACTIVITIES, MAX_INT64_SAFE, _ACTIVITY_LOCK, _REMOTE_STDIN_ENV_EXEC, _read_allocated_remote_port, parse_stream_json_event
+from harness.fleet.board_stream import GENERIC_ACTIVITIES, MAX_INT64_SAFE, _ACTIVITY_LOCK, _REMOTE_STDIN_ENV_EXEC, _read_allocated_remote_port, enrich_windows_auth_error, parse_stream_json_event
 from harness.fleet.board_wakeups import ClockFn, DEFAULT_WAKEUP_WINDOW_SECONDS, LsSenderFn, MAX_FLEET_TOKENS, MAX_PENDING_WAKE_EVENTS, WakeupCoalescer, has_desktop_ls_env, should_wake_coordinator
 from harness.fleet.capabilities import _resolve_fleet_node, preflight_node_transport
 from harness.fleet.cloud import CliRunner, poll_cloud_4b_job
@@ -195,8 +195,13 @@ def apply_stream_event(
             if isinstance(tokens_used, int):
                 handle.tokens_used = min(max(handle.tokens_used, tokens_used), MAX_INT64_SAFE)
                 tokens_used = handle.tokens_used
-            if parsed.get("error"):
-                handle.last_error = str(parsed["error"])
+            if parsed.get("error") or parsed.get("is_error"):
+                raw_err = str(parsed.get("error") or "")
+                eff_err = enrich_windows_auth_error(raw_err, is_windows=bool(getattr(handle, "is_windows", False)), stderr_tail=getattr(handle, "stderr_tail", ()))
+                if eff_err and eff_err != raw_err:
+                    parsed["error"], activity = eff_err, (f"error: {eff_err}" if activity.startswith("error:") else eff_err)[:240]
+                if eff_err:
+                    handle.last_error = eff_err
         meta_patch = {"last_event_kind": kind} if kind else None
         if parsed.get("error"):
             meta_patch = {**(meta_patch or {}), "last_error": str(parsed["error"])[:300]}
@@ -237,6 +242,7 @@ class WorkerHandle:
     auto_nudges_sent: int = 0
     auto_resume_escalated: bool = False
     last_error: str = ""
+    is_windows: bool = False
     started_at: str = field(default_factory=lambda: utc_now_iso(strip_microseconds=True))
     last_event_at: str = field(default_factory=lambda: utc_now_iso(strip_microseconds=True))
     last_activity_at: float = field(default_factory=time.time)
@@ -624,7 +630,7 @@ class FleetBoardDriver(_FleetBoardReviveMixin):
         fleet_node = _resolve_fleet_node(node, manifest=manifest, manifest_path=manifest_path)
         if not skip_preflight and not (pf := preflight_node_transport(fleet_node, "headless_stream", runner=self._ssh_runner, allow_live_probe=(self._popen is _REAL_POPEN))).get("ok"):
             raise RuntimeError(str(pf.get("error") or "Missing antigravity-cli (agy) on target node."))
-        is_nested, token = _is_nested_lead(nested_swarm, role), self.get_or_create_token(fleet_id)
+        is_nested, token, win_node = _is_nested_lead(nested_swarm, role), self.get_or_create_token(fleet_id), is_windows_node(fleet_node)
         argv = build_stream_ssh_command(
             fleet_node, anchor_port=self.anchor_port, remote_bind_port=remote_bind_port, workspace_path=workspace_path,
             model=model, effort=effort, runner=self._ssh_runner, use_stdin_bootstrap=True, skip_permissions=skip_permissions,
@@ -641,7 +647,8 @@ class FleetBoardDriver(_FleetBoardReviveMixin):
         proc_stderr = getattr(proc, "stderr", None)
         allocated_port, captured_stderr = _read_allocated_remote_port(proc_stderr) if (not fleet_node.is_local and remote_bind_port == 0 and self.anchor_port > 0 and not board_url) else (None, [])
         if (rc := proc.poll() if hasattr(proc, "poll") else None) is not None:
-            raise RuntimeError(f"Worker {worker_name!r} exited immediately (rc={rc}): {'; '.join(captured_stderr[-5:]) or 'no stderr'}")
+            detail = enrich_windows_auth_error("; ".join(captured_stderr[-5:]) or "no stderr", is_windows=win_node, stderr_tail=captured_stderr)
+            raise RuntimeError(f"Worker {worker_name!r} exited immediately (rc={rc}): {detail}")
         eff_remote_port = allocated_port or (remote_bind_port if remote_bind_port > 0 else 0)
         eff_board_port = allocated_port or (remote_bind_port if remote_bind_port > 0 else self.anchor_port)
         handle = WorkerHandle(
@@ -649,7 +656,7 @@ class FleetBoardDriver(_FleetBoardReviveMixin):
             proc=proc, stdin=getattr(proc, "stdin", None), stdout=getattr(proc, "stdout", None), stderr=proc_stderr,
             ssh_argv=list(argv), anchor_port=self.anchor_port, remote_bind_port=eff_remote_port,
             workspace_path=workspace_path, branch_name=branch_name, remote_conversation_id=resume_cid.strip(), state="starting",
-            role=str(role or "worker").strip().lower() or "worker", _waiting_clock=self._clock,
+            role=str(role or "worker").strip().lower() or "worker", is_windows=win_node, _waiting_clock=self._clock,
         )
         handle.stderr_tail.extend(captured_stderr)
         if is_nested:
