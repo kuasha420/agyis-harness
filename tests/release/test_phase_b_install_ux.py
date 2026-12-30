@@ -16,6 +16,8 @@ import sys
 import tempfile
 import unittest
 
+from tests._ci_timing import ci_budget
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 INSTALL_SH = REPO_ROOT / "install.sh"
 WEBSITE_INSTALL_SH = REPO_ROOT / "website" / "install.sh"
@@ -41,7 +43,7 @@ class TestPhaseBInstallUX(unittest.TestCase):
             ["sh", "-n", str(INSTALL_SH)],
             capture_output=True,
             text=True,
-            timeout=10,
+            timeout=ci_budget(10.0, ci_multiplier=4.0, win_multiplier=4.0),
         )
         self.assertEqual(proc.returncode, 0, f"sh -n failed: {proc.stderr}")
 
@@ -126,7 +128,7 @@ class TestPhaseBInstallUX(unittest.TestCase):
                         env=env,
                         capture_output=True,
                         text=True,
-                        timeout=15,
+                        timeout=ci_budget(15.0, ci_multiplier=4.0, win_multiplier=4.0),
                     )
                     self.assertEqual(proc.returncode, 0, msg=f"install.sh failed:\n{proc.stdout}\n{proc.stderr}")
                     return proc.stdout
@@ -147,7 +149,7 @@ class TestPhaseBInstallUX(unittest.TestCase):
             ["sh", str(INSTALL_SH), "--help"],
             capture_output=True,
             text=True,
-            timeout=10,
+            timeout=ci_budget(10.0, ci_multiplier=4.0, win_multiplier=4.0),
         )
         self.assertEqual(help_proc.returncode, 0, help_proc.stderr)
         for flag in ("--channel", "--version", "--archive", "--checksums", "--dry-run", "--no-surfaces", "--no-doctor", "--yes"):
@@ -157,7 +159,7 @@ class TestPhaseBInstallUX(unittest.TestCase):
             ["sh", str(INSTALL_SH), "--dry-run", "--channel", "stable"],
             capture_output=True,
             text=True,
-            timeout=10,
+            timeout=ci_budget(10.0, ci_multiplier=4.0, win_multiplier=4.0),
         )
         self.assertEqual(dry_proc.returncode, 0, dry_proc.stderr)
         self.assertIn("[dry-run]", dry_proc.stdout)
@@ -169,7 +171,7 @@ class TestPhaseBInstallUX(unittest.TestCase):
             ["sh", str(INSTALL_SH), "--dry-run", "--channel", "dev", "--no-surfaces", "--no-doctor"],
             capture_output=True,
             text=True,
-            timeout=10,
+            timeout=ci_budget(10.0, ci_multiplier=4.0, win_multiplier=4.0),
         )
         self.assertEqual(dry_dev.returncode, 0, dry_dev.stderr)
         self.assertIn("@develop", dry_dev.stdout)
@@ -188,7 +190,7 @@ class TestPhaseBInstallUX(unittest.TestCase):
                 ["sh", str(INSTALL_SH), "--dry-run", "--archive", str(wheel)],
                 capture_output=True,
                 text=True,
-                timeout=10,
+                timeout=ci_budget(10.0, ci_multiplier=4.0, win_multiplier=4.0),
             )
             self.assertNotEqual(no_sums.returncode, 0)
             self.assertIn("--checksums", no_sums.stderr)
@@ -200,7 +202,7 @@ class TestPhaseBInstallUX(unittest.TestCase):
                 ["sh", INSTALL_SH.as_posix(), "--dry-run", "--archive", wheel.as_posix(), "--checksums", bad_sums.as_posix()],
                 capture_output=True,
                 text=True,
-                timeout=10,
+                timeout=ci_budget(10.0, ci_multiplier=4.0, win_multiplier=4.0),
             )
             self.assertNotEqual(tampered.returncode, 0)
             self.assertIn("SHA-256 mismatch", tampered.stderr)
@@ -212,7 +214,7 @@ class TestPhaseBInstallUX(unittest.TestCase):
                 ["sh", INSTALL_SH.as_posix(), "--dry-run", "--archive", wheel.as_posix(), "--checksums", missing_sums.as_posix()],
                 capture_output=True,
                 text=True,
-                timeout=10,
+                timeout=ci_budget(10.0, ci_multiplier=4.0, win_multiplier=4.0),
             )
             self.assertNotEqual(missing.returncode, 0)
             self.assertIn("Missing SHA-256 entry", missing.stderr)
@@ -224,7 +226,7 @@ class TestPhaseBInstallUX(unittest.TestCase):
                 ["sh", INSTALL_SH.as_posix(), "--dry-run", "--archive", wheel.as_posix(), "--checksums", ok_sums.as_posix()],
                 capture_output=True,
                 text=True,
-                timeout=10,
+                timeout=ci_budget(10.0, ci_multiplier=4.0, win_multiplier=4.0),
             )
             self.assertEqual(valid.returncode, 0, valid.stderr)
             self.assertIn("Verified SHA-256", valid.stdout)
