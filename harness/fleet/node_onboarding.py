@@ -483,7 +483,23 @@ def probe_onboarding_candidate(
             res[k] = probe.get(k)
         res["recommended_tags"] = derive_hardware_tags(probe)
         res["recommended_role"] = infer_node_role(probe, is_local=tmp.is_local)
-        res["discovered_repos"] = discover_remote_repos(tmp, runner=runner, local_runner=local_runner, timeout=timeout) if discover_repos else []
+        if discover_repos:
+            disc_node = (
+                FleetNode(
+                    alias=tmp.alias,
+                    ssh_host=tmp.ssh_host,
+                    ssh_port=tmp.ssh_port,
+                    hardware_tags=tuple(res["recommended_tags"]),
+                    is_local=tmp.is_local,
+                )
+                if not tmp.hardware_tags and res["recommended_tags"]
+                else tmp
+            )
+            res["discovered_repos"] = discover_remote_repos(
+                disc_node, runner=runner, local_runner=local_runner, timeout=timeout
+            )
+        else:
+            res["discovered_repos"] = []
     else:
         res.update({"recommended_tags": [], "recommended_role": "worker", "discovered_repos": []})
     res["next_steps"], res["bootstrap_command"] = _build_next_steps(alias, probe, port=tmp.ssh_port)

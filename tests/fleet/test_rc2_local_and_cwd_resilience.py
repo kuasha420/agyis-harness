@@ -12,6 +12,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 from types import SimpleNamespace
 from typing import Any, Dict, List
@@ -105,7 +106,14 @@ class TestLocalNodeAliases(unittest.TestCase):
         )
         self.assertTrue(res["ok"])
         self.assertEqual(res["node"], "my-anchor")
-        self.assertTrue(calls and "worktree remove" in calls[0])
+        if sys.platform == "win32":
+            import base64
+            prefix = "powershell -NoProfile -NonInteractive -EncodedCommand "
+            self.assertTrue(calls and calls[0].startswith(prefix))
+            decoded = base64.b64decode(calls[0][len(prefix):].strip()).decode("utf-16le")
+            self.assertIn("worktree remove", decoded)
+        else:
+            self.assertTrue(calls and "worktree remove" in calls[0])
         self.assertTrue(LOCAL_NODE_ALIASES >= {"local", "localhost", "anchor", "coordinator"})
 
     def test_fleet_add_local_share_succeeds(self) -> None:
