@@ -1,0 +1,72 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Arafat Zahan (@kuasha420)
+# Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL)
+# Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
+
+"""Hermetic unit tests for `pipeline.export_xray_metrics`."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+from harness.fleet.mcp_tools import FLEET_MCP_TOOL_NAMES
+from pipeline.export_website_metrics import _assert_no_leaks
+from pipeline.export_xray_metrics import build_xray_metrics_payload, export_xray_metrics
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+class TestExportXrayMetrics(unittest.TestCase):
+    """Verify canonical v2.2 X-Ray benchmark & 4-Ring Fleet JSON exporter."""
+
+    def test_build_payload_matches_canonical_v22_benchmarks_and_3os_fleet(self) -> None:
+        payload = build_xray_metrics_payload(REPO_ROOT)
+        serialized = json.dumps(payload, indent=2) + "\n"
+        _assert_no_leaks(serialized, "xray.json")
+
+        self.assertEqual(payload["era"]["codename"], "X-Ray")
+        self.assertEqual(payload["constants"]["code_index_warm_ms"], 22.66)
+        self.assertEqual(payload["constants"]["ttl_hard_cliff_seconds"], 300)
+        self.assertEqual(payload["constants"]["fleet_mcp_tools_count"], 9)
+        self.assertEqual(payload["fleet_mcp_tools"], sorted(FLEET_MCP_TOOL_NAMES))
+        self.assertEqual(
+            payload["constants"]["os_support"],
+            ["linux", "macos-arm64", "windows-11"],
+        )
+
+        self.assertEqual(set(payload["turn0_archetypes"].keys()), {"desktop", "self", "swarm", "fork"})
+        self.assertGreater(len(payload["ttl_curves"]["gemini"]), 0)
+        self.assertGreater(len(payload["ttl_curves"]["claude"]), 0)
+
+        comp = payload["compactor_benchmarks"]["summary"]
+        self.assertEqual(comp["l3_saved_pct"], 83.19)
+        self.assertEqual(comp["l2_saved_pct"], 97.79)
+        self.assertEqual(comp["l1_saved_pct"], 99.52)
+        self.assertEqual(comp["min_latency_ms"], 1.19)
+        self.assertEqual(comp["max_latency_ms"], 10.62)
+
+        rings = {r["id"]: r for r in payload["rings"]}
+        self.assertEqual(set(rings.keys()), {"ring1", "ring2", "ring3", "ring4"})
+        ring3_text = json.dumps(rings["ring3"])
+        self.assertIn("Windows 11", ring3_text)
+        self.assertIn("macOS Apple Silicon", ring3_text)
+        self.assertIn("Linux", ring3_text)
+        self.assertIn("9 fleet_* MCP tools", ring3_text)
+
+    def test_export_xray_metrics_writes_valid_lf_json(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out_file = Path(tmp) / "website" / "data" / "xray.json"
+            res = export_xray_metrics(out_file, repo_root=REPO_ROOT)
+            self.assertEqual(res["status"], "exported")
+            self.assertTrue(out_file.is_file())
+            raw = out_file.read_bytes()
+            self.assertNotIn(b"\r\n", raw)
+            parsed = json.loads(raw.decode("utf-8"))
+            self.assertEqual(parsed["constants"]["fleet_mcp_tools_count"], 9)
+
+
+if __name__ == "__main__":
+    unittest.main()
