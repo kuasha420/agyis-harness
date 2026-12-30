@@ -1,0 +1,49 @@
+<svg class="chart-svg burn-curve-svg" viewBox="0 0 820 310" role="img" aria-labelledby="burn-curve-title burn-curve-desc">
+                <title id="burn-curve-title">Peak 24-Hour Call-Level Token Burn Curve (Millions, UTC+06)</title>
+                <desc id="burn-curve-desc">25 hourly bars from Dec 22 16:00 to Dec 23 16:00 UTC+06 summing to 990.43 million call-level tokens, peaking at 73.4M at 17h, 67.2M at 07h, and 67.0M at 02h, with two zero-burn rest hours at 21h and 05h.</desc>
+                <g aria-hidden="true">
+                  <line class="burn-grid" x1="54" y1="28" x2="804" y2="28"/>
+                  <line class="burn-grid" x1="54" y1="83" x2="804" y2="83"/>
+                  <line class="burn-grid" x1="54" y1="138" x2="804" y2="138"/>
+                  <line class="burn-grid" x1="54" y1="193" x2="804" y2="193"/>
+                  <line class="burn-axis" x1="54" y1="248" x2="804" y2="248"/>
+                  <line class="burn-axis" x1="54" y1="28" x2="54" y2="248"/>
+                  <text class="burn-tick" x="46" y="32" text-anchor="end">80M</text>
+                  <text class="burn-tick" x="46" y="87" text-anchor="end">60M</text>
+                  <text class="burn-tick" x="46" y="142" text-anchor="end">40M</text>
+                  <text class="burn-tick" x="46" y="197" text-anchor="end">20M</text>
+                  <text class="burn-tick" x="46" y="252" text-anchor="end">0</text>
+                </g>
+                <g>
+                  <g><title>Dec 22 16:00 +06: 56.3M tokens</title><rect class="burn-bar" x="59" y="93.2" width="20" height="154.8" rx="2"/><text class="burn-tick" x="69" y="264" text-anchor="middle">16h</text></g>
+                  <g><title>Dec 22 17:00 +06: 73.4M tokens (Peak hour)</title><rect class="burn-bar burn-bar--peak" x="89" y="46.1" width="20" height="201.9" rx="2"/><text class="burn-val" x="99" y="40" text-anchor="middle">73.4</text><text class="burn-tick" x="99" y="264" text-anchor="middle">17h</text></g>
+                  <g><title>Dec 22 18:00 +06: 38.4M tokens</title><rect class="burn-bar" x="119" y="142.4" width="20" height="105.6" rx="2"/><text class="burn-tick" x="129" y="264" text-anchor="middle">18h</text></g>
+                  <g><title>Dec 22 19:00 +06: 42.8M tokens</title><rect class="burn-bar" x="149" y="130.3" width="20" height="117.7" rx="2"/><text class="burn-tick" x="159" y="264" text-anchor="middle">19h</text></g>
+                  <g><title>Dec 22 20:00 +06: 5.8M tokens</title><rect class="burn-bar" x="179" y="232.0" width="20" height="16.0" rx="2"/><text class="burn-tick" x="189" y="264" text-anchor="middle">20h</text></g>
+                  <g><title>Dec 22 21:00 +06: 0.0M tokens (Rest hour)</title><rect class="burn-bar--rest" x="209" y="246.0" width="20" height="2.0" rx="1"/><text class="burn-tick" x="219" y="264" text-anchor="middle">21h</text></g>
+                  <g><title>Dec 22 22:00 +06: 4.9M tokens</title><rect class="burn-bar" x="239" y="234.5" width="20" height="13.5" rx="2"/><text class="burn-tick" x="249" y="264" text-anchor="middle">22h</text></g>
+                  <g><title>Dec 22 23:00 +06: 57.8M tokens</title><rect class="burn-bar" x="269" y="89.0" width="20" height="159.0" rx="2"/><text class="burn-tick" x="279" y="264" text-anchor="middle">23h</text></g>
+                  <g><title>Dec 23 00:00 +06: 65.7M tokens</title><rect class="burn-bar burn-bar--peak" x="299" y="67.3" width="20" height="180.7" rx="2"/><text class="burn-tick" x="309" y="264" text-anchor="middle">00h</text></g>
+                  <g><title>Dec 23 01:00 +06: 44.4M tokens</title><rect class="burn-bar" x="329" y="125.9" width="20" height="122.1" rx="2"/><text class="burn-tick" x="339" y="264" text-anchor="middle">01h</text></g>
+                  <g><title>Dec 23 02:00 +06: 67.0M tokens</title><rect class="burn-bar burn-bar--peak" x="359" y="63.7" width="20" height="184.3" rx="2"/><text class="burn-val" x="369" y="57.5" text-anchor="middle">67.0</text><text class="burn-tick" x="369" y="264" text-anchor="middle">02h</text></g>
+                  <g><title>Dec 23 03:00 +06: 46.3M tokens</title><rect class="burn-bar" x="389" y="120.7" width="20" height="127.3" rx="2"/><text class="burn-tick" x="399" y="264" text-anchor="middle">03h</text></g>
+                  <g><title>Dec 23 04:00 +06: 53.6M tokens</title><rect class="burn-bar" x="419" y="100.6" width="20" height="147.4" rx="2"/><text class="burn-tick" x="429" y="264" text-anchor="middle">04h</text></g>
+                  <g><title>Dec 23 05:00 +06: 0.0M tokens (Rest hour)</title><rect class="burn-bar--rest" x="449" y="246.0" width="20" height="2.0" rx="1"/><text class="burn-tick" x="459" y="264" text-anchor="middle">05h</text></g>
+                  <g><title>Dec 23 06:00 +06: 37.4M tokens</title><rect class="burn-bar" x="479" y="145.1" width="20" height="102.9" rx="2"/><text class="burn-tick" x="489" y="264" text-anchor="middle">06h</text></g>
+                  <g><title>Dec 23 07:00 +06: 67.2M tokens</title><rect class="burn-bar burn-bar--peak" x="509" y="63.2" width="20" height="184.8" rx="2"/><text class="burn-val" x="519" y="57" text-anchor="middle">67.2</text><text class="burn-tick" x="519" y="264" text-anchor="middle">07h</text></g>
+                  <g><title>Dec 23 08:00 +06: 46.1M tokens</title><rect class="burn-bar" x="539" y="121.2" width="20" height="126.8" rx="2"/><text class="burn-tick" x="549" y="264" text-anchor="middle">08h</text></g>
+                  <g><title>Dec 23 09:00 +06: 36.6M tokens</title><rect class="burn-bar" x="569" y="147.3" width="20" height="100.7" rx="2"/><text class="burn-tick" x="579" y="264" text-anchor="middle">09h</text></g>
+                  <g><title>Dec 23 10:00 +06: 51.1M tokens</title><rect class="burn-bar" x="599" y="107.5" width="20" height="140.5" rx="2"/><text class="burn-tick" x="609" y="264" text-anchor="middle">10h</text></g>
+                  <g><title>Dec 23 11:00 +06: 24.9M tokens</title><rect class="burn-bar" x="629" y="179.5" width="20" height="68.5" rx="2"/><text class="burn-tick" x="639" y="264" text-anchor="middle">11h</text></g>
+                  <g><title>Dec 23 12:00 +06: 44.3M tokens</title><rect class="burn-bar" x="659" y="126.2" width="20" height="121.8" rx="2"/><text class="burn-tick" x="669" y="264" text-anchor="middle">12h</text></g>
+                  <g><title>Dec 23 13:00 +06: 55.0M tokens</title><rect class="burn-bar" x="689" y="96.7" width="20" height="151.3" rx="2"/><text class="burn-tick" x="699" y="264" text-anchor="middle">13h</text></g>
+                  <g><title>Dec 23 14:00 +06: 20.6M tokens</title><rect class="burn-bar" x="719" y="191.3" width="20" height="56.7" rx="2"/><text class="burn-tick" x="729" y="264" text-anchor="middle">14h</text></g>
+                  <g><title>Dec 23 15:00 +06: 26.4M tokens</title><rect class="burn-bar" x="749" y="175.4" width="20" height="72.6" rx="2"/><text class="burn-tick" x="759" y="264" text-anchor="middle">15h</text></g>
+                  <g><title>Dec 23 16:00 +06: 24.4M tokens</title><rect class="burn-bar" x="779" y="180.9" width="20" height="67.1" rx="2"/><text class="burn-tick" x="789" y="264" text-anchor="middle">16h</text></g>
+                </g>
+                <g aria-hidden="true">
+                  <text class="burn-legend" x="54" y="294" text-anchor="start">Dec 22 16:00 +06</text>
+                  <text class="burn-legend" x="429" y="294" text-anchor="middle">990.43M call-level tokens &middot; 861 active min &middot; Peak 73.40M (17h)</text>
+                  <text class="burn-legend" x="804" y="294" text-anchor="end">Dec 23 16:00 +06</text>
+                </g>
+              </svg>

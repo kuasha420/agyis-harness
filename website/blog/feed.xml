@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Agyis Harness — Field Notes</title>
+  <subtitle>Engineering dispatches and empirical field studies from Agyis Harness.</subtitle>
+  <id>https://kuasha420.github.io/agyis-harness/blog/feed.xml</id>
+  <link href="https://kuasha420.github.io/agyis-harness/blog/feed.xml" rel="self" />
+  <link href="https://kuasha420.github.io/agyis-harness/blog/" />
+  <updated>2026-12-30T00:00:00Z</updated>
+  <entry>
+    <title>Agyis Harness v2.2 X-Ray: Flagship /fleet and Zero-Waste Context</title>
+    <id>https://kuasha420.github.io/agyis-harness/blog/xray-v2-2-field-note/</id>
+    <link href="https://kuasha420.github.io/agyis-harness/blog/xray-v2-2-field-note/" />
+    <updated>2026-12-30T00:00:00Z</updated>
+    <published>2026-12-30T00:00:00Z</published>
+    <author>
+      <name>Arafat Zahan (@kuasha420)</name>
+    </author>
+    <summary>Coordinate every machine you own through /fleet and a native Fleet Board sidecar, backed by silent hooks with 0 cache busts and 22.66 ms code lookups.</summary>
+    <category term="Release" />
+    <category term="Architecture" />
+  </entry>
+  <entry>
+    <title>Antigravity Quota &amp; Caching Decoded: Full 5-Tier Empirical Baseline</title>
+    <id>https://kuasha420.github.io/agyis-harness/blog/antigravity-quota-telemetry-benchmark/</id>
+    <link href="https://kuasha420.github.io/agyis-harness/blog/antigravity-quota-telemetry-benchmark/" />
+    <updated>2026-12-24T00:00:00Z</updated>
+    <published>2026-12-24T00:00:00Z</published>
+    <author>
+      <name>Arafat Zahan (@kuasha420)</name>
+    </author>
+    <summary>Hard numbers across Pro Trial ($15/$60), Paid Pro ($30/$120 Gem, $2.50/$5 3P), inferred Ultra 5x, and Ultra 20x ($600/$2,400 Gem, $25/$50 3P), plus the 3.0x Carbon surcharge and 75,544-step cache audit.</summary>
+    <category term="Field Study" />
+    <category term="Architecture" />
+    <category term="Release" />
+  </entry>
+  <entry>
+    <title>990.4M Tokens in 24 Hours: Agyis Regent in Action</title>
+    <id>https://kuasha420.github.io/agyis-harness/blog/regent-990m-field-study/</id>
+    <link href="https://kuasha420.github.io/agyis-harness/blog/regent-990m-field-study/" />
+    <updated>2026-12-23T00:00:00Z</updated>
+    <published>2026-12-23T00:00:00Z</published>
+    <author>
+      <name>Arafat Zahan (@kuasha420)</name>
+    </author>
+    <summary>76-hour endurance audit: 1.341B combined sprint tokens at 92.27% KV cache hit, 36 cleanroom commits in 24h 15m, 0.00% RE MCP error rate, and 6 live bugs shipped in v2.1.3.</summary>
+    <category term="Field Study" />
+    <category term="Release" />
+    <category term="Reverse Engineering" />
+    <category term="Architecture" />
+  </entry>
+  <entry>
+    <title>Agyis Harness v2.1.0 Regent: What We Fixed After 2,437 Real RE Calls</title>
+    <id>https://kuasha420.github.io/agyis-harness/blog/regent-v2-1-field-note/</id>
+    <link href="https://kuasha420.github.io/agyis-harness/blog/regent-v2-1-field-note/" />
+    <updated>2026-12-21T00:00:00Z</updated>
+    <published>2026-12-21T00:00:00Z</published>
+    <author>
+      <name>Arafat Zahan (@kuasha420)</name>
+    </author>
+    <summary>Cutting 60.2% of MCP bytes while keeping 2,335 semantic assertions intact, deleting 4,157 lines of Electron CDP injection, and fixing post-compaction amnesia.</summary>
+    <category term="Release" />
+    <category term="Reverse Engineering" />
+    <category term="Architecture" />
+  </entry>
+  <entry>
+    <title>Agyis Harness v2.0.0 GA: Build at the speed of thought</title>
+    <id>https://kuasha420.github.io/agyis-harness/blog/agyis-v2-0-ga/</id>
+    <link href="https://kuasha420.github.io/agyis-harness/blog/agyis-v2-0-ga/" />
+    <updated>2026-12-17T00:00:00Z</updated>
+    <published>2026-12-17T00:00:00Z</published>
+    <author>
+      <name>Arafat Zahan (@kuasha420)</name>
+    </author>
+    <summary>Why deterministic guardrails, independent verification, live Trajectory Debug View optics, and human steering outpace prompt-only coding across 4,815 real sessions.</summary>
+    <category term="Release" />
+    <category term="Architecture" />
+  </entry>
+  <entry>
+    <title>Agyis Self-Rehab: v1 to v2 in 7.5 Days</title>
+    <id>https://kuasha420.github.io/agyis-harness/blog/self-rehab-v1-to-v2/</id>
+    <link href="https://kuasha420.github.io/agyis-harness/blog/self-rehab-v1-to-v2/" />
+    <updated>2026-12-16T00:00:00Z</updated>
+    <published>2026-12-16T00:00:00Z</published>
+    <author>
+      <name>Arafat Zahan (@kuasha420)</name>
+    </author>
+    <summary>Burning 86 god-functions and 93 synthetic warnings down to zero across 47 atomic commits while climbing to 94.57% prompt-cache hit.</summary>
+    <category term="Rehabilitation" />
+    <category term="Architecture" />
+  </entry>
+  <entry>
+    <title>35-Hour Next.js + Prisma Production Rescue</title>
+    <id>https://kuasha420.github.io/agyis-harness/blog/nextjs-production-rescue/</id>
+    <link href="https://kuasha420.github.io/agyis-harness/blog/nextjs-production-rescue/" />
+    <updated>2026-12-16T00:00:00Z</updated>
+    <published>2026-12-16T00:00:00Z</published>
+    <author>
+      <name>Arafat Zahan (@kuasha420)</name>
+    </author>
+    <summary>Turning a five-month, zero-test vibecoded e-commerce codebase into a staging-verified production release at 376 to 393 steps per human turn.</summary>
+    <category term="Rehabilitation" />
+  </entry>
+  <entry>
+    <title>Project Immortal: Cleanroom Reverse Engineering at Scale</title>
+    <id>https://kuasha420.github.io/agyis-harness/blog/project-immortal-cleanroom-re/</id>
+    <link href="https://kuasha420.github.io/agyis-harness/blog/project-immortal-cleanroom-re/" />
+    <updated>2026-12-15T00:00:00Z</updated>
+    <published>2026-12-15T00:00:00Z</published>
+    <author>
+      <name>Arafat Zahan (@kuasha420)</name>
+    </author>
+    <summary>Quarantining a 66.9 MB Unreal Engine 3 binary behind sub-5 ms Ghidra caching and 31 typed obligations to ship a cleanroom Rust server.</summary>
+    <category term="Reverse Engineering" />
+    <category term="Architecture" />
+  </entry>
+</feed>

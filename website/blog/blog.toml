@@ -1,0 +1,96 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Arafat Zahan (@kuasha420)
+# Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL)
+# Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
+
+[site]
+title = "Field Notes"
+site_name = "Agyis"
+brand_title = "Agyis Harness"
+subtitle = "Dispatches and audited case studies from building, rescuing, and verifying real software with Agyis Harness."
+description = "Field Notes from Agyis Harness: release dispatches and audited case studies covering v2.2 X-Ray, v2.1.0 Regent, v2.0.0 GA, Python self-rehabilitation, Next.js production rescue, and cleanroom reverse engineering."
+og_description = "Engineering dispatches and empirical case studies from building and operating Agyis Harness v2.2 X-Ray, v2.1.0 Regent, and v2.0.0 GA."
+twitter_description = "Release dispatches and empirical case studies from audited AI engineering sessions."
+base_url = "https://kuasha420.github.io/agyis-harness"
+blog_path = "/blog/"
+default_author = "Arafat Zahan (@kuasha420)"
+og_image = "https://kuasha420.github.io/agyis-harness/assets/og-image.png"
+og_image_width = 1200
+og_image_height = 630
+apple_touch_icon = "assets/apple-touch-icon.png"
+favicon_ico = "favicon.ico"
+manifest = "site.webmanifest"
+default_logo = "assets/logo.svg"
+version_file = "../../pyproject.toml"
+default_version = "2.2.0"
+
+[paths]
+posts_dir = "posts"
+includes_dir = "includes"
+output_dir = "."
+nav_partial = "../_partials/nav.html"
+footer_partial = "../_partials/footer.html"
+nav_keys = ["home", "regent", "xray", "telemetry", "cognitive", "hud_re", "blog", "brand"]
+banner_dark = "assets/art/hero-v2-orbital.webp"
+banner_light = "assets/art/hero-v2-orbital-light.webp"
+index_takeaway_label = "Empirical proof"
+index_takeaway_html = 'Every metric cited in Field Notes traces to the SHA-256 verified bundles on the <a href="../telemetry/">Proof observatory</a>.'
+
+[era_switcher]
+label = "Era preview"
+aria_label = "Release era theme preview"
+
+[[era_switcher.options]]
+id = "xray"
+label = "X-Ray"
+active = true
+
+[[era_switcher.options]]
+id = "crimson"
+label = "Regent"
+
+[[era_switcher.options]]
+id = "aegis"
+label = "Aegis"
+
+[filters]
+tags = [
+  "Release",
+  "Field Study",
+  "Rehabilitation",
+  "Reverse Engineering",
+  "Architecture",
+]
+
+[feed]
+title = "Agyis Harness — Field Notes"
+subtitle = "Engineering dispatches and empirical field studies from Agyis Harness."
+id = "https://kuasha420.github.io/agyis-harness/blog/feed.xml"
+filename = "feed.xml"
+manifest_filename = "posts.json"
+
+[relic]
+pill_label = "Standby Relic &middot; 990.4M"
+pill_title = "Toggle Realm Reticle cursor & standby note"
+note = "Standby beacon acknowledged. Public repository paused while official live servers remain operational. Go queue on the Realm. The forge never cooled (990.4M tokens held in reserve)."
+
+[eras.none]
+body_class = ""
+logo = "assets/logo.svg"
+theme_color_light = "#f3faf9"
+theme_color_dark = "#050b0c"
+era_switcher = true
+
+[eras.xray]
+body_class = "xray-theme-lock"
+logo = "brand/svg/agyis-mark-xray.svg"
+theme_color_light = "#f3faf9"
+theme_color_dark = "#050b0c"
+era_switcher = false
+
+[eras.regent]
+body_class = "regent-theme-lock"
+logo = "brand/svg/agyis-mark-regent.svg"
+theme_color_light = "#faf5f6"
+theme_color_dark = "#0b0709"
+era_switcher = false
