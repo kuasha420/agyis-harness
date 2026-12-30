@@ -53,19 +53,19 @@ class TestOnboardRefreshAndGates(unittest.TestCase):
         cls._tpl_repo.mkdir(parents=True, exist_ok=True)
         subprocess.run(["git", "init", "-b", "main"], cwd=cls._tpl_repo, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         with (cls._tpl_repo / ".git" / "config").open("a", encoding="utf-8") as fh:
-            fh.write("[user]\n\tname = Tester\n\temail = tester@example.com\n")
+            fh.write("[user]\n\tname = Tester\n\temail = tester@example.com\n[gc]\n\tauto = 0\n[maintenance]\n\tauto = false\n")
         (cls._tpl_repo / "README.md").write_text("# Demo\n", encoding="utf-8")
         subprocess.run(["git", "add", "README.md"], cwd=cls._tpl_repo, check=True)
         subprocess.run(["git", "commit", "-m", "init"], cwd=cls._tpl_repo, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
         cls._py_tpl = cls._tpl_root / "py_tpl"
-        shutil.copytree(cls._tpl_repo, cls._py_tpl)
+        shutil.copytree(cls._tpl_repo, cls._py_tpl, ignore=shutil.ignore_patterns("*.lock"))
         (cls._py_tpl / "pyproject.toml").write_text("[project]\nname='demo'\n", encoding="utf-8")
         subprocess.run(["git", "add", "pyproject.toml"], cwd=cls._py_tpl, check=True)
         subprocess.run(["git", "commit", "-m", "add pyproject"], cwd=cls._py_tpl, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
         cls._branch_tpl = cls._tpl_root / "branch_tpl"
-        shutil.copytree(cls._tpl_repo, cls._branch_tpl)
+        shutil.copytree(cls._tpl_repo, cls._branch_tpl, ignore=shutil.ignore_patterns("*.lock"))
         subprocess.run(["git", "checkout", "-b", "dev"], cwd=cls._branch_tpl, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         (cls._branch_tpl / "dev_marker.txt").write_text("from dev\n", encoding="utf-8")
         subprocess.run(["git", "add", "dev_marker.txt"], cwd=cls._branch_tpl, check=True)
@@ -86,7 +86,7 @@ class TestOnboardRefreshAndGates(unittest.TestCase):
 
     def _clone_tpl(self, name: str, src: Path | None = None) -> Path:
         dst = self.root / name
-        shutil.copytree(src or self._tpl_repo, dst)
+        shutil.copytree(src or self._tpl_repo, dst, ignore=shutil.ignore_patterns("*.lock"))
         return dst
 
     def test_refresh_idempotency_compact_stdout_and_last_failure_trace(self) -> None:

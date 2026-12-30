@@ -65,6 +65,8 @@ class BaseBugBashTestCase(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         tpath = Path(tmp.name).resolve()
         subprocess.run(["git", "init", "-b", "main", str(tpath)], check=True, capture_output=True)
+        with (tpath / ".git" / "config").open("a", encoding="utf-8") as fh:
+            fh.write("[gc]\n\tauto = 0\n[maintenance]\n\tauto = false\n")
         subprocess.run(["git", "-C", str(tpath), "config", "user.email", "bugbash@example.com"], check=True, capture_output=True)
         subprocess.run(["git", "-C", str(tpath), "config", "user.name", "BugBash Tester"], check=True, capture_output=True)
         subprocess.run(["git", "-C", str(tpath), "config", "commit.gpgsign", "false"], check=True, capture_output=True)
@@ -170,7 +172,7 @@ class BaseBugBashTestCase(unittest.TestCase):
         """Scaffolds a clean hermetic git repository in the workspace."""
         target = ws or self.ws
         if branch == "main" and files is None and self._git_template_dir is not None:
-            shutil.copytree(self._git_template_dir, target, dirs_exist_ok=True)
+            shutil.copytree(self._git_template_dir, target, dirs_exist_ok=True, ignore=shutil.ignore_patterns("*.lock"))
         else:
             subprocess.run(["git", "init", "-b", branch, str(target)], check=True, capture_output=True)
             subprocess.run(["git", "-C", str(target), "config", "user.email", "bugbash@example.com"], check=True, capture_output=True)

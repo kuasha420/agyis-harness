@@ -57,6 +57,8 @@ def _git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
 def _init_repo(repo: Path) -> None:
     repo.mkdir(parents=True, exist_ok=True)
     _git(repo, "init", "-b", "main")
+    with (repo / ".git" / "config").open("a", encoding="utf-8") as fh:
+        fh.write("[gc]\n\tauto = 0\n[maintenance]\n\tauto = false\n")
     (repo / ".gitignore").write_text(".env\n.dirtyroom/\n__pycache__/\n", encoding="utf-8")
     (repo / "README.md").write_text("# Harvest Target\n", encoding="utf-8")
     (repo / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n", encoding="utf-8")
@@ -260,7 +262,7 @@ class TestHarvestCleanroomPatchAndJobsPersistence(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
         self.anchor = self.root / "anchor"
-        shutil.copytree(self._tmpl_repo, self.anchor)
+        shutil.copytree(self._tmpl_repo, self.anchor, ignore=shutil.ignore_patterns("*.lock"))
         (self.anchor / "local_wip.txt").write_text("keep untouched\n", encoding="utf-8")
         self.db = FleetJobsDB(self.root / "jobs.db")
         self.wt_base = self.root / "wt_pool"
