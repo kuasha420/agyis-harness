@@ -49,6 +49,7 @@ from harness.subagents.tool_registry import (
     ROOT_PLAN_MODE_TOOLS,
 )
 from harness.subagents.validator import validate_agent_spec
+from tests._ci_timing import ci_budget
 
 
 class TestWave12CompatAndGuards(unittest.TestCase):
@@ -389,7 +390,7 @@ class TestWave12CompatAndGuards(unittest.TestCase):
         sc_site = run_sync_check(workspace_root=self.root, include_site=True)
         self.assertEqual(sc_default["status"], "PASS")
         self.assertEqual(sc_site["status"], "FAIL")
-        self.assertLess(time.perf_counter() - t0, 0.5)
+        self.assertLess(time.perf_counter() - t0, ci_budget(0.5))
 
     def test_anti_loop_live_brain_sticky_lookup_and_fd_guard_cid_parity(self) -> None:
         app_dir = self.root / "app"

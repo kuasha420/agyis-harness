@@ -42,6 +42,7 @@ from harness.fleet.subswarm_reader import (
     list_local_subswarms,
     read_subswarm_for_cid,
 )
+from tests._ci_timing import ci_budget
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90wS\xde"
@@ -312,7 +313,7 @@ class TestSubswarmSSEAndRoutes(unittest.TestCase):
             cached = read_subswarm_for_cid("cid-desk-1", app_data_roots=roots)
             self.assertIsNotNone(cached)
         avg_ms = ((time.perf_counter() - t0) / 10.0) * 1000.0
-        budget_ms = 5.0 if os.name == "nt" else 1.0
+        budget_ms = ci_budget(1.0, win_multiplier=5.0)
         self.assertLess(avg_ms, budget_ms, f"Steady-state subswarm read too slow: {avg_ms:.3f}ms")
 
         # Incremental byte-offset tailing on board.jsonl append
@@ -587,7 +588,7 @@ class TestSubswarmSSEAndRoutes(unittest.TestCase):
             )
             self.assertEqual(st_p, 201)
             ev1, data1 = _read_sse_event(resp.fp)
-            self.assertLess(time.perf_counter() - t_post, 0.5)
+            self.assertLess(time.perf_counter() - t_post, ci_budget(0.5))
             self.assertEqual(ev1, "tick")
             self.assertEqual(data1["kind"], "post")
             self.assertEqual(data1["fleet_id"], "flt_sse_1")
@@ -613,7 +614,7 @@ class TestSubswarmSSEAndRoutes(unittest.TestCase):
             # 3) Server stop() MUST exit immediately while SSE client stays connected!
             t_stop = time.perf_counter()
             srv.stop()
-            self.assertLess(time.perf_counter() - t_stop, 0.5, "FleetBoardServer.stop() hung on open SSE client")
+            self.assertLess(time.perf_counter() - t_stop, ci_budget(0.5), "FleetBoardServer.stop() hung on open SSE client")
             ev_eof, _ = _read_sse_event(resp.fp)
             self.assertEqual(ev_eof, "eof")
         finally:

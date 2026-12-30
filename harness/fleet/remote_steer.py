@@ -44,6 +44,11 @@ from harness.fleet.board_client import (
 )
 from harness.fleet.jobs_db import FleetJobsDB
 from harness.fleet.manifest import FleetManifest, FleetNode, load_manifest
+from harness.fleet.win_probes import (
+    build_win_python_stdin_runner_command,
+    is_windows_node,
+    run_local_shell,
+)
 from harness.remote.runner import RemoteRunner
 from harness.telemetry.redaction import sanitize_crosstalk_payload
 from harness.utils.git import find_git_root
@@ -122,7 +127,12 @@ def _invoke_bridge(
     node: FleetNode, request_obj: Dict[str, Any], *,
     runner: Optional[RemoteRunner] = None, local_runner: Optional[LocalExecRunner] = None, timeout: float = 15.0,
 ) -> Tuple[int, Dict[str, Any]]:
-    cmd = _build_bridge_command()
+    win_node = is_windows_node(node)
+    cmd = (
+        build_win_python_stdin_runner_command(_load_bridge_script(), script_name="<bridge>")
+        if win_node
+        else _build_bridge_command()
+    )
     stdin_json = json.dumps(request_obj, separators=(",", ":"))
     eff_timeout = _clamp_timeout(timeout, default=15.0)
     ssh_timeout = max(5, int(round(eff_timeout)) + 5)
@@ -130,12 +140,13 @@ def _invoke_bridge(
         proc = (
             local_runner(cmd, stdin_json, eff_timeout)
             if local_runner is not None
-            else subprocess.run(["sh", "-c", cmd], input=stdin_json, capture_output=True, text=True, timeout=eff_timeout, check=False)
+            else run_local_shell(cmd, is_windows=win_node, input_text=stdin_json, timeout=eff_timeout)
         )
     else:
         eff_runner = runner or RemoteRunner(default_timeout=ssh_timeout)
+        remote_cmd = cmd if win_node else _with_remote_path(cmd)
         proc = eff_runner.run(
-            target=node.ssh_host, remote_cmd=_with_remote_path(cmd), input=stdin_json,
+            target=node.ssh_host, remote_cmd=remote_cmd, input=stdin_json,
             port=node.ssh_port, timeout=ssh_timeout, login_shell=False, capture_output=True, text=True,
         )
     parsed = _parse_bridge_json(proc.stdout or "")

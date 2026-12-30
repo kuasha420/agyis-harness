@@ -50,6 +50,7 @@ from harness.hooks.completion_fence_hook import (
     sync_background_tasks,
     TIER_RANKS,
 )
+from tests._ci_timing import ci_budget
 
 
 
@@ -862,7 +863,7 @@ class TestCompletionFenceHardeningM2(unittest.TestCase):
         """
         orig_cwd = os.getcwd()
         try:
-            os.chdir("/tmp")
+            os.chdir(tempfile.gettempdir())
 
             relative_paths = [
                 "src/app.py",
@@ -889,7 +890,7 @@ class TestCompletionFenceHardeningM2(unittest.TestCase):
         """
         orig_cwd = os.getcwd()
         try:
-            os.chdir("/tmp")
+            os.chdir(tempfile.gettempdir())
 
             absolute_scratch_paths = [
                 "/tmp/scratch.py",
@@ -1827,7 +1828,7 @@ class TestSyntheticSmellsAndMicroMutationFence(unittest.TestCase):
         res = evaluate_stop(conv_id=conv_id, state_dir=self.state_dir, cwd=self.ws)
         elapsed = time.perf_counter() - start
         self.assertEqual(res.get("decision"), "continue")
-        self.assertLess(elapsed, 0.50, f"evaluate_stop took {elapsed:.4f}s, exceeding 0.50s benchmark")
+        self.assertLess(elapsed, ci_budget(0.50), f"evaluate_stop took {elapsed:.4f}s, exceeding 0.50s benchmark")
 
     def test_is_mutation_test_command_boundaries(self):
         """Validates detection and boundary checks of mutation test commands."""

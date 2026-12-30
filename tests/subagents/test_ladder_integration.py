@@ -80,6 +80,7 @@ from harness.subagents import (
 
 
 from tests.helpers.env import clean_harness_env
+from tests._ci_timing import ci_budget
 
 
 class TestSubagentLadderIntegration(unittest.TestCase):
@@ -485,12 +486,12 @@ class TestSubagentLadderIntegration(unittest.TestCase):
         wall_elapsed = time.perf_counter() - wall_t0
         self.assertLess(
             cpu_elapsed,
-            0.75,
+            ci_budget(0.75),
             f"5 full lifecycle iterations took {cpu_elapsed:.4f}s CPU (SLA: <0.75s)",
         )
         self.assertLess(
             wall_elapsed,
-            3.75,
+            ci_budget(3.75),
             f"5 full lifecycle iterations took {wall_elapsed:.4f}s wall (5x ceiling: <3.75s)",
         )
 

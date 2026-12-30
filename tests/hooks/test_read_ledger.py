@@ -22,6 +22,7 @@ from harness.hooks.read_ledger import (
     extract_read_request,
 )
 from harness.policy.models import ReadCompactorPolicy
+from tests._ci_timing import ci_budget
 
 
 def _create_conv_db(db_path: Path, step_rows: list[tuple[int, int]], *, col_name: str = "idx") -> None:
@@ -149,7 +150,7 @@ class TestReadLedger(unittest.TestCase):
         self.assertIn("unchanged_since_step=5", ev2.output)
         self.assertIn('tip="re-read again to force full content"', ev2.output)
         self.assertGreater(ev2.saved_bytes, len(content) - 200)
-        self.assertLess(elapsed_ms, 50.0)
+        self.assertLess(elapsed_ms, ci_budget(50.0))
 
         # 3rd read immediately after dedup stub -> consecutive-read force-hydrate escape hatch!
         ev3 = evaluate_read(

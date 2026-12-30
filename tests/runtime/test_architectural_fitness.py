@@ -47,6 +47,7 @@ from harness.runtime.aff import (
     _discover_aff_test_files,
 )
 from harness.runtime.doctor import check_architectural_fitness, run_doctor
+from tests._ci_timing import ci_budget
 
 
 class TestArchitecturalFitnessEngine(unittest.TestCase):
@@ -77,7 +78,7 @@ class TestArchitecturalFitnessEngine(unittest.TestCase):
         self.assertEqual(len(report.cycle_defects), 0)
         self.assertEqual(len(report.smell_defects), 0)
         self.assertGreater(report.scanned_files_count, 0)
-        self.assertLess(report.benchmark_latency_s, 0.25)
+        self.assertLess(report.benchmark_latency_s, ci_budget(0.25))
 
     def test_boundary_defect_caught_with_exact_metadata(self) -> None:
         """Illegal import across defined boundary rule raises BoundaryDefect with line and rule."""
@@ -329,8 +330,8 @@ class TestArchitecturalFitnessEngine(unittest.TestCase):
         report = audit_architectural_fitness(workspace_root=self.workspace, target_pkg="bench_pkg")
         elapsed = time.perf_counter() - start
 
-        self.assertLess(report.benchmark_latency_s, 0.25)
-        self.assertLess(elapsed, 0.25)
+        self.assertLess(report.benchmark_latency_s, ci_budget(0.25))
+        self.assertLess(elapsed, ci_budget(0.25))
         self.assertEqual(report.status, "PASS")
         self.assertEqual(report.score, 100.0)
 

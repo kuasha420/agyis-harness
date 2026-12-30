@@ -306,7 +306,7 @@ class TestFleetOps(unittest.TestCase):
             self.assertEqual(erc_u, 0)
             eparsed_u = json.loads(ebuf_u.getvalue())
             self.assertTrue(eparsed_u["ok"])
-            self.assertEqual(eparsed_u["stdout"].strip(), "--timeout --json")
+            self.assertEqual(" ".join(eparsed_u["stdout"].split()), "--timeout --json")
 
         with self.subTest("local_sh_gpu_probe_single_line_and_bounded"):
             gpu_snippet = _build_gpu_probe_snippet()

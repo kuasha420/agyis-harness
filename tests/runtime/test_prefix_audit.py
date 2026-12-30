@@ -23,6 +23,7 @@ from harness.runtime.prefix_audit import (
     audit_turn0_prefix,
     render_prefix_audit_cli,
 )
+from tests._ci_timing import ci_budget
 
 
 def _write_skill(root: Path, name: str, body: str = "Clean skill instructions.\n") -> Path:
@@ -55,7 +56,7 @@ class TestTurn0PrefixAudit(unittest.TestCase):
 
             report = audit_turn0_prefix(ws, config_dir=cfg)
             self.assertEqual(report["status"], "PASS")
-            self.assertLess(report["elapsed_ms"], 100.0)
+            self.assertLess(report["elapsed_ms"], ci_budget(100.0))
             self.assertEqual(report["rules"]["count"], 3)
             self.assertEqual(report["skills"]["count"], 2)
             self.assertEqual(report["mcp"]["count"], 1)
@@ -193,7 +194,7 @@ class TestTurn0PrefixAudit(unittest.TestCase):
 
             report = audit_turn0_prefix(ws, config_dir=cfg)
             self.assertEqual(report["status"], "PASS")
-            self.assertLess(report["elapsed_ms"], 100.0)
+            self.assertLess(report["elapsed_ms"], ci_budget(100.0))
             self.assertEqual(report["volatile_tokens"]["count"], 0)
             self.assertEqual(report["rules"]["count"], 4)  # ws AGENTS.md + alpha + beta fallback + epsilon override
             self.assertEqual(report["rules"]["plugin_count"], 3)

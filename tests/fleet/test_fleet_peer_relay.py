@@ -11,10 +11,13 @@ Hermetic unit & integration tests for Direct Sidecar -> MCP Peer-to-Peer
 
 from __future__ import annotations
 
+import gc
+import inspect
 import io
 import json
 import os
 from pathlib import Path
+import sys
 import tempfile
 import time
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
@@ -39,6 +42,7 @@ from harness.fleet.peer_relay import (
     format_peer_followup,
 )
 from harness.gui.mcp_app import MCPAppServer
+from tests._ci_timing import ci_budget
 
 
 class _FakeAliveProc:
@@ -100,12 +104,31 @@ def _wait_until(
     return bool(predicate())
 
 
+def _cleanup_temp_dir(tmp: tempfile.TemporaryDirectory[str]) -> None:
+    """Clean up temp dir with bounded GC + retry for delayed Win32 SQLite handle release."""
+    if sys.platform != "win32":
+        tmp.cleanup()
+        return
+    last_exc: Optional[PermissionError] = None
+    for attempt in range(10):
+        gc.collect()
+        try:
+            tmp.cleanup()
+            return
+        except PermissionError as exc:
+            last_exc = exc
+            if attempt < 9:
+                time.sleep(0.05)
+    if last_exc is not None:
+        raise last_exc
+
+
 class _FleetRelayTestBase(unittest.TestCase):
     """Shared hermetic temp directory + isolated environment fixture."""
 
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self._tmp.cleanup)
+        self.addCleanup(_cleanup_temp_dir, self._tmp)
         self.root = Path(self._tmp.name)
         self.state_dir = self.root / "state"
         self.cfg_dir = self.root / "cfg"
@@ -514,6 +537,8 @@ class TestFleetBoardDriverPeerRelay(_FleetRelayTestBase):
         self.board_db.create_fleet("Lifecycle", fleet_id=fid, repo_root=str(self.ws))
 
         # 1) Enabled relay starts lazily and driver.close() stops it cleanly within <1.0s
+        default_stop_timeout = inspect.signature(PeerWakeupRelay.stop).parameters["timeout"].default
+        self.assertGreaterEqual(default_stop_timeout, 2.0)
         driver = self._make_driver(enable_peer_relay=True, peer_relay_poll_interval=0.02)
         assert driver.peer_relay is not None
         self._register_stream_worker(driver, fid, "bob")
@@ -522,7 +547,7 @@ class TestFleetBoardDriverPeerRelay(_FleetRelayTestBase):
         t0 = time.monotonic()
         driver.close()
         elapsed = time.monotonic() - t0
-        self.assertLess(elapsed, 1.0)
+        self.assertLess(elapsed, ci_budget(1.0))
         self.assertFalse(driver.peer_relay.is_running())
         # Second close() is idempotent
         driver.close()
@@ -906,7 +931,7 @@ class TestPeerRelayConcurrencyRegressions(_FleetRelayTestBase):
         # Verify coordinator post delivered by relay NEVER flips direct_peer to True
         coord_msg = self.board_db.post_message(fid, "coordinator", "@worker-b coordinator ping")
         driver.notify_peer_relay()
-        self.assertTrue(_wait_until(lambda: len(_read_user_turns(bob_proc)) >= 1, timeout=0.2))
+        self.assertTrue(_wait_until(lambda: len(_read_user_turns(bob_proc)) >= 1, timeout=ci_budget(0.2)))
         coord_hydrated = self.board_db.read_messages(fid, seqs=[coord_msg["seq"]])[0]
         self.assertFalse(coord_hydrated["direct_peer"])
         self.assertIsNone(coord_hydrated["relay_latency_ms"])
@@ -916,17 +941,17 @@ class TestPeerRelayConcurrencyRegressions(_FleetRelayTestBase):
         t0 = time.monotonic()
         driver.peer_relay.notify()
         self.assertTrue(
-            _wait_until(lambda: len(_read_user_turns(bob_proc)) >= 2, timeout=0.2, interval=0.002),
+            _wait_until(lambda: len(_read_user_turns(bob_proc)) >= 2, timeout=ci_budget(0.2), interval=0.002),
             "PeerWakeupRelay.notify() failed to wake within 200ms",
         )
         elapsed_ms = (time.monotonic() - t0) * 1000.0
-        self.assertLess(elapsed_ms, 100.0, f"notify() delivery took {elapsed_ms:.1f}ms (expected <100ms)")
+        self.assertLess(elapsed_ms, ci_budget(100.0), f"notify() delivery took {elapsed_ms:.1f}ms (expected <100ms)")
 
         # Wait briefly for telemetry write right after deliver_fn returns
         self.assertTrue(
             _wait_until(
                 lambda: self.board_db.read_messages(fid, seqs=[peer_msg["seq"]])[0].get("relay_latency_ms") is not None,
-                timeout=0.3,
+                timeout=ci_budget(0.3),
                 interval=0.002,
             ),
             "Timed out waiting for relay_latency_ms persistence in board.db",
@@ -936,7 +961,7 @@ class TestPeerRelayConcurrencyRegressions(_FleetRelayTestBase):
         self.assertEqual(hydrated["peer_targets"], ["worker-b"])
         self.assertIsInstance(hydrated["relay_latency_ms"], (int, float))
         self.assertGreaterEqual(hydrated["relay_latency_ms"], 0.0)
-        self.assertLessEqual(hydrated["relay_latency_ms"], MAX_RELAY_LATENCY_MS)
+        self.assertLessEqual(hydrated["relay_latency_ms"], ci_budget(MAX_RELAY_LATENCY_MS))
 
         stats = driver.peer_relay.stats()
         self.assertIsNotNone(stats["last_latency_ms"])

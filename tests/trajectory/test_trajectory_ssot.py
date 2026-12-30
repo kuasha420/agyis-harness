@@ -28,6 +28,7 @@ from harness.trajectory import (
     extract_usage_from_protobuf,
     read_db_trajectory_state,
 )
+from tests._ci_timing import ci_budget
 
 
 def _varint(val: int) -> bytes:
@@ -110,7 +111,7 @@ class TestTrajectorySSOT(unittest.TestCase):
         metrics = read_db_trajectory_state(cid, db_dir=self.db_dir)
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
 
-        self.assertLess(elapsed_ms, 50.0)
+        self.assertLess(elapsed_ms, ci_budget(50.0))
         self.assertEqual(metrics.tokens, 140000)
         self.assertFalse(metrics.is_provisional)
         self.assertEqual(metrics.cache_read_tokens, 136000)

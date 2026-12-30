@@ -38,6 +38,7 @@ import harness
 from harness.cli_parsers_core import register_core_parsers
 from harness.cli_parsers_ops import register_ops_parsers
 from harness.commands.code import register_code_parser
+from harness.utils.stdio import ensure_utf8_stdio
 
 _LAZY_EXPORTS: Dict[str, Tuple[str, str]] = {
     "cmd_doctor": ("harness.commands.doctor", "cmd_doctor"),
@@ -184,6 +185,7 @@ def main(
     prog: Optional[str] = None,
 ) -> int:
     """Main CLI dispatch entrypoint for Agyis harness."""
+    ensure_utf8_stdio()
     if prog is None:
         prog = "agyis"
 

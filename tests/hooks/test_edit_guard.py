@@ -22,6 +22,7 @@ from unittest.mock import patch
 from harness.hooks import edit_guard as eg
 from harness.hooks.wire_compat import drain_pending_advisories
 from harness.policy.models import AgyisPolicy, EditGuardPolicy
+from tests._ci_timing import ci_budget
 
 
 class TestEditGuard(unittest.TestCase):
@@ -179,7 +180,7 @@ class TestEditGuard(unittest.TestCase):
             state_dir=self.state_dir,
         )
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
-        budget_ms = 250.0 if os.environ.get("CI") else 50.0
+        budget_ms = ci_budget(50.0, ci_multiplier=5.0)
         self.assertLess(elapsed_ms, budget_ms)
         # Probe 1 (#57): NEVER return overwriteResult on error != ""
         self.assertEqual(res, {})
@@ -256,7 +257,7 @@ class TestEditGuard(unittest.TestCase):
         )
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
         self.assertEqual(res, {})
-        budget_ms = 250.0 if os.environ.get("CI") else 50.0
+        budget_ms = ci_budget(50.0, ci_multiplier=5.0)
         self.assertLess(elapsed_ms, budget_ms)
         advs = drain_pending_advisories(cid, state_dir=self.state_dir)
         self.assertEqual(len(advs), 1)

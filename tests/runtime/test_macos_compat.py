@@ -572,7 +572,15 @@ class TestMacosProbesSecurityAndPaths(unittest.TestCase):
 
         manifest = FleetManifest(
             anchor="mac-mini",
-            nodes=[FleetNode(alias="mac-mini", ssh_host="localhost", role="anchor", is_local=True)],
+            nodes=[
+                FleetNode(
+                    alias="mac-mini",
+                    ssh_host="localhost",
+                    role="anchor",
+                    hardware_tags=("macos", "arm64"),
+                    is_local=True,
+                )
+            ],
         )
         ka = keepawake_node("mac-mini", minutes=15, manifest=manifest, dry_run=True)
         self.assertTrue(ka["ok"])

@@ -25,6 +25,7 @@ from pathlib import Path
 import time
 from typing import Any, Dict, List, Tuple, Union
 import unittest
+from tests._ci_timing import ci_budget
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 TEMPLATE_DIR = REPO_ROOT / ".github" / "ISSUE_TEMPLATE"
@@ -335,7 +336,7 @@ class TestIssueTemplates(unittest.TestCase):
             data = parse_yaml_simple(path.read_text(encoding="utf-8"))
             self.assertIsInstance(data, dict)
         duration = time.perf_counter() - start
-        self.assertLess(duration, 0.10, f"Template parsing exceeded 0.10s: {duration:.4f}s")
+        self.assertLess(duration, ci_budget(0.10), f"Template parsing exceeded 0.10s: {duration:.4f}s")
 
 
 if __name__ == "__main__":

@@ -21,6 +21,21 @@ import subprocess
 from typing import Any, Callable, Dict, List, Optional, Sequence, Union
 
 from harness.fleet.manifest import LOCAL_NODE_ALIASES, FleetManifest, FleetNode, load_manifest
+from harness.fleet.win_git_probes import (
+    build_win_git_cleanup_worktree_command,
+    build_win_git_fetch_command,
+    build_win_git_provision_worktree_command,
+    build_win_git_pull_command,
+    build_win_git_root_commits_command,
+    build_win_git_status_command,
+    build_win_git_worktree_sync_command,
+    derive_sibling_repo_path as _derive_sibling_repo_path,
+    join_remote_child as _join_remote_child,
+    parent_remote_path as _parent_remote_path,
+    repo_basename as _repo_basename,
+    resolve_worktree_target as _resolve_worktree_target,
+)
+from harness.fleet.win_probes import is_windows_node, is_windows_style_path, run_local_shell
 from harness.remote.runner import RemoteRunner
 
 _SAFE_WT_RE = re.compile(r"[^a-zA-Z0-9._-]+")
@@ -39,13 +54,7 @@ def _run_node_shell(
     if node.is_local:
         if local_runner is not None:
             return local_runner(shell_cmd, float(timeout))
-        return subprocess.run(
-            ["sh", "-c", shell_cmd],
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            check=False,
-        )
+        return run_local_shell(shell_cmd, is_windows=is_windows_node(node), timeout=float(timeout))
     eff_runner = runner or RemoteRunner(default_timeout=timeout)
     return eff_runner.run(
         target=node.ssh_host,
@@ -55,45 +64,6 @@ def _run_node_shell(
         capture_output=True,
         text=True,
     )
-
-
-def _resolve_worktree_target(repo_root: str, worktree: str) -> tuple[str, str]:
-    """Return (worktree_path, safe_slug) for a requested worktree name or explicit path."""
-    raw = worktree.strip()
-    if "/" in raw or raw.startswith("."):
-        slug = _SAFE_WT_RE.sub("-", Path(raw).name).strip("-") or "wt"
-        return raw, slug
-    slug = _SAFE_WT_RE.sub("-", raw).strip("-") or "wt"
-    return f"{repo_root.rstrip('/')}/.worktrees/{slug}", slug
-
-
-def _repo_basename(raw_path: str) -> str:
-    """Return the final path component of a local or tilde-prefixed remote repo path."""
-    cleaned = raw_path.strip().rstrip("/")
-    if not cleaned or cleaned == "~":
-        return ""
-    if cleaned.startswith("~/"):
-        cleaned = cleaned[2:]
-    return cleaned.rsplit("/", 1)[-1] if "/" in cleaned else cleaned
-
-
-def _derive_sibling_repo_path(first_root: str, anchor_name: str) -> str:
-    """Derive `<parent_of_first_root>/<anchor_name>`, preserving leading `~/` cleanly."""
-    cleaned = first_root.strip().rstrip("/")
-    if not cleaned:
-        return anchor_name
-    if cleaned == "~":
-        return f"~/{anchor_name}"
-    if cleaned.startswith("~/"):
-        rel = cleaned[2:]
-        if "/" in rel:
-            parent_rel = rel.rsplit("/", 1)[0]
-            return f"~/{parent_rel}/{anchor_name}"
-        return f"~/{anchor_name}"
-    if "/" in cleaned:
-        parent = cleaned.rsplit("/", 1)[0]
-        return f"{parent}/{anchor_name}" if parent else f"/{anchor_name}"
-    return anchor_name
 
 
 def _resolve_target_repo_root(
@@ -188,6 +158,12 @@ def _check_cross_repo_identity(
         return None
 
     probe_timeout = min(max(timeout, 5), 15)
+    win_node = is_windows_node(fleet_node)
+    root_commits_cmd = (
+        build_win_git_root_commits_command(eff_remote_repo)
+        if win_node
+        else f"git -C {_shell_path(eff_remote_repo)} rev-list --max-parents=0 HEAD"
+    )
     if fleet_node.is_local:
         target_path = Path(eff_remote_repo).expanduser().resolve()
         if target_path == anchor_repo:
@@ -195,20 +171,18 @@ def _check_cross_repo_identity(
         if local_runner is None:
             target_roots = _read_local_root_commits(target_path, timeout=probe_timeout)
         else:
-            q_remote = _shell_path(eff_remote_repo)
             proc = _run_node_shell(
                 fleet_node,
-                f"git -C {q_remote} rev-list --max-parents=0 HEAD",
+                root_commits_cmd,
                 runner=ssh_runner,
                 local_runner=local_runner,
                 timeout=probe_timeout,
             )
             target_roots = _parse_root_commits(proc.stdout) if proc.returncode == 0 else []
     else:
-        q_remote = _shell_path(eff_remote_repo)
         proc = _run_node_shell(
             fleet_node,
-            f"git -C {q_remote} rev-list --max-parents=0 HEAD",
+            root_commits_cmd,
             runner=ssh_runner,
             local_runner=local_runner,
             timeout=probe_timeout,
@@ -259,6 +233,7 @@ def sync_node_git(
         return {"ok": False, "node": node_alias, "error": f"Fleet node {node_alias!r} is disabled."}
 
     eff_repo = _resolve_target_repo_root(node, anchor_repo, repo_root)
+    win_node = is_windows_node(node)
     q_repo = _shell_path(eff_repo)
     planned: List[str] = [
         f"git -C {q_repo} status --porcelain",
@@ -287,13 +262,8 @@ def sync_node_git(
         }
 
     # 1. Inspect dirty state first
-    status_proc = _run_node_shell(
-        node,
-        f"git -C {q_repo} status --porcelain",
-        runner=runner,
-        local_runner=local_runner,
-        timeout=timeout,
-    )
+    status_cmd = build_win_git_status_command(eff_repo) if win_node else f"git -C {q_repo} status --porcelain"
+    status_proc = _run_node_shell(node, status_cmd, runner=runner, local_runner=local_runner, timeout=timeout)
     if status_proc.returncode != 0:
         return {
             "ok": False,
@@ -319,13 +289,8 @@ def sync_node_git(
         }
 
     # 2. Fetch all remotes
-    fetch_proc = _run_node_shell(
-        node,
-        f"git -C {q_repo} fetch --all --prune",
-        runner=runner,
-        local_runner=local_runner,
-        timeout=timeout,
-    )
+    fetch_cmd = build_win_git_fetch_command(eff_repo, remote="--all", prune=True) if win_node else f"git -C {q_repo} fetch --all --prune"
+    fetch_proc = _run_node_shell(node, fetch_cmd, runner=runner, local_runner=local_runner, timeout=timeout)
     if fetch_proc.returncode != 0:
         return {
             "ok": False,
@@ -337,13 +302,14 @@ def sync_node_git(
 
     # 3. Provision isolated worktree OR fast-forward parity pull
     if worktree and wt_path and wt_branch:
-        q_wt = _shell_path(wt_path)
-        q_br = shlex.quote(wt_branch)
-        wt_cmd = (
-            f"if [ -d {q_wt} ]; then echo WORKTREE_EXISTS; "
-            f"else mkdir -p {_shell_path(str(Path(wt_path).parent))} && "
-            f"git -C {q_repo} worktree add {q_wt} -B {q_br}; fi"
-        )
+        if win_node:
+            wt_cmd = build_win_git_worktree_sync_command(eff_repo, wt_path, _parent_remote_path(wt_path), wt_branch)
+        else:
+            q_wt, q_br = _shell_path(wt_path), shlex.quote(wt_branch)
+            wt_cmd = (
+                f"if [ -d {q_wt} ]; then echo WORKTREE_EXISTS; "
+                f"else mkdir -p {_shell_path(str(Path(wt_path).parent))} && git -C {q_repo} worktree add {q_wt} -B {q_br}; fi"
+            )
         wt_proc = _run_node_shell(node, wt_cmd, runner=runner, local_runner=local_runner, timeout=timeout)
         if wt_proc.returncode != 0:
             return {
@@ -366,10 +332,13 @@ def sync_node_git(
             "output": (wt_proc.stdout or "").strip(),
         }
 
-    pull_cmd = f"git -C {q_repo} pull --ff-only"
-    if branch and branch.strip():
-        q_br = shlex.quote(branch.strip())
-        pull_cmd = f"git -C {q_repo} checkout {q_br} && git -C {q_repo} pull --ff-only"
+    if win_node:
+        pull_cmd = build_win_git_pull_command(eff_repo, branch=branch)
+    else:
+        pull_cmd = f"git -C {q_repo} pull --ff-only"
+        if branch and branch.strip():
+            q_br = shlex.quote(branch.strip())
+            pull_cmd = f"git -C {q_repo} checkout {q_br} && git -C {q_repo} pull --ff-only"
     pull_proc = _run_node_shell(node, pull_cmd, runner=runner, local_runner=local_runner, timeout=timeout)
     if pull_proc.returncode != 0:
         return {
@@ -428,11 +397,15 @@ def _resolve_fleet_node(
 
 
 def _build_ssh_repo_url(node: FleetNode, remote_repo: str) -> str:
-    """Build LAN SSH URL `ssh://<ssh_host><remote_repo>` (or local path when node.is_local)."""
+    """Build LAN SSH URL ``ssh://<ssh_host>/<remote_repo>`` (handling Windows drive paths)."""
     cleaned = remote_repo.strip()
     if node.is_local:
         return cleaned
-    path_part = cleaned if cleaned.startswith("/") else f"/{cleaned}"
+    if is_windows_style_path(cleaned):
+        posix_path = cleaned.replace("\\", "/")
+        path_part = posix_path if posix_path.startswith("/") else f"/{posix_path}"
+    else:
+        path_part = cleaned if cleaned.startswith("/") else f"/{cleaned}"
     if node.ssh_port is not None:
         return f"ssh://{node.ssh_host}:{node.ssh_port}{path_part}"
     return f"ssh://{node.ssh_host}{path_part}"
@@ -505,8 +478,9 @@ def provision_remote_worktree(
     )
     if guard_err is not None:
         return guard_err
-    wt_path = f"{eff_remote_repo.rstrip('/')}/.worktrees/fleet-{f_slug}-{w_slug}"
-    wt_parent = f"{eff_remote_repo.rstrip('/')}/.worktrees"
+    win_node = is_windows_node(fleet_node)
+    wt_parent = _join_remote_child(eff_remote_repo, ".worktrees", force_windows=win_node)
+    wt_path = _join_remote_child(wt_parent, f"fleet-{f_slug}-{w_slug}", force_windows=win_node)
     branch_name = f"fleet/{f_slug}/{w_slug}"
     base_target_ref = f"refs/fleet/{f_slug}/base"
     q_remote = _shell_path(eff_remote_repo)
@@ -522,7 +496,11 @@ def provision_remote_worktree(
     )
 
     if from_origin:
-        fetch_cmd = f"git -C {q_remote} fetch origin --prune"
+        fetch_cmd = (
+            build_win_git_fetch_command(eff_remote_repo, remote="origin", prune=True)
+            if win_node
+            else f"git -C {q_remote} fetch origin --prune"
+        )
         fetch_proc = _run_node_shell(
             fleet_node,
             fetch_cmd,
@@ -583,12 +561,23 @@ def provision_remote_worktree(
         start_ref_label = base_target_ref
         start_expr = shlex.quote(base_target_ref)
 
-    wt_cmd = (
-        f"{exclude_cmd} && "
-        f"mkdir -p {q_parent} && "
-        f"if [ -d {q_wt} ]; then echo WORKTREE_EXISTS; "
-        f"else git -C {q_remote} worktree add {q_wt} -B {q_branch} {start_expr}; fi"
-    )
+    if win_node:
+        wt_cmd = build_win_git_provision_worktree_command(
+            eff_remote_repo,
+            wt_parent,
+            wt_path,
+            branch_name,
+            start_ref=start_ref_label,
+            from_origin=bool(from_origin),
+            is_default_head=(eff_base == "HEAD"),
+        )
+    else:
+        wt_cmd = (
+            f"{exclude_cmd} && "
+            f"mkdir -p {q_parent} && "
+            f"if [ -d {q_wt} ]; then echo WORKTREE_EXISTS; "
+            f"else git -C {q_remote} worktree add {q_wt} -B {q_branch} {start_expr}; fi"
+        )
 
     wt_proc = _run_node_shell(
         fleet_node,
@@ -705,33 +694,40 @@ def cleanup_remote_worktree(
     eff_remote_repo = _resolve_target_repo_root(fleet_node, anchor_repo, remote_repo)
     f_slug = _safe_fleet_slug(fleet_id, "fleet")
     w_slug = _safe_fleet_slug(worker_name, "worker")
-    wt_parent = f"{eff_remote_repo.rstrip('/')}/.worktrees"
-    wt_path = f"{wt_parent}/fleet-{f_slug}-{w_slug}"
+    win_node = is_windows_node(fleet_node)
+    wt_parent = _join_remote_child(eff_remote_repo, ".worktrees", force_windows=win_node)
+    wt_path = _join_remote_child(wt_parent, f"fleet-{f_slug}-{w_slug}", force_windows=win_node)
     branch_name = f"fleet/{f_slug}/{w_slug}"
     base_ref_name = f"refs/fleet/{f_slug}/base"
-    q_remote = _shell_path(eff_remote_repo)
-    q_parent = _shell_path(wt_parent)
-    q_wt = _shell_path(wt_path)
-    q_branch = shlex.quote(branch_name)
-    q_base = shlex.quote(base_ref_name)
-
-    cmd_parts = [
-        f"if [ -d {q_wt} ]; then git -C {q_remote} worktree remove --force {q_wt}; fi",
-        f"git -C {q_remote} worktree prune",
-    ]
-    if delete_branch:
-        cmd_parts.append(f"(git -C {q_remote} branch -D {q_branch} >/dev/null 2>&1 || true)")
-    if prune_base_ref:
-        cmd_parts.append(f"(git -C {q_remote} update-ref -d {q_base} || true)")
-    else:
-        q_wt_prefix = shlex.quote(f"/.worktrees/fleet-{f_slug}-")
-        cmd_parts.append(
-            f"WT_LIST=$(git -C {q_remote} worktree list --porcelain) && "
-            f'if ! printf \'%s\\n\' "$WT_LIST" | grep -qF -- {q_wt_prefix}; then '
-            f"(git -C {q_remote} update-ref -d {q_base} || true) && echo BASE_REF_PRUNED; fi"
+    if win_node:
+        cleanup_cmd = build_win_git_cleanup_worktree_command(
+            eff_remote_repo, wt_parent, wt_path, branch_name, base_ref_name, f_slug,
+            delete_branch=bool(delete_branch), prune_base_ref=bool(prune_base_ref),
         )
-    cmd_parts.append(f"(rmdir {q_parent} 2>/dev/null || true)")
-    cleanup_cmd = " && ".join(cmd_parts)
+    else:
+        q_remote = _shell_path(eff_remote_repo)
+        q_parent = _shell_path(wt_parent)
+        q_wt = _shell_path(wt_path)
+        q_branch = shlex.quote(branch_name)
+        q_base = shlex.quote(base_ref_name)
+
+        cmd_parts = [
+            f"if [ -d {q_wt} ]; then git -C {q_remote} worktree remove --force {q_wt}; fi",
+            f"git -C {q_remote} worktree prune",
+        ]
+        if delete_branch:
+            cmd_parts.append(f"(git -C {q_remote} branch -D {q_branch} >/dev/null 2>&1 || true)")
+        if prune_base_ref:
+            cmd_parts.append(f"(git -C {q_remote} update-ref -d {q_base} || true)")
+        else:
+            q_wt_prefix = shlex.quote(f"/.worktrees/fleet-{f_slug}-")
+            cmd_parts.append(
+                f"WT_LIST=$(git -C {q_remote} worktree list --porcelain) && "
+                f'if ! printf \'%s\\n\' "$WT_LIST" | grep -qF -- {q_wt_prefix}; then '
+                f"(git -C {q_remote} update-ref -d {q_base} || true) && echo BASE_REF_PRUNED; fi"
+            )
+        cmd_parts.append(f"(rmdir {q_parent} 2>/dev/null || true)")
+        cleanup_cmd = " && ".join(cmd_parts)
 
     proc = _run_node_shell(
         fleet_node,

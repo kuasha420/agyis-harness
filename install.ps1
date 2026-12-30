@@ -583,14 +583,25 @@ if (-not $agyisBin) {
     Stop-Install ("agyis executable not found after uv tool install (checked " + ($checkedLocations -join ', ') + ").")
 }
 
-Write-Info ("Registering global Antigravity plugin: agyis " + ($pluginArgs -join ' '))
-Invoke-NativeCommand -FilePath $agyisBin -Arguments $pluginArgs -ErrorMessage ("agyis " + ($pluginArgs -join ' ') + " failed")
+$hadPythonUtf8 = Test-Path Env:PYTHONUTF8
+$prevPythonUtf8 = if ($hadPythonUtf8) { $env:PYTHONUTF8 } else { $null }
+try {
+    $env:PYTHONUTF8 = '1'
+    Write-Info ("Registering global Antigravity plugin: agyis " + ($pluginArgs -join ' '))
+    Invoke-NativeCommand -FilePath $agyisBin -Arguments $pluginArgs -ErrorMessage ("agyis " + ($pluginArgs -join ' ') + " failed")
 
-if (-not $NoDoctor) {
-    Write-Info "Running health audit: agyis doctor"
-    Invoke-NativeCommand -FilePath $agyisBin -Arguments @('doctor') -AllowFailure
-    if ($Script:LastNativeExitCode -ne 0) {
-        Write-WarnLine "agyis doctor reported issues above. Review them or run 'agyis doctor --heal'."
+    if (-not $NoDoctor) {
+        Write-Info "Running health audit: agyis doctor"
+        Invoke-NativeCommand -FilePath $agyisBin -Arguments @('doctor') -AllowFailure
+        if ($Script:LastNativeExitCode -ne 0) {
+            Write-WarnLine "agyis doctor reported issues above. Review them or run 'agyis doctor --heal'."
+        }
+    }
+} finally {
+    if ($hadPythonUtf8) {
+        $env:PYTHONUTF8 = $prevPythonUtf8
+    } else {
+        Remove-Item Env:PYTHONUTF8 -ErrorAction SilentlyContinue
     }
 }
 

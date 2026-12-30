@@ -27,6 +27,7 @@ from harness.runtime.re_checks import (
     is_re_workspace,
     probe_binary_with_version,
 )
+from tests._ci_timing import ci_budget
 
 
 class TestReDoctorWorkspaceDetection(unittest.TestCase):
@@ -302,7 +303,7 @@ class TestDoctorLatencyInvariant(unittest.TestCase):
         t0 = time.perf_counter()
         audit_forensic_toolchain()
         dur = time.perf_counter() - t0
-        self.assertLess(dur, 0.75, f"Audit took {dur:.4f}s which violates sub-second benchmark SLA")
+        self.assertLess(dur, ci_budget(0.75), f"Audit took {dur:.4f}s which violates sub-second benchmark SLA")
 
 
 if __name__ == "__main__":

@@ -16,6 +16,8 @@ import sys
 import tempfile
 import unittest
 
+from tests._ci_timing import ci_budget
+
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 INSTALL_PS1 = REPO_ROOT / "install.ps1"
@@ -101,6 +103,17 @@ class TestInstallPs1(unittest.TestCase):
         self.assertIn("scoop install uv", text)
         self.assertIn("winget install", text)
 
+        # Verify PYTHONUTF8=1 is set before invoking agyis install/doctor in both scripts.
+        for script_path in (INSTALL_PS1, WEBSITE_INSTALL_PS1):
+            script_text = script_path.read_text(encoding="utf-8")
+            utf8_pos = script_text.find("$env:PYTHONUTF8 = '1'")
+            install_pos = script_text.find("Invoke-NativeCommand -FilePath $agyisBin -Arguments $pluginArgs")
+            doctor_pos = script_text.find("Invoke-NativeCommand -FilePath $agyisBin -Arguments @('doctor')")
+            self.assertGreater(utf8_pos, -1, f"{script_path} must set $env:PYTHONUTF8 = '1'")
+            self.assertGreater(install_pos, utf8_pos, f"{script_path} must set PYTHONUTF8 before agyis install")
+            self.assertGreater(doctor_pos, utf8_pos, f"{script_path} must set PYTHONUTF8 before agyis doctor")
+            self.assertIn("Remove-Item Env:PYTHONUTF8", script_text)
+
         with self.subTest("channel_parity_contract"):
             self.assertRegex(text, r"\[ValidateSet\(\s*'stable'\s*,\s*'rc'\s*,\s*'dev'\s*\)\]")
             self.assertIn("[string]$Channel = 'stable'", text)
@@ -146,7 +159,7 @@ class TestInstallPs1(unittest.TestCase):
             [ps, "-NoProfile", "-Command", cmd],
             capture_output=True,
             text=True,
-            timeout=15,
+            timeout=ci_budget(15.0, ci_multiplier=4.0, win_multiplier=4.0),
             check=False,
         )
         self.assertEqual(proc.returncode, 0, msg=f"Parse errors:\n{proc.stdout}\n{proc.stderr}")
@@ -161,7 +174,7 @@ class TestInstallPs1(unittest.TestCase):
             [ps, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(INSTALL_PS1), "-Help"],
             capture_output=True,
             text=True,
-            timeout=15,
+            timeout=ci_budget(15.0, ci_multiplier=4.0, win_multiplier=4.0),
             check=False,
         )
         self.assertEqual(help_proc.returncode, 0, msg=help_proc.stderr)
@@ -172,7 +185,7 @@ class TestInstallPs1(unittest.TestCase):
             [ps, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(INSTALL_PS1), "-DryRun"],
             capture_output=True,
             text=True,
-            timeout=15,
+            timeout=ci_budget(15.0, ci_multiplier=4.0, win_multiplier=4.0),
             check=False,
         )
         self.assertEqual(dry_proc.returncode, 0, msg=dry_proc.stderr)
@@ -185,7 +198,7 @@ class TestInstallPs1(unittest.TestCase):
             [ps, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(INSTALL_PS1), "-DryRun", "-Channel", "rc"],
             capture_output=True,
             text=True,
-            timeout=15,
+            timeout=ci_budget(15.0, ci_multiplier=4.0, win_multiplier=4.0),
             check=False,
         )
         self.assertEqual(rc_proc.returncode, 0, msg=rc_proc.stderr)
@@ -196,7 +209,7 @@ class TestInstallPs1(unittest.TestCase):
             [ps, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(INSTALL_PS1), "-DryRun", "-Channel", "dev"],
             capture_output=True,
             text=True,
-            timeout=15,
+            timeout=ci_budget(15.0, ci_multiplier=4.0, win_multiplier=4.0),
             check=False,
         )
         self.assertEqual(chan_dev_proc.returncode, 0, msg=chan_dev_proc.stderr)
@@ -210,7 +223,7 @@ class TestInstallPs1(unittest.TestCase):
             ],
             capture_output=True,
             text=True,
-            timeout=15,
+            timeout=ci_budget(15.0, ci_multiplier=4.0, win_multiplier=4.0),
             check=False,
         )
         self.assertEqual(dev_proc.returncode, 0, msg=dev_proc.stderr)
@@ -223,7 +236,7 @@ class TestInstallPs1(unittest.TestCase):
             [ps, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(INSTALL_PS1), "-DryRun", "-Copy", "-Symlink"],
             capture_output=True,
             text=True,
-            timeout=15,
+            timeout=ci_budget(15.0, ci_multiplier=4.0, win_multiplier=4.0),
             check=False,
         )
         self.assertNotEqual(conflict_proc.returncode, 0)
@@ -365,7 +378,7 @@ $resolvedInvalidChar = Resolve-InstalledAgyisBinary
                     [ps, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps_code],
                     capture_output=True,
                     text=True,
-                    timeout=15,
+                    timeout=ci_budget(15.0, ci_multiplier=4.0, win_multiplier=4.0),
                     check=False,
                 )
                 self.assertEqual(proc.returncode, 0, msg=f"PowerShell test failed:\n{proc.stdout}\n{proc.stderr}")

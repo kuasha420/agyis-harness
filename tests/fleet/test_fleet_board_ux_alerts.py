@@ -30,6 +30,7 @@ from harness.fleet.board_db import (
 from harness.fleet.board_mentions import parse_post
 from harness.fleet.board_views import MAX_LEDGER_INSPECT_BYTES
 from tests.fleet.test_fleet_board_assets import BOARD_DIR, _MOCK_DOM_FACTORY_JS
+from tests._ci_timing import ci_budget
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 
@@ -399,7 +400,7 @@ class TestBoardViewsAlertsAndHarvests(unittest.TestCase):
         redos_ledger.write_text("|" + (" " * (MAX_LEDGER_INSPECT_BYTES - 2)) + "\n", encoding="utf-8")
         t0 = time.monotonic()
         self.assertEqual(extract_harvest_fail_reason(redos_ledger), "")
-        self.assertLess(time.monotonic() - t0, 0.05, "Adversarial ledger line exceeded 50ms budget")
+        self.assertLess(time.monotonic() - t0, ci_budget(0.05), "Adversarial ledger line exceeded 50ms budget")
 
         # Regression (#481): reject ".." path-traversal segments in ledger_path
         sub_dir = self.root / "sub"
