@@ -101,6 +101,17 @@ class TestInstallPs1(unittest.TestCase):
         self.assertIn("scoop install uv", text)
         self.assertIn("winget install", text)
 
+        # Verify PYTHONUTF8=1 is set before invoking agyis install/doctor in both scripts.
+        for script_path in (INSTALL_PS1, WEBSITE_INSTALL_PS1):
+            script_text = script_path.read_text(encoding="utf-8")
+            utf8_pos = script_text.find("$env:PYTHONUTF8 = '1'")
+            install_pos = script_text.find("Invoke-NativeCommand -FilePath $agyisBin -Arguments $pluginArgs")
+            doctor_pos = script_text.find("Invoke-NativeCommand -FilePath $agyisBin -Arguments @('doctor')")
+            self.assertGreater(utf8_pos, -1, f"{script_path} must set $env:PYTHONUTF8 = '1'")
+            self.assertGreater(install_pos, utf8_pos, f"{script_path} must set PYTHONUTF8 before agyis install")
+            self.assertGreater(doctor_pos, utf8_pos, f"{script_path} must set PYTHONUTF8 before agyis doctor")
+            self.assertIn("Remove-Item Env:PYTHONUTF8", script_text)
+
         with self.subTest("channel_parity_contract"):
             self.assertRegex(text, r"\[ValidateSet\(\s*'stable'\s*,\s*'rc'\s*,\s*'dev'\s*\)\]")
             self.assertIn("[string]$Channel = 'stable'", text)

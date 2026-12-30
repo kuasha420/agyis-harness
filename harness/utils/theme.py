@@ -13,6 +13,7 @@ display-width-aligned terminal output.
 
 from __future__ import annotations
 
+import codecs
 import json
 import os
 import re
@@ -47,6 +48,44 @@ GLYPHS: Dict[str, str] = {
     "RULE_HEAVY": "━",
     "RULE_LIGHT": "─",
 }
+
+_ASCII_GLYPHS: Dict[str, str] = {
+    "●": "*",
+    "◆": "*",
+    "▲": "!",
+    "✕": "x",
+    "○": "o",
+    "▸": ">",
+    "━": "=",
+    "─": "-",
+    "│": "|",
+    "•": "*",
+}
+
+
+def _safe_glyph(glyph: str, stream: Any = None) -> str:
+    """Return an ASCII fallback glyph when AGYIS_ASCII is set or stream cannot encode it."""
+    if not glyph:
+        return glyph
+    if os.environ.get("AGYIS_ASCII", "").strip().lower() in ("1", "true", "yes"):
+        return "".join(_ASCII_GLYPHS.get(ch, ch) for ch in glyph)
+    target = sys.stdout if stream is None else stream
+    try:
+        enc = getattr(target, "encoding", None)
+    except Exception:
+        return glyph
+    if not isinstance(enc, str) or not enc.strip():
+        return glyph
+    try:
+        if codecs.lookup(enc).name == "utf-8":
+            return glyph
+    except LookupError:
+        return "".join(_ASCII_GLYPHS.get(ch, ch) for ch in glyph)
+    try:
+        glyph.encode(enc, errors="strict")
+        return glyph
+    except (UnicodeEncodeError, LookupError):
+        return "".join(_ASCII_GLYPHS.get(ch, ch) for ch in glyph)
 
 _ROLE_MAP: Dict[str, Tuple[str, str]] = {
     "PASS": ("●", "pass"),
@@ -218,7 +257,8 @@ def rule(
 ) -> str:
     """Render a muted divider rule sized to the clamped terminal width."""
     resolved_w = width if width is not None else term_width()
-    line = (char or "─") * max(1, resolved_w)
+    safe_char = _safe_glyph(char or "─", stream=stream)
+    line = safe_char * max(1, resolved_w)
     return style(line, role, bold=False, stream=stream)
 
 
@@ -235,7 +275,7 @@ def badge(
     if bracketed:
         label = str(key if text is None else text)
         return f"[{style(label, role, bold=True, stream=stream)}]"
-    mark = style(glyph, role, bold=False, stream=stream)
+    mark = style(_safe_glyph(glyph, stream=stream), role, bold=False, stream=stream)
     if text is None or text == "":
         return mark
     return f"{mark} {style(str(text), role, bold=False, stream=stream)}"
@@ -254,7 +294,8 @@ def banner(
     w = width if width is not None else term_width()
     heavy = rule("━", width=w, stream=stream, role="muted")
     _, role = _ROLE_MAP.get(status.strip().upper(), ("◆", "cobalt"))
-    mark = style(GLYPHS["BRAND"], "optical" if role == "cobalt" else role, bold=True, stream=stream)
+    brand_glyph = _safe_glyph(GLYPHS["BRAND"], stream=stream)
+    mark = style(brand_glyph, "optical" if role == "cobalt" else role, bold=True, stream=stream)
     title_str = style(title, "ink", bold=True, stream=stream)
     head = f" {mark} {title_str}"
     if badge_label:
@@ -303,7 +344,7 @@ def format_table(
 
     sep_raw = "+-" + "-+-".join("-" * w for w in col_widths) + "-+"
     sep = style(sep_raw, "border", bold=False, stream=stream)
-    bar = style("│", "border", bold=False, stream=stream)
+    bar = style(_safe_glyph("│", stream=stream), "border", bold=False, stream=stream)
 
     header_cells = [
         style(pad_display(str(h), col_widths[i], _align_for(i)), "ink", bold=True, stream=stream)
