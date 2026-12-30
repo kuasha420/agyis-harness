@@ -643,24 +643,28 @@ class TestLiveMidTurnTokenStreaming(unittest.TestCase):
                     tel2 = watcher.poll(db_path, "cid-ntfs-stale", sig2)
                     self.assertEqual(tel2, (50000, 2, "tool: write_file", "gemini-4-neon"))
 
-                    # Even if os.fstat(fd) is ALSO frozen and only -shm (iChange, mxFrame) advances, db_sig() MUST still change!
+                    watcher.mark_sent("cid-ntfs-stale", sig2, *tel2)
+
+                    # Even if os.fstat(fd) on -wal is ALSO frozen and only SQLite's memory-mapped -shm advances, db_sig() MUST change!
+                    # Use a real SQLite commit (never write_bytes on mapped -shm, which fails with WinError 1224 on Windows NTFS).
                     real_fstat = os.fstat
                     wal_fst_snap = os.stat(wal_path)
-                    shm_raw = bytearray(shm_path.read_bytes())
+                    wal_key = (wal_fst_snap.st_dev, wal_fst_snap.st_ino)
                     with mock.patch(
                         "harness.fleet.assets.subswarm_watcher.os.fstat",
-                        side_effect=lambda fd: wal_fst_snap if real_fstat(fd).st_ino == wal_fst_snap.st_ino else real_fstat(fd),
+                        side_effect=lambda fd: wal_fst_snap if ((rf := real_fstat(fd)).st_dev, rf.st_ino) == wal_key else rf,
                     ):
                         sig_a = sw_mod._ConvWatcher.db_sig(db_path)
                         assert sig_a is not None
-                        shm_raw[8:12] = (int.from_bytes(shm_raw[8:12], sys.byteorder) + 1).to_bytes(4, sys.byteorder)
-                        shm_raw[16:20] = (int.from_bytes(shm_raw[16:20], sys.byteorder) + 1).to_bytes(4, sys.byteorder)
-                        shm_path.write_bytes(bytes(shm_raw))
+                        with conn:
+                            conn.execute("INSERT INTO steps VALUES (2, 132, 2, ?)", (_make_tool_step_meta("edit_file"),))
                         sig_b = sw_mod._ConvWatcher.db_sig(db_path)
                         assert sig_b is not None
                         self.assertNotEqual(sig_b, sig_a)
                         self.assertEqual(sig_b[:5], sig_a[:5])
                         self.assertNotEqual(sig_b[5], sig_a[5])
+                        tel3 = watcher.poll(db_path, "cid-ntfs-stale", sig_b)
+                        self.assertEqual(tel3, (50000, 3, "tool: edit_file", "gemini-4-neon"))
             finally:
                 conn.close()
 
@@ -687,12 +691,19 @@ class TestLiveMidTurnTokenStreaming(unittest.TestCase):
             ext_shm = root / "ext-shm"
             ext_wal.write_bytes(b"\x00" * 16 + b"\x11\x22\x33\x44\x55\x66\x77\x88")
             ext_shm.write_bytes(b"\x00" * 8 + (7).to_bytes(4, sys.byteorder) + b"\x00" * 4 + (9).to_bytes(4, sys.byteorder))
-            Path(f"{sym_db}-wal").symlink_to(ext_wal)
-            Path(f"{sym_db}-shm").symlink_to(ext_shm)
-            sym_sig = sw_mod._ConvWatcher.db_sig(sym_db)
-            assert sym_sig is not None
-            self.assertEqual(sym_sig[2:4], (0, 0))
-            self.assertEqual(sym_sig[5], 0)
+            symlinks_created = True
+            try:
+                Path(f"{sym_db}-wal").symlink_to(ext_wal)
+                Path(f"{sym_db}-shm").symlink_to(ext_shm)
+            except OSError:
+                if sys.platform != "win32":
+                    raise
+                symlinks_created = False
+            if symlinks_created:
+                sym_sig = sw_mod._ConvWatcher.db_sig(sym_db)
+                assert sym_sig is not None
+                self.assertEqual(sym_sig[2:4], (0, 0))
+                self.assertEqual(sym_sig[5], 0)
 
 
 if __name__ == "__main__":

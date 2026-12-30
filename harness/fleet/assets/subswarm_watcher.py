@@ -232,7 +232,7 @@ class _ConvWatcher:
             st = os.lstat(db_path)
             if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
                 return None
-            _, db_raw = cls._read_reg_slice(db_path, 24, 4)
+            dbfst, db_raw = cls._read_reg_slice(db_path, 24, 4)
             db_cc = int.from_bytes(db_raw, "big") if db_raw else 0
             w_mt = w_sz = w_salt = 0
             wfst, w_raw = cls._read_reg_slice(Path(f"{db_path}-wal"), 16, 8)
@@ -244,7 +244,8 @@ class _ConvWatcher:
                 shm_ich = int.from_bytes(shm_raw[8:12], sys.byteorder)
                 shm_mx = int.from_bytes(shm_raw[16:20], sys.byteorder)
                 w_salt = (w_salt << 64) | (shm_ich << 32) | shm_mx
-            return st.st_mtime_ns, st.st_size, w_mt, w_sz, db_cc, w_salt
+            base_st = dbfst if dbfst is not None else st
+            return base_st.st_mtime_ns, base_st.st_size, w_mt, w_sz, db_cc, w_salt
         except OSError:
             return None
 
