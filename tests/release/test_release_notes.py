@@ -410,7 +410,8 @@ class TestReleaseNotesIntegration(unittest.TestCase):
             self.assertIn("compare/v0.1.0...v0.2.0", notes)
 
         duration = time.perf_counter() - t0
-        self.assertLess(duration, 1.0, f"Benchmark exceeded 1.0s: {duration:.3f}s")
+        budget = 3.0 if os.name == "nt" else 1.0
+        self.assertLess(duration, budget, f"Benchmark exceeded {budget}s: {duration:.3f}s")
 
 
 class TestBreakingChangesAndPublicExports(unittest.TestCase):

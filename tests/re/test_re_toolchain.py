@@ -2722,9 +2722,17 @@ class TestAddressInspectionAndToolchainHardening(unittest.TestCase):
                     return cask_root
                 return cask_root / "__absent__"
 
+            real_access = os.access
+
+            def _fake_access(path, mode):
+                if os.name == "nt" and (mode & os.X_OK) and Path(path) == nonexec_bin:
+                    return False
+                return real_access(path, mode)
+
             with (
                 patch("harness.re.preanalyze.shutil.which", return_value=None),
                 patch("harness.re.preanalyze.os.environ.get", return_value=""),
+                patch("harness.re.preanalyze.os.access", side_effect=_fake_access),
                 patch("harness.re.preanalyze.Path", side_effect=_map_path) as mock_path,
             ):
                 mock_path.home.return_value = cask_root / "__home__"

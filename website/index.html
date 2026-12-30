@@ -331,26 +331,50 @@
           </div>
 
           <div class="quickstart-panel" id="qs-panel-terminal" role="tabpanel" aria-labelledby="qs-tab-terminal" hidden="until-found">
-            <div class="quickstart-ribbon-main">
-              <pre class="quickstart-ribbon-code"><code>curl -fsSL --proto '=https' --tlsv1.2 https://kuasha420.github.io/agyis-harness/install.sh | sh
+            <div class="quickstart-terminal-stack">
+              <div class="quickstart-os-block">
+                <span class="quickstart-os-label">Linux &amp; macOS</span>
+                <div class="quickstart-ribbon-main">
+                  <pre class="quickstart-ribbon-code"><code>curl -fsSL --proto '=https' --tlsv1.2 https://kuasha420.github.io/agyis-harness/install.sh | sh
 agyis onboard .</code></pre>
-              <button
-                type="button"
-                class="copy-btn copy-btn-morph"
-                data-copy="curl -fsSL --proto '=https' --tlsv1.2 https://kuasha420.github.io/agyis-harness/install.sh | sh&#10;agyis onboard ."
-                aria-label="Copy terminal install commands"
-              >
-                <span class="copy-icon-wrap" aria-hidden="true">
-                  <svg class="icon-copy" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-                  <svg class="icon-check" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
-                </span>
-                <span data-copy-status>Copy</span>
-              </button>
+                  <button
+                    type="button"
+                    class="copy-btn copy-btn-morph"
+                    data-copy="curl -fsSL --proto '=https' --tlsv1.2 https://kuasha420.github.io/agyis-harness/install.sh | sh&#10;agyis onboard ."
+                    aria-label="Copy Linux and macOS install commands"
+                  >
+                    <span class="copy-icon-wrap" aria-hidden="true">
+                      <svg class="icon-copy" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                      <svg class="icon-check" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                    </span>
+                    <span data-copy-status>Copy</span>
+                  </button>
+                </div>
+              </div>
+              <div class="quickstart-os-block">
+                <span class="quickstart-os-label">Windows (PowerShell)</span>
+                <div class="quickstart-ribbon-main">
+                  <pre class="quickstart-ribbon-code quickstart-ribbon-code--wrap"><code>Invoke-WebRequest -UseBasicParsing https://kuasha420.github.io/agyis-harness/install.ps1 -OutFile &quot;$env:TEMP\agyis-install.ps1&quot;; &amp; &quot;$env:TEMP\agyis-install.ps1&quot;
+agyis onboard .</code></pre>
+                  <button
+                    type="button"
+                    class="copy-btn copy-btn-morph"
+                    data-copy="Invoke-WebRequest -UseBasicParsing https://kuasha420.github.io/agyis-harness/install.ps1 -OutFile &quot;$env:TEMP\agyis-install.ps1&quot;; &amp; &quot;$env:TEMP\agyis-install.ps1&quot;&#10;agyis onboard ."
+                    aria-label="Copy Windows PowerShell install commands"
+                  >
+                    <span class="copy-icon-wrap" aria-hidden="true">
+                      <svg class="icon-copy" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                      <svg class="icon-check" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                    </span>
+                    <span data-copy-status>Copy</span>
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
 
           <div class="quickstart-ribbon-foot">
-            <span>Reload Antigravity Desktop after install · Linux &amp; macOS · Python 3.12+ (auto-managed via uv) · zero dependencies · Apache-2.0 · <a href="https://github.com/kuasha420/agyis-harness/blob/main/INSTALL.md" target="_blank" rel="noopener noreferrer">INSTALL.md</a> · <a href="https://github.com/kuasha420/agyis-harness/releases/tag/v2.2.0-rc8" target="_blank" rel="noopener noreferrer">v2.2.0-rc8</a></span>
+            <span>Reload Antigravity Desktop after install · Linux, macOS &amp; Windows · Python 3.12+ (auto-managed via uv) · zero dependencies · Apache-2.0 · <a href="https://github.com/kuasha420/agyis-harness/blob/main/INSTALL.md" target="_blank" rel="noopener noreferrer">INSTALL.md</a> · <a href="https://github.com/kuasha420/agyis-harness/releases/tag/v2.2.0-rc8" target="_blank" rel="noopener noreferrer">v2.2.0-rc8</a></span>
             <a href="./blog/xray-v2-2-field-note/" class="quickstart-notes-link">v2.2 X-Ray Field Note &rarr;</a>
           </div>
         </div>
@@ -585,7 +609,7 @@ rg "legacy_token" src/ || [ $? -eq 1 ]</code></pre>
           </div>
 
           <div class="proof-footer-bar">
-            <p class="proof-ledger-line">Verified locally by <strong>3,906 hermetic tests</strong> across 301 modules.</p>
+            <p class="proof-ledger-line">Verified locally by <strong>3,976 hermetic tests</strong> across 306 modules.</p>
             <a href="./telemetry/" class="text-link">Telemetry proof</a>
           </div>
         </div>

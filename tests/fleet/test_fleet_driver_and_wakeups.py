@@ -571,28 +571,52 @@ class TestStreamSSHCommandAndTokenSecurity(unittest.TestCase):
             db.create_fleet("Detached CLI", fleet_id="flt_sup", repo_root=str(root))
             fake_bin = root / "fake_bin"
             fake_bin.mkdir(parents=True, exist_ok=True)
-            fake_agy = fake_bin / "agy"
-            fake_agy.write_text(
-                "#!/bin/sh\n"
-                "IFS= read -r _turn1 || exit 1\n"
-                'printf \'%s\\n\' \'{"event":"result","result":{"conversation_id":"cid-cli-sup","status":"success","response":"turn 1 ok","usage":{"total_tokens":500}}}\'\n'
-                "IFS= read -r _turn2 || exit 1\n"
-                "case \"$_turn2\" in\n"
-                "  *follow-up-turn-2*)\n"
-                '    printf \'%s\\n\' \'{"event":"result","result":{"conversation_id":"cid-cli-sup","status":"success","response":"turn 2 ok","usage":{"total_tokens":777}}}\'\n'
-                "    ;;\n"
-                "esac\n",
-                encoding="utf-8",
-            )
-            fake_agy.chmod(fake_agy.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
             sup_broker = root / "sup_broker.json"
             sup_tokens = root / "sup_tokens.json"
             iso_home = root / "iso_home"
             poison_bin = iso_home / ".local" / "bin"
             poison_bin.mkdir(parents=True, exist_ok=True)
-            poison_agy = poison_bin / "agy"
-            poison_agy.write_text("#!/bin/sh\necho SHADOWED_BY_HOME_LOCAL_BIN >&2\nexit 99\n", encoding="utf-8")
-            poison_agy.chmod(poison_agy.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+            if os.name == "nt":
+                fake_agy_py = fake_bin / "fake_agy.py"
+                fake_agy_py.write_text(
+                    "import sys\n"
+                    "t1 = sys.stdin.readline()\n"
+                    "if not t1:\n"
+                    "    raise SystemExit(1)\n"
+                    "print('{\"event\":\"result\",\"result\":{\"conversation_id\":\"cid-cli-sup\",\"status\":\"success\",\"response\":\"turn 1 ok\",\"usage\":{\"total_tokens\":500}}}', flush=True)\n"
+                    "t2 = sys.stdin.readline()\n"
+                    "if not t2:\n"
+                    "    raise SystemExit(1)\n"
+                    "if 'follow-up-turn-2' in t2:\n"
+                    "    print('{\"event\":\"result\",\"result\":{\"conversation_id\":\"cid-cli-sup\",\"status\":\"success\",\"response\":\"turn 2 ok\",\"usage\":{\"total_tokens\":777}}}', flush=True)\n",
+                    encoding="utf-8",
+                )
+                (fake_bin / "agy.cmd").write_text(
+                    f'@echo off\r\n"{sys.executable}" "%~dp0fake_agy.py" %*\r\n',
+                    encoding="utf-8",
+                )
+                (poison_bin / "agy.cmd").write_text(
+                    "@echo off\r\necho SHADOWED_BY_HOME_LOCAL_BIN 1>&2\r\nexit /b 99\r\n",
+                    encoding="utf-8",
+                )
+            else:
+                fake_agy = fake_bin / "agy"
+                fake_agy.write_text(
+                    "#!/bin/sh\n"
+                    "IFS= read -r _turn1 || exit 1\n"
+                    'printf \'%s\\n\' \'{"event":"result","result":{"conversation_id":"cid-cli-sup","status":"success","response":"turn 1 ok","usage":{"total_tokens":500}}}\'\n'
+                    "IFS= read -r _turn2 || exit 1\n"
+                    "case \"$_turn2\" in\n"
+                    "  *follow-up-turn-2*)\n"
+                    '    printf \'%s\\n\' \'{"event":"result","result":{"conversation_id":"cid-cli-sup","status":"success","response":"turn 2 ok","usage":{"total_tokens":777}}}\'\n'
+                    "    ;;\n"
+                    "esac\n",
+                    encoding="utf-8",
+                )
+                fake_agy.chmod(fake_agy.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+                poison_agy = poison_bin / "agy"
+                poison_agy.write_text("#!/bin/sh\necho SHADOWED_BY_HOME_LOCAL_BIN >&2\nexit 99\n", encoding="utf-8")
+                poison_agy.chmod(poison_agy.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 
             buf = io.StringIO()
             with patch.dict(
@@ -617,7 +641,7 @@ class TestStreamSSHCommandAndTokenSecurity(unittest.TestCase):
             self.assertGreater(sup_pid, 0)
 
             # Wait for turn 1 result, then post @w-detached follow-up turn 2 to prove live mention forwarding!
-            deadline = time.monotonic() + 3.0
+            deadline = time.monotonic() + (10.0 if os.name == "nt" else 3.0)
             mem_t1: Dict[str, Any] = {}
             while time.monotonic() < deadline:
                 mem_t1 = db.get_member("flt_sup", "w-detached") or {}
@@ -628,15 +652,13 @@ class TestStreamSSHCommandAndTokenSecurity(unittest.TestCase):
             self.assertEqual(mem_t1.get("activity"), "turn 1 ok")
             db.post_message("flt_sup", "coordinator", "@w-detached follow-up-turn-2")
 
+            from harness.utils.proc import is_pid_alive
+
             mem_det: Dict[str, Any] = {}
             sup_gone = False
             while time.monotonic() < deadline:
                 mem_det = db.get_member("flt_sup", "w-detached") or {}
-                try:
-                    os.kill(sup_pid, 0)
-                    sup_gone = False
-                except OSError:
-                    sup_gone = True
+                sup_gone = not is_pid_alive(sup_pid)
                 if mem_det.get("state") == "waiting" and mem_det.get("tokens_used") == 777 and not sup_broker.exists() and sup_gone:
                     break
                 time.sleep(0.01)
@@ -658,17 +680,32 @@ class TestStreamSSHCommandAndTokenSecurity(unittest.TestCase):
             empty_bin = root / "empty_bin"
             for d in (home_bin, fake_bin, empty_bin):
                 d.mkdir(parents=True, exist_ok=True)
-            (home_bin / "agy").write_text("#!/bin/sh\necho SHADOWED >&2\nexit 99\n", encoding="utf-8")
-            (home_bin / "agy_home_only").write_text("#!/bin/sh\necho FROM_HOME_LOCAL_BIN\n", encoding="utf-8")
-            (fake_bin / "agy").write_text("#!/bin/sh\nIFS= read -r _line || true\nprintf '%s\\n' \"$_line\"\nIFS= read -r _eof || true\n", encoding="utf-8")
-            for p in (home_bin / "agy", home_bin / "agy_home_only", fake_bin / "agy"):
-                p.chmod(p.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+            if os.name == "nt":
+                (home_bin / "agy_home_only.cmd").write_text("@echo FROM_HOME_LOCAL_BIN\r\n", encoding="utf-8")
+                (fake_bin / "agy.cmd").write_text(
+                    "@echo off\r\nset /p _line=\r\necho %_line%\r\nset /p _eof=\r\nexit /b 0\r\n",
+                    encoding="utf-8",
+                )
+                fallback_env = {
+                    "HOME": str(fake_home),
+                    "USERPROFILE": str(fake_home),
+                    "PATH": str(empty_bin),
+                    "PATHEXT": os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD"),
+                    "SystemRoot": os.environ.get("SystemRoot", r"C:\Windows"),
+                }
+            else:
+                (home_bin / "agy").write_text("#!/bin/sh\necho SHADOWED >&2\nexit 99\n", encoding="utf-8")
+                (home_bin / "agy_home_only").write_text("#!/bin/sh\necho FROM_HOME_LOCAL_BIN\n", encoding="utf-8")
+                (fake_bin / "agy").write_text("#!/bin/sh\nIFS= read -r _line || true\nprintf '%s\\n' \"$_line\"\nIFS= read -r _eof || true\n", encoding="utf-8")
+                for p in (home_bin / "agy", home_bin / "agy_home_only", fake_bin / "agy"):
+                    p.chmod(p.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+                fallback_env = {"HOME": str(fake_home), "PATH": str(empty_bin)}
 
             boot_line = json.dumps({"event": "fleet_bootstrap", "env": {"AGYIS_FLEET_ID": "flt_p"}}) + "\n"
             r_fallback = subprocess.run(
                 [sys.executable, "-s", "-c", _REMOTE_STDIN_ENV_EXEC, "agy_home_only"],
                 input=boot_line, capture_output=True, text=True, timeout=5.0, check=False,
-                env={"HOME": str(fake_home), "PATH": str(empty_bin)},
+                env=fallback_env,
             )
             self.assertEqual(r_fallback.returncode, 0)
             self.assertEqual(r_fallback.stdout.strip(), "FROM_HOME_LOCAL_BIN")
@@ -795,10 +832,21 @@ class TestStreamSSHCommandAndTokenSecurity(unittest.TestCase):
                     extra_env={"AGYIS_FLEET_WATCH_SUBSWARM": "1", "AGYIS_FLEET_WATCH_INTERVAL": "0.01"},
                     watcher_src=spy_watcher,
                 )
+                parent_env = (
+                    {
+                        "HOME": str(fake_home),
+                        "USERPROFILE": str(fake_home),
+                        "PATH": f"{fake_bin}{os.pathsep}{os.environ.get('PATH', '')}",
+                        "PATHEXT": os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD"),
+                        "SystemRoot": os.environ.get("SystemRoot", r"C:\Windows"),
+                    }
+                    if os.name == "nt"
+                    else {"HOME": str(fake_home), "PATH": f"{fake_bin}{os.pathsep}/usr/bin{os.pathsep}/bin"}
+                )
                 parent_proc = subprocess.Popen(
                     [sys.executable, "-s", "-c", _REMOTE_STDIN_ENV_EXEC, "agy"],
                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                    env={"HOME": str(fake_home), "PATH": f"{fake_bin}{os.pathsep}/usr/bin{os.pathsep}/bin"},
+                    env=parent_env,
                 )
                 assert parent_proc.stdin is not None and parent_proc.stdout is not None and parent_proc.stderr is not None
                 try:
@@ -860,12 +908,12 @@ class TestStreamSSHCommandAndTokenSecurity(unittest.TestCase):
 
                 self.assertTrue(pid_file.is_file())
                 w_pid = int(pid_file.read_text(encoding="utf-8").strip())
+                from harness.utils.proc import is_pid_alive
+
                 gone_deadline = time.monotonic() + 2.0
                 child_gone = False
                 while time.monotonic() < gone_deadline:
-                    try:
-                        os.kill(w_pid, 0)
-                    except OSError:
+                    if not is_pid_alive(w_pid):
                         child_gone = True
                         break
                     time.sleep(0.01)

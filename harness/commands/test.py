@@ -206,15 +206,45 @@ def _build_delegated_test_cmd(runner_py: str, args: argparse.Namespace) -> List[
     return cmd
 
 
+def _build_windows_shebang_prefix(exe_path: str) -> List[str]:
+    """Return interpreter prefix for POSIX `#!` scripts on Windows to avoid WinError 193."""
+    if sys.platform != "win32":
+        return [exe_path]
+    suffix = Path(exe_path).suffix.lower()
+    if suffix in (".exe", ".com", ".bat", ".cmd"):
+        return [exe_path]
+    try:
+        with open(exe_path, "rb") as fh:
+            first_line = fh.readline(256).decode("utf-8", errors="ignore").strip()
+    except OSError:
+        return [sys.executable]
+    if first_line.startswith("#!"):
+        interp = first_line[2:].strip().lower()
+        if "python" in interp:
+            return [sys.executable, exe_path]
+        if "sh" in interp:
+            import shutil
+
+            sh_bin = shutil.which("sh")
+            if sh_bin:
+                return [sh_bin, exe_path]
+    return [exe_path]
+
+
 def _delegate_to_cwd_checkout(cwd: Path, args: argparse.Namespace) -> int:
     """Delegate `agyis test` to the active source checkout in cwd when loaded from another root."""
-    venv_py = cwd / ".venv" / "bin" / "python"
-    runner_py = (
-        os.path.abspath(str(venv_py))
-        if venv_py.is_file() and os.access(str(venv_py), os.X_OK)
-        else sys.executable
-    )
+    if sys.platform == "win32":
+        candidates = (cwd / ".venv" / "Scripts" / "python.exe", cwd / ".venv" / "bin" / "python")
+    else:
+        candidates = (cwd / ".venv" / "bin" / "python",)
+    runner_py = sys.executable
+    for cand in candidates:
+        if cand.is_file() and (sys.platform == "win32" or os.access(str(cand), os.X_OK)):
+            runner_py = os.path.abspath(str(cand))
+            break
     cmd = _build_delegated_test_cmd(runner_py, args)
+    if sys.platform == "win32":
+        cmd = [*_build_windows_shebang_prefix(runner_py), *cmd[1:]]
 
     env = os.environ.copy()
     existing_pypath = env.get("PYTHONPATH", "")

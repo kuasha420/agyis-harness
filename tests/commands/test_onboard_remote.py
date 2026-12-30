@@ -8,10 +8,14 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
+from harness.commands.onboard_gates import run_onboard_verification
 from harness.commands.onboard_remote import (
     CLOUD_RULES_BUDGET_BYTES,
     audit_cloud_rules_and_skills,
@@ -37,18 +41,21 @@ class TestOnboardRemoteFrontmatterBudgetAndToolchains(unittest.TestCase):
         (ws / ".agents" / "skills" / "no-fm-skill").mkdir(parents=True)
 
         rule_text = "# Always-on rule\nKeep tests deterministic.\n"
-        (ws / ".agents" / "rules" / "AGENTS.md").write_text(rule_text, encoding="utf-8")
+        (ws / ".agents" / "rules" / "AGENTS.md").write_text(rule_text, encoding="utf-8", newline="\n")
 
         # Manual-trigger rule contributes 0 bytes to Turn-0 load
         (ws / ".agents" / "rules" / "manual.md").write_text(
             "---\ntrigger: manual\n---\n" + ("M" * 40000),
             encoding="utf-8",
+            newline="\n",
         )
 
         # Skill with small frontmatter and huge body (>30 KiB) MUST stay under 24 KiB Turn-0 budget!
         fm_block = "---\nname: large-skill\ndescription: Small Turn-0 summary\n---\n"
         body_block = "# Detailed Instructions\n" + ("B" * 35000)
-        (ws / ".agents" / "skills" / "large-skill" / "SKILL.md").write_text(fm_block + body_block, encoding="utf-8")
+        (ws / ".agents" / "skills" / "large-skill" / "SKILL.md").write_text(
+            fm_block + body_block, encoding="utf-8", newline="\n"
+        )
 
         # Skill without YAML frontmatter caps Turn-0 footprint at 512 bytes (matching prefix_audit.py)
         (ws / ".agents" / "skills" / "no-fm-skill" / "SKILL.md").write_text("Z" * 5000, encoding="utf-8")
@@ -115,7 +122,7 @@ class TestOnboardRemoteFrontmatterBudgetAndToolchains(unittest.TestCase):
         # In-repo symlink is allowed (matches agyis-harness `.agents/skills/* -> ../../skills/*`)
         inrepo_target = ws / "skills" / "real-skill" / "SKILL.md"
         inrepo_fm = "---\nname: real-skill\ndescription: Safe in-repo symlink\n---\n"
-        inrepo_target.write_text(inrepo_fm + "Body\n", encoding="utf-8")
+        inrepo_target.write_text(inrepo_fm + "Body\n", encoding="utf-8", newline="\n")
         (ws / ".agents" / "skills" / "inrepo-link" / "SKILL.md").symlink_to(inrepo_target)
 
         # Symlink escaping workspace_root MUST be skipped (never read!) and flagged as warning
@@ -130,6 +137,46 @@ class TestOnboardRemoteFrontmatterBudgetAndToolchains(unittest.TestCase):
         self.assertEqual(audit["external_symlinks"][0]["path"], ".agents/skills/escape-link/SKILL.md")
         self.assertFalse(audit["cloud_safe"])
         self.assertTrue(any("outside workspace root" in w for w in audit["warnings"]))
+
+    def test_onboard_verification_resolves_npm_cmd_on_win32(self) -> None:
+        ws = self.root / "js_win32"
+        ws.mkdir()
+        (ws / "package.json").write_text(
+            json.dumps({"name": "js-win32", "scripts": {"test": "node --test"}}),
+            encoding="utf-8",
+        )
+        bin_dir = self.root / "fake_bin"
+        bin_dir.mkdir()
+        stub_name = "npm.cmd" if os.name == "nt" else "npm"
+        npm_stub = bin_dir / stub_name
+        npm_stub.write_text(
+            "@echo off\r\nexit /b 0\r\n" if os.name == "nt" else "#!/bin/sh\nexit 0\n",
+            encoding="utf-8",
+        )
+        if os.name != "nt":
+            npm_stub.chmod(0o755)
+        seen_cmd: list[str] = []
+        seen_shell: bool | None = None
+
+        def _spy_run(cmd, *args, **kwargs):
+            nonlocal seen_cmd, seen_shell
+            seen_cmd = list(cmd)
+            seen_shell = kwargs.get("shell")
+            return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="ok", stderr="")
+
+        with patch("harness.commands.onboard_gates._is_windows_platform", return_value=True), \
+             patch.dict(os.environ, {"PATH": str(bin_dir), "PATHEXT": ".CMD;.BAT;.EXE"}, clear=False), \
+             patch("harness.commands.onboard_gates.subprocess.run", side_effect=_spy_run):
+            res = run_onboard_verification(
+                ws,
+                dry_run=False,
+                manifest={"manifest_type": "package.json", "full_command": "npm test"},
+            )
+        self.assertTrue(res["passed"])
+        self.assertTrue(res["ran"])
+        self.assertEqual(Path(seen_cmd[0]).resolve(), npm_stub.resolve())
+        self.assertEqual(seen_cmd[1:], ["test"])
+        self.assertFalse(seen_shell)
 
 
 if __name__ == "__main__":

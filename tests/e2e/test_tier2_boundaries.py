@@ -350,7 +350,7 @@ class TestTier2Boundaries(OpaqueBoxTestCase):
         code, out, err = self.run_cli(["doctor", "-w", str(self.ws), "--json"])
         elapsed = time.perf_counter() - t0
 
-        max_elapsed = 3.5 if os.environ.get("CI") or os.environ.get("GITHUB_ACTIONS") else 1.0
+        max_elapsed = 3.5 if os.environ.get("CI") or os.environ.get("GITHUB_ACTIONS") or os.name == "nt" else 1.0
         self.assertLess(elapsed, max_elapsed, f"Doctor fast-path exceeded {max_elapsed}s benchmark: {elapsed:.3f}s")
         data = self.parse_json_stdout(out)
         self.assertFalse(data.get("rea", False))

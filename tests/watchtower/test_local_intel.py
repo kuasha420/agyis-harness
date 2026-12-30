@@ -266,7 +266,7 @@ class TestLocalGemmaRuntimeAndIntel(unittest.TestCase):
             pol_model.write_bytes(b"pol")
             (ws / ".agyis").mkdir()
             (ws / ".agyis" / "policy.toml").write_text(
-                f'schema_version = 1\n[local_llm]\nlitert_model_path = "{pol_model}"\n',
+                f"schema_version = 1\n[local_llm]\nlitert_model_path = {json.dumps(str(pol_model))}\n",
                 encoding="utf-8",
             )
             with (

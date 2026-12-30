@@ -621,7 +621,7 @@ class TestWatchtowerScanners(unittest.TestCase):
             con.commit()
             con.close()
 
-            fake_vfs = SimpleNamespace(f_blocks=100, f_bavail=5, f_frsize=1024**3)
+            fake_usage = SimpleNamespace(total=100 * 1024**3, used=95 * 1024**3, free=5 * 1024**3)
             errors: list[str] = []
             with (
                 patch("harness.watchtower.scanners.sys.platform", "linux"),
@@ -629,7 +629,7 @@ class TestWatchtowerScanners(unittest.TestCase):
                     "harness.watchtower.scanners.subprocess.check_output",
                     return_value="● agyis-sync.service loaded failed failed Agyis Telemetry Sync\n",
                 ),
-                patch("harness.watchtower.scanners.os.statvfs", return_value=fake_vfs),
+                patch("harness.watchtower.scanners.shutil.disk_usage", return_value=fake_usage),
             ):
                 items, info = scan_health(now, now - 60, tdb, errors, home_dir=root)
 
@@ -650,7 +650,7 @@ class TestWatchtowerScanners(unittest.TestCase):
                     "harness.watchtower.scanners.subprocess.check_output",
                     return_value="● custom-worker.service loaded failed failed Custom Worker\n",
                 ),
-                patch("harness.watchtower.scanners.os.statvfs", return_value=fake_vfs),
+                patch("harness.watchtower.scanners.shutil.disk_usage", return_value=fake_usage),
             ):
                 ext_items, ext_info = scan_health(now, now - 60, None, errors, home_dir=root, default_target_project="my-app")
             ext_by_id = {item["id"]: item for item in ext_items}

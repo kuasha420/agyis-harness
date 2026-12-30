@@ -602,7 +602,7 @@ class FleetBoardServer:
         cleaned = (raw_path or "").strip()
         if not cleaned:
             return 400, "Missing path query parameter", ""
-        if "\x00" in cleaned or not cleaned.startswith("/"):
+        if "\x00" in cleaned or not (cleaned.startswith("/") or (len(cleaned) >= 3 and cleaned[0].isalpha() and cleaned[1] == ":" and cleaned[2] in "\\/")):
             return 403, "Frame path must be an absolute path inside brain_root", ""
         try:
             resolved = Path(cleaned).resolve()

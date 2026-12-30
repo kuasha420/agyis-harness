@@ -2670,6 +2670,24 @@
     display: none;
   }
 
+  .quickstart-terminal-stack {
+    display: grid;
+    gap: 0.65rem;
+  }
+
+  .quickstart-os-block {
+    display: grid;
+    gap: 0.28rem;
+  }
+
+  .quickstart-os-label {
+    font-family: var(--font-mono);
+    font-size: var(--text-table);
+    font-weight: 600;
+    color: var(--ink-muted);
+    letter-spacing: 0.02em;
+  }
+
   .quickstart-ribbon-main {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;

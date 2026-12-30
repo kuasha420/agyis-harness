@@ -57,8 +57,9 @@ _TOTAL_TEST_RE = re.compile(
     re.I,
 )
 _MODULE_COUNT_RE = re.compile(
-    r"(?:\b(?P<mods>\d{3})\s+(?:total\s+)?test\s+(?:files|modules)\b"
-    r"|\((?P<tot>\d{3})\s+total(?:,\s*`python3|\)))",
+    r"(?:(?<![\d.])(?P<mods>\d{3})[`*]*\s+(?:total\s+)?(?:recursive\s+`[^`]+`\s+modules\b|test\s+(?:files|modules)\b)"
+    r"|\bacross\s+[`*]*(?P<across>\d{3})[`*]*\s+(?:(?:recursive|total|hermetic)\s+)?(?:`[^`]+`\s+)?(?:test\s+)?(?:files|modules)\b"
+    r"|(?:=|\()\s*[`*]*(?P<tot>\d{3})[`*]*\s+total\b)",
     re.I,
 )
 _HISTORICAL_LINE_MARKERS = (
@@ -390,7 +391,7 @@ def _check_doc_test_parity(
                     if claimed >= 1500 and claimed != live_tests:
                         mismatches.append(f"{rel_path}:{idx} claims {claimed:,} tests (live discovered: {live_tests:,})")
             for mm in _MODULE_COUNT_RE.finditer(line):
-                raw_mod = (mm.group("mods") or mm.group("tot") or "").strip()
+                raw_mod = (mm.group("mods") or mm.group("across") or mm.group("tot") or "").strip()
                 if raw_mod.isdigit() and int(raw_mod) >= 50 and int(raw_mod) != live_modules:
                     mismatches.append(f"{rel_path}:{idx} claims {raw_mod} test modules (live discovered: {live_modules})")
 

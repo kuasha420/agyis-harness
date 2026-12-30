@@ -114,7 +114,8 @@ class TestPreToolUseAllowReasonWireSafety(unittest.TestCase):
                 "toolCall": {"name": "run_command", "args": {"CommandLine": broken_cmd}},
             }
             with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": str(state_dir)}):
-                with patch("sys.stdin", io.StringIO(json.dumps(payload))), \
+                with patch("harness.hooks.command_safety_hook.sys.platform", "linux"), \
+                     patch("sys.stdin", io.StringIO(json.dumps(payload))), \
                      patch("sys.stdout", new_callable=io.StringIO) as mock_out, \
                      patch("sys.stderr", new_callable=io.StringIO) as mock_err:
                     csh.main()
@@ -135,7 +136,8 @@ class TestPreToolUseAllowReasonWireSafety(unittest.TestCase):
                     "workspacePaths": [str(ws)],
                     "toolCall": {"name": "run_command", "args": {"CommandLine": "git status"}},
                 }
-                with patch("sys.stdin", io.StringIO(json.dumps(payload))), \
+                with patch("harness.hooks.command_safety_hook.sys.platform", "linux"), \
+                     patch("sys.stdin", io.StringIO(json.dumps(payload))), \
                      patch("sys.stdout", new_callable=io.StringIO) as mock_out, \
                      patch("sys.stderr", new_callable=io.StringIO) as mock_err:
                     csh.main()

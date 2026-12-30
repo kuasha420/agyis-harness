@@ -10,6 +10,7 @@ Validates DRIFT-P0-02, DRIFT-P0-03, DRIFT-P1-08, DRIFT-P2-01, and DRIFT-P2-02 in
 
 from __future__ import annotations
 
+from contextlib import closing
 import io
 import json
 import os
@@ -95,7 +96,7 @@ class TestHooksV234Compat(unittest.TestCase):
     def test_hooks_json_symlink_and_matchers(self) -> None:
         root_hooks = REPO_ROOT / "hooks.json"
         self.assertTrue(root_hooks.is_symlink(), "Root hooks.json must be a symlink")
-        self.assertEqual(os.readlink(root_hooks), "harness/hooks/hooks.json")
+        self.assertEqual(os.readlink(root_hooks).replace("\\", "/"), "harness/hooks/hooks.json")
 
         from harness.hooks.composite_dispatch import POST_TOOL_HOOK_SPECS, PRE_TOOL_HOOK_SPECS
 
@@ -459,7 +460,7 @@ class TestHooksV234Compat(unittest.TestCase):
     # -------------------------------------------------------------------------
     def test_token_proximity_real_telemetry_schema(self) -> None:
         db_path = self.state_dir / "telemetry.db"
-        with sqlite3.connect(db_path) as conn:
+        with closing(sqlite3.connect(db_path)) as conn, conn:
             conn.execute("""
                 CREATE TABLE sessions (
                     session_id TEXT PRIMARY KEY,

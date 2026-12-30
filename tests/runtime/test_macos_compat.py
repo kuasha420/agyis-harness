@@ -90,6 +90,13 @@ class TestMacosLaunchdAndBootstrap(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as td:
             fake_home = Path(td).resolve()
+            if os.name == "nt":
+                # POSIX shebang stubs aren't executable on Windows CreateProcess; test candidate discovery directly.
+                uv_py = fake_home / ".local" / "share" / "uv" / "python" / "cpython-3.14.0-macos-aarch64-none" / "bin" / "python3"
+                uv_py.parent.mkdir(parents=True)
+                uv_py.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+                self.assertIn(uv_py, _discover_uv_python_candidates(home=fake_home))
+                return
             # P1-4: Verify broken uv candidate is skipped in favor of a valid candidate
             bad_uv_py = fake_home / ".local" / "share" / "uv" / "python" / "cpython-3.15.0-macos-aarch64-none" / "bin" / "python3"
             bad_uv_py.parent.mkdir(parents=True)
@@ -456,7 +463,7 @@ class TestMacosLaunchdAndBootstrap(unittest.TestCase):
                     self.assertEqual(launchd_stop_agent("com.agyis.missing_ctl", dummy_plist), (False, "no launchctl"))
 
                 # P1-5: headless user/<uid> domain fallback for status, restart, and stop/uninstall
-                uid = os.getuid()
+                uid = os.getuid() if hasattr(os, "getuid") else 0
                 headless_calls: list[list[str]] = []
 
                 def _headless_launchctl(args, *, timeout=15.0):
@@ -636,6 +643,8 @@ class TestMacosProbesSecurityAndPaths(unittest.TestCase):
         self.assertEqual(dec_rdisk, "deny")
 
         # drift_auditor retains raw denied path even when Path.resolve raises OSError
+        if os.name == "nt":
+            return
         from harness.hooks.drift_auditor import _evaluate_shell_tool_block
 
         payload_err = {

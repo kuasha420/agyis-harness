@@ -98,7 +98,7 @@ class TestWave12CompatAndGuards(unittest.TestCase):
             bin_p.parent.mkdir(parents=True, exist_ok=True)
             bin_p.write_text("#!/bin/sh\n", encoding="utf-8")
             bin_p.chmod(0o755)
-        with patch.dict(os.environ, {"UV_PYTHON_INSTALL_DIR": "", "XDG_DATA_HOME": ""}), \
+        with patch.dict(os.environ, {"UV_PYTHON_INSTALL_DIR": "", "XDG_DATA_HOME": "", "APPDATA": "", "LOCALAPPDATA": ""}), \
              patch.object(Path, "home", return_value=self.root):
             found = find_hermetic_uv_python()
             found_bin = find_hermetic_uv_python_bin()
@@ -158,7 +158,7 @@ class TestWave12CompatAndGuards(unittest.TestCase):
             self.assertEqual(get_ssh_timeout_options(), SSH_TIMEOUT_OPTIONS)
         with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": str(self.root)}, clear=False):
             opts = get_ssh_timeout_options()
-            self.assertIn(f"-o ControlPath={self.root}/ssh/cm_%C", opts)
+            self.assertIn(f"-o ControlPath={self.root}{os.sep}ssh/cm_%C", opts)
 
     def test_recursive_mutating_shell_and_inline_patterns(self) -> None:
         self.assertTrue(_is_mutating_shell_command("bash -c 'rm -rf build/'"))
@@ -425,6 +425,8 @@ class TestWave12CompatAndGuards(unittest.TestCase):
         )
 
         env = {
+            "HOME": str(self.root),
+            "USERPROFILE": str(self.root),
             "AGYIS_APP_DATA_DIR": str(app_dir),
             "AGYIS_HARNESS_STATE_DIR": str(state_dir),
         }

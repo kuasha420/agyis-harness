@@ -171,15 +171,13 @@ class TestFleetDoneTeardownAndReaping(unittest.TestCase):
                 self.assertGreater(child_pid, 0)
                 FleetBoardDriver._terminate_proc(proc)
                 self.assertIsNotNone(proc.poll())
+                from harness.utils.proc import is_pid_alive
+
                 deadline = time.monotonic() + 2.0
                 child_dead = False
                 while time.monotonic() < deadline:
-                    try:
-                        os.kill(child_pid, 0)
-                    except ProcessLookupError:
+                    if not is_pid_alive(child_pid):
                         child_dead = True
-                        break
-                    except PermissionError:
                         break
                     time.sleep(0.01)
                 self.assertTrue(child_dead, f"Child process {child_pid} in process group leaked after _terminate_proc")

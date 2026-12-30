@@ -350,10 +350,11 @@ class TestConfigManagement(_IsolatedSyncTestCase):
         saved_path = config.save_credentials(creds)
         self.assertTrue(saved_path.is_file())
 
-        # Check file permissions (0o600: read/write by owner only)
-        file_stat = os.stat(saved_path)
-        mode = stat.S_IMODE(file_stat.st_mode)
-        self.assertEqual(mode, 0o600)
+        # Check file permissions (0o600: read/write by owner only) — POSIX mode bits do not apply on NTFS
+        if os.name != "nt":
+            file_stat = os.stat(saved_path)
+            mode = stat.S_IMODE(file_stat.st_mode)
+            self.assertEqual(mode, 0o600)
 
         loaded_creds = config.load_credentials()
         self.assertEqual(loaded_creds["token"], "gho_testsecret1234567890abcdef")

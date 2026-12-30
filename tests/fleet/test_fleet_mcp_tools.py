@@ -56,6 +56,8 @@ def _fake_usage_ok(remaining_pct: float = 82.0) -> Any:
 def _init_git_repo(repo_dir: Path, filename: str = "app.py", content: str = "x = 1\n") -> None:
     repo_dir.mkdir(parents=True, exist_ok=True)
     subprocess.run(["git", "init", "-b", "main"], cwd=repo_dir, capture_output=True, text=True, check=True)
+    with (repo_dir / ".git" / "config").open("a", encoding="utf-8") as fh:
+        fh.write("[gc]\n\tauto = 0\n[maintenance]\n\tauto = false\n")
     subprocess.run(["git", "config", "user.email", "test@example.test"], cwd=repo_dir, capture_output=True, check=True)
     subprocess.run(["git", "config", "user.name", "Fleet Test"], cwd=repo_dir, capture_output=True, check=True)
     (repo_dir / filename).write_text(content, encoding="utf-8")
@@ -99,7 +101,7 @@ class TestFleetMcpToolsAndKillSwitch(unittest.TestCase):
         self.addCleanup(self._tmp.cleanup)
         self.root = Path(self._tmp.name)
         self.ws = self.root / "repo"
-        shutil.copytree(self._template_ws, self.ws)
+        shutil.copytree(self._template_ws, self.ws, ignore=shutil.ignore_patterns("*.lock"))
         self.state_dir = self.root / "state"
         self.cfg_dir = self.root / "cfg"
         self.brain_dir = self.root / "brain"

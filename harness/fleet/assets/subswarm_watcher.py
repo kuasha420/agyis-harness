@@ -16,6 +16,7 @@ import re
 import signal
 import sqlite3
 import stat
+import sys
 import threading
 import time
 from urllib.parse import quote, unquote, urlparse
@@ -49,16 +50,42 @@ def _parse_activity_url(raw_url: str) -> tuple[str, int, str] | None:
     return (host, eff_port, base) if base.endswith("/activity") else (host, eff_port, f"{('/api/board' if (not base or base == '/api') else base)}/activity")
 
 
-def _parent_alive(orig_ppid: int) -> bool:
-    if orig_ppid <= 1 or os.getppid() <= 1 or os.getppid() != orig_ppid:
+def _is_pid_alive(pid: int) -> bool:
+    if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0 or pid > 0xFFFFFFFF:
         return False
+    if sys.platform == "win32":
+        import ctypes
+
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.OpenProcess.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32]
+        k32.OpenProcess.restype = ctypes.c_void_p
+        k32.GetExitCodeProcess.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32)]
+        k32.GetExitCodeProcess.restype = ctypes.c_int
+        k32.CloseHandle.argtypes = [ctypes.c_void_p]
+        k32.CloseHandle.restype = ctypes.c_int
+        h = k32.OpenProcess(0x1000, 0, pid)
+        if not h:
+            return ctypes.get_last_error() == 5
+        try:
+            code = ctypes.c_uint32(0)
+            return bool(k32.GetExitCodeProcess(h, ctypes.byref(code))) and code.value == 259
+        finally:
+            k32.CloseHandle(h)
     try:
-        os.kill(orig_ppid, 0)
+        os.kill(pid, 0)
         return True
     except PermissionError:
         return True
-    except OSError:
+    except (OSError, OverflowError):
         return False
+
+
+def _parent_alive(orig_ppid: int) -> bool:
+    if orig_ppid <= 1:
+        return False
+    if os.name != "nt" and (os.getppid() <= 1 or os.getppid() != orig_ppid):
+        return False
+    return _is_pid_alive(orig_ppid)
 
 
 def _watched_roots() -> list[Path]:
@@ -87,7 +114,7 @@ class _ConvWatcher:
     def __init__(self, roots: list[Path], ws_norm: str, min_mt: int) -> None:
         self.roots, self.ws_norm, self.min_mt = roots, ws_norm, min_mt
         self.cid, self.last_gm_idx, self.tokens, self.model = "", -1, 0, ""
-        self.sig: tuple[int, int, int, int] | None = None
+        self.sig: tuple[int, int, int, int, int, int] | None = None
         self.last_sent: tuple[object, ...] | None = None
 
     @staticmethod
@@ -179,19 +206,38 @@ class _ConvWatcher:
         return found
 
     @staticmethod
-    def db_sig(db_path: Path) -> tuple[int, int, int, int] | None:
+    def _read_u_slice(path: Path, offset: int, size: int) -> int:
+        flags, fd = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0), -1
+        try:
+            fd = os.open(path, flags)
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                return 0
+            os.lseek(fd, offset, os.SEEK_SET)
+            raw = os.read(fd, size)
+            return int.from_bytes(raw, "big") if len(raw) == size else 0
+        except OSError:
+            return 0
+        finally:
+            if fd >= 0:
+                os.close(fd)
+
+    @classmethod
+    def db_sig(cls, db_path: Path) -> tuple[int, int, int, int, int, int] | None:
         try:
             st = os.lstat(db_path)
             if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
                 return None
-            w_mt = w_sz = 0
+            db_cc = cls._read_u_slice(db_path, 24, 4)
+            w_mt = w_sz = w_salt = 0
+            wal_path = Path(f"{db_path}-wal")
             try:
-                wst = os.lstat(Path(f"{db_path}-wal"))
+                wst = os.lstat(wal_path)
                 if not stat.S_ISLNK(wst.st_mode) and stat.S_ISREG(wst.st_mode):
                     w_mt, w_sz = wst.st_mtime_ns, wst.st_size
+                    w_salt = cls._read_u_slice(wal_path, 16, 8)
             except OSError:
                 pass
-            return st.st_mtime_ns, st.st_size, w_mt, w_sz
+            return st.st_mtime_ns, st.st_size, w_mt, w_sz, db_cc, w_salt
         except OSError:
             return None
 
@@ -223,8 +269,8 @@ class _ConvWatcher:
         self,
         candidate_roots: list[Path],
         claimed_cids: set[str] | frozenset[str],
-    ) -> tuple[Path, str, tuple[int, int, int, int]] | None:
-        fresh: list[tuple[int, str, Path, tuple[int, int, int, int]]] = []
+    ) -> tuple[Path, str, tuple[int, int, int, int, int, int]] | None:
+        fresh: list[tuple[int, str, Path, tuple[int, int, int, int, int, int]]] = []
         for root in candidate_roots:
             if not _is_real_dir(cdir := root / "conversations"):
                 continue
@@ -245,7 +291,7 @@ class _ConvWatcher:
                     return item
         return matches[0]
 
-    def find_db(self, pinned_cid: str, claimed_cids: set[str] | frozenset[str] = frozenset()) -> tuple[Path, str, tuple[int, int, int, int]] | None:
+    def find_db(self, pinned_cid: str, claimed_cids: set[str] | frozenset[str] = frozenset()) -> tuple[Path, str, tuple[int, int, int, int, int, int]] | None:
         if pinned_cid:
             return next(((cand, pinned_cid, sig) for root in self.roots if _is_safe_cid(pinned_cid) and _is_real_dir(cdir := root / "conversations") and (sig := self.db_sig(cand := cdir / f"{pinned_cid}.db")) is not None), None)
         if not self.ws_norm:
@@ -256,17 +302,17 @@ class _ConvWatcher:
             return found
         return self._scan_tier2(desktop_roots, claimed_cids)
 
-    def mark_sent(self, cid: str, sig: tuple[int, int, int, int], tokens: int, steps: int, activity: str, model: str) -> None:
+    def mark_sent(self, cid: str, sig: tuple[int, int, int, int, int, int], tokens: int, steps: int, activity: str, model: str) -> None:
         self.sig, self.last_sent = sig, (cid, tokens, steps, activity, model)
 
-    def poll(self, db_path: Path, cid: str, sig: tuple[int, int, int, int]) -> tuple[int, int, str, str] | None:
+    def poll(self, db_path: Path, cid: str, sig: tuple[int, int, int, int, int, int]) -> tuple[int, int, str, str] | None:
         if self.cid == cid and self.sig == sig:
             return None
         if self.cid != cid:
             self.cid, self.last_gm_idx, self.tokens, self.model, self.sig, self.last_sent = cid, -1, 0, "", None, None
         if (conn := self.open_ro(db_path)) is None:
             return None
-        steps, activity = 0, ""
+        steps, activity, transient_err = 0, "", False
         try:
             try:
                 max_gm = int((conn.execute("SELECT COALESCE(MAX(idx), -1) FROM gen_metadata").fetchone() or (-1,))[0])
@@ -278,6 +324,10 @@ class _ConvWatcher:
                             delta, row_model = self.decode_gen_usage(blob)
                             self.tokens, self.model = min(self.tokens + delta, MAX_TOKEN_VAL), row_model or self.model
                         self.last_gm_idx = int(idx)
+            except sqlite3.OperationalError as exc:
+                msg = str(exc).lower()
+                if "locked" in msg or "busy" in msg:
+                    transient_err = True
             except (sqlite3.Error, TypeError, ValueError):
                 pass
             try:
@@ -290,10 +340,16 @@ class _ConvWatcher:
                         activity = _STEP_LABELS[stype]
                         break
                 activity = activity or ("working" if steps > 0 else "")
+            except sqlite3.OperationalError as exc:
+                msg = str(exc).lower()
+                if "locked" in msg or "busy" in msg:
+                    transient_err = True
             except (sqlite3.Error, TypeError, ValueError):
                 pass
         finally:
             conn.close()
+        if transient_err:
+            return None
         if (self.tokens == 0 and steps == 0) or (cid, self.tokens, steps, activity, self.model) == self.last_sent:
             self.sig = sig
             return None

@@ -16,7 +16,13 @@ Guarantees fail-open execution for Antigravity lifecycle hooks:
 
 from __future__ import annotations
 
+from pathlib import Path
 import sys
+
+if __name__ == "__main__":
+    _runner_root = str(Path(__file__).resolve().parents[2])
+    if _runner_root not in sys.path:
+        sys.path.insert(0, _runner_root)
 
 if __name__ == "__main__" and sys.version_info < (3, 12):  # agyis: no-mutant py39 bootstrap guard unreachable on CPython >=3.12
     from harness.py_bootstrap import maybe_reexec_python312
@@ -26,7 +32,6 @@ if __name__ == "__main__" and sys.version_info < (3, 12):  # agyis: no-mutant py
 import importlib
 import io
 import json
-from pathlib import Path
 import traceback
 from typing import Dict, List, Optional
 

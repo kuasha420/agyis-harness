@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -138,13 +139,14 @@ class TestIssue187FleetCapabilitiesAndDoctor(unittest.TestCase):
             self.assertEqual(find_agentapi_binary(env={"PATH": ""}, home=home), str(aa))
             self.assertEqual(find_agy_binary(env={"PATH": ""}, home=home), str(agy))
 
-            # Non-executable file at fallback path must NOT be returned as executable
-            non_exec_home = Path(td) / "non_exec_home"
-            non_exec_aa = non_exec_home / ".gemini" / "antigravity" / "bin" / "agentapi"
-            non_exec_aa.parent.mkdir(parents=True, exist_ok=True)
-            non_exec_aa.write_text("#!/bin/sh\n", encoding="utf-8")
-            non_exec_aa.chmod(0o644)
-            self.assertIsNone(find_agentapi_binary(env={"PATH": ""}, home=non_exec_home))
+            # Non-executable file at fallback path must NOT be returned as executable (POSIX exec bits)
+            if os.name == "posix":
+                non_exec_home = Path(td) / "non_exec_home"
+                non_exec_aa = non_exec_home / ".gemini" / "antigravity" / "bin" / "agentapi"
+                non_exec_aa.parent.mkdir(parents=True, exist_ok=True)
+                non_exec_aa.write_text("#!/bin/sh\n", encoding="utf-8")
+                non_exec_aa.chmod(0o644)
+                self.assertIsNone(find_agentapi_binary(env={"PATH": ""}, home=non_exec_home))
 
             # visible_dispatch.main() resolves ~/.gemini/antigravity/bin/agentapi when PATH/env unset
             with (
@@ -158,7 +160,7 @@ class TestIssue187FleetCapabilitiesAndDoctor(unittest.TestCase):
                 ) as vis_run,
             ):
                 self.assertEqual(visible_dispatch_mod.main(), 0)
-                self.assertEqual(vis_run.call_args.args[0][0], str(aa))
+                self.assertEqual(os.path.normpath(vis_run.call_args.args[0][0]), os.path.normpath(str(aa)))
                 self.assertIn("vis-187", vis_out.getvalue())
 
             # Explicit env override wins over fallback

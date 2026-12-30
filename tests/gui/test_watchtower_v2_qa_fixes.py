@@ -334,7 +334,14 @@ function walk(n, out = []) { out.push(n); for (const c of n.children || []) walk
   console.log("WT_V2_QA_DOM_OK");
 })().catch((err) => { console.error(err); process.exit(1); });
 """
-        proc = subprocess.run([node_bin, "-e", driver], capture_output=True, text=True, timeout=5.0)
+        proc = subprocess.run(
+            [node_bin, "-"],
+            input=driver,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=5.0,
+        )
         self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
         self.assertIn("WT_V2_QA_DOM_OK", proc.stdout)
 

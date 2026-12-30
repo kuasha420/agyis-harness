@@ -19,6 +19,7 @@ from __future__ import annotations
 
 from pathlib import Path
 import re
+import sys
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 DEFAULT_OPT_IN_SUMMARY_TIMEOUT_S = 8.0
@@ -39,15 +40,23 @@ def anonymize_home_path(raw_path: str, home_dir: Optional[Path] = None) -> str:
     """Replace the active home directory prefix with `~/` for display hygiene."""
     if not raw_path:
         return ""
+    norm_raw = raw_path.replace("\\", "/")
     home = Path(home_dir).expanduser() if home_dir is not None else Path.home()
-    prefixes = {str(home).rstrip("/")}
+    prefixes = {str(home).replace("\\", "/").rstrip("/")}
     try:
-        prefixes.add(str(home.resolve()).rstrip("/"))
+        prefixes.add(str(home.resolve()).replace("\\", "/").rstrip("/"))
     except OSError:
         pass
+    is_win = sys.platform == "win32"
+    raw_cmp = norm_raw.lower() if is_win else norm_raw
     for pfx in sorted(prefixes, key=len, reverse=True):
-        if len(pfx) >= 2 and (raw_path == pfx or raw_path.startswith(pfx + "/")):
-            return "~" if raw_path == pfx else "~/" + raw_path[len(pfx) + 1 :]
+        if len(pfx) < 2:
+            continue
+        pfx_cmp = pfx.lower() if is_win else pfx
+        if raw_cmp == pfx_cmp:
+            return "~"
+        if raw_cmp.startswith(pfx_cmp + "/"):
+            return "~/" + norm_raw[len(pfx) + 1 :]
     return raw_path
 
 
@@ -57,16 +66,19 @@ def anonymize_text_home_paths(text: str, home_dir: Optional[Path] = None) -> str
     if not out:
         return ""
     home = Path(home_dir).expanduser() if home_dir is not None else Path.home()
-    prefixes = {str(home).rstrip("/")}
+    prefixes = {str(home).rstrip("/\\"), str(home).replace("\\", "/").rstrip("/")}
     try:
-        prefixes.add(str(home.resolve()).rstrip("/"))
+        resolved = str(home.resolve())
+        prefixes.add(resolved.rstrip("/\\"))
+        prefixes.add(resolved.replace("\\", "/").rstrip("/"))
     except OSError:
         pass
+    flags = re.IGNORECASE if sys.platform == "win32" else 0
     for pfx in sorted(prefixes, key=len, reverse=True):
         if len(pfx) < 2:
             continue
-        if pfx in out:
-            out = re.sub(re.escape(pfx) + r"(?=/|[\s\"'`,;:)\]}]|$)", "~", out)
+        if pfx in out or (flags and pfx.lower() in out.lower()):
+            out = re.sub(re.escape(pfx) + r"(?=[/\\]|[\s\"'`,;:)\]}]|$)", "~", out, flags=flags)
     return out
 
 

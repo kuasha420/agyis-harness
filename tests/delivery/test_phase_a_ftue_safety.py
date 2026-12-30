@@ -89,9 +89,10 @@ class TestSurfaceNonDestructiveMerge(unittest.TestCase):
             merged_mcp = json.loads(canon_mcp.read_text(encoding="utf-8"))
             self.assertIn("canon", merged_mcp["mcpServers"])
             self.assertIn("userSrv", merged_mcp["mcpServers"])
-            self.assertEqual(stat.S_IMODE(canon_mcp.stat().st_mode), 0o600)
-            mcp_bak = Path(by_item["mcp_config.json"]["backup"])
-            self.assertEqual(stat.S_IMODE(mcp_bak.stat().st_mode), 0o600)
+            if os.name != "nt":
+                self.assertEqual(stat.S_IMODE(canon_mcp.stat().st_mode), 0o600)
+                mcp_bak = Path(by_item["mcp_config.json"]["backup"])
+                self.assertEqual(stat.S_IMODE(mcp_bak.stat().st_mode), 0o600)
 
             # Canonical hooks preserves both
             merged_hooks = json.loads(canon_hooks.read_text(encoding="utf-8"))
@@ -160,8 +161,9 @@ class TestSurfaceNonDestructiveMerge(unittest.TestCase):
             finally:
                 os.umask(old_umask)
 
-            self.assertEqual(stat.S_IMODE(bak.stat().st_mode), 0o600)
-            self.assertEqual(stat.S_IMODE(out.stat().st_mode), 0o600)
+            if os.name != "nt":
+                self.assertEqual(stat.S_IMODE(bak.stat().st_mode), 0o600)
+                self.assertEqual(stat.S_IMODE(out.stat().st_mode), 0o600)
 
             # Mutant #1 (surface_merge.py:31): _make_backup_path returns bare ts name when free, .1 suffix on collision
             from datetime import datetime, timezone
@@ -265,7 +267,7 @@ class TestInstallAndUninstallSafety(unittest.TestCase):
     def test_get_default_plugin_dir_respects_dynamic_home(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             fake_home = Path(tmp) / "fake_home"
-            with patch.dict(os.environ, {"HOME": str(fake_home)}, clear=False):
+            with patch.dict(os.environ, {"HOME": str(fake_home), "USERPROFILE": str(fake_home)}, clear=False):
                 os.environ.pop("AGYIS_PLUGINS_DIR", None)
                 self.assertEqual(
                     get_default_plugin_dir(),
@@ -413,10 +415,14 @@ class TestPythonpathAndContextHygiene(unittest.TestCase):
 
     def test_watchtower_unit_adds_pythonpath_only_for_python_fallback(self) -> None:
         unit_py = render_watchtower_unit(port=40624, python_bin="/usr/bin/python3")
-        self.assertIn("Environment=PYTHONPATH=", unit_py)
+        self.assertTrue(
+            "Environment=PYTHONPATH=" in unit_py or 'Environment="PYTHONPATH=' in unit_py,
+            unit_py,
+        )
 
         unit_bin = render_watchtower_unit(port=40624, agyis_bin="/usr/local/bin/agyis")
         self.assertNotIn("Environment=PYTHONPATH=", unit_bin)
+        self.assertNotIn('Environment="PYTHONPATH=', unit_bin)
 
     def test_bin_launcher_sets_pythonpath_env(self) -> None:
         content = _build_launcher_content("/opt/plugin", "/opt/source")

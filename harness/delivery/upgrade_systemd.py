@@ -306,9 +306,18 @@ def manage_upgrade_service(
     systemd_dir: Optional[Union[str, Path]] = None,
     json_output: bool = False,
 ) -> int:
-    """Manage opt-in agyis-upgrade service/timer (systemd on Linux, LaunchAgent on macOS)."""
+    """Manage opt-in agyis-upgrade service/timer (systemd on Linux, LaunchAgent on macOS, Task Scheduler on Windows)."""
     if not shutil.which("systemctl"):
         if systemd_dir is None:
+            if sys.platform == "win32":
+                from harness.utils.schtasks import is_schtasks_available
+                if is_schtasks_available():
+                    from harness.utils.schtasks_services import manage_upgrade_schtasks_service
+                    return manage_upgrade_schtasks_service(
+                        action,
+                        json_output=json_output,
+                        agyis_bin=resolve_preferred_agyis_binary(),
+                    )
             from harness.utils.launchd import is_launchd_available
             if is_launchd_available():
                 from harness.utils.launchd_services import manage_upgrade_launchd_service

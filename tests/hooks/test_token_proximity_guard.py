@@ -1350,7 +1350,7 @@ class TestDynamicContextWindowScaling(unittest.TestCase):
             from harness.trajectory.sqlite_reader import read_active_workspace_cid
 
             with tempfile.TemporaryDirectory() as tmp:
-                root = Path(tmp)
+                root = Path(tmp).resolve()
                 app_dir = root / "app"
                 db_dir = app_dir / "conversations"
                 state_dir = root / "state"
@@ -1411,7 +1411,7 @@ class TestDynamicContextWindowScaling(unittest.TestCase):
                     encoding="utf-8",
                 )
 
-                with patch.dict(os.environ, {"AGYIS_CONVERSATIONS_DIR": str(db_dir)}, clear=True):
+                with patch.dict(os.environ, {"AGYIS_CONVERSATIONS_DIR": str(db_dir), "HOME": str(root), "USERPROFILE": str(root)}, clear=True):
                     err_sd = io.StringIO()
                     run_token_proximity_guard(
                         {"conversationId": cid_sd, "step_count": 85, "checkpoint_index": True},

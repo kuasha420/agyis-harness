@@ -41,18 +41,24 @@ _AMBIENT_ENV_KEYS = (
     "ANTIGRAVITY_BRAIN_DIR",
 )
 _ENV_PATCHER = None
+_PLAT_PATCHER = None
 
 
 def setUpModule():
-    global _ENV_PATCHER
+    global _ENV_PATCHER, _PLAT_PATCHER
     _ENV_PATCHER = patch.dict(os.environ, {}, clear=False)
     _ENV_PATCHER.start()
     for key in _AMBIENT_ENV_KEYS:
         os.environ.pop(key, None)
+    _PLAT_PATCHER = patch("harness.hooks.command_safety_hook.sys.platform", "linux")
+    _PLAT_PATCHER.start()
 
 
 def tearDownModule():
-    global _ENV_PATCHER
+    global _ENV_PATCHER, _PLAT_PATCHER
+    if _PLAT_PATCHER is not None:
+        _PLAT_PATCHER.stop()
+        _PLAT_PATCHER = None
     if _ENV_PATCHER is not None:
         _ENV_PATCHER.stop()
         _ENV_PATCHER = None
@@ -224,7 +230,7 @@ class TestCommandSafety(unittest.TestCase):
         # Test discovery with mocked directories on Linux (5 shims) and macOS (8 shims incl. Homebrew/pnpm/bun)
         with patch("pathlib.Path.is_dir", return_value=True):
             with patch("harness.hooks.command_safety_hook.sys.platform", "linux"):
-                mocked_shims = get_user_path_shims()
+                mocked_shims = [s.replace("\\", "/") for s in get_user_path_shims()]
                 self.assertEqual(len(mocked_shims), 5)
                 self.assertTrue(any(".local/bin" in s for s in mocked_shims))
                 self.assertTrue(any(".cargo/bin" in s for s in mocked_shims))
@@ -232,11 +238,11 @@ class TestCommandSafety(unittest.TestCase):
                 self.assertTrue(any(".npm-global/bin" in s for s in mocked_shims))
                 self.assertTrue(any(".pyenv/shims" in s for s in mocked_shims))
             with patch("harness.hooks.command_safety_hook.sys.platform", "darwin"):
-                mac_shims = get_user_path_shims()
+                mac_shims = [s.replace("\\", "/") for s in get_user_path_shims()]
                 self.assertEqual(len(mac_shims), 8)
                 self.assertIn("/opt/homebrew/bin", mac_shims)
                 self.assertTrue(any("Library/pnpm" in s for s in mac_shims))
-                self.assertLess(mac_shims.index("/opt/homebrew/bin"), mac_shims.index(str(Path.home() / ".pyenv/shims")))
+                self.assertLess(mac_shims.index("/opt/homebrew/bin"), mac_shims.index(str(Path.home() / ".pyenv/shims").replace("\\", "/")))
 
     def test_user_path_shim_injection(self):
         # Candidate toolchains
@@ -435,8 +441,8 @@ class TestCommandSafety(unittest.TestCase):
                 decision, mod_cmd, reason = sanitize_command(cmd, workspace_dir=tmp_path)
                 self.assertEqual(decision, "allow")
                 self.assertIsNotNone(mod_cmd)
-                self.assertIsNotNone(re.search(r"inline_exec/exec_[0-9a-f]{8}\.py\b", mod_cmd))
-                extracted_scripts = [tok for tok in shlex.split(mod_cmd) if tok.endswith(".py")]
+                self.assertIsNotNone(re.search(r"inline_exec[\\/]exec_[0-9a-f]{8}\.py\b", mod_cmd))
+                extracted_scripts = [tok for tok in shlex.split(mod_cmd.replace("\\", "/")) if tok.endswith(".py")]
                 self.assertEqual(len(extracted_scripts), 1)
                 self.assertTrue(Path(extracted_scripts[0]).is_file())
                 self.assertIn("[AGYIS COGNITIVE HINT]", reason or "")
@@ -468,8 +474,8 @@ class TestCommandSafety(unittest.TestCase):
                     ci_dec, ci_mod, ci_reason = sanitize_command(cmd, workspace_dir=tmp_path)
                     self.assertEqual(ci_dec, "allow")
                     self.assertIsNotNone(ci_mod)
-                    self.assertRegex(ci_mod, r"inline_exec/exec_[0-9a-f]{8}\.py\b")
-                    ci_scripts = [tok for tok in shlex.split(ci_mod) if tok.endswith(".py")]
+                    self.assertRegex(ci_mod.replace("\\", "/"), r"inline_exec/exec_[0-9a-f]{8}\.py\b")
+                    ci_scripts = [tok for tok in shlex.split(ci_mod.replace("\\", "/")) if tok.endswith(".py")]
                     self.assertEqual(len(ci_scripts), 1)
                     ci_script_path = Path(ci_scripts[0])
                     self.assertTrue(ci_script_path.is_file())
@@ -504,26 +510,13 @@ class TestCommandSafety(unittest.TestCase):
                 fake_py.parent.mkdir(parents=True, exist_ok=True)
                 fake_py.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
                 fake_py.chmod(0o755)
-                old_bypass = os.environ.get("AGYIS_ALLOW_INLINE_SCRIPTS")
-                old_home = os.environ.get("HOME")
-                try:
-                    os.environ["HOME"] = str(tmp_path)
-                    os.environ["AGYIS_ALLOW_INLINE_SCRIPTS"] = "1"
+                with patch.dict(os.environ, {"HOME": str(tmp_path), "USERPROFILE": str(tmp_path), "AGYIS_ALLOW_INLINE_SCRIPTS": "1", "APPDATA": "", "LOCALAPPDATA": "", "UV_PYTHON_INSTALL_DIR": "", "XDG_DATA_HOME": ""}):
                     decision, mod_cmd, reason = sanitize_command(cmd)
                     self.assertEqual(decision, "allow")
                     self.assertIsNotNone(mod_cmd)
                     self.assertRegex(mod_cmd, r"cpython-3\.(?:1[2-9]|[2-9]\d)")
                     self.assertIn("PATH=", mod_cmd)
                     self.assertIn("python3 -c", mod_cmd)
-                finally:
-                    if old_home is not None:
-                        os.environ["HOME"] = old_home
-                    else:
-                        os.environ.pop("HOME", None)
-                    if old_bypass is not None:
-                        os.environ["AGYIS_ALLOW_INLINE_SCRIPTS"] = old_bypass
-                    else:
-                        os.environ.pop("AGYIS_ALLOW_INLINE_SCRIPTS", None)
 
     def test_agyis_remote_exec_and_psl_remote_exec_ssh_pattern_matching(self):
         """Verifies SSH_PATTERN regex matches agyis remote exec, psl remote exec, and standard ssh."""
@@ -825,7 +818,9 @@ class TestRC10Cluster1ToolResilience(unittest.TestCase):
             self.assertEqual(mod_b.split()[0], "bash")
             self.assertTrue(scratch_b.is_absolute() and scratch_b.parent.name == "inline_exec")
             self.assertTrue(mod_b.endswith(".sh"))
-            self.assertTrue(scratch_b.is_file() and bool(scratch_b.stat().st_mode & 0o111))
+            self.assertTrue(scratch_b.is_file())
+            if os.name != "nt":
+                self.assertTrue(bool(scratch_b.stat().st_mode & 0o111))
             self.assertIn("# Transparently promoted by PSL command_safety_hook", scratch_b.read_text())
 
             sh_cmd = "sh -c \"echo sh1\necho sh2\""
@@ -835,7 +830,9 @@ class TestRC10Cluster1ToolResilience(unittest.TestCase):
             self.assertEqual(mod_s.split()[0], "sh")
             self.assertTrue(scratch_s.is_absolute() and scratch_s.parent.name == "inline_exec")
             self.assertEqual(list((ws / ".agents" / "scratch").iterdir()), [])
-            self.assertTrue(mod_s.endswith(".sh") and bool(scratch_s.stat().st_mode & 0o111))
+            self.assertTrue(mod_s.endswith(".sh"))
+            if os.name != "nt":
+                self.assertTrue(bool(scratch_s.stat().st_mode & 0o111))
 
     def test_scratch_promotion_node_valid_js_comment(self):
         """Multi-line Node scripts are promoted to absolute .js files with valid // comment headers (#101)."""
@@ -896,7 +893,7 @@ class TestRC10Cluster1ToolResilience(unittest.TestCase):
                 self.assertNotIn("reason", res)
                 ow = res["overwrite"]
                 cmd = ow["CommandLine"]
-                self.assertRegex(cmd, r'cd "/opt/custom" && python3 .*/inline_exec/exec_[0-9a-f]{8}\.py$')
+                self.assertRegex(cmd.replace("\\", "/"), r'cd "/opt/custom" && python3 .*/inline_exec/exec_[0-9a-f]{8}\.py$')
                 self.assertEqual(list((ws / ".agents" / "scratch").iterdir()), [])
                 self.assertNotIn("Cwd", ow)
                 self.assertNotIn("toolAction", ow)

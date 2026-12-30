@@ -50,19 +50,24 @@ class TestCuaToolChecks(unittest.TestCase):
 
     def test_fast_path_optional_missing_and_ok(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with patch.dict(os.environ, {"PATH": tmp, "HOME": tmp}):
+            env_base = {"PATH": tmp, "HOME": tmp, "USERPROFILE": tmp}
+            with patch.dict(os.environ, env_base):
                 res = check_cua_tooling(cua=False)
             self.assertEqual(res["status"], "optional_missing")
             self.assertIs(res["fast_path"], True)
             self.assertFalse(res["installed"])
 
-            cua_bin = Path(tmp) / "cua-driver"
-            cua_bin.write_text("#!/bin/sh\necho cua-driver 0.73.1\n", encoding="utf-8")
-            cua_bin.chmod(0o755)
+            if os.name == "nt":
+                cua_bin = Path(tmp) / "cua-driver.cmd"
+                cua_bin.write_text("@echo off\necho cua-driver 0.73.1\n", encoding="utf-8")
+            else:
+                cua_bin = Path(tmp) / "cua-driver"
+                cua_bin.write_text("#!/bin/sh\necho cua-driver 0.73.1\n", encoding="utf-8")
+                cua_bin.chmod(0o755)
             mcp_cfg = Path(tmp) / ".gemini" / "antigravity" / "mcp_config.json"
             mcp_cfg.parent.mkdir(parents=True, exist_ok=True)
             mcp_cfg.write_text(json.dumps({"mcpServers": {"cua-driver": {"command": str(cua_bin)}}}), encoding="utf-8")
-            with patch.dict(os.environ, {"PATH": tmp, "HOME": tmp}):
+            with patch.dict(os.environ, env_base):
                 res_ok = check_cua_tooling(cua=False, mcp_config_path=mcp_cfg)
             self.assertEqual(res_ok["status"], "ok")
             self.assertIs(res_ok["installed"], True)

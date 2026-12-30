@@ -26,7 +26,7 @@ import os
 from pathlib import Path
 import re
 from typing import Any, Dict, List, Optional, Tuple
-from urllib.parse import unquote
+from urllib.request import url2pathname
 
 from harness.policy.loader import load_policy_safe
 from harness.utils.state import atomic_write_text, get_state_dir, sanitize_conv_id
@@ -394,7 +394,7 @@ def _read_contained_spill(payload: Dict[str, Any], raw_output: str) -> Tuple[str
     m = _SPILL_PATH_RE.search(raw_output)
     if not m:
         return raw_output, False
-    cand = Path(unquote(m.group(1)))
+    cand = Path(url2pathname(m.group(1)))
     allowed_roots: List[Path] = []
     art = payload.get("artifactDirectoryPath") or payload.get("artifact_dir")
     if isinstance(art, str) and art.strip():

@@ -137,8 +137,9 @@ class TestFleetSidecarBoard(unittest.TestCase):
         self.assertEqual(views[0].get("title"), "Fleet")
 
         # Launcher must be executable and resolve plugin root
-        mode = stat.S_IMODE(launcher_path.stat().st_mode)
-        self.assertTrue(bool(mode & stat.S_IXUSR), f"launcher.py must be executable, got {oct(mode)}")
+        if os.name == "posix":
+            mode = stat.S_IMODE(launcher_path.stat().st_mode)
+            self.assertTrue(bool(mode & stat.S_IXUSR), f"launcher.py must be executable, got {oct(mode)}")
         launcher_src = launcher_path.read_text(encoding="utf-8")
         self.assertIn("AGYIS_PLUGIN_ROOT", launcher_src)
         self.assertIn("harness.fleet.board_server", launcher_src)
@@ -305,7 +306,8 @@ class TestFleetSidecarBoard(unittest.TestCase):
         with self._start_server(on_post=lambda fid, msg: wake_events.append((fid, msg["seq"]))) as srv:
             tok_a = register_fleet_token("flt_auth_1", "fleet_bearer_secret_a", token_file=self.token_file)
             tok_other = register_fleet_token("flt_other_2", "fleet_bearer_secret_b", token_file=self.token_file)
-            self.assertEqual(stat.S_IMODE(self.token_file.stat().st_mode), 0o600)
+            if os.name == "posix":
+                self.assertEqual(stat.S_IMODE(self.token_file.stat().st_mode), 0o600)
 
             # Valid UI token + loopback Origin -> 201
             st1, _, raw1 = _http_request(
@@ -587,7 +589,8 @@ class TestFleetSidecarBoard(unittest.TestCase):
         )
         try:
             self.assertTrue(self.broker_file.is_file())
-            self.assertEqual(stat.S_IMODE(self.broker_file.stat().st_mode), 0o600)
+            if os.name == "posix":
+                self.assertEqual(stat.S_IMODE(self.broker_file.stat().st_mode), 0o600)
 
             found = discover_active_broker(self.broker_file)
             self.assertIsNotNone(found)
@@ -939,7 +942,8 @@ class TestFleetSidecarBoard(unittest.TestCase):
             steer_handler=fake_steer,
         ) as srv:
             # 1) 0600 broker.json persists operator_token; discover_active_broker hides it by default
-            self.assertEqual(stat.S_IMODE(self.broker_file.stat().st_mode), 0o600)
+            if os.name == "posix":
+                self.assertEqual(stat.S_IMODE(self.broker_file.stat().st_mode), 0o600)
             raw_broker = json.loads(self.broker_file.read_text(encoding="utf-8"))
             self.assertTrue(raw_broker.get("operator_token"))
             self.assertEqual(raw_broker["operator_token"], srv.operator_token)
@@ -1291,6 +1295,197 @@ class TestFleetSidecarBoard(unittest.TestCase):
             with board_server_mod._ASSET_CACHE_LOCK:
                 board_server_mod._ASSET_CACHE.clear()
                 board_server_mod._ASSET_CACHE.update(saved_cache)
+
+    def test_spawn_detached_stream_supervisor_win32_joins_reader_before_close(self) -> None:
+        import threading
+        from harness.commands import fleet_board
+
+        events: list[str] = []
+
+        class _FakeStdin:
+            def write(self, _data: str) -> int:
+                return len(_data)
+
+            def flush(self) -> None:
+                pass
+
+            def close(self) -> None:
+                pass
+
+        class _FakeStdout:
+            def readline(self) -> str:
+                time.sleep(0.03)
+                events.append("read_done")
+                return json.dumps({"ok": True, "pid": 4321}) + "\n"
+
+            def close(self) -> None:
+                events.append("stdout_closed")
+
+        class _FakeProc:
+            pid = 4321
+            stdin = _FakeStdin()
+            stdout = _FakeStdout()
+
+            def poll(self):
+                return None
+
+            def wait(self, timeout=None):
+                return 0
+
+            def terminate(self) -> None:
+                events.append("terminated")
+
+            def kill(self) -> None:
+                events.append("killed")
+
+        real_thread = threading.Thread
+
+        class _TrackingThread(real_thread):
+            def join(self, timeout=None) -> None:
+                if self.name == "agyis-sup-ready-4321":
+                    events.append("join_called")
+                super().join(timeout=timeout)
+                if self.name == "agyis-sup-ready-4321":
+                    events.append("join_returned")
+
+        with mock.patch("harness.commands.fleet_board.sys.platform", "win32"), \
+             mock.patch("subprocess.Popen", return_value=_FakeProc()), \
+             mock.patch("threading.Thread", _TrackingThread):
+            res = fleet_board._spawn_detached_stream_supervisor({"fleet_id": "flt_test"})
+
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["pid"], 4321)
+        self.assertNotIn("terminated", events)
+        self.assertIn("join_called", events)
+        self.assertIn("stdout_closed", events)
+        self.assertLess(events.index("join_returned"), events.index("stdout_closed"))
+
+    def test_remote_stdin_env_exec_prefers_pathext_and_joins_feeder(self) -> None:
+        import threading
+        from harness.fleet.board_stream import _REMOTE_STDIN_ENV_EXEC
+
+        bin_dir = self.base / "win_bin"
+        bin_dir.mkdir(parents=True, exist_ok=True)
+        bare_cli = bin_dir / "agytest"
+        bare_cli.write_text("#!/bin/sh\necho bare\n", encoding="utf-8")
+        cmd_cli = bin_dir / "agytest.cmd"
+        cmd_cli.write_text("@echo cmd\r\n", encoding="utf-8")
+
+        def _exec_win_payload(
+            argv: list[str],
+            *,
+            which_rv: str | None,
+            path_val: str,
+            payload: dict,
+        ) -> tuple[int, list[list[str]], dict[str, object]]:
+            raw = (json.dumps(payload) + "\n").encode("utf-8")
+            idx = 0
+            called_cmds: list[list[str]] = []
+            state: dict[str, object] = {"wrote": False, "joined": False, "closed": False, "buf": bytearray()}
+
+            def _fake_read(_fd: int, n: int) -> bytes:
+                nonlocal idx
+                if idx >= len(raw):
+                    return b""
+                chunk = raw[idx : idx + n]
+                idx += len(chunk)
+                return chunk
+
+            class _SlowPipe:
+                def write(self, data: bytes) -> int:
+                    time.sleep(0.03)
+                    state["buf"].extend(data)  # type: ignore[attr-defined]
+                    state["wrote"] = True
+                    return len(data)
+
+                def flush(self) -> None:
+                    pass
+
+                def close(self) -> None:
+                    state["closed"] = True
+
+            class _FakeWatcherProc:
+                stdin = _SlowPipe()
+
+            real_thread = threading.Thread
+
+            class _TrackingThread(real_thread):
+                def join(self, timeout=None) -> None:
+                    state["joined"] = True
+                    super().join(timeout=timeout)
+
+            def _fake_call(cmd_arg: list[str]) -> int:
+                called_cmds.append(list(cmd_arg))
+                return 0
+
+            env_patch = {
+                "PATH": path_val,
+                "PATHEXT": ".EXE;.COM;.BAT;.CMD",
+                "AGYIS_FLEET_WATCH_SUBSWARM": "",
+                "AGYIS_FLEET_WATCH_TOKENS": "",
+            }
+            code = 0
+            with mock.patch.dict(os.environ, env_patch, clear=False), \
+                 mock.patch("sys.platform", "win32"), \
+                 mock.patch("sys.argv", argv), \
+                 mock.patch("os.read", side_effect=_fake_read), \
+                 mock.patch("shutil.which", return_value=which_rv), \
+                 mock.patch("subprocess.Popen", return_value=_FakeWatcherProc()), \
+                 mock.patch("subprocess.call", side_effect=_fake_call), \
+                 mock.patch("threading.Thread", _TrackingThread):
+                try:
+                    exec(compile(_REMOTE_STDIN_ENV_EXEC, "<_REMOTE_STDIN_ENV_EXEC>", "exec"), {})
+                except SystemExit as exc:
+                    code = int(exc.code or 0)
+            return code, called_cmds, state
+
+        # 1) shutil.which wins immediately when present
+        rc1, cmds1, _ = _exec_win_payload(
+            ["-c", "agytest", "--version"],
+            which_rv=str(cmd_cli),
+            path_val=str(bin_dir),
+            payload={"env": {}},
+        )
+        self.assertEqual(rc1, 0)
+        self.assertEqual(cmds1, [[str(cmd_cli), "--version"]])
+
+        # 2) Fallback PATH scan checks PATHEXT entries before bare extensionless file
+        rc2, cmds2, _ = _exec_win_payload(
+            ["-c", "agytest", "--flag"],
+            which_rv=None,
+            path_val=str(bin_dir),
+            payload={"env": {}},
+        )
+        self.assertEqual(rc2, 0)
+        self.assertEqual(len(cmds2), 1)
+        self.assertEqual(cmds2[0][0].lower(), str(cmd_cli).lower())
+
+        # 3) Path-qualified command skips PATH scan when shutil.which returns None
+        sub_dir = bin_dir / "sub"
+        sub_dir.mkdir(parents=True, exist_ok=True)
+        (sub_dir / "agytest.cmd").write_text("@echo sub\r\n", encoding="utf-8")
+        rc3, cmds3, _ = _exec_win_payload(
+            ["-c", "sub/agytest"],
+            which_rv=None,
+            path_val=str(bin_dir),
+            payload={"env": {}},
+        )
+        self.assertEqual(rc3, 0)
+        self.assertEqual(cmds3, [["sub/agytest"]])
+
+        # 4) Windows watcher feeder thread is joined before SystemExit so stdin is not truncated
+        watcher_src = "print('watcher-ready')"
+        rc4, _, st4 = _exec_win_payload(
+            ["-c", "agytest"],
+            which_rv=str(cmd_cli),
+            path_val=str(bin_dir),
+            payload={"env": {"AGYIS_FLEET_WATCH_SUBSWARM": "1"}, "watcher_src": watcher_src},
+        )
+        self.assertEqual(rc4, 0)
+        self.assertTrue(st4["joined"])
+        self.assertTrue(st4["wrote"])
+        self.assertTrue(st4["closed"])
+        self.assertEqual(bytes(st4["buf"]).decode("utf-8"), watcher_src)  # type: ignore[arg-type]
 
 
 if __name__ == "__main__":

@@ -13,6 +13,7 @@ import math
 import os
 import re
 import select
+import sys
 import threading
 import time
 from typing import Any, Collection, Dict, IO, List, Mapping, Optional, Tuple, Union
@@ -75,6 +76,53 @@ def _read_allocated_remote_port(stderr: Optional[IO[Any]], *, timeout: float = 5
         buf.clear()
         captured.append(line)
         return _match_allocated_port(line)
+
+    if sys.platform == "win32":
+        import ctypes
+        import msvcrt
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # agyis: no-mutant (Win32 thread-local last-error ABI)
+        kernel32.PeekNamedPipe.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            ctypes.c_uint32,
+            ctypes.POINTER(ctypes.c_uint32),
+            ctypes.POINTER(ctypes.c_uint32),
+            ctypes.POINTER(ctypes.c_uint32),
+        ]
+        kernel32.PeekNamedPipe.restype = ctypes.c_int
+        try:
+            handle = msvcrt.get_osfhandle(fd)
+        except OSError:
+            return _flush_buf(), captured
+        avail = ctypes.c_uint32(0)
+        while True:
+            rem = deadline - time.monotonic()
+            if rem <= 0:
+                return _flush_buf(), captured
+            ok = kernel32.PeekNamedPipe(handle, None, 0, None, ctypes.byref(avail), None)
+            if not ok:
+                ctypes.get_last_error()  # agyis: no-mutant (Win32 last-error diagnostic capture)
+                return _flush_buf(), captured
+            if avail.value == 0:
+                time.sleep(min(0.005, rem))
+                continue
+            try:
+                ch = os.read(fd, 1)
+            except (OSError, ValueError):
+                return _flush_buf(), captured
+            if not ch:
+                return _flush_buf(), captured
+            if ch == b"\n" or len(buf) >= 16384:
+                if ch != b"\n":
+                    buf.extend(ch)
+                if (port := _flush_buf(force=True)) is not None:
+                    return port, captured
+                if time.monotonic() >= deadline:
+                    break
+            else:
+                buf.extend(ch)
+        return _flush_buf(), captured
 
     while True:
         try:
@@ -470,11 +518,63 @@ def execute_activity_post(
     return 200, {"ok": True, "fleet_id": eff_id, "member": updated}, (eff_id, tick_kind)
 
 
+_REMOTE_STDIN_ENV_EXEC = (
+    "import json,os,shutil,subprocess,sys;b=bytearray()\n"
+    "while True:\n c=os.read(0,1)\n if not c or c==b'\\n': break\n b.extend(c)\n"
+    "p=json.loads(b.decode('utf-8')) if b else {};"
+    "os.environ.update({str(k):str(v) for k,v in (p.get('env') or {}).items()});"
+    "h=os.environ.get('HOME') or os.path.expanduser('~');"
+    "bins=[os.path.join(h,'.local','bin'),os.path.join(h,'.gemini','antigravity','bin'),'/opt/homebrew/bin','/usr/local/bin'];"
+    "cur=[x for x in os.environ.get('PATH','').split(os.pathsep) if x];"
+    "os.environ['PATH']=os.pathsep.join(cur+[x for x in bins if x not in cur]);"
+    "w=p.get('watcher_src') or ''\n"
+    "_ft=None\n"
+    "if (os.environ.get('AGYIS_FLEET_WATCH_SUBSWARM')=='1' or os.environ.get('AGYIS_FLEET_WATCH_TOKENS')=='1') and w:\n"
+    " os.environ['AGYIS_FLEET_PARENT_PID']=str(os.getpid())\n"
+    " if sys.platform=='win32':\n"
+    "  import threading as _th\n"
+    "  _wp=subprocess.Popen([sys.executable,'-s','-'],stdin=subprocess.PIPE,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,close_fds=True)\n"
+    "  def _feed(s,d):\n"
+    "   try: s.write(d.encode('utf-8')); s.flush()\n"
+    "   except (OSError,ValueError): pass\n"
+    "   finally:\n"
+    "    try: s.close()\n"
+    "    except (OSError,ValueError): pass\n"
+    "  _ft=_th.Thread(target=_feed,args=(_wp.stdin,str(w)),daemon=True); _ft.start()\n"
+    " else: subprocess.Popen([sys.executable,'-s','-c',str(w)],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,close_fds=True)\n"
+    "cmd=list(sys.argv[1:])\n"
+    "if sys.platform=='win32':\n"
+    " pe=[e.lower() for e in (os.environ.get('PATHEXT') or '.EXE;.COM;.BAT;.CMD').split(';') if e]\n"
+    " exe=shutil.which(cmd[0])\n"
+    " if not exe and os.sep not in cmd[0] and '/' not in cmd[0]:\n"
+    "  for d in os.environ.get('PATH','').split(os.pathsep):\n"
+    "   if not d: continue\n"
+    "   for nm in (*(cmd[0]+e for e in pe),cmd[0]):\n"
+    "    cand=os.path.join(d,nm)\n"
+    "    if os.path.isfile(cand): exe=cand; break\n"
+    "   if exe: break\n"
+    " exe=exe or cmd[0]\n"
+    " if os.path.isfile(exe) and not exe.lower().endswith(('.exe','.com','.bat','.cmd')):\n"
+    "  try:\n"
+    "   with open(exe,'rb') as _fh: fl=_fh.readline(256).decode('utf-8','ignore').strip()\n"
+    "  except OSError: fl=''\n"
+    "  if fl.startswith('#!') and 'python' in fl[2:].lower(): cmd=[sys.executable,exe,*cmd[1:]]\n"
+    "  else:\n"
+    "   sh_b=shutil.which('sh') if fl.startswith('#!') and 'sh' in fl[2:].lower() else None\n"
+    "   cmd=([sh_b,exe,*cmd[1:]] if sh_b else [exe,*cmd[1:]])\n"
+    " else: cmd=[exe,*cmd[1:]]\n"
+    " _rc=subprocess.call(cmd)\n"
+    " if _ft is not None: _ft.join(timeout=1.0)\n"
+    " raise SystemExit(_rc)\n"
+    "os.execvp(sys.argv[1],sys.argv[1:])"
+)
+
 __all__ = [
     "GENERIC_ACTIVITIES",
     "MAX_INT64_SAFE",
     "TERMINAL_OR_IDLE_STATES",
     "_ACTIVITY_LOCK",
+    "_REMOTE_STDIN_ENV_EXEC",
     "_read_allocated_remote_port",
     "build_activity_lookup_response",
     "execute_activity_get",

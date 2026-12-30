@@ -833,7 +833,14 @@ global.fetch = async (url) => ({
   process.exit(0);
 })().catch((err) => { console.error(err); process.exit(1); });
 """
-        wt_proc = subprocess.run([node_bin, "-e", wt_harness], capture_output=True, text=True, timeout=5.0)
+        wt_proc = subprocess.run(
+            [node_bin, "-"],
+            input=wt_harness,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=5.0,
+        )
         self.assertEqual(wt_proc.returncode, 0, wt_proc.stderr or wt_proc.stdout)
         self.assertIn("WT_PRICING_DOM_OK", wt_proc.stdout)
 

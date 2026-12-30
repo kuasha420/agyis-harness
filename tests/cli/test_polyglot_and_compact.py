@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import sys
 import subprocess
 import tempfile
 import time
@@ -64,8 +65,9 @@ class TestPolyglotPythonDiscoveryV1212(unittest.TestCase):
             root = Path(tmp)
             self.assertEqual(read_pyproject_pytest_testpaths(root), [])
 
+            abs_sample = "C:/abs/path" if os.name == "nt" else "/abs/path"
             (root / "pyproject.toml").write_text(
-                '[tool.pytest.ini_options]\ntestpaths = ["./tests/", ".agents\\\\commands\\\\tests", "", "../escape", "/abs/path", "tests"]\n',
+                f'[tool.pytest.ini_options]\ntestpaths = ["./tests/", ".agents\\\\commands\\\\tests", "", "../escape", "{abs_sample}", "tests"]\n',
                 encoding="utf-8",
             )
             self.assertEqual(

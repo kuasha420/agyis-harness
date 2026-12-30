@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+from contextlib import closing
 import os
 from pathlib import Path
 import sqlite3
@@ -101,7 +102,7 @@ class TestReGuards(unittest.TestCase):
                 sym_dir = dr / "symbols"
                 sym_dir.mkdir()
                 db_path = sym_dir / "dirtyroom.db"
-                with sqlite3.connect(str(db_path)) as conn:
+                with closing(sqlite3.connect(str(db_path))) as conn, conn:
                     conn.execute("CREATE TABLE binaries (name TEXT)")
                     conn.execute("INSERT INTO binaries (name) VALUES (?)", ("mystery.bin",))
                     conn.commit()

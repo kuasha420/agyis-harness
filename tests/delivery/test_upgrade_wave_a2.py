@@ -68,6 +68,7 @@ class TestUpgradeWaveA2(unittest.TestCase):
             os.environ,
             {
                 "HOME": str(self.home),
+                "USERPROFILE": str(self.home),
                 "AGYIS_CONFIG_DIR": str(self.cfg_dir),
                 "AGYIS_PLUGINS_DIR": str(self.cfg_dir / "plugins" / "agyis-harness"),
                 "AGYIS_HARNESS_STATE_DIR": str(self.state_dir),
@@ -99,7 +100,9 @@ class TestUpgradeWaveA2(unittest.TestCase):
         with patch("shutil.which", return_value=str(stale_agyis)):
             self.assertEqual(upgrade_mod._resolve_agyis_binary(), str(fresh_agyis))
             svc = upgrade_systemd.generate_upgrade_service()
-            self.assertIn(f"ExecStart={fresh_agyis} upgrade --auto --plugins", svc)
+            from harness.utils.systemd import quote_systemd_token
+
+            self.assertIn(f"ExecStart={quote_systemd_token(str(fresh_agyis))} upgrade --auto --plugins", svc)
 
         custom_uv_bin = self.root / "custom_uv_bin"
         custom_uv_bin.mkdir()

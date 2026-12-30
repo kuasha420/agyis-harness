@@ -26,6 +26,12 @@ from harness.delivery.skill_dedup import (
     get_plugin_provided_skills,
 )
 from harness.delivery.surface_merge import migrate_surface_regular_file
+from harness.utils.fs_links import (
+    create_platform_link,
+    is_link_or_junction,
+    same_link_target,
+    unlink_link_or_junction,
+)
 
 
 def find_workspace_root(start_dir: Optional[Path] = None) -> Path:
@@ -150,7 +156,12 @@ def enforce_single_source_agents_impl(
                 removed.append(str(dup_file))
 
     # Clean stale custom agent artifacts inside installed plugin targets (COPY/WHEEL)
-    target_is_source = target.is_symlink() and target.resolve() == resolved_source
+    target_is_source = False
+    if is_link_or_junction(target):
+        try:
+            target_is_source = target.resolve() == resolved_source
+        except OSError:
+            target_is_source = False
     if not target_is_source:
         try:
             if target.exists() and target.resolve() == resolved_source:
@@ -283,20 +294,17 @@ def sync_surfaces_impl(
             backup_path: Optional[str] = None
             skipped_reason: Optional[str] = None
 
-            if surface_link.is_symlink():
-                try:
-                    if surface_link.resolve() == canonical_item.resolve():
-                        results.append({
-                            "surface": str(surface_resolved),
-                            "item": item,
-                            "status": "already_linked",
-                            "target": str(canonical_item),
-                        })
-                        continue
-                except OSError:
-                    pass
+            if is_link_or_junction(surface_link) or same_link_target(surface_link, canonical_item):
+                if same_link_target(surface_link, canonical_item):
+                    results.append({
+                        "surface": str(surface_resolved),
+                        "item": item,
+                        "status": "already_linked",
+                        "target": str(canonical_item),
+                    })
+                    continue
                 if not dry_run:
-                    surface_link.unlink()
+                    unlink_link_or_junction(surface_link)
             elif surface_link.exists():
                 if surface_link.is_dir():
                     # Migrate files from surface dir to canonical before linking
@@ -331,8 +339,9 @@ def sync_surfaces_impl(
                         results.append(entry)
                         continue
 
+            link_kind: Optional[str] = None
             if not dry_run:
-                surface_link.symlink_to(canonical_item)
+                link_kind = create_platform_link(surface_link, canonical_item)
 
             link_entry: Dict[str, Any] = {
                 "surface": str(surface_resolved),
@@ -340,6 +349,8 @@ def sync_surfaces_impl(
                 "status": "linked",
                 "target": str(canonical_item),
             }
+            if link_kind and link_kind != "symlink":
+                link_entry["link_kind"] = link_kind
             if merged:
                 link_entry["merged"] = True
             if backup_path:

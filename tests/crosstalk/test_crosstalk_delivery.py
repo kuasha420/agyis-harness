@@ -20,6 +20,7 @@ import os
 from pathlib import Path
 import sqlite3
 import stat
+import sys
 import tempfile
 import threading
 import unittest
@@ -700,6 +701,10 @@ class TestCrosstalkDeliveryEngine(unittest.TestCase):
             encoding="utf-8",
         )
         fake_agentapi.chmod(fake_agentapi.stat().st_mode | stat.S_IEXEC)
+        if os.name == "nt":
+            shim = self.root / "fake_agentapi.cmd"
+            shim.write_text(f'@echo off\r\n"{sys.executable}" "{fake_agentapi}" %*\r\n', encoding="utf-8")
+            fake_agentapi = shim
 
         # Self-steer blocked
         self_res = steer_conversation("cid-self", "hello", caller_cid="cid-self")
@@ -775,6 +780,11 @@ class TestCrosstalkDeliveryEngine(unittest.TestCase):
             encoding="utf-8",
         )
         ls_wrapper.chmod(ls_wrapper.stat().st_mode | stat.S_IEXEC)
+        if os.name == "nt":
+            ls_script = self.root / "language_server_impl.py"
+            ls_wrapper.replace(ls_script)
+            ls_wrapper = self.root / "language_server.cmd"
+            ls_wrapper.write_text(f'@echo off\r\n"{sys.executable}" "{ls_script}" %*\r\n', encoding="utf-8")
 
         dry = steer_conversation(
             "cid-peer-ls",

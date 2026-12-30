@@ -46,7 +46,7 @@ from harness.trajectory import ROLE_DEEP_EXECUTION, ROLE_FLIGHT_DIRECTOR
 class TestIssue184InlineScriptGuard(unittest.TestCase):
     def test_20_probes_leave_zero_files_in_repo_scratch_and_lru_ttl_prune(self) -> None:
         with tempfile.TemporaryDirectory() as td:
-            root = Path(td)
+            root = Path(td).resolve()
             ws = root / "repo"
             (ws / "scratch").mkdir(parents=True)
             state_dir = root / "state"
@@ -381,15 +381,18 @@ class TestIssue184PostInvocationScratchCrosstalkSwarmAndLitert(unittest.TestCase
             self.assertEqual(res["injectSteps"], [])
 
             # mkdir -p and redirection inside artifact/repo/./scratch allowed; control-flow bypass, empty roots & sibling scratch denied
-            ok_cmd = f"mkdir -p {art}/scratch && echo probe > {art}/scratch/out.txt"
+            art_p = art.as_posix()
+            ws_p = ws.as_posix()
+            root_p = root.as_posix()
+            ok_cmd = f"mkdir -p {art_p}/scratch && echo probe > {art_p}/scratch/out.txt"
             self.assertFalse(_is_mutating_shell_command("mkdir -p scratch/sub", allow_scratch=True))
-            self.assertFalse(_is_mutating_shell_command("mkdir -p ./scratch/sub && echo hi > ./scratch/out.txt", allow_scratch=True, scratch_roots=[f"{art}/scratch", "scratch"]))
-            self.assertFalse(_is_mutating_shell_command(ok_cmd, allow_scratch=True, scratch_roots=[f"{art}/scratch", "scratch"]))
-            self.assertTrue(_is_mutating_shell_command("if mkdir /etc/evil; then echo ok; fi", allow_scratch=True, scratch_roots=[f"{art}/scratch", "scratch"]))
+            self.assertFalse(_is_mutating_shell_command("mkdir -p ./scratch/sub && echo hi > ./scratch/out.txt", allow_scratch=True, scratch_roots=[f"{art_p}/scratch", "scratch"]))
+            self.assertFalse(_is_mutating_shell_command(ok_cmd, allow_scratch=True, scratch_roots=[f"{art_p}/scratch", "scratch"]))
+            self.assertTrue(_is_mutating_shell_command("if mkdir /etc/evil; then echo ok; fi", allow_scratch=True, scratch_roots=[f"{art_p}/scratch", "scratch"]))
             self.assertTrue(_is_mutating_shell_command("mkdir -p /etc/scratch/pwn", allow_scratch=True, scratch_roots=[]))
-            self.assertTrue(_is_mutating_shell_command(f"mkdir -p {root}/other/scratch/sub", allow_scratch=True, scratch_roots=[f"{art}/scratch", "scratch"]))
-            self.assertTrue(_is_mutating_shell_command(f"mkdir -p {ws}/src/newdir", allow_scratch=True, scratch_roots=[f"{art}/scratch", "scratch"]))
-            self.assertTrue(_is_mutating_shell_command(f"mkdir -p {art}/scratch/../../escape", allow_scratch=True, scratch_roots=[f"{art}/scratch", "scratch"]))
+            self.assertTrue(_is_mutating_shell_command(f"mkdir -p {root_p}/other/scratch/sub", allow_scratch=True, scratch_roots=[f"{art_p}/scratch", "scratch"]))
+            self.assertTrue(_is_mutating_shell_command(f"mkdir -p {ws_p}/src/newdir", allow_scratch=True, scratch_roots=[f"{art_p}/scratch", "scratch"]))
+            self.assertTrue(_is_mutating_shell_command(f"mkdir -p {art_p}/scratch/../../escape", allow_scratch=True, scratch_roots=[f"{art_p}/scratch", "scratch"]))
             allow_blk = check_auditor_write_block({
                 "role": "investigator",
                 "artifactDirectoryPath": str(art),

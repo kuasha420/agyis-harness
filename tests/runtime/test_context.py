@@ -135,7 +135,10 @@ class TestContextResolution(unittest.TestCase):
 
     def test_brain_dir_default_fallback(self) -> None:
         """Default fallback returns ~/.gemini/antigravity/brain."""
-        with patch.dict(os.environ, {}, clear=True):
+        home_env = {}
+        if os.name == "nt":
+            home_env["USERPROFILE"] = str(Path.home())
+        with patch.dict(os.environ, home_env, clear=True):
             res = get_active_brain_dir()
             expected = Path.home() / ".gemini" / "antigravity" / "brain"
             self.assertEqual(res, expected)

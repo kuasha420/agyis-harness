@@ -87,7 +87,9 @@ class TestCommandSafetyV1530(unittest.TestCase):
     def test_inject_path_shims_skips_when_already_first(self) -> None:
         from harness.hooks.command_safety_hook import inject_path_shims
 
-        with patch("harness.hooks.command_safety_hook.get_user_path_shims", return_value=["/opt/shims/bin"]):
+        with patch("harness.hooks.command_safety_hook.sys.platform", "linux"), \
+             patch("harness.hooks.command_safety_hook.os.pathsep", ":"), \
+             patch("harness.hooks.command_safety_hook.get_user_path_shims", return_value=["/opt/shims/bin"]):
             with patch.dict(os.environ, {"PATH": "/opt/shims/bin:/usr/bin"}, clear=False):
                 mod, changed = inject_path_shims("rea verify")
                 self.assertFalse(changed)
@@ -111,7 +113,8 @@ class TestCommandSafetyV1530(unittest.TestCase):
         from harness.hooks.command_safety_hook import main as safety_main
 
         payload = {"toolCall": {"name": "run_command", "args": {"CommandLine": "grep -rn foo ."}}}
-        with patch.dict(os.environ, {"AGYIS_STRICT_PERMISSION_PASSTHROUGH": "1"}, clear=False):
+        with patch("harness.hooks.command_safety_hook.sys.platform", "linux"), \
+             patch.dict(os.environ, {"AGYIS_STRICT_PERMISSION_PASSTHROUGH": "1"}, clear=False):
             with patch("sys.stdin", io.StringIO(json.dumps(payload))), patch("sys.stdout", new_callable=io.StringIO) as out:
                 safety_main()
                 res = json.loads(out.getvalue().strip())

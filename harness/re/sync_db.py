@@ -283,16 +283,37 @@ def _resolve_project_name(ghidra_dir: Path, project_name: Optional[str]) -> str:
     return "DirtyProject"
 
 
+def _headless_cmd_prefix(headless: Path) -> List[str]:
+    """Return executable argv prefix for analyzeHeadless across POSIX and Windows."""
+    if sys.platform != "win32" or headless.suffix.lower() in (".exe", ".com", ".bat", ".cmd"):
+        return [str(headless)]
+    try:
+        with open(headless, "rb") as fh:
+            first_line = fh.readline(256).decode("utf-8", errors="ignore").strip()
+    except OSError:
+        return [str(headless)]
+    if first_line.startswith("#!"):
+        interp = first_line[2:].strip().lower()
+        if "python" in interp:
+            return [sys.executable, str(headless)]
+        if "sh" in interp and (sh_bin := shutil.which("sh")):
+            return [sh_bin, str(headless)]
+    return [str(headless)]
+
+
 def _find_ghidra_headless() -> Optional[Path]:
     """Discovers analyzeHeadless binary in PATH or standard installations."""
-    cand = shutil.which("analyzeHeadless")
-    if cand:
-        return Path(cand).resolve()
+    names = ("analyzeHeadless.bat", "analyzeHeadless.cmd", "analyzeHeadless") if sys.platform == "win32" else ("analyzeHeadless",)
+    for name in names:
+        cand = shutil.which(name)
+        if cand:
+            return Path(cand).resolve()
     ghidra_home = os.environ.get("GHIDRA_INSTALL_DIR") or os.environ.get("GHIDRA_HOME")
     if ghidra_home:
-        p = Path(ghidra_home) / "support" / "analyzeHeadless"
-        if p.is_file() and os.access(p, os.X_OK):
-            return p.resolve()
+        for name in names:
+            p = Path(ghidra_home) / "support" / name
+            if p.is_file() and (sys.platform == "win32" or os.access(p, os.X_OK)):
+                return p.resolve()
     for base in (
         Path("/opt/ghidra/support/analyzeHeadless"),
         Path("/usr/share/ghidra/support/analyzeHeadless"),
@@ -384,7 +405,7 @@ def sync_ghidra_symbols_to_db(
             out_json = Path(out_td) / "export.json"
 
             cmd = [
-                str(headless),
+                *_headless_cmd_prefix(headless),
                 str(proj_loc),
                 proj_name,
                 "-process",

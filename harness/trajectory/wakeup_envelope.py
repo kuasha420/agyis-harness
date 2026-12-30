@@ -15,10 +15,6 @@ restore workspace/plan state and preserve live subagents with zero `/pause`.
 from __future__ import annotations
 
 from contextlib import contextmanager
-try:
-    import fcntl
-except ImportError:  # pragma: no cover - Windows fallback
-    fcntl = None  # type: ignore[assignment]
 import json
 import os
 from pathlib import Path
@@ -32,6 +28,7 @@ from harness.subagents.liveness import (
     resolve_active_root_conversation_id,
 )
 from harness.trajectory import compaction_checkpoint as _cc
+from harness.utils.file_lock import acquire_file_lock, release_file_lock
 from harness.utils.state import (
     atomic_write_json,
     get_state_dir,
@@ -60,24 +57,31 @@ def _get_wakeup_lock_path(conv_id: str, state_dir: Optional[Path] = None) -> Pat
 
 @contextmanager
 def _wakeup_lock(lock_path: Path) -> Iterator[None]:
-    """Acquires an exclusive flock on `lock_path` when available, failing open on OSError."""
+    """Acquires an exclusive cross-platform advisory lock on `lock_path`, failing open on OSError."""
     lf = None
     locked = False
     try:
         lock_path.parent.mkdir(parents=True, exist_ok=True)
         lf = lock_path.open("a+", encoding="utf-8")
-        if fcntl is not None:
-            fcntl.flock(lf.fileno(), fcntl.LOCK_EX)
-            locked = True
+        deadline = time.monotonic() + 2.0
+        while True:
+            try:
+                acquire_file_lock(lf.fileno(), nonblocking=True)
+                locked = True
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    break
+                time.sleep(0.005)
     except OSError:
         pass
     try:
         yield
     finally:
         if lf is not None:
-            if locked and fcntl is not None:
+            if locked:
                 try:
-                    fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
+                    release_file_lock(lf.fileno())
                 except OSError:
                     pass
             try:

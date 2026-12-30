@@ -232,17 +232,20 @@ def _collect_hooks_targets(hooks_path: Optional[Path]) -> List[Path]:
         REPO_ROOT / "hooks.json",
         REPO_ROOT / "harness" / "hooks" / "hooks.json",
     )
+    from harness.utils.fs_links import resolve_git_symlink_stub
+
     seen: Set[Path] = set()
     targets: List[Path] = []
     for cand in candidates:
         if cand.is_file():
+            eff = resolve_git_symlink_stub(cand, base_dir=cand.parent)
             try:
-                resolved = cand.resolve()
+                resolved = eff.resolve()
             except OSError:
-                resolved = cand
+                resolved = eff
             if resolved not in seen:
                 seen.add(resolved)
-                targets.append(cand)
+                targets.append(eff)
     return targets
 
 
@@ -253,7 +256,7 @@ def _extract_direct_script_token(tokens: List[str]) -> Optional[str]:
     head = Path(tokens[0]).name.lower()
     if head.endswith(".py"):
         return tokens[0]
-    if re.match(r"^python(?:\d+(?:\.\d+)*)?$", head):
+    if re.match(r"^python(?:\d+(?:\.\d+)*)?(?:\.exe)?$", head):
         for tok in tokens[1:]:
             if tok in ("-c", "-m"):
                 return None
@@ -327,16 +330,20 @@ def _classify_hook_command(
     failures: List[str],
 ) -> None:
     """Classify a single hooks.json command into module or script verification maps."""
-    tokens = shlex.split(cmd.strip())
+    posix_split = os.name != "nt"
+    tokens = [
+        t.strip('"') if not posix_split else t
+        for t in shlex.split(cmd.strip(), posix=posix_split)
+    ]
     if not tokens:
         return
 
     hook_name: Optional[str] = None
     for i, tok in enumerate(tokens):
-        if tok in ("harness.hooks.runner", "runner") and i + 1 < len(tokens):
+        if (tok in ("harness.hooks.runner", "runner") or Path(tok).name.lower() == "runner.py") and i + 1 < len(tokens):
             hook_name = tokens[i + 1]
             break
-        if tok == "hook" and i > 0 and ("cli" in tokens[i - 1] or Path(tokens[i - 1]).name in ("agyis", "psl")) and i + 1 < len(tokens):
+        if tok == "hook" and i > 0 and ("cli" in tokens[i - 1] or Path(tokens[i - 1]).stem.lower() in ("agyis", "psl")) and i + 1 < len(tokens):
             hook_name = tokens[i + 1]
             break
 
@@ -414,7 +421,15 @@ def check_hooks_health(hooks_path: Optional[Path] = None) -> Dict[str, Any]:
     """
     legacy_failures: List[str] = []
     legacy_cli_hooks = Path.home() / ".gemini" / "antigravity-cli" / "hooks.json"
-    if hooks_path is None and legacy_cli_hooks.exists() and not legacy_cli_hooks.is_symlink():
+    canonical_hooks = Path.home() / ".gemini" / "config" / "hooks.json"
+    from harness.utils.fs_links import same_link_target
+
+    if (
+        hooks_path is None
+        and legacy_cli_hooks.exists()
+        and not legacy_cli_hooks.is_symlink()
+        and not same_link_target(legacy_cli_hooks, canonical_hooks)
+    ):
         legacy_failures.append(
             f"Legacy non-symlinked {legacy_cli_hooks} conflicts with canonical ~/.gemini/config/hooks.json."
         )
@@ -545,7 +560,7 @@ def check_in_tree_skills_symlinks(
             else:
                 target = os.readlink(agent_skill)
                 expected_relative = f"../../harness/skills/{skill_name}"
-                if target != expected_relative:
+                if target.replace("\\", "/") != expected_relative:
                     violations.append({
                         "skill": skill_name,
                         "path": str(agent_skill),

@@ -49,6 +49,9 @@ def _resolve_existing_fleet(board_db: Any, requested: Optional[str]) -> Optional
     return eff_id if (eff_id and board_db.get_fleet(eff_id) is not None) else None
 
 
+_ABS_FRAME_RE = re.compile(r"^(?:[A-Za-z]:[\\/]|/)")
+
+
 def _enrich_fleet_snapshot(
     snap: Dict[str, Any], nodes_list: List[Dict[str, Any]], quota_obj: Dict[str, Any],
     *, ui_token: str, include_frame_token: bool, anchor_alias: str = "",
@@ -92,7 +95,7 @@ def _enrich_fleet_snapshot(
             h["merge_command"] = f"git merge --no-ff -S {ref}"
     tok_q = f"&token={quote(ui_token, safe='')}" if include_frame_token and ui_token else ""
     for shot in snap.get("screenshots") or ():
-        if str(shot.get("path") or "").startswith("/"):
+        if _ABS_FRAME_RE.match(str(shot.get("path") or "")):
             shot["url"] = f"/api/frame?path={quote(str(shot['path']), safe='')}{tok_q}"
     snap["nodes"], snap["quota"] = nodes_list, quota_obj
     return snap
@@ -125,7 +128,7 @@ def _compact_subswarm(raw_sub: Mapping[str, Any], *, tok_q: str) -> Tuple[Dict[s
     for shot in raw_sub.get("screenshots") or ():
         if isinstance(shot, Mapping):
             item = dict(shot)
-            if str(item.get("path") or "").startswith("/"):
+            if _ABS_FRAME_RE.match(str(item.get("path") or "")):
                 item["url"] = f"/api/frame?path={quote(str(item['path']), safe='')}{tok_q}"
             shots.append(item)
     recent_msgs: List[Dict[str, Any]] = []

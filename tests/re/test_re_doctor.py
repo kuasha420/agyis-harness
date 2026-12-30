@@ -91,12 +91,17 @@ class TestForensicProbe(unittest.TestCase):
 
     def test_probe_binary_extracts_semver(self):
         with tempfile.TemporaryDirectory() as td:
-            tool_path = Path(td) / "mocktool"
-            tool_path.write_text("#!/bin/sh\necho 'mocktool version 2.47.1 (Linux-gnu)'\n", encoding="utf-8")
-            tool_path.chmod(0o755)
+            if os.name == "nt":
+                tool_path = Path(td) / "mocktool.cmd"
+                tool_path.write_text("@echo mocktool version 2.47.1 (Windows)\r\n", encoding="utf-8")
+            else:
+                tool_path = Path(td) / "mocktool"
+                tool_path.write_text("#!/bin/sh\necho 'mocktool version 2.47.1 (Linux-gnu)'\n", encoding="utf-8")
+                tool_path.chmod(0o755)
             with patch.dict(os.environ, {"PATH": f"{td}{os.pathsep}{os.environ.get('PATH', '')}"}):
                 cand, ver = probe_binary_with_version("mocktool")
-            self.assertEqual(cand, str(tool_path))
+            self.assertIsNotNone(cand)
+            self.assertEqual(Path(cand).resolve(), tool_path.resolve())
             self.assertEqual(ver, "2.47.1")
 
 

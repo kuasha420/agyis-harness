@@ -312,7 +312,7 @@ Cleanroom rules.
         # rules/AGENTS.md must be a symlink to ../.agents/rules/AGENTS.md
         root_rules = self.workspace / "rules" / "AGENTS.md"
         self.assertTrue(root_rules.is_symlink())
-        self.assertEqual(os.readlink(root_rules), "../.agents/rules/AGENTS.md")
+        self.assertEqual(os.readlink(root_rules).replace("\\", "/"), "../.agents/rules/AGENTS.md")
 
     def test_token_savings_exceeds_threshold(self) -> None:
         """Deduplicating full workspace rules saves >= 1,500 tokens."""

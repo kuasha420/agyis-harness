@@ -30,7 +30,7 @@ from harness.hooks.fence_classifiers import (
     is_cleanroom_contract_file,
     is_code_file,
 )
-from harness.utils.git import find_git_root, run_git_stdout
+from harness.utils.git import collect_tree_sig_blobs, find_git_root, run_git_stdout
 from harness.utils.state import get_state_dir
 
 _ORIG_GET_STATE_DIR = get_state_dir
@@ -166,7 +166,10 @@ def _resolve_git_repo_root(repo_root: Path | str) -> Optional[Path]:
 def _run_git_bytes(args: List[str], cwd: Path, timeout: float = 5.0) -> Optional[bytes]:
     """Run a bounded read-only git command returning raw stdout bytes on exit 0, else None."""
     try:
-        proc = subprocess.run(["git", "--no-optional-locks", *args], cwd=str(cwd), capture_output=True, timeout=timeout, check=False)
+        proc = subprocess.run(
+            ["git", "--no-optional-locks", *args], cwd=str(cwd),
+            stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout, check=False,
+        )
     except (subprocess.SubprocessError, OSError):
         return None
     return proc.stdout if proc.returncode == 0 else None
@@ -177,24 +180,15 @@ def compute_repo_tree_sig(repo_root: Path | str) -> Optional[str]:
     top = _resolve_git_repo_root(repo_root)
     if top is None:
         return None
+    blobs = collect_tree_sig_blobs(top, _run_git_bytes)
+    if blobs is None:
+        return None
+    head_b, status_b, diff_head_b, diff_cached_b = blobs
     hasher = hashlib.sha256()
-    status_b: Optional[bytes] = None
-    for label, git_args in (
-        (b"HEAD", ["rev-parse", "HEAD"]),
-        (b"STATUS", ["status", "--porcelain=v1", "-uall", "-z"]),
-        (b"DIFF_HEAD", ["diff", "HEAD"]),
-        (b"DIFF_CACHED", ["diff", "--cached"]),
-    ):
-        blob = _run_git_bytes(git_args, top)
-        if blob is None:
-            return None
-        if label == b"HEAD":
-            blob = blob.strip()
-        elif label == b"STATUS":
-            status_b = blob
+    for label, blob in ((b"HEAD", head_b), (b"STATUS", status_b), (b"DIFF_HEAD", diff_head_b), (b"DIFF_CACHED", diff_cached_b)):
         hasher.update(label + b"\x00" + str(len(blob)).encode("ascii") + b"\x00" + blob + b"\x00")
+    tokens = status_b.split(b"\x00")
 
-    tokens = (status_b or b"").split(b"\x00")
     idx, hashed = 0, 0
     while idx < len(tokens) and hashed < _MAX_UNTRACKED_HASH_FILES:
         entry = tokens[idx]

@@ -105,14 +105,20 @@ class TestPhaseCMartixAndBootstrap(unittest.TestCase):
 
     def test_check_tool_python_promotes_hermetic_uv_when_system_unknown_or_missing(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            stub_sys_py = Path(tmp) / "stub_python3"
-            uv_py = Path(tmp) / "uv_python3"
-            # Case 1 stub prints no version (simulates macOS CLT stub -> UNKNOWN_VERSION)
-            stub_sys_py.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
-            os.chmod(stub_sys_py, 0o755)
-            # Hermetic uv Python reports a valid CPython >=3.12 version for real subprocess probing
-            uv_py.write_text("#!/bin/sh\necho 'Python 3.14.2'\n", encoding="utf-8")
-            os.chmod(uv_py, 0o755)
+            if os.name == "nt":
+                stub_sys_py = Path(tmp) / "stub_python3.cmd"
+                uv_py = Path(tmp) / "uv_python3.cmd"
+                stub_sys_py.write_text("@echo off\nexit /b 1\n", encoding="utf-8")
+                uv_py.write_text("@echo off\necho Python 3.14.2\n", encoding="utf-8")
+            else:
+                stub_sys_py = Path(tmp) / "stub_python3"
+                uv_py = Path(tmp) / "uv_python3"
+                # Case 1 stub prints no version (simulates macOS CLT stub -> UNKNOWN_VERSION)
+                stub_sys_py.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+                os.chmod(stub_sys_py, 0o755)
+                # Hermetic uv Python reports a valid CPython >=3.12 version for real subprocess probing
+                uv_py.write_text("#!/bin/sh\necho 'Python 3.14.2'\n", encoding="utf-8")
+                os.chmod(uv_py, 0o755)
 
             spec = {
                 "binary": "python3",
@@ -254,7 +260,8 @@ class TestPhaseCTelemetrySyncAndLaunchd(unittest.TestCase):
     def test_systemd_unit_injects_pythonpath_and_install_uses_now(self) -> None:
         unit = sync_systemd.generate_systemd_service(python_bin="/usr/bin/python3")
         self.assertIn("PYTHONPATH=", unit)
-        self.assertIn(str(REPO_ROOT), unit)
+        expected_repo = str(REPO_ROOT).replace("\\", "\\\\") if os.name == "nt" else str(REPO_ROOT)
+        self.assertIn(expected_repo, unit)
 
         with tempfile.TemporaryDirectory() as tmp:
             unit_path = Path(tmp) / "agyis-sync.service"
@@ -284,9 +291,11 @@ class TestPhaseCTelemetrySyncAndLaunchd(unittest.TestCase):
             plist_path.write_bytes(plist_bytes)
             calls: list[list[str]] = []
 
+            uid = os.getuid() if hasattr(os, "getuid") else 0
+
             def fake_launchctl(args: list[str], timeout: float = 15.0) -> subprocess.CompletedProcess:
                 calls.append(list(args))
-                if args[:2] == ["bootstrap", f"gui/{os.getuid()}"]:
+                if args[:2] == ["bootstrap", f"gui/{uid}"]:
                     return subprocess.CompletedProcess(["launchctl", *args], 125, stdout="", stderr="Bootstrap failed: 125: Domain does not support specified action")
                 return subprocess.CompletedProcess(["launchctl", *args], 0, stdout="", stderr="")
 
@@ -294,9 +303,9 @@ class TestPhaseCTelemetrySyncAndLaunchd(unittest.TestCase):
                 ok, msg = launchd_mod.launchd_start_agent("com.agyis.sync", plist_path)
 
             self.assertTrue(ok, msg)
-            self.assertEqual(calls[0][1], f"gui/{os.getuid()}")
-            self.assertEqual(calls[1][1], f"user/{os.getuid()}")
-            self.assertEqual(calls[2], ["kickstart", f"user/{os.getuid()}/com.agyis.sync"])
+            self.assertEqual(calls[0][1], f"gui/{uid}")
+            self.assertEqual(calls[1][1], f"user/{uid}")
+            self.assertEqual(calls[2], ["kickstart", f"user/{uid}/com.agyis.sync"])
 
     def test_audit_missing_db_prints_actionable_guidance(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

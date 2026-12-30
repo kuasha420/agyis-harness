@@ -57,6 +57,8 @@ def _git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
 def _init_repo(repo: Path) -> None:
     repo.mkdir(parents=True, exist_ok=True)
     _git(repo, "init", "-b", "main")
+    with (repo / ".git" / "config").open("a", encoding="utf-8") as fh:
+        fh.write("[gc]\n\tauto = 0\n[maintenance]\n\tauto = false\n")
     (repo / ".gitignore").write_text(".env\n.dirtyroom/\n__pycache__/\n", encoding="utf-8")
     (repo / "README.md").write_text("# Harvest Target\n", encoding="utf-8")
     (repo / "app.py").write_text("def add(a: int, b: int) -> int:\n    return a + b\n", encoding="utf-8")
@@ -211,10 +213,11 @@ class TestTarballHardening(unittest.TestCase):
         self.assertEqual(dirs, ["scripts"])
         out_file = dst / "scripts" / "run.sh"
         self.assertTrue(out_file.is_file())
-        mode = stat.S_IMODE(out_file.stat().st_mode)
-        self.assertEqual(mode & 0o022, 0)
-        self.assertEqual(mode & (stat.S_ISUID | stat.S_ISGID), 0)
-        self.assertTrue(bool(mode & stat.S_IXUSR))
+        if os.name == "posix":
+            mode = stat.S_IMODE(out_file.stat().st_mode)
+            self.assertEqual(mode & 0o022, 0)
+            self.assertEqual(mode & (stat.S_ISUID | stat.S_ISGID), 0)
+            self.assertTrue(bool(mode & stat.S_IXUSR))
 
     def test_extract_safe_tarball_rejects_preexisting_worktree_symlinks(self) -> None:
         wt = self.root / "wt_symlinks"
@@ -259,7 +262,7 @@ class TestHarvestCleanroomPatchAndJobsPersistence(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
         self.anchor = self.root / "anchor"
-        shutil.copytree(self._tmpl_repo, self.anchor)
+        shutil.copytree(self._tmpl_repo, self.anchor, ignore=shutil.ignore_patterns("*.lock"))
         (self.anchor / "local_wip.txt").write_text("keep untouched\n", encoding="utf-8")
         self.db = FleetJobsDB(self.root / "jobs.db")
         self.wt_base = self.root / "wt_pool"
@@ -471,7 +474,7 @@ class TestHarvestCleanroomPatchAndJobsPersistence(unittest.TestCase):
         bin_patch = self.root / "valid_binary.patch"
         (self.anchor / "asset.bin").write_bytes(b"\x00\x01\x02\xfe\xff")
         _git(self.anchor, "add", "asset.bin")
-        bin_patch.write_text(_git(self.anchor, "diff", "--cached", "--binary").stdout, encoding="utf-8")
+        bin_patch.write_bytes(_git(self.anchor, "diff", "--cached", "--binary").stdout.encode("utf-8"))
         _git(self.anchor, "rm", "-f", "asset.bin")
         rep_bin = harvest_cloud_artifact(
             "patch_bin_ok",

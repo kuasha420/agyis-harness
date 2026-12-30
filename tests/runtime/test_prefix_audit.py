@@ -10,6 +10,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -98,7 +99,10 @@ class TestTurn0PrefixAudit(unittest.TestCase):
             _write_skill(ws / "harness" / "skills", "cockpit-director")
             ws_skills = ws / ".agents" / "skills"
             ws_skills.mkdir(parents=True)
-            (ws_skills / "cockpit-director").symlink_to("../../harness/skills/cockpit-director")
+            (ws_skills / "cockpit-director").symlink_to(
+                os.path.normpath("../../harness/skills/cockpit-director"),
+                target_is_directory=True,
+            )
 
             _write_skill(cfg / "plugins" / "agyis-harness" / "skills", "cockpit-director")
 

@@ -148,7 +148,7 @@
           "optional": true,
           "min_version": "8.9",
           "version_command": "ssh -V",
-          "version_regex": "OpenSSH_([0-9]+\\.[0-9]+)",
+          "version_regex": "OpenSSH_(?:for_Windows_)?([0-9]+\\.[0-9]+)",
           "purpose": "Secure cross-node command dispatch across remote worker hosts.",
           "heal_strategy": {
             "type": "distro_package",

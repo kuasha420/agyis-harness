@@ -842,7 +842,7 @@ class TestHarmonizeDeprecationLifecycle(unittest.TestCase):
         self.assertTrue(res.pruned_legacy)
         self.assertFalse(agent_dir.exists())
         self.assertIn("untracked_note.txt", res.untracked_debris_cleaned)
-        self.assertIn("cache/debris.dat", res.untracked_debris_cleaned)
+        self.assertIn("cache/debris.dat", [p.replace("\\", "/") for p in res.untracked_debris_cleaned])
 
         # Verify git status reflects deletion of tracked files
         proc = subprocess.run(["git", "status", "--porcelain"], cwd=self.ws, stdout=subprocess.PIPE, text=True, check=True)
@@ -1041,13 +1041,13 @@ class TestHarmonizeDeprecationLifecycle(unittest.TestCase):
         """Verifies bit-for-bit SHA-256 manifest integrity and round-trip tarball archive extraction."""
         agent_dir = self.ws / ".agent"
         (agent_dir / "agents").mkdir(parents=True)
-        (agent_dir / "agents" / "worker.md").write_text("# Worker Role\nSpecialist.\n", encoding="utf-8")
+        (agent_dir / "agents" / "worker.md").write_text("# Worker Role\nSpecialist.\n", encoding="utf-8", newline="\n")
 
         (agent_dir / "data").mkdir(parents=True)
         bin_content = b"\x00\x01\x02\xfe\xff" * 512
         (agent_dir / "data" / "payload.bin").write_bytes(bin_content)
 
-        (agent_dir / "notes.txt").write_text("User scratch notes\n", encoding="utf-8")
+        (agent_dir / "notes.txt").write_text("User scratch notes\n", encoding="utf-8", newline="\n")
 
         expected_worker_sha = hashlib.sha256("# Worker Role\nSpecialist.\n".encode("utf-8")).hexdigest()
         expected_bin_sha = hashlib.sha256(bin_content).hexdigest()
@@ -1230,7 +1230,7 @@ class TestWorkspaceLinkSanitizer(unittest.TestCase):
         res = harmonize_workspace(self.ws, prune_legacy=True)
         self.assertTrue(res.success)
         self.assertTrue(len(res.sanitized_files) > 0)
-        self.assertIn(".agents/skills/custom/SKILL.md", res.sanitized_files)
+        self.assertIn(".agents/skills/custom/SKILL.md", [p.replace("\\", "/") for p in res.sanitized_files])
 
         custom_text = (custom_skill / "SKILL.md").read_text(encoding="utf-8")
         self.assertNotIn(".agent/rules/custom.md", custom_text)

@@ -144,7 +144,8 @@ class TestWireCompatSurface4B(unittest.TestCase):
                     "tool_call": {"name": "code_execution", "args": {"command": "git status"}},
                     "workspace_paths": [str(root)],
                 })
-                pre_res = cd.run_pre_tool_use(pre_4b)
+                with patch("harness.hooks.command_safety_hook.sys.platform", "linux"):
+                    pre_res = cd.run_pre_tool_use(pre_4b)
                 self.assertEqual(pre_res.get("decision"), "allow")
                 self.assertIn("PAGER=cat", pre_res.get("overwrite", {}).get("CommandLine", ""))
 

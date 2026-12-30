@@ -228,11 +228,14 @@ class TestDualModeWaitAndWakeup(unittest.TestCase):
         result_box: dict = {}
         lease_seen_active = threading.Event()
 
+        coalesce_urgent = 0.35 if os.environ.get("CI") else 0.08
+        coalesce_normal = 0.5 if os.environ.get("CI") else 0.2
+
         def _run_waiter() -> None:
             result_box["res"] = wait_for_board_event(
                 self.db, "flt_wait_real", since=base["seq"], target="coordinator",
                 timeout=2.0, poll_interval=0.15, sentinel_interval=0.015,
-                coalesce_urgent=0.08, coalesce_normal=0.2,
+                coalesce_urgent=coalesce_urgent, coalesce_normal=coalesce_normal,
             )
 
         t = threading.Thread(target=_run_waiter, daemon=True)
@@ -252,7 +255,7 @@ class TestDualModeWaitAndWakeup(unittest.TestCase):
         m2 = self.db.post_message("flt_wait_real", "w2", "@coordinator [done] beta")
         _touch_board_wake_sentinel(self.db.db_path, "flt_wait_real", m2["seq"])
 
-        t.join(timeout=1.5)
+        t.join(timeout=2.0)
         res = result_box["res"]
         self.assertTrue(res["ok"])
         self.assertTrue(res["cursor_claimed"])

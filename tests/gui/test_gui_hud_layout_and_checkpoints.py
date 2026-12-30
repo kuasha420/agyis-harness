@@ -313,7 +313,14 @@ class TestDynamic4RowContextBarAndPrettifiedInspector(unittest.TestCase):
         """
         )
         try:
-            res = subprocess.run(["node", "-e", js_harness], capture_output=True, text=True, check=True)
+            res = subprocess.run(
+                ["node", "-"],
+                input=js_harness,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                check=True,
+            )
             results = json.loads(res.stdout.strip())
             self.assertEqual(results[0], {"activeCheckpointIndex": -1, "selectedIndex": 0, "tablePage": 0, "timelinePage": 0})
             self.assertEqual(results[1], {"activeCheckpointIndex": 0, "selectedIndex": 29, "tablePage": 0, "timelinePage": 0})

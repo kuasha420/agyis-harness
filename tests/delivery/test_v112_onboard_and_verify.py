@@ -452,7 +452,12 @@ class TestV112OnboardAndVerify(unittest.TestCase):
 
         self.assertFalse(res["passed"])
         self.assertEqual(res["exit_code"], 1)
-        self.assertEqual(seen_cmds, [["npx", "--no-install", "playwright", "test"]])
+        if os.name == "nt":
+            self.assertEqual(len(seen_cmds), 1)
+            self.assertEqual(Path(seen_cmds[0][0]).stem.lower(), "npx")
+            self.assertEqual(seen_cmds[0][1:], ["--no-install", "playwright", "test"])
+        else:
+            self.assertEqual(seen_cmds, [["npx", "--no-install", "playwright", "test"]])
         self.assertEqual(seen_envs[0].get("NPM_CONFIG_YES"), "false")
 
 

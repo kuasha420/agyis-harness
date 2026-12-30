@@ -22,6 +22,7 @@ from unittest.mock import MagicMock, call, patch
 
 from harness.cli import main
 from harness.telemetry.sync import systemd
+from harness.utils.systemd import format_systemd_env, quote_systemd_token
 
 
 class TestSyncServiceGenerator(unittest.TestCase):
@@ -33,6 +34,8 @@ class TestSyncServiceGenerator(unittest.TestCase):
         for key in ("AGYIS_TELEMETRY_DB", "AGYIS_DATA_DIR", "AGYIS_HARNESS_STATE_DIR"):
             env.pop(key, None)
         env.update(overrides)
+        if "HOME" in overrides and "USERPROFILE" not in overrides:
+            env["USERPROFILE"] = overrides["HOME"]
         return env
 
     def test_generate_systemd_service_default(self):
@@ -46,7 +49,7 @@ class TestSyncServiceGenerator(unittest.TestCase):
             self.assertIn("RestartSec=10s", unit)
             self.assertIn("Environment=PYTHONUNBUFFERED=1", unit)
             self.assertIn("WantedBy=default.target", unit)
-            self.assertIn(f"{sys.executable} -m harness.cli sync --watch --interval 10.0", unit)
+            self.assertIn(f"{quote_systemd_token(sys.executable)} -m harness.cli sync --watch --interval 10.0", unit)
 
     def test_generate_systemd_service_with_agyis_binary(self):
         with patch("shutil.which", return_value="/home/dev/.local/bin/agyis"):
@@ -60,7 +63,7 @@ class TestSyncServiceGenerator(unittest.TestCase):
             working_dir="/opt/custom",
         )
         self.assertIn("ExecStart=/usr/custom/python3 -m harness.cli sync --watch --interval 15.0", unit)
-        self.assertIn("WorkingDirectory=/opt/custom", unit)
+        self.assertIn(f"WorkingDirectory={quote_systemd_token(str(Path('/opt/custom').resolve()))}", unit)
 
     def test_is_transient_dir_excludes_plugins_and_deleted_cwd(self):
         """Issue #121: Plugin installation dirs are transient and deleted CWD falls back safely."""
@@ -73,7 +76,7 @@ class TestSyncServiceGenerator(unittest.TestCase):
              patch("pathlib.Path.cwd", side_effect=FileNotFoundError(2, "deleted cwd")), \
              patch("shutil.which", return_value=None):
             unit = systemd.generate_systemd_service(interval_sec=5.0)
-        self.assertIn(f"WorkingDirectory={Path.home()}", unit)
+        self.assertIn(f"WorkingDirectory={quote_systemd_token(str(Path.home()))}", unit)
         self.assertNotIn("/plugins/", unit)
 
     def test_generate_systemd_service_agyis_bin_pins_home_working_dir(self):
@@ -98,11 +101,11 @@ class TestSyncServiceGenerator(unittest.TestCase):
                     agyis_bin="/opt/bin/agyis",
                 )
 
-            self.assertIn(f"WorkingDirectory={Path.home()}", unit_discovered)
-            self.assertIn(f"Environment=AGYIS_TELEMETRY_DB={expected_db}", unit_discovered)
+            self.assertIn(f"WorkingDirectory={quote_systemd_token(str(Path.home()))}", unit_discovered)
+            self.assertIn(format_systemd_env("AGYIS_TELEMETRY_DB", str(expected_db)), unit_discovered)
             self.assertNotIn(str(repo_dir), unit_discovered)
-            self.assertIn(f"WorkingDirectory={Path.home()}", unit_explicit)
-            self.assertIn(f"Environment=AGYIS_TELEMETRY_DB={expected_db}", unit_explicit)
+            self.assertIn(f"WorkingDirectory={quote_systemd_token(str(Path.home()))}", unit_explicit)
+            self.assertIn(format_systemd_env("AGYIS_TELEMETRY_DB", str(expected_db)), unit_explicit)
             self.assertNotIn(str(repo_dir), unit_explicit)
 
     def test_generate_systemd_service_venv_and_dev_symlink_pin_home_and_db(self):
@@ -124,8 +127,8 @@ class TestSyncServiceGenerator(unittest.TestCase):
                 unit_symlink = systemd.generate_systemd_service(interval_sec=5.0, agyis_bin=str(dev_symlink))
 
             for unit in (unit_venv, unit_symlink):
-                self.assertIn(f"WorkingDirectory={fake_home}", unit)
-                self.assertIn(f"Environment=AGYIS_TELEMETRY_DB={expected_db}", unit)
+                self.assertIn(f"WorkingDirectory={quote_systemd_token(str(fake_home))}", unit)
+                self.assertIn(format_systemd_env("AGYIS_TELEMETRY_DB", str(expected_db)), unit)
 
     def test_generate_systemd_service_python_fallback_pins_xdg_db_env(self):
         """Python fallback from a repo checkout with data/telemetry.db pins AGYIS_TELEMETRY_DB to XDG."""
@@ -145,8 +148,8 @@ class TestSyncServiceGenerator(unittest.TestCase):
                  patch.dict(os.environ, self._clean_telemetry_env(AGYIS_DATA_DIR=str(xdg_data)), clear=True):
                 unit = systemd.generate_systemd_service(interval_sec=5.0)
 
-            self.assertIn(f"WorkingDirectory={repo_dir.resolve()}", unit)
-            self.assertIn(f"Environment=AGYIS_TELEMETRY_DB={xdg_data / 'telemetry.db'}", unit)
+            self.assertIn(f"WorkingDirectory={quote_systemd_token(str(repo_dir.resolve()))}", unit)
+            self.assertIn(format_systemd_env("AGYIS_TELEMETRY_DB", str(xdg_data / "telemetry.db")), unit)
 
     def test_generate_systemd_service_quotes_and_escapes_env_assignment(self):
         """Spaces and % specifiers in AGYIS_DATA_DIR produce valid systemd.exec(5) Environment= lines."""
@@ -163,9 +166,16 @@ class TestSyncServiceGenerator(unittest.TestCase):
             with patch.dict(os.environ, self._clean_telemetry_env(AGYIS_TELEMETRY_DB=str(unspaced_db)), clear=True):
                 unit_unspaced = systemd.generate_systemd_service(interval_sec=5.0, agyis_bin="/opt/test/bin/agyis")
 
-            self.assertIn(f'Environment="AGYIS_TELEMETRY_DB={expected_db}"', unit_spaced)
-            self.assertNotIn('Environment=AGYIS_TELEMETRY_DB="', unit_spaced)
-            self.assertIn(f"Environment=AGYIS_TELEMETRY_DB={expected_unspaced}", unit_unspaced)
+            if os.name != "nt":
+                self.assertIn(f'Environment="AGYIS_TELEMETRY_DB={expected_db}"', unit_spaced)
+                self.assertNotIn('Environment=AGYIS_TELEMETRY_DB="', unit_spaced)
+                self.assertIn(f"Environment=AGYIS_TELEMETRY_DB={expected_unspaced}", unit_unspaced)
+            else:
+                win_spaced = expected_db.replace("\\", "\\\\")
+                win_unspaced = expected_unspaced.replace("\\", "\\\\")
+                self.assertIn(f'Environment="AGYIS_TELEMETRY_DB={win_spaced}"', unit_spaced)
+                self.assertNotIn('Environment=AGYIS_TELEMETRY_DB="', unit_spaced)
+                self.assertIn(f'Environment="AGYIS_TELEMETRY_DB={win_unspaced}"', unit_unspaced)
 
     def test_generate_systemd_service_honors_explicit_db_and_ignores_state_dir(self):
         """Explicit AGYIS_TELEMETRY_DB wins while AGYIS_HARNESS_STATE_DIR never leaks into units."""
@@ -197,8 +207,8 @@ class TestSyncServiceGenerator(unittest.TestCase):
                 unit_explicit = systemd.generate_systemd_service(interval_sec=5.0, agyis_bin="/opt/test/bin/agyis")
 
             self.assertNotIn(str(transient_state), unit_state_only)
-            self.assertIn(f"Environment=AGYIS_TELEMETRY_DB={default_db}", unit_state_only)
-            self.assertIn(f"Environment=AGYIS_TELEMETRY_DB={explicit_db}", unit_explicit)
+            self.assertIn(format_systemd_env("AGYIS_TELEMETRY_DB", str(default_db)), unit_state_only)
+            self.assertIn(format_systemd_env("AGYIS_TELEMETRY_DB", str(explicit_db)), unit_explicit)
             self.assertNotIn(str(transient_state), unit_explicit)
 
     def test_generate_systemd_service_fresh_checkout_and_explicit_python_pin_db(self):
@@ -211,7 +221,7 @@ class TestSyncServiceGenerator(unittest.TestCase):
             (fresh_repo / ".git").mkdir()
             (fresh_repo / "pipeline").mkdir()
             xdg_data = (Path(tmp) / "xdg_data").resolve()
-            expected_env = f"Environment=AGYIS_TELEMETRY_DB={xdg_data / 'telemetry.db'}"
+            expected_env = format_systemd_env("AGYIS_TELEMETRY_DB", str(xdg_data / "telemetry.db"))
 
             with patch.object(systemd, "__file__", str(fake_systemd)), \
                  patch.object(systemd, "_is_transient_dir", return_value=False), \
@@ -223,10 +233,10 @@ class TestSyncServiceGenerator(unittest.TestCase):
                     interval_sec=5.0,
                 )
 
-            self.assertIn(f"WorkingDirectory={fresh_repo.resolve()}", unit_fresh)
+            self.assertIn(f"WorkingDirectory={quote_systemd_token(str(fresh_repo.resolve()))}", unit_fresh)
             self.assertIn(expected_env, unit_fresh)
             self.assertIn("ExecStart=/opt/venv/bin/python3 -m harness.cli sync --watch --interval 5.0", unit_python)
-            self.assertIn(f"WorkingDirectory={fresh_repo.resolve()}", unit_python)
+            self.assertIn(f"WorkingDirectory={quote_systemd_token(str(fresh_repo.resolve()))}", unit_python)
             self.assertIn(expected_env, unit_python)
 
     def test_generate_systemd_service_explicit_working_dir_omits_db_env(self):
@@ -243,9 +253,10 @@ class TestSyncServiceGenerator(unittest.TestCase):
                 working_dir="/opt/custom",
             )
 
-        self.assertIn("WorkingDirectory=/opt/custom", unit_py)
+        expected_custom_wd = f"WorkingDirectory={quote_systemd_token(str(Path('/opt/custom').resolve()))}"
+        self.assertIn(expected_custom_wd, unit_py)
         self.assertNotIn("AGYIS_TELEMETRY_DB", unit_py)
-        self.assertIn("WorkingDirectory=/opt/custom", unit_bin)
+        self.assertIn(expected_custom_wd, unit_bin)
         self.assertNotIn("AGYIS_TELEMETRY_DB", unit_bin)
 
 
@@ -543,7 +554,7 @@ class TestSyncServiceLifecycle(unittest.TestCase):
         with patch.dict(os.environ, {"AGYIS_TELEMETRY_DB": str(Path(self.temp_dir.name) / "pinned.db")}):
             self.assertTrue(systemd.ensure_unit_pins_telemetry_db(unit_path=self.unit_path))
             rewritten = self.unit_path.read_text(encoding="utf-8")
-            self.assertIn("Environment=AGYIS_TELEMETRY_DB=", rewritten)
+            self.assertRegex(rewritten, r'(?m)^Environment="?AGYIS_TELEMETRY_DB=')
             self.assertIn("--interval 12.0", rewritten)
             self.assertFalse(systemd.ensure_unit_pins_telemetry_db(unit_path=self.unit_path))
 
@@ -555,7 +566,7 @@ class TestSyncServiceLifecycle(unittest.TestCase):
              patch("sys.stdout", new_callable=io.StringIO):
             rc = systemd.restart_service(unit_path=self.unit_path)
             self.assertEqual(rc, 0)
-            self.assertIn("Environment=AGYIS_TELEMETRY_DB=", self.unit_path.read_text(encoding="utf-8"))
+            self.assertRegex(self.unit_path.read_text(encoding="utf-8"), r'(?m)^Environment="?AGYIS_TELEMETRY_DB=')
             self.assertEqual(
                 [c.args[0] for c in mock_run.call_args_list],
                 [["systemctl", "--user", "daemon-reload"], ["systemctl", "--user", "restart", "agyis-sync.service"]],
@@ -565,7 +576,7 @@ class TestSyncServiceLifecycle(unittest.TestCase):
             mock_run.reset_mock()
             res = systemd.try_restart_service()
             self.assertTrue(res["restarted"])
-            self.assertIn("Environment=AGYIS_TELEMETRY_DB=", self.unit_path.read_text(encoding="utf-8"))
+            self.assertRegex(self.unit_path.read_text(encoding="utf-8"), r'(?m)^Environment="?AGYIS_TELEMETRY_DB=')
             self.assertEqual(
                 [c.args[0] for c in mock_run.call_args_list],
                 [["systemctl", "--user", "daemon-reload"], ["systemctl", "--user", "try-restart", "agyis-sync.service"]],
@@ -592,6 +603,7 @@ class TestSyncServiceLifecycle(unittest.TestCase):
         iso_home = Path(self.temp_dir.name) / "iso_home"
         iso_env = dict(os.environ)
         iso_env["HOME"] = str(iso_home)
+        iso_env["USERPROFILE"] = str(iso_home)
         iso_env.pop("XDG_CONFIG_HOME", None)
 
         with patch.dict(os.environ, iso_env, clear=True), \

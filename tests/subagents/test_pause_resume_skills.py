@@ -110,7 +110,7 @@ class TestPauseAndResumeSkills(unittest.TestCase):
                 expected_source = (DEFAULT_SKILLS_DIR / skill_name).resolve()
 
                 self.assertTrue(link_path.is_symlink(), f"{link_path} must be a symlink")
-                self.assertEqual(os.readlink(link_path), f"../../harness/skills/{skill_name}")
+                self.assertEqual(os.readlink(link_path).replace("\\", "/"), f"../../harness/skills/{skill_name}")
                 self.assertEqual(link_path.resolve(), expected_source)
 
                 source_md = expected_source / "SKILL.md"

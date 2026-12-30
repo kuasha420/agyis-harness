@@ -1534,7 +1534,7 @@ class TestFleetOpsAndSkillConsolidation(unittest.TestCase):
         repo_root = Path(__file__).resolve().parents[2]
         link_path = repo_root / ".agents" / "skills" / "fleet-ops"
         self.assertTrue(link_path.is_symlink())
-        self.assertEqual(os.readlink(link_path), "../../harness/skills/fleet-ops")
+        self.assertEqual(os.readlink(link_path).replace("\\", "/"), "../../harness/skills/fleet-ops")
 
         raw = spec.path.read_text(encoding="utf-8")
         ref_path = spec.path.parent / "references" / "fleet-manifest-and-harvest.md"
@@ -1647,7 +1647,7 @@ class TestFleetOpsAndSkillConsolidation(unittest.TestCase):
             self.assertTrue((skills_root / new_pack / "SKILL.md").is_file())
             link = agents_skills / new_pack
             self.assertTrue(link.is_symlink())
-            self.assertEqual(os.readlink(link), f"../../harness/skills/{new_pack}")
+            self.assertEqual(os.readlink(link).replace("\\", "/"), f"../../harness/skills/{new_pack}")
 
         self.assertEqual(len(list_skills()), 31)
         self.assertEqual(GROUP_PRESETS["stack"], ["agyis-stack-standards"])
@@ -1677,7 +1677,7 @@ class TestFleetOpsAndSkillConsolidation(unittest.TestCase):
 
         fleet_link = agents_skills / "fleet"
         self.assertTrue(fleet_link.is_symlink())
-        self.assertEqual(os.readlink(fleet_link), "../../harness/skills/fleet")
+        self.assertEqual(os.readlink(fleet_link).replace("\\", "/"), "../../harness/skills/fleet")
         self.assertTrue((fleet_link / "SKILL.md").resolve().is_file())
 
         fleet_ref = fleet_spec.path.parent / "references" / "fleet-board-and-plan.md"
@@ -1739,7 +1739,7 @@ class TestFleetOpsAndSkillConsolidation(unittest.TestCase):
 
         mon_link = agents_skills / "fleet-monitor"
         self.assertTrue(mon_link.is_symlink())
-        self.assertEqual(os.readlink(mon_link), "../../harness/skills/fleet-monitor")
+        self.assertEqual(os.readlink(mon_link).replace("\\", "/"), "../../harness/skills/fleet-monitor")
         self.assertTrue((mon_link / "SKILL.md").resolve().is_file())
         self.assertTrue((ir.files("harness.skills") / "fleet-monitor" / "SKILL.md").is_file())
 

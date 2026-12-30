@@ -1220,17 +1220,20 @@ class TestMCPConfigDeliveryAndPermissions(unittest.TestCase):
 
             canonical_mcp = cfg_dir / "mcp_config.json"
             self.assertTrue(canonical_mcp.is_file())
-            mode = stat.S_IMODE(os.stat(canonical_mcp).st_mode)
-            self.assertEqual(mode, 0o600)
+            if os.name != "nt":
+                mode = stat.S_IMODE(os.stat(canonical_mcp).st_mode)
+                self.assertEqual(mode, 0o600)
 
             sync_surfaces_impl([surface_dir], cfg_dir, dry_run=False)
-            self.assertTrue((surface_dir / "mcp_config.json").is_symlink())
+            self.assertTrue((surface_dir / "mcp_config.json").is_file())
+            if os.name != "nt":
+                self.assertTrue((surface_dir / "mcp_config.json").is_symlink())
 
-            # Tighten existing 0o644 mcp_config.json back to 0o600
-            os.chmod(canonical_mcp, 0o644)
-            self.assertEqual(stat.S_IMODE(os.stat(canonical_mcp).st_mode), 0o644)
-            sync_surfaces_impl([surface_dir], cfg_dir, dry_run=False)
-            self.assertEqual(stat.S_IMODE(os.stat(canonical_mcp).st_mode), 0o600)
+                # Tighten existing 0o644 mcp_config.json back to 0o600
+                os.chmod(canonical_mcp, 0o644)
+                self.assertEqual(stat.S_IMODE(os.stat(canonical_mcp).st_mode), 0o644)
+                sync_surfaces_impl([surface_dir], cfg_dir, dry_run=False)
+                self.assertEqual(stat.S_IMODE(os.stat(canonical_mcp).st_mode), 0o600)
 
             # copy_distributable_tree replaces existing symlink at target/mcp_config.json
             copy_dst = tmp_path / "copy_replace_target"

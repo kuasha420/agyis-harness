@@ -481,7 +481,9 @@ class TestLiveMidTurnTokenStreaming(unittest.TestCase):
                 self.assertEqual(d_k["member"]["tokens_used"], 2000)
 
     def test_end_to_end_live_watcher_subprocess_two_concurrent_pods(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
+        # Windows detached watcher subprocess (_wp in harness/fleet/board_stream.py:528)
+        # is not joined on parent exit and may transiently hold tmp/home until its poll tick exits.
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=(os.name == "nt")) as tmp:
             root = Path(tmp)
             fake_home = root / "home"
             cli_root = fake_home / ".gemini" / "antigravity-cli"
@@ -490,9 +492,21 @@ class TestLiveMidTurnTokenStreaming(unittest.TestCase):
             fake_bin = root / "bin"
             for d in (wt_a, wt_b, fake_bin):
                 d.mkdir(parents=True, exist_ok=True)
-            fake_agy = fake_bin / "agy"
-            fake_agy.write_text("#!/bin/sh\nIFS= read -r _eof || true\n", encoding="utf-8")
-            fake_agy.chmod(fake_agy.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+            if os.name == "nt":
+                fake_agy = fake_bin / "agy.cmd"
+                fake_agy.write_text("@echo off\r\nset /p _eof=\r\nexit /b 0\r\n", encoding="utf-8")
+                child_env = {
+                    "HOME": str(fake_home),
+                    "USERPROFILE": str(fake_home),
+                    "PATH": f"{fake_bin}{os.pathsep}{os.environ.get('PATH', '')}",
+                    "PATHEXT": os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD"),
+                    "SystemRoot": os.environ.get("SystemRoot", r"C:\Windows"),
+                }
+            else:
+                fake_agy = fake_bin / "agy"
+                fake_agy.write_text("#!/bin/sh\nIFS= read -r _eof || true\n", encoding="utf-8")
+                fake_agy.chmod(fake_agy.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+                child_env = {"HOME": str(fake_home), "PATH": f"{fake_bin}{os.pathsep}/usr/bin{os.pathsep}/bin"}
 
             unrel_sw = fake_home / ".gemini" / "antigravity" / "brain" / "cid-other-coord" / ".system_generated" / "swarm"
             unrel_sw.mkdir(parents=True, exist_ok=True)
@@ -533,14 +547,15 @@ class TestLiveMidTurnTokenStreaming(unittest.TestCase):
                         p = subprocess.Popen(
                             [sys.executable, "-s", "-c", _REMOTE_STDIN_ENV_EXEC, "agy"],
                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=str(ws),
-                            env={"HOME": str(fake_home), "PATH": f"{fake_bin}{os.pathsep}/usr/bin{os.pathsep}/bin"},
+                            env=child_env,
                         )
                         assert p.stdin is not None
                         p.stdin.write(boot)
                         p.stdin.flush()
                         procs.append(p)
 
-                    deadline = time.monotonic() + 3.0
+                    poll_timeout = 5.0 if os.environ.get("CI") else 3.0
+                    deadline = time.monotonic() + poll_timeout
                     ma = mb = None
                     while time.monotonic() < deadline:
                         ma = db.get_member("flt_e2e", "pod-a")
@@ -564,7 +579,7 @@ class TestLiveMidTurnTokenStreaming(unittest.TestCase):
                     with conn_a:
                         conn_a.execute("INSERT INTO gen_metadata VALUES (1, ?, 0)", (_make_gen_metadata_blob(8000, 500, 40000, "gemini-4-neon"),))
                         conn_a.execute("INSERT INTO steps VALUES (2, 132, 2, ?)", (_make_tool_step_meta("write_file"),))
-                    deadline2 = time.monotonic() + 3.0
+                    deadline2 = time.monotonic() + poll_timeout
                     while time.monotonic() < deadline2:
                         ma = db.get_member("flt_e2e", "pod-a")
                         if ma and ma["tokens_used"] == 50000 and ma["activity"] == "tool: write_file":

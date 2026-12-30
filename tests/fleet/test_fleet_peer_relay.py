@@ -567,9 +567,13 @@ class TestMcpFleetPostRelayDedup(_FleetRelayTestBase):
         self.addCleanup(driver.close)
         assert driver.peer_relay is not None
 
+        # Verify the relay daemon starts on worker registration, then pause the background
+        # thread before posting so local fleet_post deterministically delivers first instead
+        # of racing the daemon between post_message() and deliver_followup() on slow CI.
         _, alice_proc = self._register_stream_worker(driver, fid, "alice")
         _, bob_proc = self._register_stream_worker(driver, fid, "bob")
         self.assertTrue(driver.peer_relay.is_running())
+        driver.peer_relay.stop()
 
         ctx = FleetToolsContext(
             board_db=self.board_db,

@@ -366,7 +366,14 @@ class TestV122GuiHardening(unittest.TestCase):
             "console.log(JSON.stringify({ hudConvView, hudPlainDiv, hudRouteOverBtn }));\n"
         )
         try:
-            res = subprocess.run(["node", "-e", js_harness], capture_output=True, text=True, check=True)
+            res = subprocess.run(
+                ["node", "-"],
+                input=js_harness,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                check=True,
+            )
             out = json.loads(res.stdout.strip())
             self.assertEqual(out["hudConvView"], root_cid)
             self.assertEqual(out["hudPlainDiv"], root_cid)

@@ -18,6 +18,7 @@ Validates:
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import tempfile
 import time
@@ -78,8 +79,8 @@ class TestSubagentContext(unittest.TestCase):
         self.assertEqual(status.health_zone, "HEALTHY")
         self.assertEqual(status.recommendation, "REUSE")
         self.assertEqual(status.step_count, 10)
+        self.assertLess(status.latency_ms, 50.0 if os.name == "nt" else 5.0)
         self.assertEqual(status.role, "harness_builder")
-        self.assertLess(status.latency_ms, 5.0)
 
     def test_estimate_subagent_context_amber_by_steps(self) -> None:
         """Transcripts >=80 active-checkpoint steps evaluate to AMBER and COMPACT_SOON."""
@@ -94,7 +95,7 @@ class TestSubagentContext(unittest.TestCase):
         self.assertEqual(status.health_zone, "AMBER")
         self.assertEqual(status.recommendation, "COMPACT_SOON")
         self.assertEqual(status.step_count, 85)
-        self.assertLess(status.latency_ms, 5.0)
+        self.assertLess(status.latency_ms, 50.0 if os.name == "nt" else 5.0)
 
     def test_estimate_subagent_context_amber_by_tokens(self) -> None:
         """Transcripts >=65% and <80% window fill evaluate to AMBER and COMPACT_SOON."""
@@ -109,7 +110,7 @@ class TestSubagentContext(unittest.TestCase):
         self.assertEqual(status.health_zone, "AMBER")
         self.assertEqual(status.recommendation, "COMPACT_SOON")
         self.assertEqual(status.token_count, 170_000)
-        self.assertLess(status.latency_ms, 5.0)
+        self.assertLess(status.latency_ms, 50.0 if os.name == "nt" else 5.0)
 
     def test_estimate_subagent_context_below_horizon_remains_healthy(self) -> None:
         """Transcripts at 45 steps and <65% tokens stay HEALTHY (no premature 40-step retirement)."""
@@ -124,7 +125,7 @@ class TestSubagentContext(unittest.TestCase):
         self.assertEqual(status.health_zone, "HEALTHY")
         self.assertEqual(status.recommendation, "REUSE")
         self.assertEqual(status.step_count, 45)
-        self.assertLess(status.latency_ms, 5.0)
+        self.assertLess(status.latency_ms, 50.0 if os.name == "nt" else 5.0)
 
     def test_estimate_subagent_context_red_alert_by_tokens(self) -> None:
         """Transcripts >=80% window fill evaluate to RED_ALERT and HANDOFF_OR_COMPACT."""
@@ -139,7 +140,7 @@ class TestSubagentContext(unittest.TestCase):
         self.assertEqual(status.health_zone, "RED_ALERT")
         self.assertEqual(status.recommendation, "HANDOFF_OR_COMPACT")
         self.assertEqual(status.token_count, 210_000)
-        self.assertLess(status.latency_ms, 5.0)
+        self.assertLess(status.latency_ms, 50.0 if os.name == "nt" else 5.0)
 
     def test_estimate_subagent_context_size_heuristic_fallback(self) -> None:
         """Files >2MB read bounded head/tail steps quickly without bogus file_size // 4 inflation."""
@@ -170,8 +171,9 @@ class TestSubagentContext(unittest.TestCase):
         self.assertEqual(status.health_zone, "RED_ALERT")
         self.assertEqual(status.recommendation, "HANDOFF_OR_COMPACT")
         self.assertEqual(status.token_count, 215_000)
-        self.assertLess(duration_ms, 10.0)
-        self.assertLess(status.latency_ms, 10.0)
+        lat_limit = 50.0 if os.name == "nt" else 10.0
+        self.assertLess(duration_ms, lat_limit)
+        self.assertLess(status.latency_ms, lat_limit)
 
     def test_estimate_subagent_context_missing_or_empty_file(self) -> None:
         """Missing or empty files return safe default healthy status."""

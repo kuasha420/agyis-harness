@@ -138,7 +138,8 @@ class TestQuotaTTLCache(unittest.TestCase):
         self.assertEqual(res1.decision, "soft_warn")
         self.assertEqual(res1.recommended_effort, "medium")
         self.assertTrue(self.cache_file.is_file())
-        self.assertEqual(stat.S_IMODE(self.cache_file.stat().st_mode), 0o600)
+        if os.name == "posix":
+            self.assertEqual(stat.S_IMODE(self.cache_file.stat().st_mode), 0o600)
         on_disk = json.loads(self.cache_file.read_text(encoding="utf-8"))
         self.assertTrue(on_disk["raw_ok"])
         self.assertEqual(on_disk["cached_at_epoch"], now[0])
@@ -587,7 +588,8 @@ class TestPeerRelayStatFastSkip(unittest.TestCase):
         self.assertEqual(status_code, 201)
         sentinel = self.db.db_path.parent / "board_wake.seq"
         self.assertTrue(sentinel.is_file())
-        self.assertEqual(stat.S_IMODE(sentinel.stat().st_mode), 0o600)
+        if os.name == "posix":
+            self.assertEqual(stat.S_IMODE(sentinel.stat().st_mode), 0o600)
 
         self.assertTrue(delivered_ev.wait(timeout=0.3), "Relay failed to deliver peer post")
         elapsed_ms = (time.monotonic() - t0) * 1000.0

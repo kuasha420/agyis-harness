@@ -544,7 +544,8 @@ class TestGlobalReaDirectMountAndRegistry(unittest.TestCase):
         self.assertEqual(res_bad["entry_count"], 64)
 
         # 3. Paths containing URI-special characters ('#', '?') still read SQLite binaries cleanly
-        ws_uri = self.root / "proj#1?v=2"
+        # '?' is illegal in Windows NTFS filenames; keep '#' on win32 so URI-fragment encoding is still exercised.
+        ws_uri = self.root / ("proj#1" if os.name == "nt" else "proj#1?v=2")
         (ws_uri / ".dirtyroom" / "ghidra").mkdir(parents=True)
         (ws_uri / ".dirtyroom" / "symbols").mkdir(parents=True)
         (ws_uri / ".dirtyroom" / "ghidra" / "UriProj.gpr").write_text("gpr", encoding="utf-8")
@@ -654,7 +655,7 @@ class TestGlobalReaDirectMountAndRegistry(unittest.TestCase):
             'import { createGhidraTargetSnapshot } from "./rea-reg/dist/ghidra/GhidraTargetSnapshot.js";\n'
             'import { resolveBinaryTarget } from "./rea-reg/dist/application/BinaryTargetResolver.js";\n'
             'const base = {\n'
-            '    platform: "linux", projectRoot: "/tmp/p", bridgeScriptPath: "/b/B.java",\n'
+            '    platform: process.platform, projectRoot: "/tmp/p", bridgeScriptPath: "/b/B.java",\n'
             '    descriptorPath: "/d", ghidraLogPath: "/g", scriptLogPath: "/s",\n'
             '};\n'
             '// 4a. AGYIS_HARNESS_STATE_DIR parity resolves SHA aaaaaaaaaaaa without AGYIS_DIRTYROOM_REGISTRY\n'
@@ -686,6 +687,8 @@ class TestGlobalReaDirectMountAndRegistry(unittest.TestCase):
         env = {
             "PATH": os.environ.get("PATH", ""),
             "HOME": str(self.root),
+            "USERPROFILE": str(self.root),
+            **{k: os.environ[k] for k in ("SystemRoot", "SYSTEMROOT", "WINDIR") if k in os.environ},
             "REA_GHIDRA_DIRECT_MOUNT": "1",
             "AGYIS_HARNESS_STATE_DIR": str(state_dir),
             "EXPECTED_WSA_DIR": str(ws_a / "dirtyroom" / "ghidra"),
@@ -696,7 +699,7 @@ class TestGlobalReaDirectMountAndRegistry(unittest.TestCase):
         }
         proc = subprocess.run(
             [node_bin, str(driver)],
-            cwd="/tmp",
+            cwd=str(self.root) if os.name == "nt" else "/tmp",
             env=env,
             capture_output=True,
             text=True,

@@ -103,6 +103,8 @@ class TestWave0HooksSilenceAndGating(unittest.TestCase):
         self._env = patch.dict(
             os.environ,
             {
+                "HOME": str(self.root),
+                "USERPROFILE": str(self.root),
                 "AGYIS_APP_DATA_DIR": str(self.app_dir),
                 "ANTIGRAVITY_APP_DATA_DIR": str(self.app_dir),
                 "AGYIS_BRAIN_DIR": str(self.brain_dir),

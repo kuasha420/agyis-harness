@@ -241,7 +241,7 @@ class TestRolePinningAndShellGuardFixes(unittest.TestCase):
             sdir = brain / cid_root / ".agyis"
             sdir.mkdir(parents=True)
 
-            with patch.dict(os.environ, {"ANTIGRAVITY_BRAIN_DIR": str(brain)}, clear=True):
+            with patch.dict(os.environ, {"ANTIGRAVITY_BRAIN_DIR": str(brain), "HOME": str(root), "USERPROFILE": str(root)}, clear=True):
                 # Root prompt with review/RCA keywords must not pin ROLE_FORENSIC_AUDITOR
                 p1_review = check_pillar_1_intent(
                     {"conversationId": cid_root, "prompt": "Perform code review and root cause analysis (RCA)"},

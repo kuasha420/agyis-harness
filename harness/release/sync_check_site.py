@@ -225,7 +225,7 @@ def check_website_bundles(root: Path, mismatches: List[str]) -> None:
                 if not isinstance(meta, dict):
                     mismatches.append(f"website/data/manifest.json entry '{fname}' must be an object")
                     continue
-                raw_bytes = target.read_bytes()
+                raw_bytes = target.read_bytes().replace(b"\r\n", b"\n")
                 actual_bytes = len(raw_bytes)
                 actual_sha = hashlib.sha256(raw_bytes).hexdigest()
                 if meta.get("bytes") != actual_bytes:

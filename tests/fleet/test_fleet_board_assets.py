@@ -374,7 +374,7 @@ class TestFleetBoardAssets(unittest.TestCase):
             item = pkg.joinpath(name)
             self.assertTrue(item.is_file(), f"Missing board asset: {name}")
             raw = item.read_bytes()
-            total_board_bytes += len(raw)
+            total_board_bytes += len(raw.replace(b"\r\n", b"\n"))
             texts[name] = raw.decode("utf-8")
 
         self.assertLess(total_board_bytes, 220 * 1024, f"Board sidecar assets exceeded 220 KiB: {total_board_bytes} B")

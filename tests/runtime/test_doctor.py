@@ -929,7 +929,7 @@ class TestPslDoctor(unittest.TestCase):
 
     def test_detect_os_family(self):
         os_fam = detect_os_family()
-        self.assertIn(os_fam, ("arch", "debian", "fedora", "darwin", "linux"))
+        self.assertIn(os_fam, ("arch", "debian", "fedora", "darwin", "linux", "windows"))
 
     def test_check_tool_missing(self):
         spec = {
@@ -965,7 +965,7 @@ class TestPslDoctor(unittest.TestCase):
         herm = find_hermetic_uv_python()
         if herm is not None:
             self.assertTrue(herm.exists())
-            self.assertTrue(str(herm).endswith("python3"))
+            self.assertTrue(herm.name.lower().startswith("python"))
 
     def test_run_doctor_with_canonical_matrix(self):
         matrix_path = REPO_ROOT / "harness/runtime/matrix.json"
@@ -1103,10 +1103,13 @@ class TestPslDoctor(unittest.TestCase):
             s2 = aux_bin / "psl-inventory"
             s2.write_text("#!/usr/bin/env python3\n# agyis-harness\n", encoding="utf-8")
 
-            with patch.dict(os.environ, {"AGYIS_BIN_DIR": str(env_bin), "AGYIS_AUX_BIN_DIRS": f"{aux_bin}:{env_bin}:/usr/bin"}):
+            with patch.dict(os.environ, {"AGYIS_BIN_DIR": str(env_bin), "AGYIS_AUX_BIN_DIRS": os.pathsep.join([str(aux_bin), str(env_bin), "/usr/bin"])}):
                 from harness.runtime.tool_checks import _default_user_bin_dirs
                 dirs = _default_user_bin_dirs()
-                self.assertEqual(dirs, [env_bin, aux_bin])
+                if os.name == "nt":
+                    self.assertEqual(dirs[:2], [env_bin, aux_bin])
+                else:
+                    self.assertEqual(dirs, [env_bin, aux_bin])
                 res = check_stale_psl_shims()
             self.assertEqual(res["status"], "WARNING")
             self.assertEqual(sorted(res["stale_shims"]), sorted([str(s1), str(s2)]))
@@ -1814,6 +1817,86 @@ class TestPslDoctor(unittest.TestCase):
         with contextlib.redirect_stdout(buf_none):
             self.assertIsNone(_render_antigravity_surfaces({"antigravity_surfaces": {}}))
         self.assertIn("No Antigravity binaries detected on PATH", buf_none.getvalue())
+
+    def test_windows_uninstall_version_excludes_ide_and_prefers_exact_match(self):
+        """P2-4: exclude_prefixes skips Antigravity IDE and prefers exact DisplayName match."""
+        import sys
+        import types
+        from harness.runtime.surface_checks import _read_windows_uninstall_version
+
+        entries = [
+            ("item0", {"DisplayName": "Antigravity IDE", "DisplayVersion": "9.9.9"}),
+            ("item1", {"DisplayName": "Antigravity Helper", "DisplayVersion": "8.8.8"}),
+            ("item2", {"DisplayName": "Antigravity", "DisplayVersion": "2.4.1"}),
+        ]
+
+        class _FakeKey:
+            def __init__(self, payload):
+                self._payload = payload
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_exc):
+                return False
+
+        fake_winreg = types.ModuleType("winreg")
+        fake_winreg.HKEY_CURRENT_USER = 1
+        fake_winreg.HKEY_LOCAL_MACHINE = 2
+
+        def _open_key(hive, path):
+            if hive == 1 and path.endswith("Uninstall"):
+                return _FakeKey(entries)
+            for name, meta in entries:
+                if path == name:
+                    return _FakeKey(meta)
+            raise OSError("not found")
+
+        def _enum_key(key, idx):
+            if isinstance(key._payload, list) and idx < len(key._payload):
+                return key._payload[idx][0]
+            raise OSError("no more")
+
+        def _query_value_ex(key, val_name):
+            if isinstance(key._payload, dict) and val_name in key._payload:
+                return key._payload[val_name], 1
+            raise OSError("missing value")
+
+        fake_winreg.OpenKey = _open_key
+        fake_winreg.EnumKey = _enum_key
+        fake_winreg.QueryValueEx = _query_value_ex
+
+        with patch.dict(sys.modules, {"winreg": fake_winreg}), \
+             patch("harness.runtime.surface_checks.sys.platform", "win32"):
+            ver = _read_windows_uninstall_version("Antigravity", exclude_prefixes=("Antigravity IDE",))
+            self.assertEqual(ver, "2.4.1")
+            ver_ide = _read_windows_uninstall_version("Antigravity IDE")
+            self.assertEqual(ver_ide, "9.9.9")
+
+    def test_windows_hygiene_and_store_stub_normalization(self):
+        """Covers .exe/.cmd hook CLI stem matching and normalized WindowsApps stub path check."""
+        from harness.runtime.hygiene_checks import _classify_hook_command
+        from harness.runtime.tool_checks import _is_windows_store_python_stub
+
+        for cmd in ("agyis.cmd hook anti-drift", "agyis.exe hook anti-drift", "C:/bin/psl.cmd hook anti-drift"):
+            hooks_found = {}
+            scripts_found = {}
+            failures = []
+            _classify_hook_command(
+                cmd,
+                Path("hooks.json"),
+                lambda name: f"harness.hooks.{name}",
+                hooks_found,
+                scripts_found,
+                failures,
+            )
+            self.assertIn("anti-drift", hooks_found, f"Failed to match hook CLI for: {cmd}")
+            self.assertEqual(failures, [])
+
+        with patch("harness.runtime.tool_checks.sys.platform", "win32"):
+            self.assertTrue(_is_windows_store_python_stub(r"C:\Users\u\AppData\Local\Microsoft\WindowsApps\python3.exe"))
+            self.assertTrue(_is_windows_store_python_stub("C:/Users/u/AppData/Local/Microsoft/WindowsApps/python3.exe"))
+            self.assertFalse(_is_windows_store_python_stub(r"C:\Python314\python.exe"))
 
 
 if __name__ == "__main__":

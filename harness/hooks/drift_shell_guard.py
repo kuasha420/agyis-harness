@@ -194,13 +194,18 @@ def _is_under_scratch_roots(target_norm: str, scratch_roots: Optional[List[str]]
         return False
     norm_alias = _macos_private_alias(norm)
     for root in scratch_roots:
-        r_norm = _norm_posix_path(root)
+        r_raw = root.replace("\\", "/") if os.name == "nt" else root
+        r_norm = _norm_posix_path(r_raw)
         if not r_norm:
             continue
         r_alias = _macos_private_alias(r_norm)
         if norm == r_norm or norm.startswith(r_norm + "/") or norm_alias == r_alias or norm_alias.startswith(r_alias + "/"):
             return True
     return False
+
+
+def _is_abs_norm_path(norm: str) -> bool:
+    return norm.startswith("/") or (os.name == "nt" and len(norm) >= 3 and norm[0].isalpha() and norm[1:3] == ":/")
 
 
 def _is_exempt_redir_norm(
@@ -214,7 +219,7 @@ def _is_exempt_redir_norm(
     norm = _norm_posix_path(target_norm)
     if norm is None:
         return False
-    if cwd_changed and not norm.startswith("/"):
+    if cwd_changed and not _is_abs_norm_path(norm):
         return False
     if norm == "/dev/null" or norm.startswith(".agents/artifacts/"):
         return True
@@ -243,7 +248,7 @@ def _is_exempt_scratch_target_norm(
     norm = _norm_posix_path(target_norm)
     if norm is None:
         return False
-    if cwd_changed and not norm.startswith("/"):
+    if cwd_changed and not _is_abs_norm_path(norm):
         return False
     if _is_exempt_scratch_dir_norm(norm, scratch_roots=scratch_roots):
         return True
@@ -444,9 +449,9 @@ def _extract_scratch_roots(payload: dict) -> List[str]:
     for r in raw_dirs:
         if isinstance(r, str) and r.strip():
             base = Path(os.path.expanduser(r.strip()))
-            roots.append(str(base / "scratch"))
+            roots.append((base / "scratch").as_posix())
             try:
-                roots.append(str(base.resolve() / "scratch"))
+                roots.append((base.resolve() / "scratch").as_posix())
             except OSError:
                 pass
     roots.extend(("scratch", "/tmp", "/private/tmp"))

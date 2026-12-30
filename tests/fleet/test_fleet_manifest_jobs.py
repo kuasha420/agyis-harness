@@ -67,8 +67,9 @@ class TestFleetManifest(unittest.TestCase):
         )
         self.assertEqual(saved_path, target.resolve())
         self.assertTrue(target.is_file())
-        file_mode = stat.S_IMODE(target.stat().st_mode)
-        self.assertEqual(file_mode, 0o600)
+        if os.name == "posix":
+            file_mode = stat.S_IMODE(target.stat().st_mode)
+            self.assertEqual(file_mode, 0o600)
 
         reloaded = load_manifest(target)
         self.assertEqual(reloaded.anchor, "anchor-box")
@@ -157,7 +158,8 @@ class TestFleetManifest(unittest.TestCase):
         payload = json.loads(buf.getvalue())
         self.assertTrue(payload["ok"])
         self.assertEqual(payload["mode"], "0600")
-        self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o600)
+        if os.name == "posix":
+            self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o600)
 
         mf = FleetManifest(
             anchor="local-anchor",

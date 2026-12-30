@@ -192,7 +192,7 @@ class TestWatchtowerSkill(unittest.TestCase):
         link_path = DEFAULT_TARGET_DIR / "watchtower"
         expected_source = (DEFAULT_SKILLS_DIR / "watchtower").resolve()
         self.assertTrue(link_path.is_symlink())
-        self.assertEqual(os.readlink(link_path), "../../harness/skills/watchtower")
+        self.assertEqual(os.readlink(link_path).replace("\\", "/"), "../../harness/skills/watchtower")
         self.assertEqual(link_path.resolve(), expected_source)
         self.assertTrue((link_path / "SKILL.md").is_file())
         self.assertTrue((link_path / "references" / "mcp-and-autoheal.md").is_file())

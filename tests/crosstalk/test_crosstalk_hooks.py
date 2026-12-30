@@ -36,9 +36,11 @@ from harness.utils import state as state_utils
 
 
 def _isolated_env(state_dir: Path, **extra: str) -> dict[str, str]:
+    home = str(state_dir.parent)
     env = {
         "PATH": os.environ.get("PATH", ""),
-        "HOME": str(state_dir.parent),
+        "HOME": home,
+        "USERPROFILE": home,
         "AGYIS_HARNESS_STATE_DIR": str(state_dir),
     }
     env.update(extra)
@@ -74,7 +76,8 @@ class TestPluginDataStatePrecedence(unittest.TestCase):
 
             with mock.patch.dict(os.environ, {}, clear=True):
                 uid = os.getuid() if hasattr(os, "getuid") else 0
-                self.assertEqual(state_utils.get_state_dir(), Path(f"/tmp/agyis_harness_state_{uid}"))
+                expected = Path(tempfile.gettempdir()) / f"agyis_harness_state_{uid}" if os.name == "nt" else Path(f"/tmp/agyis_harness_state_{uid}")
+                self.assertEqual(state_utils.get_state_dir(), expected)
 
 
 class TestSessionStartAndUserMarkdown(unittest.TestCase):

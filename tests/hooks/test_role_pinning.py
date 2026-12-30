@@ -219,7 +219,7 @@ class TestCompactionContinuityAndStateReconciliation(unittest.TestCase):
                 "We helped fix bug, refactor parser, write unit test, and build CLI.\n"
                 "</CONTEXT_SUMMARY>"
             )
-            with patch.dict(os.environ, {"ANTIGRAVITY_BRAIN_DIR": str(brain)}, clear=True):
+            with patch.dict(os.environ, {"ANTIGRAVITY_BRAIN_DIR": str(brain), "HOME": str(root), "USERPROFILE": str(root)}, clear=True):
                 self.assertIsNone(check_pillar_1_intent({"conversationId": cid, "prompt": comp_prompt}))
                 role, meta = classify_agent_role_details(
                     {"conversationId": cid, "prompt": comp_prompt},
@@ -266,7 +266,7 @@ class TestCompactionContinuityAndStateReconciliation(unittest.TestCase):
             self.assertEqual(updated["last_reanchor_step"], 20)
             self.assertTrue(updated["has_delegated"])
 
-            with patch.dict(os.environ, {"ANTIGRAVITY_BRAIN_DIR": str(brain)}, clear=True):
+            with patch.dict(os.environ, {"ANTIGRAVITY_BRAIN_DIR": str(brain), "HOME": str(root), "USERPROFILE": str(root)}, clear=True):
                 # Post-compaction before any new tools accumulate, tokens < 200k
                 p2 = check_pillar_2_behavior(
                     {"conversationId": cid, "tokens": 5_000},
@@ -303,7 +303,7 @@ class TestCompactionContinuityAndStateReconciliation(unittest.TestCase):
             # Now brain/<cid> exists without role_state_<cid>.json
             (brain / cid).mkdir(parents=True)
 
-            with patch.dict(os.environ, {"ANTIGRAVITY_BRAIN_DIR": str(brain)}, clear=True):
+            with patch.dict(os.environ, {"ANTIGRAVITY_BRAIN_DIR": str(brain), "HOME": str(root), "USERPROFILE": str(root)}, clear=True):
                 resolved = resolve_cid_state_dir(cid, workspace_dir=ws)
                 self.assertEqual(resolved, brain / cid / ".agyis")
                 migrated = load_sticky_role_state(resolved, cid)
@@ -373,7 +373,7 @@ class TestCompactionContinuityAndStateReconciliation(unittest.TestCase):
                     "is_fallback": False,
                 },
             )
-            with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": str(state_root)}, clear=True):
+            with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": str(state_root), "HOME": str(root), "USERPROFILE": str(root)}, clear=True):
                 for key in ("cwd", "workspace", "workspacePath"):
                     with self.subTest(key=key):
                         st = _load_cid_sticky_state(cid, {key: str(ws)}, None)
@@ -421,7 +421,12 @@ class TestCompactionContinuityAndStateReconciliation(unittest.TestCase):
             cid = "dddddddd-1111-4111-8111-000000000040"
             (brain / cid).mkdir(parents=True)
 
-            env = {"AGYIS_BRAIN_DIR": str(brain), "AGYIS_HARNESS_STATE_DIR": str(state_root)}
+            env = {
+                "AGYIS_BRAIN_DIR": str(brain),
+                "AGYIS_HARNESS_STATE_DIR": str(state_root),
+                "HOME": str(root),
+                "USERPROFILE": str(root),
+            }
             with patch.dict(os.environ, env, clear=True):
                 # 1. Unpinned root Step-0 is silent; explicit [AGYIS-ROLE: coordinator] pins immediately and delegation marks role_state_<cid>.json
                 res_unpinned = evaluate_pre_invocation(
@@ -505,7 +510,12 @@ class TestCompactionContinuityAndStateReconciliation(unittest.TestCase):
             ws.mkdir()
             db_dir.mkdir()
             state_root.mkdir()
-            env = {"AGYIS_BRAIN_DIR": str(brain), "AGYIS_HARNESS_STATE_DIR": str(state_root)}
+            env = {
+                "AGYIS_BRAIN_DIR": str(brain),
+                "AGYIS_HARNESS_STATE_DIR": str(state_root),
+                "HOME": str(root),
+                "USERPROFILE": str(root),
+            }
 
             with patch.dict(os.environ, env, clear=True):
                 # 1. Empty Step-0 TypeName="self" via has_parent_conversation BEFORE brain/<cid> exists -> defers + migrates .role_prompt_
@@ -631,7 +641,7 @@ class TestCompactionContinuityAndStateReconciliation(unittest.TestCase):
             ]
             (logs_dir / "transcript.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
-            with patch.dict(os.environ, {"ANTIGRAVITY_BRAIN_DIR": str(brain)}, clear=True):
+            with patch.dict(os.environ, {"ANTIGRAVITY_BRAIN_DIR": str(brain), "HOME": str(root), "USERPROFILE": str(root)}, clear=True):
                 xt_role, xt_raw = extract_crosstalk_role_from_payload(
                     {"conversationId": cid},
                     conversation_id=cid,

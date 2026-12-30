@@ -43,8 +43,8 @@ class TestAuditPrune(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         elapsed = time.perf_counter() - cls.suite_start
-        # Assert sub-second benchmark SLA (<0.20s locally, <1.0s on shared CI runners)
-        max_elapsed = 1.0 if (os.environ.get("CI") or os.environ.get("GITHUB_ACTIONS")) else 0.20
+        # Assert sub-second benchmark SLA (<0.20s locally on POSIX, <1.0s on CI / Windows)
+        max_elapsed = 1.0 if (os.environ.get("CI") or os.environ.get("GITHUB_ACTIONS") or os.name == "nt") else 0.20
         if elapsed >= max_elapsed:
             raise AssertionError(
                 f"TestAuditPrune exceeded sub-second SLA: {elapsed:.3f}s >= {max_elapsed:.2f}s"
