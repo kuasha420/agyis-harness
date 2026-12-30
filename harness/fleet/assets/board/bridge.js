@@ -11,12 +11,16 @@ const PURE_MODS = new Set(["Control", "Meta", "Alt", "Shift", "AltGraph"]);
 const TABS = ["overview", "board", "members", "graph", "raw"];
 function readConfig(w) {
  const c = w && typeof w.__ANTIGRAVITY_SIDECAR_CONFIG__ === "object" ? w.__ANTIGRAVITY_SIDECAR_CONFIG__ : null;
+ const hs = (w && w.sidecar && typeof w.sidecar === "object" && !w.sidecar.__agyisBridgeShim) ? w.sidecar : null;
  const s = (w && typeof w.__ANTIGRAVITY_SIDECAR_SEARCH__ === "string" && w.__ANTIGRAVITY_SIDECAR_SEARCH__) || w?.location?.search || "";
  const p = new URLSearchParams(s && !s.startsWith("?") ? `?${s}` : s);
  const rt = String((typeof c?.theme === "string" ? c.theme : "") || p.get("theme") || "").trim().toLowerCase();
+ const cid = (typeof c?.conversationId === "string" && c.conversationId.trim() ? c.conversationId : null)
+  ?? (typeof hs?.conversationId === "string" && hs.conversationId.trim() ? hs.conversationId : null)
+  ?? p.get("conversationId") ?? p.get("conversation_id") ?? p.get("cid") ?? "";
  return {
   token: (typeof c?.token === "string" ? c.token : null) ?? p.get("token") ?? "",
-  conversationId: (typeof c?.conversationId === "string" ? c.conversationId : null) ?? p.get("conversationId") ?? "",
+  conversationId: String(cid).trim(),
   theme: (rt === "light" || rt === "dark") ? rt : "",
  };
 }
@@ -43,9 +47,13 @@ function safeHttp(raw) {
  try { const u = new URL(s); return (u.protocol === "https:" || u.protocol === "http:") && !u.username && !u.password && u.href.length <= MAX_URL_LEN ? u.href : null; } catch { return null; }
 }
 function createFleetBridge(win = globalThis.window, doc = globalThis.document, fetchFn = win?.fetch || globalThis.fetch) {
- let { token, conversationId, theme: cfgTheme } = readConfig(win), workspaceUris = [], manualTheme = "", lastHostBg = "";
- const syncConfig = () => { if (!token || !conversationId) { const n = readConfig(win); if (!token && n.token) token = n.token; if (!conversationId && n.conversationId) conversationId = n.conversationId; } };
- const themeSubs = new Set(), wsSubs = new Set(), focusSubs = new Set(), activeSources = new Set();
+ let { token, conversationId, theme: cfgTheme } = readConfig(win), lastCfgCid = conversationId, workspaceUris = [], manualTheme = "", lastHostBg = "";
+ const syncConfig = () => {
+  const n = readConfig(win);
+  if (!token && n.token) token = n.token;
+  if (n.conversationId && n.conversationId !== lastCfgCid) { lastCfgCid = n.conversationId; conversationId = n.conversationId; }
+ };
+ const themeSubs = new Set(), wsSubs = new Set(), convSubs = new Set(), focusSubs = new Set(), activeSources = new Set();
  const sub = (set, fn) => { if (typeof fn !== "function") return () => {}; while (set.size >= MAX_LISTENERS) set.delete(set.values().next().value); set.add(fn); return () => set.delete(fn); };
  const emit = (set, val) => { for (const fn of [...set]) { try { fn(val); } catch {} } };
  const postHost = (type, payload) => (win?.parent && win.parent !== win && typeof win.parent.postMessage === "function") ? (win.parent.postMessage(payload === undefined ? { type } : { type, payload }, "*"), true) : false;
@@ -102,6 +110,10 @@ function createFleetBridge(win = globalThis.window, doc = globalThis.document, f
   } else if (m.type === "workspace-change") {
    workspaceUris = Array.isArray(m.payload?.workspaceUris) ? m.payload.workspaceUris.filter((u) => typeof u === "string") : [];
    emit(wsSubs, [...workspaceUris]);
+  } else if (m.type === "conversation-change" || (m.type === "context-change" && typeof m.payload?.conversationId === "string")) {
+   const p = m.payload || {}, raw = typeof p.conversationId === "string" ? p.conversationId : (typeof p.conversation_id === "string" ? p.conversation_id : (typeof p.cid === "string" ? p.cid : ""));
+   const nextCid = String(raw).trim();
+   if (nextCid !== conversationId) { conversationId = nextCid; emit(convSubs, conversationId); }
   } else if (m.type === "focus-fleet") emit(focusSubs, m.payload && typeof m.payload === "object" ? m.payload : {});
  }
  function onKeyDown(ev) {
@@ -123,7 +135,7 @@ function createFleetBridge(win = globalThis.window, doc = globalThis.document, f
   getToken: () => { syncConfig(); return token; },
   getConversationId: () => { syncConfig(); return conversationId; },
   getWorkspaceUris: () => [...workspaceUris],
-  getTheme, setTheme, probeTheme, onThemeChange: (fn) => sub(themeSubs, fn), onWorkspaceChange: (fn) => sub(wsSubs, fn), onFocusFleet: (fn) => sub(focusSubs, fn),
+  getTheme, setTheme, probeTheme, onThemeChange: (fn) => sub(themeSubs, fn), onWorkspaceChange: (fn) => sub(wsSubs, fn), onConversationChange: (fn) => sub(convSubs, fn), onFocusFleet: (fn) => sub(focusSubs, fn),
   toggleConversation: (cid, opts) => (typeof cid === "string" && cid.trim() ? postHost("toggle-conversation", opts && typeof opts === "object" ? { conversationId: cid, ...opts } : { conversationId: cid }) : false),
   toggleAuxPane: (req) => postHost("toggle-aux-pane", req),
   setTabTitle: (title) => postHost("set-tab-title", { title: typeof title === "string" && title.trim() ? title.trim() : null }),
@@ -176,12 +188,12 @@ function createFleetBridge(win = globalThis.window, doc = globalThis.document, f
    win?.removeEventListener?.("message", onMessage); win?.removeEventListener?.("keydown", onKeyDown);
    try { styleObserver?.disconnect?.(); } catch {}
    for (const h of [...activeSources]) { try { h.close(); } catch {} }
-   activeSources.clear(); themeSubs.clear(); wsSubs.clear(); focusSubs.clear();
+   activeSources.clear(); themeSubs.clear(); wsSubs.clear(); convSubs.clear(); focusSubs.clear();
   },
  };
  if (win && typeof win === "object") {
   win.FleetBridge = bridge;
-  if (!win.sidecar) win.sidecar = { get conversationId() { return bridge.getConversationId(); }, getWorkspaceUris: async () => bridge.getWorkspaceUris(), onWorkspaceChange: bridge.onWorkspaceChange, ui: { toggleConversation: bridge.toggleConversation, toggleAuxPane: bridge.toggleAuxPane, setTabTitle: bridge.setTabTitle, openExternal: bridge.openExternal } };
+  if (!win.sidecar) win.sidecar = { __agyisBridgeShim: true, get conversationId() { return bridge.getConversationId(); }, getWorkspaceUris: async () => bridge.getWorkspaceUris(), onWorkspaceChange: bridge.onWorkspaceChange, ui: { toggleConversation: bridge.toggleConversation, toggleAuxPane: bridge.toggleAuxPane, setTabTitle: bridge.setTabTitle, openExternal: bridge.openExternal } };
  }
  return bridge;
 }

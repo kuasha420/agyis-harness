@@ -165,12 +165,17 @@ function createFleetBoardApp(options = {}) {
   E[b ? a : a.replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = $(b || a);
  }
  const S = {
-  fleetId: "", etag: "", lastSeq: 0, userPinnedFleet: false, autoSwitchedFleetId: "", tab: "overview", topologyView: E.hiveSvg ? "hive" : "graph", transportMode: "polling",
+  conversationId: str(bridge?.getConversationId?.() || "").trim(), fleetId: "", etag: "", lastSeq: 0, userPinnedFleet: false, autoSwitchedFleetId: "", tab: "overview", topologyView: E.hiveSvg ? "hive" : "graph", transportMode: "polling",
   channel: "all", search: "", follow: true, unreadAfterSeq: 0, hideKilled: false, workspaceFilter: "", highlightSeq: 0, expandedSeqs: new Set(), expandAllMsgs: false,
   snap: null, prevSnap: null, pollTimer: null, sseTickTimer: null, toastTimer: null, flashTimer: null, copyTimer: null, pollingInFlight: false, pendingPoll: false, destroyed: false,
   inspectTarget: null, logsOpenFor: "", logsReqSeq: 0, modelSeedFor: "", lbShots: [], lbIdx: 0, lbCompare: false, localAnchor: "", msgBySeq: new Map(), nodeByAlias: new Map(), memberByName: new Map(),
  };
  const resetFleet = (id) => { S.fleetId = id; S.etag = ""; S.lastSeq = 0; S.expandedSeqs.clear(); };
+ const syncWsStrip = () => {
+  if (!E.wsStrip) return;
+  if (E.wsLabel) { const ws = fmtWorkspaceLabel(S.workspaceFilter); pt(E.wsLabel, ws.label ? `Workspace: ${ws.label}` : ""); pa(E.wsLabel, "title", ws.title || null); }
+  hid(E.wsStrip, Boolean(S.conversationId) || !S.workspaceFilter);
+ };
  const openMem = (m, host, node, opts) => openInspector({ kind: "lead", host: host || memHost(m), node, member: m }, opts);
  const hiveCtrl = hiveMod?.createHiveController && E.hiveSvg ? hiveMod.createHiveController({
   doc, win, svg: E.hiveSvg, stage: E.hiveStage, viewport: E.hiveViewport, shimmerStrip: E.hiveShimmerStrip,
@@ -291,7 +296,8 @@ function createFleetBoardApp(options = {}) {
   }
  }
  function renderHeader() {
-  const snap = S.snap, fleets = sortFleets(snap?.fleets), active = snap?.fleet || null;
+  const snap = S.snap, cid = S.conversationId, matchesCid = (f) => !cid || !f?.coordinator_cid || str(f.coordinator_cid).trim() === cid;
+  const fleets = sortFleets(arr(snap?.fleets).filter(matchesCid)), active = (snap?.fleet && matchesCid(snap.fleet)) ? snap.fleet : null;
   rec(E.fleetSelect, fleets.length ? fleets : (active ? [active] : []), (f) => str(f.fleet_id || ""), (f) => {
    const o = mk(doc, "option", "", `${f.title || f.fleet_id} (${f.status || "active"})`); o.value = str(f.fleet_id || ""); return o;
   }, (o, f) => { pt(o, `${f.title || f.fleet_id} (${f.status || "active"})`); o.value = str(f.fleet_id || ""); o.selected = bool(active && o.value === str(active.fleet_id || "")); });
@@ -669,9 +675,11 @@ function createFleetBoardApp(options = {}) {
  async function pollOnce() {
   if (S.pollingInFlight) { S.pendingPoll = true; return; }
   S.pollingInFlight = true;
+  const liveCid = str(bridge?.getConversationId?.() || "").trim();
+  if (liveCid !== S.conversationId) { S.conversationId = liveCid; S.userPinnedFleet = false; S.autoSwitchedFleetId = ""; resetFleet(""); syncWsStrip(); }
   const qs = new URLSearchParams();
   if (S.fleetId) qs.set("fleet_id", S.fleetId); if (S.etag) qs.set("etag", S.etag); if (S.lastSeq > 0) qs.set("since", str(S.lastSeq));
-  qs.set("tail", str(MAX_MESSAGES)); if (S.workspaceFilter) qs.set("workspace", S.workspaceFilter);
+  qs.set("tail", str(MAX_MESSAGES)); if (S.conversationId) qs.set("conversation_id", S.conversationId); else if (S.workspaceFilter) qs.set("workspace", S.workspaceFilter);
   try { applySnapshot(await bridge.getJson(`/api/fleet?${qs.toString()}`)); }
   catch { if (!S.snap) { applySnapshot({ fleet: null, fleets: [], members: [], messages: [] }); setLive("offline", "Offline"); } else setLive("stale", "Reconnecting"); }
   finally { S.pollingInFlight = false; if (S.pendingPoll && !S.destroyed) { S.pendingPoll = false; pollOnce(); } }
@@ -733,7 +741,8 @@ function createFleetBoardApp(options = {}) {
  on($("empty-retry"), "click", () => pollOnce());
  on(E.wsClear, "click", () => { S.workspaceFilter = ""; hid(E.wsStrip, true); S.etag = ""; pollOnce(); });
  const unsubTheme = bridge?.onThemeChange ? bridge.onThemeChange(syncThemeBtn) : () => {};
- const unsubWs = bridge.onWorkspaceChange((uris) => { S.workspaceFilter = uris[0] || ""; if (E.wsStrip && E.wsLabel) { const ws = fmtWorkspaceLabel(S.workspaceFilter); pt(E.wsLabel, ws.label ? `Workspace: ${ws.label}` : ""); pa(E.wsLabel, "title", ws.title || null); hid(E.wsStrip, !S.workspaceFilter); } S.etag = ""; pollOnce(); });
+ const unsubWs = bridge.onWorkspaceChange((uris) => { S.workspaceFilter = uris[0] || ""; syncWsStrip(); S.etag = ""; pollOnce(); });
+ const unsubConv = bridge?.onConversationChange ? bridge.onConversationChange((cid) => { const nextCid = str(cid || "").trim(); if (nextCid === S.conversationId) return; S.conversationId = nextCid; S.userPinnedFleet = false; S.autoSwitchedFleetId = ""; resetFleet(""); syncWsStrip(); pollOnce(); }) : () => {};
  const unsubFocus = bridge.onFocusFleet((p) => { if (p.fleetId && p.fleetId !== S.fleetId) { resetFleet(str(p.fleetId)); pollOnce(); } if (p.tab) switchTab(str(p.tab)); if (p.seq) jumpToSeq(num(p.seq)); });
  const onVis = () => { if (!doc.hidden) pollOnce().then(schedulePoll); };
  const onEsc = (ev) => { if (ev?.key !== "Escape") return; if (E.lb && !isHid(E.lb)) closeLightbox(); else if (S.inspectTarget) closeInspector(); };
@@ -755,7 +764,7 @@ function createFleetBoardApp(options = {}) {
   destroy() {
    S.destroyed = true;
    for (const k of ["pollTimer", "sseTickTimer", "toastTimer", "flashTimer", "copyTimer"]) if (S[k]) clearTimeout(S[k]);
-   eventStream?.close?.(); hiveCtrl?.destroy?.(); graphCtrl?.destroy?.(); rawCtrl?.destroy?.(); unsubTheme(); unsubWs(); unsubFocus();
+   eventStream?.close?.(); hiveCtrl?.destroy?.(); graphCtrl?.destroy?.(); rawCtrl?.destroy?.(); unsubTheme(); unsubWs(); unsubConv(); unsubFocus();
    doc?.removeEventListener?.("visibilitychange", onVis); win?.removeEventListener?.("keydown", onEsc);
   },
  };

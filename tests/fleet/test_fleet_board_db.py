@@ -598,6 +598,66 @@ class TestFleetBoardDBAndCLI(unittest.TestCase):
                 self.assertEqual(len(json.loads(out_s)["members"]), 2)
                 self.assertFalse(never_local_db.exists())
 
+    def test_list_resolve_and_snapshot_scoped_by_conversation_and_repo_root(self) -> None:
+        db = FleetBoardDB(self.root / "scoped.db")
+        db.create_fleet("Conv A Old", fleet_id="flt_a_old", coordinator_cid="cid-a", repo_root="/srv/repo-a/", status="done")
+        db.create_fleet("Conv A Active", fleet_id="flt_a_act", coordinator_cid="cid-a", repo_root="/srv/repo-a", status="active")
+        db.create_fleet("Conv B Active", fleet_id="flt_b_act", coordinator_cid="cid-b", repo_root="/srv/repo-b\\", status="active")
+        db.create_fleet("Win Repo", fleet_id="flt_win", coordinator_cid="cid-win", repo_root="C:\\dev\\proj\\", status="active")
+
+        # list_fleets filters by coordinator_cid and normalized repo_root (both POSIX and Windows trailing slashes)
+        self.assertEqual(
+            {f["fleet_id"] for f in db.list_fleets(coordinator_cid="cid-a")},
+            {"flt_a_old", "flt_a_act"},
+        )
+        self.assertEqual(
+            [f["fleet_id"] for f in db.list_fleets(status="active", coordinator_cid="cid-a")],
+            ["flt_a_act"],
+        )
+        self.assertEqual(
+            {f["fleet_id"] for f in db.list_fleets(repo_root="/srv/repo-a")},
+            {"flt_a_old", "flt_a_act"},
+        )
+        self.assertEqual(
+            [f["fleet_id"] for f in db.list_fleets(repo_root="/srv/repo-b")],
+            ["flt_b_act"],
+        )
+        self.assertEqual(
+            [f["fleet_id"] for f in db.list_fleets(repo_root="C:\\dev\\proj")],
+            ["flt_win"],
+        )
+        self.assertEqual(db.list_fleets(coordinator_cid="cid-unknown"), [])
+
+        # resolve_active_fleet_id rejects cross-conversation explicit fleet_id and non-existent fleet_id
+        self.assertEqual(
+            db.resolve_active_fleet_id("flt_b_act", coordinator_cid="cid-a"),
+            "flt_a_act",
+        )
+        self.assertIsNone(db.resolve_active_fleet_id("flt_b_act", coordinator_cid="cid-empty"))
+        self.assertIsNone(db.resolve_active_fleet_id("flt_missing", coordinator_cid="cid-empty"))
+        self.assertEqual(
+            db.resolve_active_fleet_id("flt_a_old", coordinator_cid="cid-a"),
+            "flt_a_old",
+        )
+        # Unscoped explicit fleet_id preserves existing behavior
+        self.assertEqual(db.resolve_active_fleet_id("flt_b_act"), "flt_b_act")
+        self.assertEqual(db.resolve_active_fleet_id("flt_missing"), "flt_missing")
+
+        # build_board_snapshot scopes both fleets list and active fleet
+        snap_a = db.build_board_snapshot("flt_b_act", coordinator_cid="cid-a")
+        self.assertEqual(snap_a["fleet"]["fleet_id"], "flt_a_act")
+        self.assertEqual({f["fleet_id"] for f in snap_a["fleets"]}, {"flt_a_old", "flt_a_act"})
+
+        snap_empty = db.build_board_snapshot("flt_b_act", coordinator_cid="cid-empty")
+        self.assertIsNone(snap_empty["fleet"])
+        self.assertEqual(snap_empty["fleets"], [])
+        self.assertEqual(snap_empty["members"], [])
+        self.assertEqual(snap_empty["messages"], [])
+
+        snap_ws = db.build_board_snapshot(repo_root="/srv/repo-b/")
+        self.assertEqual(snap_ws["fleet"]["fleet_id"], "flt_b_act")
+        self.assertEqual([f["fleet_id"] for f in snap_ws["fleets"]], ["flt_b_act"])
+
 
 if __name__ == "__main__":
     unittest.main()
