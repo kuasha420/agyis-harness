@@ -40,15 +40,20 @@ _WIN_SHELL_ERROR_MARKERS = (
 )
 _PY_LOCATOR_PS = (
     "$pe='';$pb=@();"
-    "foreach($c in 'python','python3','py'){"
+    "$vpy=Join-Path (Get-Location).Path '.venv\\Scripts\\python.exe';"
+    "if(Test-Path -LiteralPath $vpy -PathType Leaf){$pe=$vpy};"
+    "if(!$pe){foreach($c in 'python','python3','py'){"
     "$g=gcm $c -All -CommandType Application -ErrorAction SilentlyContinue|"
     "?{$_.Source -and $_.Source -notmatch 'windowsapps'}|select -First 1;"
-    "if($g){$pe=$g.Source;if($c -eq 'py'){$pb=@('-3')};break}};"
-    "if(!$pe){foreach($d in @((Join-Path $env:LOCALAPPDATA 'Programs\\Python'),(Join-Path $env:APPDATA 'uv\\python'))){"
+    "if($g){$pe=$g.Source;if($c -eq 'py'){$pb=@('-3')};break}}};"
+    "if(!$pe){foreach($d in @((Join-Path $env:APPDATA 'uv\\python'),(Join-Path $env:LOCALAPPDATA 'uv\\python'),(Join-Path $env:LOCALAPPDATA 'Programs\\Python'))){"
     "if($d -and (Test-Path -LiteralPath $d)){"
     "$f=dir -LiteralPath $d -Filter python.exe -Recurse|select -First 1;"
     "if($f){$pe=$f.FullName;break}}}};"
     "if(!$pe){[Console]::Error.WriteLine('PYTHON_NOT_FOUND');exit 127};"
+    "$pd=Split-Path -Parent $pe;"
+    "$pp=@($pd,(Join-Path $pd 'Scripts'),(Join-Path (Get-Location).Path '.venv\\Scripts'))|?{$_ -and (Test-Path -LiteralPath $_)};"
+    "if($pp){$env:PATH=(($pp -join ';')+';'+$env:PATH)};"
 )
 _AGY_LOCATOR_PS = (
     "$agyExe='';"

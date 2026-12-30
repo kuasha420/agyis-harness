@@ -410,11 +410,13 @@ def cmd_audit(args: argparse.Namespace) -> int:
         db_path = _resolve_audit_db(args)
         limit = getattr(args, "limit", None)
         reset = bool(getattr(args, "reset", False))
+        force = bool(getattr(args, "force", False))
         backfill = bool(getattr(args, "backfill", False))
         return run_jsonl_extract(
             db_path,
             limit=limit,
             reset=reset,
+            force=force,
             backfill_volumes=backfill,
         )
     elif sub in ("prune", "db-integrity", "deduplicate"):

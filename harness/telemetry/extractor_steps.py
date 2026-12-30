@@ -19,6 +19,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from harness.telemetry.integrity_dedup import compute_canonical_args_hash
 from harness.telemetry.lineage_repair import is_parent_timestamp_inverted, propagate_workspace_to_descendants, resolve_parent_workspace_path
 from harness.telemetry.models import calculate_duration, clean_error_snippet, normalize_child_rows, normalize_model, normalize_utc_iso
+from harness.telemetry.sibling_db import sanitize_model_display_name
 from harness.trajectory.health import is_transcript_checkpoint_step
 from harness.trajectory.protobuf import extract_context_window_from_json
 
@@ -123,7 +124,7 @@ def _extract_step_usage_and_model(
     slug = step.get("model_slug") or step.get("modelSlug") or meta.get("modelSlug") or meta.get("model_slug") or usage.get("modelSlug")
     disp = step.get("model_display_name") or step.get("modelDisplayName") or meta.get("modelDisplayName") or meta.get("model_display_name")
     slug_s = slug.strip() if isinstance(slug, str) and slug.strip() else None
-    disp_s = disp.strip() if isinstance(disp, str) and disp.strip() else None
+    disp_s = sanitize_model_display_name(disp)
 
     in_tok = _pos_int(step.get("input_tokens") or step.get("inputTokens") or usage.get("inputTokens") or usage.get("input_tokens") or usage.get("promptTokenCount"))
     cache_tok = _pos_int(step.get("cache_read_tokens") or step.get("cacheReadTokens") or usage.get("cacheReadTokens") or usage.get("cache_read_tokens") or usage.get("cachedContentTokenCount"))
@@ -146,7 +147,9 @@ def _detect_content_model(s_type: str, content_str: str) -> Optional[str]:
     if "Model Selection" in content_str:
         m_sel = _RE_MODEL_SELECTION.search(content_str)
         if m_sel:
-            return m_sel.group(1).strip().rstrip(".")
+            cleaned = sanitize_model_display_name(m_sel.group(1))
+            if cleaned:
+                return cleaned
     m_id = _MODEL_ID_PATTERN.search(content_str)
     return m_id.group(1).strip() if m_id else None
 
@@ -507,7 +510,7 @@ def resolve_session_model_and_tokens(
     that conflate output + thinking).
     """
     model_slug = model_slug or gen_meta.get("model_slug")
-    model_display_name = model_display_name or gen_meta.get("model_display_name")
+    model_display_name = sanitize_model_display_name(model_display_name or gen_meta.get("model_display_name"))
     if model_detected == "Unknown":
         model_detected = model_slug or model_display_name or "Unknown"
 
@@ -518,7 +521,7 @@ def resolve_session_model_and_tokens(
         else:
             model_slug = norm_model.canonical_model
     if not model_display_name and model_detected != "Unknown" and (" " in model_detected or "(" in model_detected):
-        model_display_name = model_detected
+        model_display_name = sanitize_model_display_name(model_detected)
 
     resolved_max_ctx = step_max_ctx or gen_meta.get("max_context_tokens") or norm_model.context_window_tokens
     has_authoritative_gen = any((gen_meta.get(k) or 0) > 0 for k in _AUTHORITATIVE_GEN_TOKEN_KEYS)

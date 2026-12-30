@@ -213,6 +213,7 @@ def _register_audit_parser(subparsers: argparse._SubParsersAction) -> None:
     p_audit.add_argument("--backfill", action="store_true", help="Force volume backfill from JSONL transcripts")
     p_audit.add_argument("--limit", type=int, default=None, help="Limit number of transcripts processed during extract")
     p_audit.add_argument("--reset", action="store_true", help="Reset/rebuild telemetry database during extract")
+    p_audit.add_argument("--force", action="store_true", help="Force re-extraction of all transcripts even if unchanged")
     p_audit.add_argument("--json", action="store_true", help="Output audit report in JSON format")
     p_audit.add_argument("--days", type=int, default=90, help="Days threshold for historical argument pruning (default: 90)")
     p_audit.add_argument("--dry-run", action="store_true", help="Simulate mutation without modifying database")

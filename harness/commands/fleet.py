@@ -471,7 +471,15 @@ def _handle_core_commands(sub: str, args: argparse.Namespace) -> int:
         tokens: List[str] = list(getattr(args, "cmd", []) or [])
         if not tokens:
             return _emit_result({"ok": False, "error": "Missing command after --"}, as_json=as_json, ok=False)
-        res = exec_on_node(args.node, " ".join(tokens), manifest_path=args.manifest, timeout=int(args.timeout), login_shell=bool(args.login_shell))
+        cmd_str = tokens[0] if len(tokens) == 1 else ""
+        res = exec_on_node(
+            args.node,
+            cmd_str,
+            command_tokens=tokens,
+            manifest_path=args.manifest,
+            timeout=int(args.timeout),
+            login_shell=bool(args.login_shell),
+        )
         if as_json:
             return _emit_result(res, as_json=True, ok=bool(res.get("ok")))
         if res.get("stdout"):

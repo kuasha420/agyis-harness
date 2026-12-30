@@ -14,10 +14,39 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import re
 import sqlite3
 from typing import Any, Dict, Optional
 
 from harness.trajectory.protobuf import extract_context_window_from_json, extract_usage_from_protobuf
+
+_MAX_MODEL_DISPLAY_CHARS = 64
+_RE_DIRECTIVE_SUFFIX = re.compile(
+    r"(?:\.\s*|\s+)(?:No need to comment|Do not comment|Do not mention|Please do not|"
+    r"You are now|Remember to|Ignore previous|Note:|Important:)\b.*$",
+    re.IGNORECASE,
+)
+
+
+def sanitize_model_display_name(raw: Any) -> Optional[str]:
+    """Strip Antigravity system-directive leaks, newlines, and excess length from model display names."""
+    if not isinstance(raw, str):
+        return None
+    text = raw.strip()
+    if not text:
+        return None
+    text = re.split(r"[\r\n]", text, maxsplit=1)[0].strip()
+    if not text or text.startswith("<"):
+        return None
+    text = _RE_DIRECTIVE_SUFFIX.sub("", text).strip()
+    text = text.split("</", 1)[0].split("<", 1)[0].strip()
+    text = text.strip("`").rstrip(".;:, ")
+    if not text or len(text) > _MAX_MODEL_DISPLAY_CHARS:
+        if len(text) > _MAX_MODEL_DISPLAY_CHARS:
+            text = text[:_MAX_MODEL_DISPLAY_CHARS].rstrip(" .;:,")
+        else:
+            return None
+    return text or None
 
 
 def find_sibling_conversation_db(transcript_path: Path, session_id: str) -> Optional[Path]:
@@ -72,7 +101,7 @@ def parse_json_gen_row(raw_str: str) -> Dict[str, Any]:
     return {
         "in": in_t, "cache": ca_t, "out": out_t, "thought": th_t, "est": est, "mct": mct,
         "slug": slug.strip() if isinstance(slug, str) and slug.strip() else "",
-        "disp": disp.strip() if isinstance(disp, str) and disp.strip() else "",
+        "disp": sanitize_model_display_name(disp) or "",
     }
 
 
@@ -200,7 +229,7 @@ def read_sibling_gen_metadata(db_path: Optional[Path]) -> Dict[str, Any]:
     has_usage = any((acc["tot_in"], acc["tot_cache"], acc["tot_out"], acc["tot_thought"]))
     return {
         "model_slug": acc["slug"] or None,
-        "model_display_name": acc["disp"] or None,
+        "model_display_name": sanitize_model_display_name(acc["disp"]),
         "max_context_tokens": acc["max_ctx"] or None,
         "total_input_tokens": acc["tot_in"] if has_usage else None,
         "total_cache_read_tokens": acc["tot_cache"] if has_usage else None,
@@ -214,4 +243,5 @@ __all__ = [
     "find_sibling_conversation_db",
     "parse_json_gen_row",
     "read_sibling_gen_metadata",
+    "sanitize_model_display_name",
 ]

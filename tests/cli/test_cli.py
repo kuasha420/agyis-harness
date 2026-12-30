@@ -562,6 +562,7 @@ class TestPslCli(unittest.TestCase):
                 custom_db,
                 limit=5,
                 reset=True,
+                force=False,
                 backfill_volumes=True,
             )
 

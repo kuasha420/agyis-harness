@@ -158,6 +158,10 @@ def build_onlogon_task_xml(
     ET.SubElement(settings, "DisallowStartIfOnBatteries").text = "false"
     ET.SubElement(settings, "StopIfGoingOnBatteries").text = "false"
     ET.SubElement(settings, "StartWhenAvailable").text = "true"
+    ET.SubElement(settings, "ExecutionTimeLimit").text = "PT0S"
+    restart = ET.SubElement(settings, "RestartOnFailure")
+    ET.SubElement(restart, "Interval").text = "PT1M"
+    ET.SubElement(restart, "Count").text = "999"
     ET.SubElement(settings, "Enabled").text = enabled_str
 
     actions = ET.SubElement(root, "Actions", {"Context": "Author"})
@@ -184,6 +188,7 @@ def resolve_agyis_command(
     *,
     python_bin: Optional[str] = None,
     agyis_bin: Optional[str] = None,
+    prefer_python_for_wrappers: bool = False,
 ) -> Tuple[str, str]:
     """Return `(task_action_cmd, executable)` for an Agyis scheduled task."""
     if python_bin:
@@ -191,7 +196,9 @@ def resolve_agyis_command(
     if agyis_bin:
         return format_task_action(agyis_bin, list(sub_args)), agyis_bin
     discovered = shutil.which("agyis")
-    if discovered:
+    if discovered and not (
+        prefer_python_for_wrappers and discovered.lower().endswith((".cmd", ".bat"))
+    ):
         return format_task_action(discovered, list(sub_args)), discovered
     py_path = sys.executable or "python.exe"
     return format_task_action(py_path, ["-m", "harness.cli", *sub_args]), py_path

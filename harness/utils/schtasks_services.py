@@ -54,25 +54,33 @@ def manage_sync_schtasks_service(
             sub_args.extend(["--pull-self", "--pull-interval", str(pull_interval)])
         else:
             sub_args.append("--no-pull")
-        action_cmd, _ = resolve_agyis_command(sub_args)
+        action_cmd, _ = resolve_agyis_command(sub_args, prefer_python_for_wrappers=True)
         ok, msg = schtasks_install_task(
             SYNC_TASK_NAME, action_cmd, schedule="ONLOGON", start_now=start_now, dry_run=dry_run
         )
-        return _emit_cli(
-            ok,
-            {
-                "service": SYNC_TASK_NAME,
-                "backend": "schtasks",
-                "action": "install",
-                "installed": ok,
-                "started": bool(ok and start_now),
-                "path": SYNC_TASK_NAME,
-                "dry_run": dry_run,
-                **({"error": msg} if not ok else {}),
-            },
-            msg,
-            json_output=json_output,
-        )
+        post_status: Optional[Dict[str, Any]] = None
+        if ok and start_now and not dry_run:
+            post_status = schtasks_task_status(SYNC_TASK_NAME)
+            if post_status.get("installed") and not post_status.get("active"):
+                exit_info = post_status.get("last_exit_code")
+                exit_note = f", last_exit_code={exit_info}" if exit_info is not None else ""
+                msg = f"{msg} (status={post_status['state']}{exit_note})"
+        payload: Dict[str, Any] = {
+            "service": SYNC_TASK_NAME,
+            "backend": "schtasks",
+            "action": "install",
+            "installed": ok,
+            "started": bool(
+                ok and start_now and (post_status is None or not post_status.get("installed") or post_status.get("active"))
+            ),
+            "path": SYNC_TASK_NAME,
+            "dry_run": dry_run,
+            **({"error": msg} if not ok else {}),
+        }
+        if post_status is not None:
+            payload["state"] = post_status.get("state")
+            payload["last_exit_code"] = post_status.get("last_exit_code")
+        return _emit_cli(ok, payload, msg, json_output=json_output)
     if action == "status":
         st = schtasks_task_status(SYNC_TASK_NAME)
         st["backend"] = "schtasks"
@@ -85,7 +93,9 @@ def manage_sync_schtasks_service(
                 f"Scheduled task '{SYNC_TASK_NAME}' is not installed. Run 'agyis sync --service install'.",
                 json_output=json_output,
             )
-        return _emit_cli(True, st, f"{SYNC_TASK_NAME}: {st['state']}", json_output=json_output)
+        exit_code = st.get("last_exit_code")
+        exit_suffix = f" (last_exit_code={exit_code})" if exit_code is not None else ""
+        return _emit_cli(True, st, f"{SYNC_TASK_NAME}: {st['state']}{exit_suffix}", json_output=json_output)
     if action == "start":
         ok, msg = schtasks_run_task(SYNC_TASK_NAME, dry_run=dry_run)
         return _emit_cli(ok, {"service": SYNC_TASK_NAME, "backend": "schtasks", "action": "start", "success": ok, "dry_run": dry_run}, msg, json_output=json_output)

@@ -135,12 +135,13 @@ class TestHubHealthEndpoint(unittest.TestCase):
                 resp = client.get("/api/v1/health")
                 self.assertEqual(resp.status_code, 200)
                 data = resp.json()
-                self.assertEqual(server.__version__, "2.0.0")
-                self.assertEqual(data["version"], "2.0.0")
+                self.assertEqual(server.__version__, "2.2.0")
+                self.assertEqual(data["version"], "2.2.0")
                 self.assertEqual(data["schema_version"], 2)
                 self.assertIn("adr030_additive_columns", data["capabilities"])
                 self.assertIn("server_seq_cursor", data["capabilities"])
                 self.assertIn("subagent_lineage", data["capabilities"])
+                self.assertIn("workspace_slug_and_429", data["capabilities"])
             finally:
                 if app.state.storage is not None:
                     app.state.storage.close()

@@ -14,6 +14,7 @@ Architectural invariant: pure leaf module importing ONLY CPython >=3.12 stdlib,
 from __future__ import annotations
 
 from collections import OrderedDict
+import errno
 import http.client
 import json
 import os
@@ -324,6 +325,16 @@ def _request_loopback_json(
         parsed.setdefault("ok", True)
         return parsed
     except (OSError, http.client.HTTPException) as exc:
+        if isinstance(exc, ConnectionRefusedError) or getattr(exc, "errno", None) in (111, errno.ECONNREFUSED):
+            return {
+                "ok": False,
+                "error_code": "connection_refused",
+                "error": (
+                    f"{error_prefix}: {exc} "
+                    "(loopback Fleet Board is not listening; start or restart the sidecar via "
+                    "'agyis fleet board' or verify broker.json via 'agyis fleet status')"
+                ),
+            }
         return {"ok": False, "error": f"{error_prefix}: {exc}"}
     finally:
         if conn is not None:
