@@ -17,6 +17,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.2.0-rc11] - 2026-12-30
+
+### Maintenance & Release
+- test(ci): migrate remaining hardcoded wall-clock budgets to ci_budget
+
+---
+
 ## [2.2.0-rc10] - 2026-12-30
 
 ### Features & Architecture
@@ -1433,7 +1440,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial release candidate for Agyis Harness for Google Antigravity™.
 - Autonomous agent runtime harness, empirical audit telemetry pipeline, and lifecycle hooks immune system.
 
-[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc10...HEAD
+[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc11...HEAD
+[2.2.0-rc11]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc10...v2.2.0-rc11
 [2.2.0-rc10]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc9...v2.2.0-rc10
 [2.2.0-rc9]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc8...v2.2.0-rc9
 [2.2.0-rc8]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc7...v2.2.0-rc8
