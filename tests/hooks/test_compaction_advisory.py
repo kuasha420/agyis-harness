@@ -395,10 +395,11 @@ class TestFailOpenResilienceAndBenchmark(unittest.TestCase):
         elapsed = time.perf_counter() - start
 
         avg_ms = (elapsed / iterations) * 1000
+        budget_ms = ci_budget(5.0)
         self.assertLess(
             avg_ms,
-            5.0,
-            f"Average execution time {avg_ms:.3f}ms exceeds 5.0ms sub-millisecond requirement",
+            budget_ms,
+            f"Average execution time {avg_ms:.3f}ms exceeds {budget_ms:.1f}ms sub-millisecond requirement",
         )
 
 

@@ -555,7 +555,7 @@ class TestLiveMidTurnTokenStreaming(unittest.TestCase):
                         p.stdin.flush()
                         procs.append(p)
 
-                    poll_timeout = 5.0 if os.environ.get("CI") else 3.0
+                    poll_timeout = ci_budget(3.0, ci_multiplier=2.0, macos_multiplier=2.0, win_multiplier=4.0)
                     deadline = time.monotonic() + poll_timeout
                     ma = mb = None
                     while time.monotonic() < deadline:

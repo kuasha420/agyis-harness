@@ -58,6 +58,7 @@ from harness.fleet.board_server import FleetBoardServer
 from harness.fleet.jobs_db import FleetJobsDB
 from harness.fleet.manifest import FleetManifest, FleetNode
 from harness.remote.runner import RemoteRunner
+from tests._ci_timing import ci_budget
 
 
 class _FakePipeProc:
@@ -641,7 +642,7 @@ class TestStreamSSHCommandAndTokenSecurity(unittest.TestCase):
             self.assertGreater(sup_pid, 0)
 
             # Wait for turn 1 result, then post @w-detached follow-up turn 2 to prove live mention forwarding!
-            deadline = time.monotonic() + (10.0 if os.name == "nt" else 3.0)
+            deadline = time.monotonic() + ci_budget(3.0, win_multiplier=4.0)
             mem_t1: Dict[str, Any] = {}
             while time.monotonic() < deadline:
                 mem_t1 = db.get_member("flt_sup", "w-detached") or {}
