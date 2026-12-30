@@ -52,6 +52,10 @@ EXCLUDED_RELEASE_PATHS: Tuple[str, ...] = (
     "docs/archive/",
 )
 
+_HTML_ASSET_QUERY_RULES: Tuple[Tuple[re.Pattern[str], str], ...] = (
+    (re.compile(rf'((?:href|src)=["\'][^"\']+\.(?:css|js)\?v=){_SV}(["\'])'), r"\g<1>{ver}\g<2>"),
+)
+
 _HTML_RULE_SPECS: Tuple[Tuple[re.Pattern[str], str], ...] = (
     (re.compile(rf"(\bAgyis(?:\s+Harness)?\s+){_SV}\b"), r"\g<1>{ver}"),
     (re.compile(rf"(\bInstall\s+v){_SV}\b"), r"\g<1>{ver}"),
@@ -60,7 +64,18 @@ _HTML_RULE_SPECS: Tuple[Tuple[re.Pattern[str], str], ...] = (
     (re.compile(rf"(\bView\s+v){_SV}(\s+release\b)"), r"\g<1>{ver}\g<2>"),
     (re.compile(rf"(\bfor\s+v){_SV}(\s+release\s+links\b)"), r"\g<1>{ver}\g<2>"),
     (re.compile(rf"(/releases/tag/v){_SV}\b"), r"\g<1>{ver}"),
+    *_HTML_ASSET_QUERY_RULES,
 )
+
+_FROZEN_HTML_MARKER = 'data-historical-freeze="true"'
+
+
+def _is_historically_frozen_html(rel_posix: str, content: str) -> bool:
+    """Return True for historical Field Notes whose prose/titles must never be mutated."""
+    norm = rel_posix.replace("\\", "/").lstrip("./")
+    if _FROZEN_HTML_MARKER in content:
+        return True
+    return norm.startswith("website/blog/") and norm != "website/blog/index.html" and norm.endswith("/index.html")
 
 _OG_SVG_RULE = (
     re.compile(rf"(\bVersion\s+){_SV}(\s*(?:·|&#183;|&middot;)\s*(?:agyis-harness\.io|kuasha420\.github\.io/agyis-harness))"),
@@ -75,7 +90,7 @@ _DOC_RULE_SPECS: Tuple[Tuple[str, str, Tuple[Tuple[re.Pattern[str], str], ...]],
         (re.compile(rf"(Post-`v){_SV}(`)"), r"\g<1>{ver}\g<2>"),
     )),
     ("roadmap.md", "docs", (
-        (re.compile(rf"(\*\*Last Updated\*\*:\s*)\d{{4}}-\d{{2}}-\d{{2}}(\s*\(`v){_SV}(`\))"), r"\g<1>{date}\g<2>{ver}\g<3>"),
+        (re.compile(rf"(\*\*Last Updated\*\*:\s*)\d{{4}}-\d{{2}}-\d{{2}}(\s*\(`v){_SV}(`[^)\n]*\))"), r"\g<1>{date}\g<2>{ver}\g<3>"),
         (re.compile(rf"(^##\s+3\.\s+Completed Baseline\s*\(`v){_SV}(`)", re.M), r"\g<1>{ver}\g<2>"),
         (re.compile(rf"(^##\s+4\.\s+Post-`v){_SV}(`)", re.M), r"\g<1>{ver}\g<2>"),
     )),
@@ -118,7 +133,7 @@ _DOC_RULE_SPECS: Tuple[Tuple[str, str, Tuple[Tuple[re.Pattern[str], str], ...]],
 
 _DOC_VERSION_EXTRACTORS: Tuple[Tuple[str, Tuple[re.Pattern[str], ...]], ...] = (
     ("README.md", (re.compile(rf"badge/Version-v(?P<ver>{_SV_BADGE})(?=-[A-Za-z0-9_]+\.svg)"), re.compile(rf"/releases/tag/v(?P<ver>{_SV})\b"))),
-    ("roadmap.md", (re.compile(rf"\*\*Last Updated\*\*:\s*\d{{4}}-\d{{2}}-\d{{2}}\s*\(`v(?P<ver>{_SV})`\)"), re.compile(rf"^##\s+3\.\s+Completed Baseline\s*\(`v(?P<ver>{_SV})`", re.M))),
+    ("roadmap.md", (re.compile(rf"\*\*Last Updated\*\*:\s*\d{{4}}-\d{{2}}-\d{{2}}\s*\(`v(?P<ver>{_SV})`[^)\n]*\)"), re.compile(rf"^##\s+3\.\s+Completed Baseline\s*\(`v(?P<ver>{_SV})`", re.M))),
     ("docs/taxonomy/project-ledger.md", (re.compile(rf"^#\s+Agyis Harness Project Ledger\s*\(`v(?P<ver>{_SV})`", re.M), re.compile(rf"^##\s+1\.\s+Current Release Baseline\s*\(`v(?P<ver>{_SV})`", re.M))),
     ("docs/user_guide.md", (re.compile(rf"\*\*Version\*\*:\s*`(?P<ver>{_SV})`"),)),
     ("docs/developer_guide.md", (re.compile(rf"\*\*Version\*\*:\s*`(?P<ver>{_SV})`"),)),
@@ -484,12 +499,14 @@ def _plan_website_and_doc_edits(
     website_dir = root / "website"
     if website_dir.is_dir():
         html_rules = tuple((pat, tmpl.format(ver=version)) for pat, tmpl in _HTML_RULE_SPECS)
+        frozen_html_rules = tuple((pat, tmpl.format(ver=version)) for pat, tmpl in _HTML_ASSET_QUERY_RULES)
         for html_file in sorted(website_dir.rglob("*.html")):
             rel_posix = html_file.relative_to(root).as_posix()
             if _is_excluded_path(rel_posix):
                 continue
             orig = html_file.read_text(encoding="utf-8")
-            upd, count = _apply_rules_counting_changes(orig, html_rules)
+            rules = frozen_html_rules if _is_historically_frozen_html(rel_posix, orig) else html_rules
+            upd, count = _apply_rules_counting_changes(orig, rules)
             edits.append(ReleaseFileEdit(rel_posix, "website", upd != orig, count, orig, upd))
 
     for rel_posix, category, spec_rules in _DOC_RULE_SPECS:
