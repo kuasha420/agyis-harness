@@ -958,5 +958,157 @@
       "id": "PSL-RE-001",
       "title": "Cleanroom RE & Pre-Analyzed Ghidra Cache"
     }
+  ],
+  "release": {
+    "version": "2.2.0-rc12",
+    "codename": "X-Ray"
+  },
+  "tests": {
+    "live_tests": 4031,
+    "live_modules": 314
+  },
+  "inventory": {
+    "skills_count": 31,
+    "roles_count": 9,
+    "agents_count": 0,
+    "hooks_count": 5,
+    "cli_subcommands": 34,
+    "fleet_mcp_tools": 9,
+    "re_subcommands": 26,
+    "themes_count": 6,
+    "sidecars_count": 1,
+    "aff": 100.0
+  },
+  "re_commands": [
+    {
+      "name": "addr",
+      "group": "analysis",
+      "summary": "Inspect and translate VA <-> RVA <-> File Offset with symbol resolution"
+    },
+    {
+      "name": "cache",
+      "group": "utility",
+      "summary": "Inspect or clear decompiler query cache (Issue #113)"
+    },
+    {
+      "name": "capture",
+      "group": "capture",
+      "summary": "Manage immutable chmod 0444 PCAP capture vault"
+    },
+    {
+      "name": "clean",
+      "group": "utility",
+      "summary": "Hygiene and maintenance for locks, logs, and database"
+    },
+    {
+      "name": "context",
+      "group": "knowledge",
+      "summary": "Display current RE working-set manifest"
+    },
+    {
+      "name": "daemon",
+      "group": "lifecycle",
+      "summary": "Manage background REA MCP bridge daemon (Issue #113)"
+    },
+    {
+      "name": "decompile",
+      "group": "analysis",
+      "summary": "Decompile procedure(s) with project acceleration"
+    },
+    {
+      "name": "disasm",
+      "group": "analysis",
+      "summary": "Disassemble instructions via native objdump"
+    },
+    {
+      "name": "find",
+      "group": "analysis",
+      "summary": "Query symbols/functions/strings from cache"
+    },
+    {
+      "name": "init",
+      "group": "lifecycle",
+      "summary": "Scaffold turnkey .dirtyroom workspace"
+    },
+    {
+      "name": "name",
+      "group": "knowledge",
+      "summary": "Annotate a virtual address with a symbol name"
+    },
+    {
+      "name": "note",
+      "group": "knowledge",
+      "summary": "Attach a summary note to a virtual address without wiping its name"
+    },
+    {
+      "name": "patch-rea",
+      "group": "lifecycle",
+      "summary": "Manage REA Ghidra acceleration patch"
+    },
+    {
+      "name": "pcap",
+      "group": "capture",
+      "summary": "Stream-inspect, carve fixtures, or diff .pcap/.pcapng captures"
+    },
+    {
+      "name": "pre-analyze",
+      "group": "lifecycle",
+      "summary": "Pre-analyze binary with headless Ghidra"
+    },
+    {
+      "name": "prime",
+      "group": "analysis",
+      "summary": "Pre-warm decompiler query cache on priority functions"
+    },
+    {
+      "name": "read",
+      "group": "analysis",
+      "summary": "Read typed bytes, pointers, strings, or vtables at VA(s) or range"
+    },
+    {
+      "name": "scan",
+      "group": "analysis",
+      "summary": "Bounded binary scan for byte patterns, displacements, immediates, or vtables"
+    },
+    {
+      "name": "seed",
+      "group": "capture",
+      "summary": "Ingest PCAP frames into database and link to binary runs"
+    },
+    {
+      "name": "status",
+      "group": "lifecycle",
+      "summary": "Inspect dirtyroom and REA patch health"
+    },
+    {
+      "name": "struct",
+      "group": "knowledge",
+      "summary": "Define or inspect recovered struct layouts"
+    },
+    {
+      "name": "summarize",
+      "group": "analysis",
+      "summary": "Summarize function(s) via local LLM into Wave 3 overlay annotations"
+    },
+    {
+      "name": "sync-db",
+      "group": "analysis",
+      "summary": "Export headless Ghidra symbols/xrefs into dirtyroom SQLite DB"
+    },
+    {
+      "name": "unknown",
+      "group": "knowledge",
+      "summary": "Track open and resolved RE/cleanroom unknowns"
+    },
+    {
+      "name": "vtable",
+      "group": "analysis",
+      "summary": "Inspect vtable slots by hex VA or RTTI class name"
+    },
+    {
+      "name": "xrefs",
+      "group": "analysis",
+      "summary": "Find cross-references to virtual address(es)"
+    }
   ]
 }

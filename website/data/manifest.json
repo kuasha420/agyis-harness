@@ -1,35 +1,41 @@
 {
-  "schema_version": "1.1.0",
-  "generated_at": "2026-12-28T10:10:43Z",
+  "schema_version": "1.2.0",
+  "generated_at": "2026-12-30T18:19:25Z",
+  "corpus_generated_at": "2026-12-30T18:19:25Z",
+  "surfaces_generated_at": "2026-12-30T18:19:53Z",
   "source_db": "telemetry.db",
   "bundles": {
-    "deep_metrics.json": {
-      "bytes": 77550,
-      "sha256": "8fb0e0ab5af252d187630dee09109c46391bbb877793bd7e145c381fc5f7bd43"
+    "overview.json": {
+      "bytes": 2573,
+      "sha256": "747edb1497990ced9a77cdbf32c18eb1375fdcbf521e1b7aee1a3df28119168c"
     },
     "eras.json": {
-      "bytes": 99934,
-      "sha256": "9ddeeee8f6c1703b5a98a034d49ff21bf66054ef4f49e83a45c0bec9d7816918"
-    },
-    "fleet_and_team.json": {
-      "bytes": 7677,
-      "sha256": "4f43941b61bb59b8aea3ff9de48d247df753d61a9a5f510904dc27c7eccdc575"
+      "bytes": 125003,
+      "sha256": "fb8563af4f5caf69d8c47175d59b9d9a62eeaebd34b716304cb5461133c31820"
     },
     "models.json": {
-      "bytes": 44333,
-      "sha256": "9513f3a8e85ffebdc477017cf3360667ac722c55f17ec80081d69b20c3facebe"
+      "bytes": 52375,
+      "sha256": "6f7d5ef71254a934fe1f6330554438acbc96ed41092820a62c14177cc41972dd"
     },
-    "overview.json": {
-      "bytes": 2480,
-      "sha256": "eff7d5df6faaf8aa56e016598e7648ac5ae59f66443a7d3cb49af3f227e6f9ca"
+    "fleet_and_team.json": {
+      "bytes": 8387,
+      "sha256": "970d63a742ef98bb56940dd23db4b617d7e859d0ac361f5cf7df6fac162eebcd"
+    },
+    "deep_metrics.json": {
+      "bytes": 90513,
+      "sha256": "eee7bcc634183d81a1f74bce10d90fb865b31da0ca097bd15d89329abc1055a3"
+    },
+    "surfaces.json": {
+      "bytes": 41803,
+      "sha256": "efa47cea63344c1693c6cb4825392074028c4167c89fbaf87b2680a5da7b885f"
     },
     "regent.json": {
       "bytes": 13508,
       "sha256": "69567cee95fb82d8d7aabe001a6f3ff1a3b06d8b1f04e51bb69e03310c165cad"
     },
-    "surfaces.json": {
-      "bytes": 37872,
-      "sha256": "34975d046d7eb478fe51fecd85f981bfad858f4339e76ea7995db8e42b138220"
+    "xray.json": {
+      "bytes": 12982,
+      "sha256": "dc5ca55ea4d06ac050fc3c33d3ba5962a17335e2871037e0c489ae0035084a11"
     }
   },
   "privacy_audit": {

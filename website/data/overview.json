@@ -1,27 +1,29 @@
 {
-  "generated_at": "2026-12-25T23:42:27Z",
+  "generated_at": "2026-12-30T18:19:25Z",
+  "corpus_generated_at": "2026-12-30T18:19:25Z",
   "totals": {
-    "total_sessions": 4815,
-    "total_steps": 865799,
-    "total_tool_calls": 462965,
-    "total_tool_errors": 14830,
-    "benign_exit_1_count": 1490,
-    "adjusted_tool_errors": 13340,
-    "adjusted_fail_rate_pct": 2.88,
-    "total_interventions": 7777,
-    "overall_tool_error_rate_pct": 3.2,
-    "overall_session_intervention_rate": 1.62,
-    "titan_sessions": 105,
-    "titan_steps": 263475,
-    "titan_steps_share_pct": 30.4
+    "total_sessions": 6978,
+    "total_steps": 1150955,
+    "total_tool_calls": 626682,
+    "total_tool_errors": 20185,
+    "benign_exit_1_count": 1762,
+    "truncated_output_false_errors": 514,
+    "adjusted_tool_errors": 17909,
+    "adjusted_fail_rate_pct": 2.86,
+    "total_interventions": 9286,
+    "overall_tool_error_rate_pct": 3.22,
+    "overall_session_intervention_rate": 1.33,
+    "titan_sessions": 137,
+    "titan_steps": 321321,
+    "titan_steps_share_pct": 27.9
   },
   "date_range": {
     "min_utc": "2026-05-24T20:06:25Z",
-    "max_utc": "2026-12-15T14:29:07Z"
+    "max_utc": "2026-12-30T18:19:21Z"
   },
   "compaction_highlights": {
-    "2kb_savings_pct": 62.31,
-    "32kb_savings_pct": 6.63,
+    "2kb_savings_pct": 65.69,
+    "32kb_savings_pct": 6.19,
     "failure_preservation_violations": 0
   },
   "workspace_inventory": {
@@ -101,8 +103,8 @@
     "aff": {
       "status": "PASS",
       "score": 100.0,
-      "scanned_files": 356,
-      "scanned_assets": 21,
+      "scanned_files": 399,
+      "scanned_assets": 24,
       "defects_count": 0
     }
   }
