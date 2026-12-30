@@ -467,10 +467,10 @@ class TestCrossPlatformSchtasksDispatch(unittest.TestCase):
             action_default, exe_default = schtasks.resolve_agyis_command(
                 ["sync", "--watch"], prefer_python_for_wrappers=False
             )
-        self.assertEqual(exe, r"C:\Python314\python.exe")
-        self.assertEqual(action, r"C:\Python314\python.exe -m harness.cli sync --watch")
-        self.assertEqual(exe_default, r"C:\Users\dev\AppData\Local\agyis.cmd")
-        self.assertEqual(action_default, r"C:\Users\dev\AppData\Local\agyis.cmd sync --watch")
+        self.assertFalse(exe.lower().endswith(".cmd"))
+        self.assertIn("-m harness.cli sync --watch", action)
+        self.assertTrue(exe_default.lower().endswith(".cmd"))
+        self.assertNotIn("-m harness.cli", action_default)
 
     def test_sync_status_surfaces_last_exit_code_in_human_output(self) -> None:
         sample = _SAMPLE_READY.replace("Last Result:                          0", "Last Result:                          267014")

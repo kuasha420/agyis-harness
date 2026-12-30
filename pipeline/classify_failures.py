@@ -368,10 +368,19 @@ def run_classification_audit(db_path: Path) -> Dict[str, Any]:
         exit_code_1_breakdown = _compute_exit_code_1_breakdown(c, has_cmd_cat)
         ec1_grep_diff = exit_code_1_breakdown["benign_exit_1_count"]
 
-        c.execute("""
+        # Keep truncated_output_false_errors strictly disjoint from benign_exit_1_count
+        # so overlapping rows are never double-subtracted from adjusted_tool_errors.
+        benign_pred = build_benign_exit_1_predicate(has_cmd_cat)
+        c.execute(f"""
             SELECT COUNT(*) FROM tool_calls
             WHERE (status != 'SUCCESS' OR (exit_code IS NOT NULL AND exit_code != 0))
               AND error_snippet LIKE 'The tool''s output was truncated%'
+              AND NOT (
+                  tool_name = 'run_command' AND exit_code = 1
+                  AND COALESCE(error_snippet, '') NOT LIKE '%SyntaxError%'
+                  AND COALESCE(error_snippet, '') NOT LIKE '%Traceback%'
+                  AND {benign_pred}
+              )
         """)
         truncated_false_errors = c.fetchone()[0] or 0
 

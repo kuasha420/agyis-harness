@@ -47,11 +47,12 @@ class TestTruncatedOutputFalseErrors(unittest.TestCase):
                     session_id TEXT,
                     intervention_type TEXT
                 );
-                INSERT INTO sessions VALUES ('s1', 10, 4, 3, 0, 'gemini-4-neon', '/ws');
+                INSERT INTO sessions VALUES ('s1', 10, 5, 4, 0, 'gemini-4-neon', '/ws');
                 INSERT INTO tool_calls (session_id, tool_name, command_line, status, exit_code, error_snippet)
                 VALUES
                     ('s1', 'run_command', 'echo ok', 'SUCCESS', 0, ''),
                     ('s1', 'run_command', 'rg missing foo.py', 'FAILED', 1, ''),
+                    ('s1', 'run_command', 'rg wide bar.py', 'FAILED', 1, 'The tool''s output was truncated at 32KB.'),
                     ('s1', 'read_file', NULL, 'ERROR', -1, 'The tool''s output was truncated at 32KB.'),
                     ('s1', 'run_command', 'pytest tests/', 'FAILED', 1, 'AssertionError: boom');
                 """
@@ -61,8 +62,8 @@ class TestTruncatedOutputFalseErrors(unittest.TestCase):
 
             audit = run_classification_audit(db_path)
             ov = audit["overview"]
-            self.assertEqual(ov["total_tool_errors"], 3)
-            self.assertEqual(ov["benign_exit_1_count"], 1)
+            self.assertEqual(ov["total_tool_errors"], 4)
+            self.assertEqual(ov["benign_exit_1_count"], 2)
             self.assertEqual(ov["truncated_output_false_errors"], 1)
             self.assertEqual(ov["adjusted_tool_errors"], 1)
 

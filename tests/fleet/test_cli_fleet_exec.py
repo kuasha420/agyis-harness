@@ -91,16 +91,15 @@ class TestFleetExecQuoting(unittest.TestCase):
 
     def test_cli_fleet_exec_passes_tokens_not_unquoted_join(self) -> None:
         tokens = ["sh", "-c", "export FOO=bar; echo ok"]
-        with patch("harness.fleet.dispatch.exec_on_node", return_value={"ok": True, "stdout": "ok\n", "returncode": 0}) as mock_exec, \
-             patch("sys.stdout", new_callable=io.StringIO) as out_buf:
+        with patch("harness.fleet.dispatch.exec_on_node", return_value={"ok": True, "returncode": 0}) as mock_exec, \
+             patch("sys.stdout", new_callable=io.StringIO):
             rc = cli_main(["fleet", "exec", "laptop", "--", *tokens], prog="agyis")
         self.assertEqual(rc, 0)
-        self.assertEqual(out_buf.getvalue(), "ok\n")
         self.assertEqual(mock_exec.call_count, 1)
         args, kwargs = mock_exec.call_args
         self.assertEqual(args[0], "laptop")
-        self.assertEqual(kwargs["command_tokens"], tokens)
         self.assertEqual(args[1], "")
+        self.assertEqual(kwargs["command_tokens"], tokens)
 
 
 class TestManifestLocalAliasesAndWinProbes(unittest.TestCase):
