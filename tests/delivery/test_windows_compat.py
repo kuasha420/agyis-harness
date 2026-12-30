@@ -123,6 +123,51 @@ class TestWindowsCompat(unittest.TestCase):
             sc_data = json.loads((target / "sidecars" / "fleet_board" / "sidecar.json").read_text(encoding="utf-8"))
             self.assertEqual(sc_data["command"], py_fake)
 
+            with self.subTest(case="real_hooks_json_nested_and_direct_entries"):
+                real_target = Path(tmp) / "real-hooks-install"
+                (real_target / "harness" / "hooks").mkdir(parents=True)
+                (real_target / "harness" / "hooks" / "runner.py").write_text("print('{}')\n", encoding="utf-8")
+                repo_hooks = Path(__file__).resolve().parents[2] / "harness" / "hooks" / "hooks.json"
+                (real_target / "hooks.json").write_text(repo_hooks.read_text(encoding="utf-8"), encoding="utf-8")
+
+                py_win = r"C:\Python314\python.exe"
+                _adapt_windows_installed_configs(real_target, python_exe=py_win)
+
+                raw_text = (real_target / "hooks.json").read_text(encoding="utf-8")
+                self.assertNotIn("PYTHONPATH=", raw_text)
+                self.assertNotIn("python3 -m harness.hooks.runner", raw_text)
+
+                adapted = json.loads(raw_text)
+                expected_commands = {
+                    ("agyis-pre-tool-use", "PreToolUse"): (
+                        adapted["agyis-pre-tool-use"]["PreToolUse"][0]["hooks"][0]["command"],
+                        "pre-tool-use",
+                    ),
+                    ("agyis-post-tool-use", "PostToolUse"): (
+                        adapted["agyis-post-tool-use"]["PostToolUse"][0]["hooks"][0]["command"],
+                        "post-tool-use",
+                    ),
+                    ("agyis-stop-verification-fence", "Stop"): (
+                        adapted["agyis-stop-verification-fence"]["Stop"][0]["command"],
+                        "verification-fence",
+                    ),
+                    ("agyis-compaction-advisory", "PreInvocation"): (
+                        adapted["agyis-compaction-advisory"]["PreInvocation"][0]["command"],
+                        "pre-invocation",
+                    ),
+                    ("agyis-compaction-advisory", "SessionStart"): (
+                        adapted["agyis-compaction-advisory"]["SessionStart"][0]["command"],
+                        "pre-invocation",
+                    ),
+                    ("agyis-post-invocation", "PostInvocation"): (
+                        adapted["agyis-post-invocation"]["PostInvocation"][0]["command"],
+                        "post-invocation",
+                    ),
+                }
+                for key, (rewritten, stage) in expected_commands.items():
+                    self.assertTrue(rewritten.startswith(f'"{py_win}"'), f"{key}: {rewritten!r}")
+                    self.assertTrue(rewritten.endswith(f" {stage}"), f"{key}: {rewritten!r}")
+
     def test_windows_cmd_shim_and_launcher_detection(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

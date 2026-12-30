@@ -108,6 +108,18 @@ def _resolve_windows_python_executable() -> str:
     return found or "python"
 
 
+def _rewrite_windows_hook_entry(entry: Any, py: str, runner_script: Path) -> bool:
+    """Rewrite a single hook entry dict from POSIX PYTHONPATH invocation to direct Windows Python."""
+    if not isinstance(entry, dict):
+        return False
+    cmd = str(entry.get("command") or "")
+    m = _POSIX_HOOK_CMD_RE.search(cmd)
+    if not m:
+        return False
+    entry["command"] = f'"{py}" "{runner_script}" {m.group(1)}'
+    return True
+
+
 def _adapt_windows_installed_configs(target: Path, python_exe: Optional[str] = None) -> None:
     """Rewrite installed hooks.json, mcp_config.json, and sidecar.json for native Windows execution."""
     py = python_exe or _resolve_windows_python_executable()
@@ -128,15 +140,15 @@ def _adapt_windows_installed_configs(target: Path, python_exe: Optional[str] = N
                         for matcher_block in event_entries:
                             if not isinstance(matcher_block, dict):
                                 continue
-                            for hook in matcher_block.get("hooks", []):
-                                if not isinstance(hook, dict):
-                                    continue
-                                cmd = str(hook.get("command") or "")
-                                m = _POSIX_HOOK_CMD_RE.search(cmd)
-                                if m:
-                                    stage = m.group(1)
-                                    hook["command"] = f'"{py}" "{runner_script}" {stage}'
-                                    changed = True
+                            if "command" in matcher_block and _rewrite_windows_hook_entry(
+                                matcher_block, py, runner_script
+                            ):
+                                changed = True
+                            nested_hooks = matcher_block.get("hooks")
+                            if isinstance(nested_hooks, list):
+                                for hook in nested_hooks:
+                                    if _rewrite_windows_hook_entry(hook, py, runner_script):
+                                        changed = True
                 if changed:
                     hooks_dst.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
         except (OSError, json.JSONDecodeError, ValueError) as exc:

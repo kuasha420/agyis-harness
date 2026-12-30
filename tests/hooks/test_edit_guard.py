@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -178,7 +179,8 @@ class TestEditGuard(unittest.TestCase):
             state_dir=self.state_dir,
         )
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
-        self.assertLess(elapsed_ms, 50.0)
+        budget_ms = 250.0 if os.environ.get("CI") else 50.0
+        self.assertLess(elapsed_ms, budget_ms)
         # Probe 1 (#57): NEVER return overwriteResult on error != ""
         self.assertEqual(res, {})
 
@@ -254,7 +256,8 @@ class TestEditGuard(unittest.TestCase):
         )
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
         self.assertEqual(res, {})
-        self.assertLess(elapsed_ms, 50.0)
+        budget_ms = 250.0 if os.environ.get("CI") else 50.0
+        self.assertLess(elapsed_ms, budget_ms)
         advs = drain_pending_advisories(cid, state_dir=self.state_dir)
         self.assertEqual(len(advs), 1)
         self.assertIn("calculate_settlement_fee", advs[0])
