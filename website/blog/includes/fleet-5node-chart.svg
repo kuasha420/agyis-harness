@@ -1,22 +1,6 @@
 <svg class="chart-svg fleet-5node-svg" viewBox="0 0 820 350" role="img" aria-labelledby="fleet-5node-title fleet-5node-desc">
   <title id="fleet-5node-title">5-Machine Multi-OS Fleet Soak Comparison (Post-v2.1.6, Dec 25 to Dec 30, 2026)</title>
   <desc id="fleet-5node-desc">Horizontal comparison of 999 soak sessions across 5 OS-class machines: linux-desktop (794 sessions, 95.74% KV hit, 9 quota 429s), linux-laptop (74 sessions, 95.45% KV hit, 0 429s), linux-handheld (55 sessions, 95.30% KV hit, 0 429s), windows-11 (51 sessions, 95.19% KV hit, 0 429s), and macos-arm64 (25 sessions, 95.31% KV hit, 0 429s). Every machine sustained above 95.1% KV cache hit.</desc>
-  <style>
-    .fleet-5node-svg { display: block; inline-size: 100%; block-size: auto; overflow: visible; }
-    .fleet-5node-svg .f-grid { stroke: var(--chart-grid, rgba(103, 232, 249, 0.16)); stroke-width: 1; stroke-dasharray: 3 3; }
-    .fleet-5node-svg .f-axis { stroke: var(--chart-axis, #8ab0b5); stroke-width: 1.2; }
-    .fleet-5node-svg .f-lbl { fill: var(--chart-ink, #eaf6f6); font-family: var(--font-mono, monospace); font-size: 11.5px; font-weight: 600; }
-    .fleet-5node-svg .f-sub { fill: var(--chart-axis, #8ab0b5); font-family: var(--font-mono, monospace); font-size: 10px; }
-    .fleet-5node-svg .f-head { fill: var(--chart-axis, #8ab0b5); font-family: var(--font-mono, monospace); font-size: 10px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
-    .fleet-5node-svg .f-bar-bg { fill: var(--chart-grid, rgba(103, 232, 249, 0.12)); }
-    .fleet-5node-svg .f-bar-sess { fill: var(--chart-bar-strong, #2dd4bf); opacity: 0.88; }
-    .fleet-5node-svg .f-bar-kv { fill: var(--chart-line, #67e8f9); opacity: 0.9; }
-    .fleet-5node-svg .f-kv-ref { stroke: var(--semantic-pass, #2ad089); stroke-width: 1.3; stroke-dasharray: 4 3; }
-    .fleet-5node-svg .f-pill-zero { fill: color-mix(in srgb, var(--semantic-pass, #2ad089) 18%, transparent); stroke: var(--semantic-pass, #2ad089); stroke-width: 1; }
-    .fleet-5node-svg .f-pill-warn { fill: color-mix(in srgb, var(--semantic-warn, #f5b74f) 18%, transparent); stroke: var(--semantic-warn, #f5b74f); stroke-width: 1; }
-    .fleet-5node-svg .f-txt-zero { fill: var(--semantic-pass, #2ad089); font-family: var(--font-mono, monospace); font-size: 10.5px; font-weight: 700; }
-    .fleet-5node-svg .f-txt-warn { fill: var(--semantic-warn, #f5b74f); font-family: var(--font-mono, monospace); font-size: 10.5px; font-weight: 700; }
-  </style>
 
   <!-- Column headers -->
   <g aria-hidden="true">

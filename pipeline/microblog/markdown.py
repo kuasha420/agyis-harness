@@ -16,8 +16,9 @@ _HEADING_ID_RE = re.compile(r"^(.*?)\s*\{#([A-Za-z0-9_-]+)\}\s*$")
 _ROW_CLASS_RE = re.compile(r"\s*\{\.([A-Za-z0-9_-]+)\}\s*$")
 _PARA_CLASS_RE = re.compile(r"^\{\.([A-Za-z0-9_-]+)\}\s+(.*)$")
 _CAPTION_RE = re.compile(r"^caption(?:\[id=([A-Za-z0-9_-]+)\])?:\s*(.*)$")
+_CODE_SPAN_RE = re.compile(r"`[^`]+`")
 _TOKEN_RE = re.compile(
-    r"(`[^`]+`|\*\*[^*]+\*\*|\*[^*\n]+\*|\[[^\]]+\]\([^)]+\)|<[^>]+>|&[A-Za-z0-9#]+;)"
+    r"(\*\*[^*]+\*\*|\*[^*\n]+\*|\[[^\]]+\]\([^)]+\)|<[^>]+>|&[A-Za-z0-9#]+;)"
 )
 _EXT_SVG = (
     '<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" '
@@ -40,19 +41,17 @@ def _parse_attrs(raw: str) -> dict[str, str]:
     return attrs
 
 
-def render_inline(text: str) -> str:
-    """Render inline Markdown while preserving safe inline HTML tags and entities."""
+def _render_inline_tokens(text: str) -> str:
+    """Render inline Markdown tokens assuming backtick code spans are already protected."""
     out: list[str] = []
     pos = 0
     for match in _TOKEN_RE.finditer(text):
         out.append(html.escape(text[pos : match.start()], quote=False))
         tok = match.group(0)
-        if tok.startswith("`") and tok.endswith("`"):
-            out.append(f"<code>{html.escape(tok[1:-1], quote=False)}</code>")
-        elif tok.startswith("**") and tok.endswith("**"):
-            out.append(f"<strong>{render_inline(tok[2:-2])}</strong>")
+        if tok.startswith("**") and tok.endswith("**"):
+            out.append(f"<strong>{_render_inline_tokens(tok[2:-2])}</strong>")
         elif tok.startswith("*") and tok.endswith("*"):
-            out.append(f"<em>{render_inline(tok[1:-1])}</em>")
+            out.append(f"<em>{_render_inline_tokens(tok[1:-1])}</em>")
         elif tok.startswith("["):
             split = tok.index("](")
             label, url = tok[1:split], tok[split + 2 : -1]
@@ -60,15 +59,31 @@ def render_inline(text: str) -> str:
             if url.startswith(("http://", "https://")):
                 out.append(
                     f'<a href="{esc_url}" target="_blank" rel="noopener noreferrer">'
-                    f"{render_inline(label)}{_EXT_SVG}</a>"
+                    f"{_render_inline_tokens(label)}{_EXT_SVG}</a>"
                 )
             else:
-                out.append(f'<a href="{esc_url}">{render_inline(label)}</a>')
+                out.append(f'<a href="{esc_url}">{_render_inline_tokens(label)}</a>')
         else:
             out.append(tok)
         pos = match.end()
     out.append(html.escape(text[pos:], quote=False))
     return "".join(out)
+
+
+def render_inline(text: str) -> str:
+    """Render inline Markdown while protecting code spans and safe inline HTML/entities."""
+    code_spans: list[str] = []
+
+    def _stash_code(match: re.Match[str]) -> str:
+        idx = len(code_spans)
+        code_spans.append(f"<code>{html.escape(match.group(0)[1:-1], quote=False)}</code>")
+        return f"\x00CODE{idx}\x00"
+
+    protected = _CODE_SPAN_RE.sub(_stash_code, text)
+    rendered = _render_inline_tokens(protected)
+    for idx, code_html in enumerate(code_spans):
+        rendered = rendered.replace(f"\x00CODE{idx}\x00", code_html)
+    return rendered
 
 
 def _split_table_row(line: str) -> list[str]:

@@ -139,6 +139,12 @@ Takeaway line.
         with self.assertRaises(ValueError):
             render_markdown(":::bogus\ncontent\n:::\n")
 
+    def test_inline_code_span_with_asterisk_inside_bold(self) -> None:
+        html_out, _ = render_markdown("**Reliable `fleet_*` control plane:** zero stray stars.\n")
+        self.assertIn("<strong>Reliable <code>fleet_*</code> control plane:</strong> zero stray stars.", html_out)
+        self.assertNotIn("* Reliable", html_out)
+        self.assertNotIn("plane:**", html_out)
+
 
 class TestMicroblogBuildAndCheck(unittest.TestCase):
     """Verify full static site build, Atom XML, posts.json, era locks, and --check drift."""
