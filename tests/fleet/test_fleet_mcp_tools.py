@@ -18,6 +18,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import time
 from typing import Any, Dict, List, Optional
 import unittest
 from unittest.mock import patch
@@ -39,6 +40,7 @@ from harness.fleet.status import write_fleet_nodes_snapshot
 from harness.gui.mcp_app import MCPAppServer, _mk_tool
 from harness.hooks.pre_invocation_hook import evaluate_pre_invocation
 from harness.runtime.feature_flags import set_feature_flag
+from tests._ci_timing import ci_budget
 
 
 def _fake_usage_ok(remaining_pct: float = 82.0) -> Any:
@@ -281,7 +283,20 @@ class TestFleetMcpToolsAndKillSwitch(unittest.TestCase):
         post_w = self._call(srv, "fleet_post", {"fleet_id": fid, "text": "@author-1 check #1", "channel": "backend"})
         self.assertNotIn("isError", post_w)
         self.assertEqual(post_w["structuredContent"]["wake_targets"], ["author-1"])
-        written = [json.loads(ln) for ln in fake_proc.stdin.getvalue().splitlines() if ln.strip()]
+        # Under heavy parallel load, the background PeerWakeupRelay thread may claim
+        # seq before deliver_followup() and flush stream.write() moments later.
+        deadline = time.monotonic() + ci_budget(1.0)
+        written: List[Dict[str, Any]] = []
+        while time.monotonic() < deadline:
+            raw_lines = [
+                ln.strip()
+                for ln in fake_proc.stdin.getvalue().splitlines(keepends=True)
+                if ln.endswith("\n") and ln.strip()
+            ]
+            if raw_lines:
+                written = [json.loads(ln) for ln in raw_lines]
+                break
+            time.sleep(0.005)
         self.assertEqual(len(written), 1)
         self.assertEqual(written[0]["event"], "user")
         self.assertIn("check #1", written[0]["message"]["content"])
