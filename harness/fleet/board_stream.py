@@ -39,6 +39,21 @@ _BOARD_TAG_RE = re.compile(r"^\[FLEET-BOARD\s+#(\d+)\b[^\]]*\]\s*(.*)$", re.IGNO
 _WAKE_TAG_RE = re.compile(r"^\[FLEET-WAKE\b[^\]]*\]\s*(.*)$", re.IGNORECASE)
 _RAW_MENTION_PROMPT_RE = re.compile(r"^@[A-Za-z0-9][A-Za-z0-9_-]{0,63}\b")
 _GENERIC_TURN_RE = re.compile(r"^(?:running|processing)\s+(?:sub-swarm\s+)?turn\s*#\d+$", re.IGNORECASE)
+WIN_OPENSSH_AUTH_HINT = "(Windows OpenSSH pubkey cannot unlock Credential Manager; run one-time 'agy login' over SSH or use transport='visible')"
+_WIN_AUTH_FAIL_MARKER = "authentication failed or timed out"
+_WIN_LOGON_SESSION_MARKER = "a specified logon session does not exist"
+
+
+def enrich_windows_auth_error(error_text: str, *, is_windows: bool = False, stderr_tail: Collection[str] = ()) -> str:
+    """Append actionable Windows OpenSSH Credential Manager hint when auth fails on Windows."""
+    text = str(error_text or "").strip()
+    if WIN_OPENSSH_AUTH_HINT in text:
+        return text
+    combined = f"{text}\n" + "\n".join(str(line) for line in (stderr_tail or ()))
+    low = combined.lower()
+    if _WIN_LOGON_SESSION_MARKER in low or (is_windows and _WIN_AUTH_FAIL_MARKER in low):
+        return f"{text} {WIN_OPENSSH_AUTH_HINT}".strip() if text else WIN_OPENSSH_AUTH_HINT
+    return text
 
 
 def _match_allocated_port(line: str) -> Optional[int]:
@@ -573,10 +588,12 @@ __all__ = [
     "GENERIC_ACTIVITIES",
     "MAX_INT64_SAFE",
     "TERMINAL_OR_IDLE_STATES",
+    "WIN_OPENSSH_AUTH_HINT",
     "_ACTIVITY_LOCK",
     "_REMOTE_STDIN_ENV_EXEC",
     "_read_allocated_remote_port",
     "build_activity_lookup_response",
+    "enrich_windows_auth_error",
     "execute_activity_get",
     "execute_activity_post",
     "parse_stream_json_event",

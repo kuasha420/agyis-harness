@@ -234,7 +234,7 @@ def _run_bg_nodes_refresh(srv: FleetBoardServer) -> None:
             from harness.fleet.status import collect_fleet_status
 
             snap_path = srv.nodes_file if (srv._nodes_file_explicit or srv.nodes_file != srv._initial_nodes_file) else None
-            collect_fleet_status(write_snapshot=True, timeout=5.0, snapshot_path=snap_path)
+            collect_fleet_status(write_snapshot=True, timeout=12.0, snapshot_path=snap_path)
         if not srv._stopped:
             fid = ""
             try:

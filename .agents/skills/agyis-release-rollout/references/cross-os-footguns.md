@@ -43,6 +43,9 @@ Empirical traps encountered across Linux (Arch/KDE Wayland), macOS (`arm64`), an
 - **Windows OpenSSH `USERDOMAIN=WORKGROUP` Breaking `schtasks /Create`**:
   - OpenSSH can set `USERDOMAIN=WORKGROUP`, causing `agyis sync --service install` to fail with `No mapping between account names and security IDs was done. (8,36):UserId:WORKGROUP\<user>`.
   - **Workaround**: Prefix with `$env:USERDOMAIN = $env:COMPUTERNAME; agyis sync --service install` so `\Agyis\TelemetrySync` registers as `<COMPUTERNAME>\<user>`.
+- **Windows OpenSSH Pubkey `ERROR_NO_SUCH_LOGON_SESSION` on `agy` CLI**:
+  - Headless `agy` dispatched over OpenSSH pubkey auth can fail with `authentication failed or timed out` / `A specified logon session does not exist` (`composite_token_storage.go:1000`) because pubkey sessions cannot unlock Windows Credential Manager.
+  - **Fix**: Run a one-time `agy login` inside an SSH session on the Windows host (so tokens persist in a session-accessible store), or dispatch with `transport='visible'` (`--visible`) to use the interactive Session-1 Antigravity Desktop auth context.
 - **Default CP1252 & Dual `hooks.json` Check**:
   - Always verify with `$env:PYTHONUTF8=$null; $env:PYTHONIOENCODING=$null` before running `agyis --version` and `agyis doctor --json`.
   - Verify BOTH `%USERPROFILE%\.gemini\config\plugins\agyis-harness\hooks.json` and `%USERPROFILE%\.gemini\antigravity\plugins\agyis-harness\hooks.json` parse cleanly with zero `PYTHONPATH=`.
