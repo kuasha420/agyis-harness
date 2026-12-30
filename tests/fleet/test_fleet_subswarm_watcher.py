@@ -20,6 +20,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 from harness.fleet.assets import subswarm_watcher as sw_mod
 from harness.fleet.board_db import FleetBoardDB
@@ -603,6 +604,106 @@ class TestLiveMidTurnTokenStreaming(unittest.TestCase):
                     p.wait(timeout=2.0)
                 conn_a.close()
                 conn_b.close()
+
+    def test_db_sig_detects_wal_fstat_and_shm_commits_under_stale_lstat(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            db_path = root / "cid-ntfs-stale.db"
+            wal_path = Path(f"{db_path}-wal")
+            shm_path = Path(f"{db_path}-shm")
+            conn = _create_conv_db(
+                db_path, cid="cid-ntfs-stale", workspace=root,
+                generations=[(40000, 1500, 0, "gemini-4-neon")],
+                steps=[(14, 3, b"")], wal_keep_open=True,
+            )
+            assert conn is not None
+            try:
+                real_lstat = os.lstat
+                frozen = {str(p): real_lstat(p) for p in (db_path, wal_path, shm_path)}
+                # Simulate Windows NTFS stale directory-entry caching: os.lstat returns frozen metadata forever.
+                with mock.patch("harness.fleet.assets.subswarm_watcher.os.lstat", side_effect=lambda p: frozen.get(str(p)) or real_lstat(p)):
+                    sig1 = sw_mod._ConvWatcher.db_sig(db_path)
+                    assert sig1 is not None
+                    watcher = sw_mod._ConvWatcher([root], "", 0)
+                    tel1 = watcher.poll(db_path, "cid-ntfs-stale", sig1)
+                    self.assertEqual(tel1, (41500, 1, "processing prompt", "gemini-4-neon"))
+                    watcher.mark_sent("cid-ntfs-stale", sig1, *tel1)
+
+                    # Commit a new WAL frame while conn stays open: -wal salt1/salt2 stay identical & lstat stays frozen!
+                    with conn:
+                        conn.execute("INSERT INTO gen_metadata VALUES (1, ?, 0)", (_make_gen_metadata_blob(8000, 500, 40000, "gemini-4-neon"),))
+                        conn.execute("INSERT INTO steps VALUES (1, 132, 2, ?)", (_make_tool_step_meta("write_file"),))
+
+                    sig2 = sw_mod._ConvWatcher.db_sig(db_path)
+                    assert sig2 is not None
+                    self.assertNotEqual(sig2, sig1)
+                    # Live os.fstat(fd) sees grown -wal size AND folded -shm (iChange, mxFrame) changes w_salt.
+                    self.assertGreater(sig2[3], sig1[3])
+                    self.assertNotEqual(sig2[5], sig1[5])
+                    tel2 = watcher.poll(db_path, "cid-ntfs-stale", sig2)
+                    self.assertEqual(tel2, (50000, 2, "tool: write_file", "gemini-4-neon"))
+
+                    watcher.mark_sent("cid-ntfs-stale", sig2, *tel2)
+
+                    # Even if os.fstat(fd) on -wal is ALSO frozen and only SQLite's memory-mapped -shm advances, db_sig() MUST change!
+                    # Use a real SQLite commit (never write_bytes on mapped -shm, which fails with WinError 1224 on Windows NTFS).
+                    real_fstat = os.fstat
+                    wal_fst_snap = os.stat(wal_path)
+                    wal_key = (wal_fst_snap.st_dev, wal_fst_snap.st_ino)
+                    with mock.patch(
+                        "harness.fleet.assets.subswarm_watcher.os.fstat",
+                        side_effect=lambda fd: wal_fst_snap if ((rf := real_fstat(fd)).st_dev, rf.st_ino) == wal_key else rf,
+                    ):
+                        sig_a = sw_mod._ConvWatcher.db_sig(db_path)
+                        assert sig_a is not None
+                        with conn:
+                            conn.execute("INSERT INTO steps VALUES (2, 132, 2, ?)", (_make_tool_step_meta("edit_file"),))
+                        sig_b = sw_mod._ConvWatcher.db_sig(db_path)
+                        assert sig_b is not None
+                        self.assertNotEqual(sig_b, sig_a)
+                        self.assertEqual(sig_b[:5], sig_a[:5])
+                        self.assertNotEqual(sig_b[5], sig_a[5])
+                        tel3 = watcher.poll(db_path, "cid-ntfs-stale", sig_b)
+                        self.assertEqual(tel3, (50000, 3, "tool: edit_file", "gemini-4-neon"))
+            finally:
+                conn.close()
+
+            # Synthetic -wal + missing -shm: live os.fstat(fd) size change alone changes db_sig() under stale os.lstat.
+            synth_db = root / "cid-fstat-only.db"
+            synth_wal = Path(f"{synth_db}-wal")
+            synth_db.write_bytes(b"SQLite format 3\x00" + (b"\x00" * 16))
+            synth_wal.write_bytes(b"\x00" * 32)
+            real_lstat2 = os.lstat
+            frozen2 = {str(synth_db): real_lstat2(synth_db), str(synth_wal): real_lstat2(synth_wal)}
+            with mock.patch("harness.fleet.assets.subswarm_watcher.os.lstat", side_effect=lambda p: frozen2.get(str(p)) or real_lstat2(p)):
+                s1 = sw_mod._ConvWatcher.db_sig(synth_db)
+                synth_wal.write_bytes(b"\x00" * 4128)
+                s2 = sw_mod._ConvWatcher.db_sig(synth_db)
+                assert s1 is not None and s2 is not None
+                self.assertEqual(s1[3], 32)
+                self.assertEqual(s2[3], 4128)
+                self.assertNotEqual(s2, s1)
+
+            # Symlinked -wal and -shm files must be rejected cleanly without following them.
+            sym_db = root / "cid-sym-sidecars.db"
+            sym_db.write_bytes(b"SQLite format 3\x00" + (b"\x00" * 16))
+            ext_wal = root / "ext-wal"
+            ext_shm = root / "ext-shm"
+            ext_wal.write_bytes(b"\x00" * 16 + b"\x11\x22\x33\x44\x55\x66\x77\x88")
+            ext_shm.write_bytes(b"\x00" * 8 + (7).to_bytes(4, sys.byteorder) + b"\x00" * 4 + (9).to_bytes(4, sys.byteorder))
+            symlinks_created = True
+            try:
+                Path(f"{sym_db}-wal").symlink_to(ext_wal)
+                Path(f"{sym_db}-shm").symlink_to(ext_shm)
+            except OSError:
+                if sys.platform != "win32":
+                    raise
+                symlinks_created = False
+            if symlinks_created:
+                sym_sig = sw_mod._ConvWatcher.db_sig(sym_db)
+                assert sym_sig is not None
+                self.assertEqual(sym_sig[2:4], (0, 0))
+                self.assertEqual(sym_sig[5], 0)
 
 
 if __name__ == "__main__":

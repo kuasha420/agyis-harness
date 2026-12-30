@@ -18,7 +18,14 @@ import unittest
 from unittest.mock import patch
 import zlib
 
-from harness.fleet.board_driver import build_stream_ssh_command
+from harness.fleet.board_db import FleetBoardDB
+from harness.fleet.board_driver import (
+    WorkerHandle,
+    apply_stream_event,
+    build_stream_ssh_command,
+)
+from harness.fleet.board_server import _run_bg_nodes_refresh
+from harness.fleet.board_stream import WIN_OPENSSH_AUTH_HINT, enrich_windows_auth_error
 from harness.fleet.capabilities import preflight_node_transport
 from harness.fleet.dispatch import (
     _build_headless_dispatch_cmd,
@@ -30,8 +37,10 @@ from harness.fleet.jobs_db import FleetJobsDB
 from harness.fleet.manifest import FleetManifest, FleetNode
 from harness.fleet.node_onboarding import (
     _build_next_steps,
+    _refresh_snapshot_safe,
     derive_hardware_tags,
     discover_remote_repos,
+    probe_candidates_parallel,
     probe_onboarding_candidate,
 )
 from harness.fleet.ops import keepawake_node, recover_node
@@ -169,9 +178,22 @@ class TestWinProbeAssetAndHelpers(unittest.TestCase):
         self.assertNotIn("$e.Result", script)
         self.assertIn("if($null -eq $v){'missing'}", script)
         self.assertNotIn("Win32_Processor", script)
+        self.assertNotIn("Win32_LogicalDisk", script)
+        self.assertIn("[IO.DriveInfo]::new($sd)", script)
+        self.assertIn("[Diagnostics.Process]::GetProcesses()", script)
+        self.assertIn('gcim Win32_Process -Filter "Name=\'agy.exe\' OR Name=\'node.exe\'"', script)
+        self.assertNotIn("@(gcim Win32_Process)", script)
         self.assertIn("LOADAVG=0.00", script)
         self.assertNotIn("??", script)
         self.assertNotIn("?.", script)
+        # Concurrent launch: all 3 ProcessStartInfo subprocesses start before CIM OS query and before _W awaits.
+        pn_idx = script.index("$pn=if($nv){_S $nv")
+        pa_idx = script.index("$pa=if($ab){_S $ab")
+        pi_idx = script.index("$pi=if($ib){_S $ib")
+        os_idx = script.index("gcim Win32_OperatingSystem")
+        wait_idx = script.index("_W $pn")
+        self.assertLess(max(pn_idx, pa_idx, pi_idx), os_idx)
+        self.assertLess(os_idx, wait_idx)
         for key in (
             "HOST=",
             "OS=windows",
@@ -764,6 +786,96 @@ class TestSteerDispatchAndBoardDriverWindows(unittest.TestCase):
             notun_dec = _decode_ps_cmd(argv_notun[-1])
             self.assertIn("AGY_NOT_FOUND", notun_dec)
             self.assertIn("'stream-json'", notun_dec)
+
+    def test_windows_soak_probe_timeouts_and_auth_diagnostics(self) -> None:
+        import inspect
+        import threading
+        from types import SimpleNamespace
+
+        # 1. Onboarding probe defaults >= 10s while preserving explicit caller timeout overrides.
+        self.assertEqual(inspect.signature(probe_onboarding_candidate).parameters["timeout"].default, 10.0)
+        self.assertEqual(inspect.signature(probe_candidates_parallel).parameters["timeout"].default, 10.0)
+
+        seen_probe_timeouts: list[float] = []
+
+        def _fake_probe(_node: object, **_kw: object) -> dict[str, object]:
+            seen_probe_timeouts.append(float(_kw["timeout"]))  # type: ignore[arg-type]
+            return {"reachable": False, "error": "timeout"}
+
+        with patch("harness.fleet.node_onboarding.probe_node_status", side_effect=_fake_probe):
+            probe_onboarding_candidate({"alias": "w1", "ssh_host": "w1"})
+            probe_onboarding_candidate({"alias": "w1", "ssh_host": "w1"}, timeout=3.5)
+            probe_candidates_parallel([{"alias": "w1", "ssh_host": "w1"}])
+            probe_candidates_parallel([{"alias": "w1", "ssh_host": "w1"}], timeout=4.25)
+        self.assertEqual(seen_probe_timeouts, [10.0, 3.5, 10.0, 4.25])
+
+        # 2. Background snapshot refreshes (board_server.py & node_onboarding.py) use 12.0s timeout.
+        seen_collect_timeouts: list[float] = []
+
+        def _fake_collect(**kw: object) -> dict[str, object]:
+            seen_collect_timeouts.append(float(kw["timeout"]))  # type: ignore[arg-type]
+            return {}
+
+        with patch("harness.fleet.status.collect_fleet_status", side_effect=_fake_collect):
+            srv = SimpleNamespace(
+                _stopped=False,
+                _nodes_refresh_fn=None,
+                _nodes_file_explicit=False,
+                nodes_file=Path("/tmp/nodes.json"),
+                _initial_nodes_file=Path("/tmp/nodes.json"),
+                board_db=SimpleNamespace(resolve_active_fleet_id=lambda _x: ""),
+                publish_tick=lambda *_a, **_kw: None,
+                _nodes_refresh_lock=threading.Lock(),
+                _nodes_refresh_inflight=True,
+            )
+            _run_bg_nodes_refresh(srv)  # type: ignore[arg-type]
+            self.assertFalse(srv._nodes_refresh_inflight)
+
+        with patch("harness.fleet.node_onboarding.collect_fleet_status", side_effect=_fake_collect):
+            _refresh_snapshot_safe(Path("/tmp/manifest.json"))
+        self.assertEqual(seen_collect_timeouts, [12.0, 12.0])
+
+        # 3. Windows OpenSSH Credential Manager auth diagnostic enrichment (pure + DB round-trip).
+        raw_auth = "authentication failed or timed out"
+        self.assertEqual(enrich_windows_auth_error(raw_auth, is_windows=False), raw_auth)
+        win_enriched = enrich_windows_auth_error(raw_auth, is_windows=True)
+        self.assertIn(WIN_OPENSSH_AUTH_HINT, win_enriched)
+        self.assertEqual(enrich_windows_auth_error(win_enriched, is_windows=True), win_enriched)
+        logon_enriched = enrich_windows_auth_error(
+            raw_auth, is_windows=False, stderr_tail=["Error: A specified logon session does not exist."]
+        )
+        self.assertIn(WIN_OPENSSH_AUTH_HINT, logon_enriched)
+        self.assertEqual(enrich_windows_auth_error("rate limit exceeded", is_windows=True), "rate limit exceeded")
+
+        with tempfile.TemporaryDirectory() as td:
+            bdb = FleetBoardDB(Path(td) / "board.db")
+            bdb.create_fleet("verify win auth hint", fleet_id="flt-win-auth")
+            bdb.upsert_member("flt-win-auth", "w-win", node_alias="win11", role="worker")
+            bdb.upsert_member("flt-win-auth", "w-linux", node_alias="linux1", role="worker")
+            handle = WorkerHandle(
+                fleet_id="flt-win-auth", worker_name="w-win", node_alias="win11", is_windows=True
+            )
+            res = apply_stream_event(
+                bdb, "flt-win-auth", "w-win",
+                json.dumps({"event": "error", "error": raw_auth}),
+                handle=handle,
+            )
+            self.assertIsNotNone(res)
+            self.assertIn(WIN_OPENSSH_AUTH_HINT, handle.last_error)
+            member = res["member"]  # type: ignore[index]
+            self.assertIn(WIN_OPENSSH_AUTH_HINT, member["activity"])
+            self.assertIn(WIN_OPENSSH_AUTH_HINT, member["metadata"]["last_error"])
+
+            linux_handle = WorkerHandle(
+                fleet_id="flt-win-auth", worker_name="w-linux", node_alias="linux1", is_windows=False
+            )
+            res_linux = apply_stream_event(
+                bdb, "flt-win-auth", "w-linux",
+                json.dumps({"event": "error", "error": raw_auth}),
+                handle=linux_handle,
+            )
+            self.assertEqual(linux_handle.last_error, raw_auth)
+            self.assertNotIn(WIN_OPENSSH_AUTH_HINT, res_linux["member"]["activity"])  # type: ignore[index]
 
 
 if __name__ == "__main__":

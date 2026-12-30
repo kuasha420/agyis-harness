@@ -647,6 +647,7 @@ def check_telemetry_hub_capabilities(
     import urllib.request
 
     from harness.telemetry.config import DEFAULT_CONFIG, get_auth_token, get_sync_endpoint
+    from harness.telemetry.sync.client import get_darwin_ssl_context
 
     if endpoint is None:
         env_ep = os.environ.get("AGYIS_SYNC_ENDPOINT", "").strip()
@@ -664,8 +665,12 @@ def check_telemetry_hub_capabilities(
 
     health_url = f"{eff_ep.rstrip('/')}/api/v1/health"
     req = urllib.request.Request(health_url, headers={"Accept": "application/json"})
+    ctx = get_darwin_ssl_context()
+    urlopen_kwargs: Dict[str, Any] = {"timeout": timeout}
+    if ctx is not None:
+        urlopen_kwargs["context"] = ctx
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with urllib.request.urlopen(req, **urlopen_kwargs) as resp:
             payload = json.loads(resp.read().decode("utf-8", errors="replace"))
     except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError, ValueError) as exc:
         return {

@@ -10,6 +10,10 @@ Authentication and HTTP client utilities for telemetry sync (ADR-030).
 from __future__ import annotations
 
 import json
+import os
+from pathlib import Path
+import ssl
+import sys
 from typing import Any, Dict, Optional
 import urllib.error
 import urllib.parse
@@ -19,6 +23,27 @@ from harness import __version__
 from harness.telemetry import config
 
 _LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+_DARWIN_CA_BUNDLE = "/etc/ssl/cert.pem"
+
+
+def get_darwin_ssl_context() -> Optional[ssl.SSLContext]:
+    """Return an SSLContext using macOS system CAs when no default CA bundle exists.
+
+    Returns ``None`` outside Darwin, when ``SSL_CERT_FILE`` is explicitly set,
+    when ``ssl.get_default_verify_paths().cafile`` already points to an existing
+    file, or when ``/etc/ssl/cert.pem`` does not exist so callers can omit
+    ``context=`` and preserve stdlib/mock call signatures.
+    """
+    if sys.platform != "darwin":
+        return None
+    if os.environ.get("SSL_CERT_FILE", "").strip():
+        return None
+    default_paths = ssl.get_default_verify_paths()
+    if default_paths.cafile and Path(default_paths.cafile).is_file():
+        return None
+    if not Path(_DARWIN_CA_BUNDLE).is_file():
+        return None
+    return ssl.create_default_context(cafile=_DARWIN_CA_BUNDLE)
 
 
 def validate_sync_endpoint(endpoint: str) -> str:
@@ -71,8 +96,12 @@ def verify_auth_token(
         method="POST",
     )
 
+    ctx = get_darwin_ssl_context()
+    urlopen_kwargs: Dict[str, Any] = {"timeout": 10}
+    if ctx is not None:
+        urlopen_kwargs["context"] = ctx
     try:
-        with urllib.request.urlopen(req, timeout=10) as resp:
+        with urllib.request.urlopen(req, **urlopen_kwargs) as resp:
             data = resp.read().decode("utf-8")
             return json.loads(data)
     except urllib.error.HTTPError as err:
@@ -136,8 +165,12 @@ def probe_hub_capabilities(
         method="GET",
     )
 
+    ctx = get_darwin_ssl_context()
+    urlopen_kwargs: Dict[str, Any] = {"timeout": timeout}
+    if ctx is not None:
+        urlopen_kwargs["context"] = ctx
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with urllib.request.urlopen(req, **urlopen_kwargs) as resp:
             data = json.loads(resp.read().decode("utf-8"))
     except (urllib.error.URLError, urllib.error.HTTPError, OSError, ValueError, json.JSONDecodeError) as exc:
         return {

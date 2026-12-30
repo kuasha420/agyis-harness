@@ -630,7 +630,7 @@ class TestSyncPush(_IsolatedSyncTestCase):
     def test_push_dry_run_mode(self):
         """Dry run authenticates token, returns summary without pushing to /api/v1/sync/push or updating SQLite."""
         called_urls = []
-        def fake_urlopen(req, timeout=10.0):
+        def fake_urlopen(req, timeout=10.0, **_kwargs):
             url = req.full_url if hasattr(req, "full_url") else str(req)
             called_urls.append(url)
             if "/api/v1/auth/verify" in url:
@@ -1006,7 +1006,7 @@ class TestSyncPush(_IsolatedSyncTestCase):
         mock_resp.read.return_value = b'{"status": "accepted"}'
         mock_resp.__enter__.return_value = mock_resp
 
-        def fake_urlopen(req, timeout=30.0):
+        def fake_urlopen(req, timeout=30.0, **_kwargs):
             payload = json.loads(req.data.decode("utf-8"))
             req_sess_ids = [s["session_id"] for s in payload["sessions"]]
             events.append(("urlopen", req_sess_ids))
@@ -1061,7 +1061,7 @@ class TestSyncPush(_IsolatedSyncTestCase):
 
         urlopen_invocations = 0
 
-        def checking_urlopen(req, timeout=30.0):
+        def checking_urlopen(req, timeout=30.0, **_kwargs):
             nonlocal urlopen_invocations
             urlopen_invocations += 1
 
@@ -1529,7 +1529,7 @@ class TestSyncPull(_IsolatedSyncTestCase):
     def test_pull_dry_run_mode(self):
         """Verifies pull dry-run authenticates, queries limit=1, extracts total_matching, and leaves DB unmutated."""
         called_urls = []
-        def fake_urlopen(req, timeout=30.0):
+        def fake_urlopen(req, timeout=30.0, **_kwargs):
             url = req.full_url if hasattr(req, "full_url") else str(req)
             called_urls.append(url)
             if "/api/v1/auth/verify" in url:
@@ -1623,7 +1623,7 @@ class TestSyncPull(_IsolatedSyncTestCase):
         conn.close()
 
         captured_requests = []
-        def fake_urlopen(req, timeout=30.0):
+        def fake_urlopen(req, timeout=30.0, **_kwargs):
             url = req.full_url if hasattr(req, "full_url") else str(req)
             captured_requests.append(url)
             mock_resp = MagicMock()

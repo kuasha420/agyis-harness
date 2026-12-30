@@ -466,7 +466,7 @@ def _build_next_steps(alias: str, probe: Mapping[str, Any], *, port: Optional[in
 
 def probe_onboarding_candidate(
     candidate: Mapping[str, Any], *, runner: Optional[RemoteRunner] = None,
-    local_runner: Optional[LocalProbeRunner] = None, timeout: float = 5.0, discover_repos: bool = False,
+    local_runner: Optional[LocalProbeRunner] = None, timeout: float = 10.0, discover_repos: bool = False,
 ) -> Dict[str, Any]:
     """Probe a single discovery candidate and attach recommended tags, role, and next steps."""
     res = dict(candidate)
@@ -508,7 +508,7 @@ def probe_onboarding_candidate(
 
 def probe_candidates_parallel(
     candidates: Sequence[Mapping[str, Any]], *, runner: Optional[RemoteRunner] = None,
-    local_runner: Optional[LocalProbeRunner] = None, timeout: float = 5.0,
+    local_runner: Optional[LocalProbeRunner] = None, timeout: float = 10.0,
     discover_repos: bool = False, max_workers: int = 8,
 ) -> List[Dict[str, Any]]:
     """Probe onboarding candidates concurrently while preserving input order."""
@@ -533,7 +533,7 @@ def _refresh_snapshot_safe(
     local_runner: Optional[LocalProbeRunner] = None,
 ) -> Optional[str]:
     try:
-        collect_fleet_status(manifest_path=manifest_path, include_cloud=False, timeout=5.0, write_snapshot=True, runner=runner, local_runner=local_runner)
+        collect_fleet_status(manifest_path=manifest_path, include_cloud=False, timeout=12.0, write_snapshot=True, runner=runner, local_runner=local_runner)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
         return str(exc)
     return None

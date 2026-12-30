@@ -234,7 +234,7 @@ def _run_bg_nodes_refresh(srv: FleetBoardServer) -> None:
             from harness.fleet.status import collect_fleet_status
 
             snap_path = srv.nodes_file if (srv._nodes_file_explicit or srv.nodes_file != srv._initial_nodes_file) else None
-            collect_fleet_status(write_snapshot=True, timeout=5.0, snapshot_path=snap_path)
+            collect_fleet_status(write_snapshot=True, timeout=12.0, snapshot_path=snap_path)
         if not srv._stopped:
             fid = ""
             try:
@@ -571,30 +571,27 @@ class FleetBoardServer:
     def build_fleet_response(self, query: Dict[str, List[str]], *, include_frame_token: bool) -> Dict[str, Any]:
         self.maybe_refresh_nodes_async()
         req_fleet, req_etag = (query.get("fleet_id") or [""])[0].strip() or None, (query.get("etag") or [""])[0].strip() or None
+        raw_cid = ((query.get("conversation_id") or query.get("conversationId") or [""])[0]).strip() or None
+        raw_ws = (query.get("workspace") or [""])[0].strip()
+        ws_norm = (unquote(raw_ws.removeprefix("file://")).rstrip("/\\") or None) if raw_cid is None and raw_ws else None
         raw_since, raw_tail = (query.get("since") or [""])[0].strip(), (query.get("tail") or [str(MAX_LIMIT)])[0].strip()
         nodes_snap, nodes_sig = self._read_nodes_snapshot()
         nodes_list = list(nodes_snap.get("nodes") or []) if isinstance(nodes_snap.get("nodes"), list) else []
         quota_obj = nodes_snap.get("quota") if isinstance(nodes_snap.get("quota"), dict) else {"available": False, "decision": "unknown"}
-        eff_id, raw_ws = self.board_db.resolve_active_fleet_id(req_fleet), (query.get("workspace") or [""])[0].strip()
-        if raw_ws and req_fleet is None:
-            ws_norm = unquote(raw_ws.removeprefix("file://")).rstrip("/")
-            eff_id = next((str(fl["fleet_id"]) for fl in self.board_db.list_fleets(limit=50) if str(fl.get("repo_root") or "").rstrip("/") == ws_norm), eff_id)
+        eff_id = self.board_db.resolve_active_fleet_id(req_fleet, coordinator_cid=raw_cid, repo_root=ws_norm)
         combined_etag, sub_map = "", {}
         fleet_row = self.board_db.get_fleet(eff_id) if eff_id else None
         if eff_id and fleet_row is not None:
             db_etag = self.board_db.compute_etag(eff_id)
-            sub_map, sub_sig = collect_member_subswarms(
-                self.board_db.list_members(eff_id), fleet_row, app_data_roots=self._app_data_roots
-            )
+            sub_map, sub_sig = collect_member_subswarms(self.board_db.list_members(eff_id), fleet_row, app_data_roots=self._app_data_roots)
             sig_parts = [p for p in (nodes_sig, sub_sig) if p]
             combined_etag = hashlib.sha256(f"{db_etag}:{':'.join(sig_parts)}".encode("utf-8")).hexdigest()[:32] if sig_parts else db_etag
             if req_etag is not None and req_etag == combined_etag:
-                return {"unchanged": True, "delta": False, "etag": combined_etag, "fleets": self.board_db.list_fleets(limit=50), "fleet": fleet_row, "plan": None, "channels": [], "members": [], "messages": [], "screenshots": [], "harvests": [], "alerts": [], "sub_swarms": [], "nodes": nodes_list, "quota": quota_obj}
-        snap = self.board_db.build_board_snapshot(eff_id, etag=None, since=int(raw_since) if raw_since.isdigit() else None, tail=int(raw_tail) if raw_tail.isdigit() else MAX_LIMIT)
+                return {"unchanged": True, "delta": False, "etag": combined_etag, "fleets": self.board_db.list_fleets(coordinator_cid=raw_cid, repo_root=ws_norm, limit=50), "fleet": fleet_row, "plan": None, "channels": [], "members": [], "messages": [], "screenshots": [], "harvests": [], "alerts": [], "sub_swarms": [], "nodes": nodes_list, "quota": quota_obj}
+        snap = self.board_db.build_board_snapshot(eff_id, etag=None, since=int(raw_since) if raw_since.isdigit() else None, tail=int(raw_tail) if raw_tail.isdigit() else MAX_LIMIT, coordinator_cid=raw_cid, repo_root=ws_norm)
         if combined_etag:
             snap["etag"] = combined_etag
-        anchor_alias = str(nodes_snap.get("anchor") or "").strip()
-        _enrich_fleet_snapshot(snap, nodes_list, quota_obj, ui_token=self.ui_token, include_frame_token=include_frame_token, anchor_alias=anchor_alias)
+        _enrich_fleet_snapshot(snap, nodes_list, quota_obj, ui_token=self.ui_token, include_frame_token=include_frame_token, anchor_alias=str(nodes_snap.get("anchor") or "").strip())
         return attach_subswarms_to_snapshot(snap, sub_map, ui_token=self.ui_token, include_frame_token=include_frame_token)
 
     def read_frame_bytes(self, raw_path: str) -> Tuple[int, Union[bytes, str], str]:

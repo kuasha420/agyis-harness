@@ -31,7 +31,11 @@ from harness.telemetry.redaction import (
     strip_secrets,
 )
 from harness.telemetry.schema import ensure_sync_columns
-from harness.telemetry.sync.client import validate_sync_endpoint, verify_auth_token
+from harness.telemetry.sync.client import (
+    get_darwin_ssl_context,
+    validate_sync_endpoint,
+    verify_auth_token,
+)
 from harness.telemetry.sync.constants import (
     DEFAULT_BATCH_SESSION_LIMIT,
     DEFAULT_BATCH_STEP_LIMIT,
@@ -348,11 +352,15 @@ def _post_batch_with_retry(
     """Posts a serialized batch to the primary or fallback sync endpoint with bounded retries."""
     primary_url = f"{endpoint_clean}/api/v1/sync/push"
     req = urllib.request.Request(primary_url, data=payload_bytes, headers=headers, method="POST")
+    ctx = get_darwin_ssl_context()
+    urlopen_kwargs: Dict[str, Any] = {"timeout": 30.0}
+    if ctx is not None:
+        urlopen_kwargs["context"] = ctx
     max_attempts = 3
     for attempt in range(max_attempts):
         try:
             try:
-                with urllib.request.urlopen(req, timeout=30.0) as resp:
+                with urllib.request.urlopen(req, **urlopen_kwargs) as resp:
                     _ = resp.read()
                 return
             except urllib.error.HTTPError as err:
@@ -361,7 +369,7 @@ def _post_batch_with_retry(
                     req_fallback = urllib.request.Request(
                         fallback_url, data=payload_bytes, headers=headers, method="POST"
                     )
-                    with urllib.request.urlopen(req_fallback, timeout=30.0) as resp:
+                    with urllib.request.urlopen(req_fallback, **urlopen_kwargs) as resp:
                         _ = resp.read()
                     return
                 raise

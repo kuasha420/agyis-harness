@@ -1488,6 +1488,73 @@ class TestFleetSidecarBoard(unittest.TestCase):
         self.assertTrue(st4["closed"])
         self.assertEqual(bytes(st4["buf"]).decode("utf-8"), watcher_src)  # type: ignore[arg-type]
 
+    def test_api_fleet_conversation_id_scoping_and_etag_isolation(self) -> None:
+        self.db.create_fleet("Conv 1 Done", fleet_id="flt_c1_old", coordinator_cid="cid-conv-1", repo_root="/srv/ws1", status="done")
+        self.db.create_fleet("Conv 1 Active", fleet_id="flt_c1_act", coordinator_cid="cid-conv-1", repo_root="/srv/ws1", status="active")
+        self.db.create_fleet("Conv 2 Active", fleet_id="flt_c2_act", coordinator_cid="cid-conv-2", repo_root="/srv/ws2/", status="active")
+        self.db.upsert_member("flt_c1_act", "w1", node_alias="anchor", role="worker", state="working")
+        self.db.upsert_member("flt_c2_act", "w2", node_alias="anchor", role="worker", state="working")
+
+        hdrs = {"X-Sidecar-Token": self.ui_token}
+        with self._start_server() as srv:
+            # 1) Full snapshot scoped by conversation_id (supersedes conflicting workspace param)
+            st1, _, raw1 = _http_request(
+                srv.port, "GET",
+                "/api/fleet?conversation_id=cid-conv-1&workspace=file:///srv/ws2",
+                headers=hdrs,
+            )
+            self.assertEqual(st1, 200)
+            s1 = json.loads(raw1.decode("utf-8"))
+            self.assertEqual(s1["fleet"]["fleet_id"], "flt_c1_act")
+            self.assertEqual({f["fleet_id"] for f in s1["fleets"]}, {"flt_c1_old", "flt_c1_act"})
+
+            # 2) Unchanged ETag hit MUST keep fleets strictly scoped (never unfiltered!)
+            st_u, _, raw_u = _http_request(
+                srv.port, "GET",
+                f"/api/fleet?conversationId=cid-conv-1&etag={s1['etag']}",
+                headers=hdrs,
+            )
+            self.assertEqual(st_u, 200)
+            su = json.loads(raw_u.decode("utf-8"))
+            self.assertTrue(su["unchanged"])
+            self.assertEqual({f["fleet_id"] for f in su["fleets"]}, {"flt_c1_old", "flt_c1_act"})
+
+            # 3) Foreign fleet_id requested alongside conversation_id MUST be ignored
+            st_f, _, raw_f = _http_request(
+                srv.port, "GET",
+                "/api/fleet?conversation_id=cid-conv-1&fleet_id=flt_c2_act",
+                headers=hdrs,
+            )
+            self.assertEqual(st_f, 200)
+            sf = json.loads(raw_f.decode("utf-8"))
+            self.assertEqual(sf["fleet"]["fleet_id"], "flt_c1_act")
+            self.assertNotIn("flt_c2_act", {f["fleet_id"] for f in sf["fleets"]})
+
+            # 4) Unknown conversation_id returns empty state even if foreign fleet_id is passed
+            st_e, _, raw_e = _http_request(
+                srv.port, "GET",
+                "/api/fleet?conversation_id=cid-nobody&fleet_id=flt_c2_act",
+                headers=hdrs,
+            )
+            self.assertEqual(st_e, 200)
+            se = json.loads(raw_e.decode("utf-8"))
+            self.assertIsNone(se["fleet"])
+            self.assertEqual(se["fleets"], [])
+            self.assertEqual(se["members"], [])
+
+            # 5) Backwards-compatible unscoped /api/fleet and ?workspace=
+            st_all, _, raw_all = _http_request(srv.port, "GET", "/api/fleet", headers=hdrs)
+            self.assertEqual(st_all, 200)
+            self.assertEqual(
+                {f["fleet_id"] for f in json.loads(raw_all.decode("utf-8"))["fleets"]},
+                {"flt_c1_old", "flt_c1_act", "flt_c2_act"},
+            )
+            st_ws, _, raw_ws = _http_request(srv.port, "GET", "/api/fleet?workspace=file:///srv/ws2", headers=hdrs)
+            self.assertEqual(st_ws, 200)
+            sws = json.loads(raw_ws.decode("utf-8"))
+            self.assertEqual(sws["fleet"]["fleet_id"], "flt_c2_act")
+            self.assertEqual([f["fleet_id"] for f in sws["fleets"]], ["flt_c2_act"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -146,7 +146,7 @@ class TestWatchCrossDevicePull(unittest.TestCase):
 
         pull_urls: List[str] = []
 
-        def fake_urlopen(req: Any, timeout: float = 30.0) -> _JsonResp:
+        def fake_urlopen(req: Any, timeout: float = 30.0, **_kwargs: Any) -> _JsonResp:
             url = req.full_url if hasattr(req, "full_url") else str(req)
             if "/api/v1/sync/pull" not in url:
                 return _JsonResp({"status": "accepted"})
@@ -248,7 +248,7 @@ class TestWatchCrossDevicePull(unittest.TestCase):
         """Default watch_and_sync(run_once=True) without pull_in_watch does not issue pull requests."""
         seen_urls: List[str] = []
 
-        def fake_urlopen(req: Any, timeout: float = 30.0) -> _JsonResp:
+        def fake_urlopen(req: Any, timeout: float = 30.0, **_kwargs: Any) -> _JsonResp:
             url = req.full_url if hasattr(req, "full_url") else str(req)
             seen_urls.append(url)
             return _JsonResp({"status": "accepted"})

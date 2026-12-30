@@ -207,17 +207,36 @@ class FleetBoardDB(_FleetBoardCloseoutMixin, _FleetBoardWaiterMixin):
             row = conn.execute("SELECT * FROM fleets WHERE fleet_id = ?", (fid,)).fetchone()
         return dict(row) if row is not None else {}
 
-    def list_fleets(self, *, status: Optional[str] = None, limit: int = 50) -> List[Dict[str, Any]]:
-        """List fleets ordered newest-updated first (bounded to MAX_LIMIT)."""
+    def list_fleets(
+        self,
+        *,
+        status: Optional[str] = None,
+        coordinator_cid: Optional[str] = None,
+        repo_root: Optional[str] = None,
+        limit: int = 50,
+    ) -> List[Dict[str, Any]]:
+        """List fleets ordered newest-updated first (bounded to MAX_LIMIT), optionally scoped."""
         bounded = _bound_limit(limit, default=50)
+        clauses: List[str] = []
+        params: List[Any] = []
+        if status and status.strip():
+            clauses.append("status = ?")
+            params.append(status.strip().lower())
+        norm_cid = (coordinator_cid or "").strip()
+        if norm_cid:
+            clauses.append("coordinator_cid = ?")
+            params.append(norm_cid)
+        norm_root = (repo_root or "").strip().rstrip("/\\")
+        if norm_root:
+            clauses.append("RTRIM(RTRIM(repo_root, '/'), '\\') = ?")
+            params.append(norm_root)
+        where_sql = f" WHERE {' AND '.join(clauses)}" if clauses else ""
+        params.append(bounded)
         with contextlib.closing(_connect_db(self.db_path, read_only=True)) as conn:
-            if status:
-                rows = conn.execute(
-                    "SELECT * FROM fleets WHERE status = ? ORDER BY updated_at DESC, created_at DESC LIMIT ?",
-                    (status.strip().lower(), bounded),
-                ).fetchall()
-            else:
-                rows = conn.execute("SELECT * FROM fleets ORDER BY updated_at DESC, created_at DESC LIMIT ?", (bounded,)).fetchall()
+            rows = conn.execute(
+                f"SELECT * FROM fleets{where_sql} ORDER BY updated_at DESC, created_at DESC LIMIT ?",
+                params,
+            ).fetchall()
         return [dict(r) for r in rows]
 
     def get_fleet(self, fleet_id: str) -> Optional[Dict[str, Any]]:
@@ -583,22 +602,42 @@ class FleetBoardDB(_FleetBoardCloseoutMixin, _FleetBoardWaiterMixin):
             head_seq = _query_head_seq(conn, fleet_id)
         return format_status_table(fleet, members, head_seq=head_seq, etag=self.compute_etag(fleet_id))
 
-    def resolve_active_fleet_id(self, fleet_id: Optional[str] = None) -> Optional[str]:
-        """Resolve an explicit fleet_id, or return the most recently updated active/latest fleet."""
-        if fleet_id is not None and str(fleet_id).strip():
-            return str(fleet_id).strip()
-        active = self.list_fleets(status="active", limit=1)
+    def resolve_active_fleet_id(
+        self,
+        fleet_id: Optional[str] = None,
+        *,
+        coordinator_cid: Optional[str] = None,
+        repo_root: Optional[str] = None,
+    ) -> Optional[str]:
+        """Resolve an explicit fleet_id (verified against coordinator_cid when set), or active/latest matching fleet."""
+        cid = (coordinator_cid or "").strip() or None
+        root = (repo_root or "").strip().rstrip("/\\") or None
+        fid = str(fleet_id).strip() if fleet_id is not None and str(fleet_id).strip() else None
+        if fid:
+            if not cid:
+                return fid
+            row = self.get_fleet(fid)
+            if row is not None and str(row.get("coordinator_cid") or "").strip() == cid:
+                return fid
+        active = self.list_fleets(status="active", coordinator_cid=cid, repo_root=root, limit=1)
         if active:
             return str(active[0]["fleet_id"])
-        any_fleets = self.list_fleets(limit=1)
+        any_fleets = self.list_fleets(coordinator_cid=cid, repo_root=root, limit=1)
         return str(any_fleets[0]["fleet_id"]) if any_fleets else None
 
     def build_board_snapshot(
-        self, fleet_id: Optional[str] = None, *, etag: Optional[str] = None, since: Optional[int] = None, tail: int = MAX_LIMIT
+        self,
+        fleet_id: Optional[str] = None,
+        *,
+        etag: Optional[str] = None,
+        since: Optional[int] = None,
+        tail: int = MAX_LIMIT,
+        coordinator_cid: Optional[str] = None,
+        repo_root: Optional[str] = None,
     ) -> Dict[str, Any]:
-        """Build the exact /api/fleet JSON snapshot supporting ETag unchanged & delta polling."""
-        fleets = self.list_fleets(limit=50)
-        eff_id = self.resolve_active_fleet_id(fleet_id)
+        """Build the exact /api/fleet JSON snapshot supporting ETag unchanged, delta, and conversation scoping."""
+        fleets = self.list_fleets(coordinator_cid=coordinator_cid, repo_root=repo_root, limit=50)
+        eff_id = self.resolve_active_fleet_id(fleet_id, coordinator_cid=coordinator_cid, repo_root=repo_root)
         fleet = self.get_fleet(eff_id) if eff_id else None
         base_empty: Dict[str, Any] = {
             "unchanged": False, "delta": False, "etag": "", "fleets": fleets, "fleet": fleet,
