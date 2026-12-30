@@ -63,7 +63,7 @@ tags = [
 ]
 
 [feed]
-title = "Agyis Harness — Field Notes"
+title = "Agyis Harness | Field Notes"
 subtitle = "Engineering dispatches and empirical field studies from Agyis Harness."
 id = "https://kuasha420.github.io/agyis-harness/blog/feed.xml"
 filename = "feed.xml"
