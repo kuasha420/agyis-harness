@@ -46,7 +46,7 @@ from harness.gui.watchtower_data import (
 )
 from harness.runtime.feature_flags import is_feature_enabled
 from harness.trajectory.quota_pricing import CARBON_SURCHARGE_FLAG, resolve_model_pricing
-from harness.utils.stdio import ensure_utf8_stdio
+from harness.utils.stdio import ensure_utf8_stdio, ensure_utf8_stream
 
 HUD_RESOURCE_URI = "ui://agyis/hud.html"
 CARD_RESOURCE_URI = "ui://agyis/card.html"
@@ -645,6 +645,8 @@ class MCPAppServer:
 
     def serve(self, stdin: Optional[TextIO] = None, stdout: Optional[TextIO] = None) -> int:
         """Runs the newline-delimited JSON-RPC 2.0 stdio loop until EOF."""
+        if stdin is None:
+            ensure_utf8_stream(sys.stdin)
         if stdout is None:
             ensure_utf8_stdio()
         in_stream = stdin if stdin is not None else sys.stdin
@@ -681,6 +683,8 @@ def run_mcp_app_server(
     fleet_auto_launch: bool = True,
 ) -> int:
     """Entrypoint for `agyis gui --mcp` stdio MCP App server."""
+    if stdin is None:
+        ensure_utf8_stream(sys.stdin)
     if stdout is None:
         ensure_utf8_stdio()
     server = MCPAppServer(

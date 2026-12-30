@@ -63,12 +63,17 @@ _ASCII_GLYPHS: Dict[str, str] = {
 }
 
 
+def _to_ascii_fallback(glyph: str) -> str:
+    """Replace mapped glyphs via _ASCII_GLYPHS and unmapped non-ASCII chars with '?'."""
+    return "".join(_ASCII_GLYPHS.get(ch, "?" if ord(ch) >= 128 else ch) for ch in glyph)
+
+
 def _safe_glyph(glyph: str, stream: Any = None) -> str:
     """Return an ASCII fallback glyph when AGYIS_ASCII is set or stream cannot encode it."""
     if not glyph:
         return glyph
     if os.environ.get("AGYIS_ASCII", "").strip().lower() in ("1", "true", "yes"):
-        return "".join(_ASCII_GLYPHS.get(ch, ch) for ch in glyph)
+        return _to_ascii_fallback(glyph)
     target = sys.stdout if stream is None else stream
     try:
         enc = getattr(target, "encoding", None)
@@ -80,12 +85,12 @@ def _safe_glyph(glyph: str, stream: Any = None) -> str:
         if codecs.lookup(enc).name == "utf-8":
             return glyph
     except LookupError:
-        return "".join(_ASCII_GLYPHS.get(ch, ch) for ch in glyph)
+        return _to_ascii_fallback(glyph)
     try:
         glyph.encode(enc, errors="strict")
         return glyph
     except (UnicodeEncodeError, LookupError):
-        return "".join(_ASCII_GLYPHS.get(ch, ch) for ch in glyph)
+        return _to_ascii_fallback(glyph)
 
 _ROLE_MAP: Dict[str, Tuple[str, str]] = {
     "PASS": ("●", "pass"),

@@ -8,7 +8,7 @@ Standard-stream UTF-8 reconfiguration and encoding capability helpers.
 
 Pure standard-library leaf module with zero internal harness imports so every
 CLI entrypoint, standalone hook runner, doctor module, and MCP stdio server
-can avoid CP1252/ASCII UnicodeEncodeError crashes on Windows consoles.
+can avoid CP1252/ASCII UnicodeEncodeError/UnicodeDecodeError crashes on Windows.
 """
 
 from __future__ import annotations
@@ -35,32 +35,42 @@ def _is_utf8_encoding(encoding: str) -> bool:
         return False
 
 
-def ensure_utf8_stdio() -> None:
-    """Reconfigure non-UTF-8 stdout/stderr streams to UTF-8 with errors='replace'.
+def ensure_utf8_stream(stream: Any, *, errors: str = "replace") -> None:
+    """Reconfigure a single text stream to UTF-8 if it uses a non-UTF-8 encoding.
 
     Honors AGYIS_KEEP_STDIO_ENCODING=1/true/yes to skip reconfiguration (used
     when verifying ASCII fallback behavior on strict legacy encodings). Safe
     no-op on mock StringIO objects, closed streams, or missing attributes.
     """
+    if stream is None or _env_truthy("AGYIS_KEEP_STDIO_ENCODING"):
+        return
+    try:
+        if getattr(stream, "closed", False):
+            return
+        enc = getattr(stream, "encoding", None)
+        if not isinstance(enc, str) or not enc.strip():
+            return
+        if _is_utf8_encoding(enc):
+            return
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            reconfigure(encoding="utf-8", errors=errors)
+    except (AttributeError, OSError, ValueError, TypeError, io.UnsupportedOperation):
+        return
+
+
+def ensure_utf8_stdio(*, include_stdin: bool = False) -> None:
+    """Reconfigure non-UTF-8 stdout/stderr (and optionally stdin) to UTF-8.
+
+    Honors AGYIS_KEEP_STDIO_ENCODING=1/true/yes to skip reconfiguration. Safe
+    no-op on mock StringIO objects, closed streams, or missing attributes.
+    """
     if _env_truthy("AGYIS_KEEP_STDIO_ENCODING"):
         return
 
-    for stream in (sys.stdout, sys.stderr):
-        if stream is None:
-            continue
-        try:
-            if getattr(stream, "closed", False):
-                continue
-            enc = getattr(stream, "encoding", None)
-            if not isinstance(enc, str) or not enc.strip():
-                continue
-            if _is_utf8_encoding(enc):
-                continue
-            reconfigure = getattr(stream, "reconfigure", None)
-            if callable(reconfigure):
-                reconfigure(encoding="utf-8", errors="replace")
-        except (AttributeError, OSError, ValueError, TypeError, io.UnsupportedOperation):
-            continue
+    targets = (sys.stdin, sys.stdout, sys.stderr) if include_stdin else (sys.stdout, sys.stderr)
+    for stream in targets:
+        ensure_utf8_stream(stream, errors="replace")
 
 
 def can_encode(text: str, stream: Any = None) -> bool:
@@ -90,4 +100,4 @@ def can_encode(text: str, stream: Any = None) -> bool:
         return False
 
 
-__all__ = ["can_encode", "ensure_utf8_stdio"]
+__all__ = ["can_encode", "ensure_utf8_stdio", "ensure_utf8_stream"]
