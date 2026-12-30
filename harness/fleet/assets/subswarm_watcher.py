@@ -206,17 +206,22 @@ class _ConvWatcher:
         return found
 
     @staticmethod
-    def _read_u_slice(path: Path, offset: int, size: int) -> int:
+    def _read_reg_slice(path: Path, offset: int, size: int) -> tuple[os.stat_result | None, bytes]:
         flags, fd = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0), -1
         try:
+            lst = os.lstat(path)
+            if stat.S_ISLNK(lst.st_mode) or not stat.S_ISREG(lst.st_mode):
+                return None, b""
             fd = os.open(path, flags)
-            if not stat.S_ISREG(os.fstat(fd).st_mode):
-                return 0
-            os.lseek(fd, offset, os.SEEK_SET)
+            fst = os.fstat(fd)
+            if not stat.S_ISREG(fst.st_mode):
+                return None, b""
+            if offset:
+                os.lseek(fd, offset, os.SEEK_SET)
             raw = os.read(fd, size)
-            return int.from_bytes(raw, "big") if len(raw) == size else 0
+            return fst, (raw if len(raw) == size else b"")
         except OSError:
-            return 0
+            return None, b""
         finally:
             if fd >= 0:
                 os.close(fd)
@@ -227,16 +232,18 @@ class _ConvWatcher:
             st = os.lstat(db_path)
             if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
                 return None
-            db_cc = cls._read_u_slice(db_path, 24, 4)
+            _, db_raw = cls._read_reg_slice(db_path, 24, 4)
+            db_cc = int.from_bytes(db_raw, "big") if db_raw else 0
             w_mt = w_sz = w_salt = 0
-            wal_path = Path(f"{db_path}-wal")
-            try:
-                wst = os.lstat(wal_path)
-                if not stat.S_ISLNK(wst.st_mode) and stat.S_ISREG(wst.st_mode):
-                    w_mt, w_sz = wst.st_mtime_ns, wst.st_size
-                    w_salt = cls._read_u_slice(wal_path, 16, 8)
-            except OSError:
-                pass
+            wfst, w_raw = cls._read_reg_slice(Path(f"{db_path}-wal"), 16, 8)
+            if wfst is not None:
+                w_mt, w_sz = wfst.st_mtime_ns, wfst.st_size
+                w_salt = int.from_bytes(w_raw, "big") if w_raw else 0
+            _, shm_raw = cls._read_reg_slice(Path(f"{db_path}-shm"), 0, 20)
+            if shm_raw:
+                shm_ich = int.from_bytes(shm_raw[8:12], sys.byteorder)
+                shm_mx = int.from_bytes(shm_raw[16:20], sys.byteorder)
+                w_salt = (w_salt << 64) | (shm_ich << 32) | shm_mx
             return st.st_mtime_ns, st.st_size, w_mt, w_sz, db_cc, w_salt
         except OSError:
             return None
