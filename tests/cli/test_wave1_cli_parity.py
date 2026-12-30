@@ -166,7 +166,7 @@ class TestCliParityAndLaunchers(unittest.TestCase):
             checkout_dir.mkdir()
             agyis_src_bin = install_launchers(self.ws / "bin_src", [], checkout_dir, target_dir)
             src_txt = agyis_src_bin.read_text(encoding="utf-8")
-            self.assertIn("os.path.abspath(sys.executable) != target_py_abs", src_txt)
+            self.assertIn("os.path.normcase(os.path.abspath(sys.executable)) != os.path.normcase(target_py_abs)", src_txt)
             self.assertIn("os.environ.pop('_AGYIS_LAUNCHER_REEXEC', None)", src_txt)
 
     def test_cmd_test_delegates_to_cwd_checkout_and_forwards_flags(self) -> None:
