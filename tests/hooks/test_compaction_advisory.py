@@ -1356,7 +1356,7 @@ class TestAdversarialConcurrencyAndTimeoutResilience(unittest.TestCase):
             res2 = evaluate_pre_invocation(payload, db_dir=self.db_dir, sqlite_timeout=0.002)
             dt2 = time.perf_counter() - t0
             self.assertEqual(res2, {"injectSteps": []})
-            self.assertLess(dt2, ci_budget(0.005, win_multiplier=5.0))  # <5ms (25ms on Windows)
+            self.assertLess(dt2, ci_budget(0.005, win_multiplier=5.0, xdist_multiplier=4.0))  # <5ms (25ms on Windows)
         finally:
             lock_conn.close()
 

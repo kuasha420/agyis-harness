@@ -25,6 +25,8 @@ from harness.automation.templates import (
 from harness.fleet.board_client import resolve_nodes_snapshot_path
 from harness.fleet.capabilities import node_supports_transport
 from harness.fleet.manifest import FleetManifest, FleetNode, VirtualTarget, load_manifest
+from harness.fleet.win_git_probes import build_win_git_worktree_audit_command
+from harness.fleet.win_probes import build_win_daemon_check_command, build_win_echo_pong_command, build_win_host_health_command, build_win_keepawake_command, is_windows_node, run_local_shell
 from harness.policy.loader import load_policy_safe
 from harness.policy.models import AgyisPolicy
 from harness.remote.runner import RemoteRunner
@@ -104,7 +106,7 @@ def _run_shell(
     if node.is_local:
         if local_runner is not None:
             return local_runner(cmd, float(timeout))
-        return subprocess.run(["sh", "-c", cmd], capture_output=True, text=True, timeout=timeout, check=False)
+        return run_local_shell(cmd, is_windows=is_windows_node(node), timeout=float(timeout))
     eff_runner = runner or RemoteRunner(default_timeout=timeout)
     return eff_runner.run(
         target=node.ssh_host,
@@ -142,14 +144,17 @@ def keepawake_node(
         return {"ok": False, "node": node.alias, "error": f"minutes must be in 1..10080, got {eff_minutes}"}
 
     seconds = eff_minutes * 60
-    cmd = (
-        "if command -v systemd-inhibit >/dev/null 2>&1; then "
-        f"nohup systemd-inhibit --what=idle:sleep --who=agyis-fleet "
-        f"--why='Agyis fleet session ({eff_minutes}m)' sleep {seconds} >/dev/null 2>&1 & echo $!; "
-        "elif command -v caffeinate >/dev/null 2>&1; then "
-        f"nohup caffeinate -di -t {seconds} >/dev/null 2>&1 & echo $!; "
-        "else echo NO_SYSTEMD_INHIBIT >&2; exit 127; fi"
-    )
+    if is_windows_node(node):
+        cmd = build_win_keepawake_command(eff_minutes)
+    else:
+        cmd = (
+            "if command -v systemd-inhibit >/dev/null 2>&1; then "
+            f"nohup systemd-inhibit --what=idle:sleep --who=agyis-fleet "
+            f"--why='Agyis fleet session ({eff_minutes}m)' sleep {seconds} >/dev/null 2>&1 & echo $!; "
+            "elif command -v caffeinate >/dev/null 2>&1; then "
+            f"nohup caffeinate -di -t {seconds} >/dev/null 2>&1 & echo $!; "
+            "else echo NO_SYSTEMD_INHIBIT >&2; exit 127; fi"
+        )
     if dry_run:
         return {
             "ok": True,
@@ -203,12 +208,15 @@ def recover_node(
     recommendations: List[str] = []
     dirty_repos: List[Dict[str, Any]] = []
 
+    win_node = is_windows_node(node)
+
     # Stage 1: SSH ControlMaster reachability + stale socket cleanup retry
-    s1 = _run_shell(node, "echo PONG", runner=eff_runner, local_runner=local_runner, timeout=timeout)
+    ping_cmd = build_win_echo_pong_command() if win_node else "echo PONG"
+    s1 = _run_shell(node, ping_cmd, runner=eff_runner, local_runner=local_runner, timeout=timeout)
     if s1.returncode != 0 and not node.is_local:
         removed = eff_runner.cleanup_target_socket(node.ssh_host, port=node.ssh_port)
         actions_taken.append(f"cleaned stale ControlMaster socket ({len(removed)} removed)")
-        s1 = _run_shell(node, "echo PONG", runner=eff_runner, local_runner=local_runner, timeout=timeout)
+        s1 = _run_shell(node, ping_cmd, runner=eff_runner, local_runner=local_runner, timeout=timeout)
 
     s1_ok = s1.returncode == 0 and "PONG" in (s1.stdout or "")
     stages.append(
@@ -232,34 +240,34 @@ def recover_node(
         }
 
     # Stage 2: Host health (uptime, memory, disk)
-    s2 = _run_shell(
-        node,
+    health_cmd = build_win_host_health_command() if win_node else (
         "uptime 2>/dev/null; "
         "if command -v free >/dev/null 2>&1; then free -m 2>/dev/null | awk '/^Mem:/ {print \"MEM=\"$3\"/\"$2}'; "
         "elif command -v vm_stat >/dev/null 2>&1 && command -v sysctl >/dev/null 2>&1; then "
-        f"{build_macos_ram_probe_sh()}; fi; "
-        "df -h / 2>/dev/null | awk 'NR==2 {print \"DISK=\"$5}'",
-        runner=eff_runner,
-        local_runner=local_runner,
-        timeout=timeout,
+        f"{build_macos_ram_probe_sh()}; fi; df -h / 2>/dev/null | awk 'NR==2 {{print \"DISK=\"$5}}'"
     )
+    s2 = _run_shell(node, health_cmd, runner=eff_runner, local_runner=local_runner, timeout=timeout)
     s2_ok = s2.returncode == 0
     stages.append({"stage": 2, "name": "host_health", "ok": s2_ok, "detail": (s2.stdout or "").strip()[:240]})
 
     # Stage 3: Git dirty worktree & stale index.lock audit
     repos = [repo_root] if repo_root else list(node.repo_roots[:5])
     if repos:
-        checks: List[str] = []
-        for rp in repos:
-            q_rp = shlex.quote(rp)
-            checks.append(
-                f"if [ -d {q_rp} ]; then "
-                f"LCK=$([ -f {q_rp}/.git/index.lock ] && echo yes || echo no); "
-                f"CNT=$(git -C {q_rp} status --porcelain 2>/dev/null | wc -l | tr -d ' '); "
-                f"WT=$(git -C {q_rp} worktree list --porcelain 2>/dev/null | grep -c '^worktree ' || echo 0); "
-                f"echo REPO={q_rp}\\|\"$CNT\"\\|\"$LCK\"\\|\"$WT\"; fi"
-            )
-        s3 = _run_shell(node, "; ".join(checks), runner=eff_runner, local_runner=local_runner, timeout=timeout)
+        if win_node:
+            audit_cmd = build_win_git_worktree_audit_command(repos)
+        else:
+            checks: List[str] = []
+            for rp in repos:
+                q_rp = shlex.quote(rp)
+                checks.append(
+                    f"if [ -d {q_rp} ]; then "
+                    f"LCK=$([ -f {q_rp}/.git/index.lock ] && echo yes || echo no); "
+                    f"CNT=$(git -C {q_rp} status --porcelain 2>/dev/null | wc -l | tr -d ' '); "
+                    f"WT=$(git -C {q_rp} worktree list --porcelain 2>/dev/null | grep -c '^worktree ' || echo 0); "
+                    f"echo REPO={q_rp}\\|\"$CNT\"\\|\"$LCK\"\\|\"$WT\"; fi"
+                )
+            audit_cmd = "; ".join(checks)
+        s3 = _run_shell(node, audit_cmd, runner=eff_runner, local_runner=local_runner, timeout=timeout)
         for line in (s3.stdout or "").splitlines():
             if line.strip().startswith("REPO="):
                 parts = line.strip()[5:].split("|")
@@ -291,18 +299,13 @@ def recover_node(
         stages.append({"stage": 3, "name": "git_worktrees", "ok": True, "detail": "no repo_roots configured"})
 
     # Stage 4: Antigravity remote-control daemon & language server check
-    s4 = _run_shell(
-        node,
+    daemon_cmd = build_win_daemon_check_command() if win_node else (
         "if systemctl --user is-active agy-remote-control >/dev/null 2>&1 "
         "|| systemctl --user is-active antigravity-cli-daemon >/dev/null 2>&1 "
-        f"|| {MACOS_DAEMON_ACTIVE_SH} "
-        "|| pgrep -f '[a]gy remote-control' >/dev/null 2>&1; "
-        "then echo DAEMON=active; else echo DAEMON=inactive; fi; "
-        f"{MACOS_LS_COUNT_SH}; echo LS=${{LS_VAL:-0}}",
-        runner=eff_runner,
-        local_runner=local_runner,
-        timeout=timeout,
+        f"|| {MACOS_DAEMON_ACTIVE_SH} || pgrep -f '[a]gy remote-control' >/dev/null 2>&1; "
+        f"then echo DAEMON=active; else echo DAEMON=inactive; fi; {MACOS_LS_COUNT_SH}; echo LS=${{LS_VAL:-0}}"
     )
+    s4 = _run_shell(node, daemon_cmd, runner=eff_runner, local_runner=local_runner, timeout=timeout)
     s4_out = s4.stdout or ""
     daemon_active = "DAEMON=active" in s4_out
     if not daemon_active:

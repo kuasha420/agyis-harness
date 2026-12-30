@@ -44,6 +44,7 @@ from harness.fleet.jobs_db import FleetJobsDB
 from harness.fleet.manifest import FleetManifest, FleetNode
 from harness.fleet.peer_relay import DEFAULT_RELAY_POLL_INTERVAL_S, PeerWakeupRelay
 from harness.fleet.quota import UsageRunner
+from harness.fleet.win_probes import build_win_stream_worker_command, is_windows_node
 from harness.policy.models import AgyisPolicy
 from harness.remote.runner import RemoteRunner
 from harness.utils.state import utc_now_iso
@@ -138,9 +139,12 @@ def build_stream_ssh_command(
     exec_tokens = [py_bin, "-s", "-c", _REMOTE_STDIN_ENV_EXEC, *agy_argv] if use_stdin_bootstrap else agy_argv
     if node.is_local:
         return exec_tokens
-    remote_exec, ws = shlex.join(exec_tokens), workspace_path.strip()
-    remote_cmd = f"{REMOTE_PATH_EXPORT}; " + (f"cd {_shell_path(ws)} && exec {remote_exec}" if ws else f"exec {remote_exec}")
-    eff_runner = runner or RemoteRunner(default_timeout=30)
+    eff_runner, ws, win_node = runner or RemoteRunner(default_timeout=30), workspace_path.strip(), is_windows_node(node)
+    if win_node:
+        remote_cmd = build_win_stream_worker_command(agy_argv, workspace_path=ws, bootstrap_script=_REMOTE_STDIN_ENV_EXEC if use_stdin_bootstrap else None)
+    else:
+        remote_exec = shlex.join(exec_tokens)
+        remote_cmd = f"{REMOTE_PATH_EXPORT}; " + (f"cd {_shell_path(ws)} && exec {remote_exec}" if ws else f"exec {remote_exec}")
     if anchor_port > 0:
         cmd: List[str] = [
             eff_runner._ssh_bin(), "-o", "ControlMaster=no", "-o", "ControlPath=none", "-o", "ControlPersist=no",
@@ -149,9 +153,9 @@ def build_stream_ssh_command(
         if node.ssh_port is not None:
             cmd.extend(["-p", str(node.ssh_port)])
         cmd.extend(["-T", *build_reverse_tunnel_args(anchor_port, remote_bind_port=remote_bind_port), node.ssh_host])
-        cmd.append(f"bash -l -c '{remote_cmd.replace(chr(39), chr(39) + chr(92) + chr(39) + chr(39))}'")
+        cmd.append(remote_cmd if win_node else f"bash -l -c '{remote_cmd.replace(chr(39), chr(39) + chr(92) + chr(39) + chr(39))}'")
         return cmd
-    return eff_runner.build_command(target=node.ssh_host, remote_cmd=remote_cmd, port=node.ssh_port, extra_options=["-T"], login_shell=True)
+    return eff_runner.build_command(target=node.ssh_host, remote_cmd=remote_cmd, port=node.ssh_port, extra_options=["-T"], login_shell=not win_node, windows_target=win_node)
 
 
 def apply_stream_event(

@@ -25,6 +25,12 @@ from harness.fleet.manifest import (
     _ALIAS_RE, default_virtual_targets, load_manifest, parse_node_spec, resolve_manifest_path, save_manifest,
 )
 from harness.fleet.status import LocalProbeRunner, collect_fleet_status, probe_node_status
+from harness.fleet.win_probes import (
+    WINDOWS_NODE_TAGS,
+    build_win_repo_discovery_command,
+    is_windows_node,
+    run_local_shell,
+)
 from harness.remote.runner import RemoteRunner
 from harness.telemetry.config import resolve_machine_id
 
@@ -344,6 +350,8 @@ def derive_hardware_tags(probe: Mapping[str, Any]) -> List[str]:
         add("macos")
     elif os_low == "linux":
         add("linux")
+    elif os_low in {"windows", "win32", "windows_nt"} or os_low.startswith(("mingw", "msys")):
+        add("windows")
     if "macos" in tags and "arm64" in tags:
         add("apple_silicon")
     cpu_cores = probe.get("cpu_cores")
@@ -388,17 +396,21 @@ def discover_remote_repos(
     """Bounded shallow git repo scan across common workspace roots (max 5 portable ~/... paths)."""
     if max_repos <= 0:
         return []
-    roots_sh = " ".join(f'"$HOME"/{shlex.quote(r[2:])}' for r in REPO_SCAN_ROOTS if r.startswith("~/"))
-    cmd = (
-        f'set +e; for _d in {roots_sh}; do [ -d "$_d" ] || continue; '
-        'find "$_d" -maxdepth 2 -name .git 2>/dev/null; done '
-        '| awk -v h="$HOME" \'{sub(/\\/\\.git$/, ""); '
-        'if (length(h) > 0 && substr($0, 1, length(h) + 1) == h "/") $0 = "~" substr($0, length(h) + 1); '
-        f"if (!seen[$0]++) print}}' | head -n {int(max_repos)}"
-    )
+    win_node = is_windows_node(node)
+    if win_node:
+        cmd = build_win_repo_discovery_command(max_repos=max_repos)
+    else:
+        roots_sh = " ".join(f'"$HOME"/{shlex.quote(r[2:])}' for r in REPO_SCAN_ROOTS if r.startswith("~/"))
+        cmd = (
+            f'set +e; for _d in {roots_sh}; do [ -d "$_d" ] || continue; '
+            'find "$_d" -maxdepth 2 -name .git 2>/dev/null; done '
+            '| awk -v h="$HOME" \'{sub(/\\/\\.git$/, ""); '
+            'if (length(h) > 0 && substr($0, 1, length(h) + 1) == h "/") $0 = "~" substr($0, length(h) + 1); '
+            f"if (!seen[$0]++) print}}' | head -n {int(max_repos)}"
+        )
     try:
         if node.is_local:
-            exec_local = local_runner or (lambda c, t: subprocess.run(["sh", "-c", c], capture_output=True, text=True, timeout=t, check=False))
+            exec_local = local_runner or (lambda c, t: run_local_shell(c, is_windows=win_node, timeout=t))
             proc = exec_local(cmd, timeout)
         else:
             eff = runner or RemoteRunner(default_timeout=max(1, int(timeout)))
@@ -427,9 +439,24 @@ def _build_next_steps(alias: str, probe: Mapping[str, Any], *, port: Optional[in
         return diagnose_ssh_failure(err_text, host, port=int(port) if port else 22), None
     steps: List[str] = []
     bootstrap: Optional[str] = None
+    os_low = str(probe.get("os_name") or "").strip().lower()
+    is_win = (
+        os_low in {"windows", "win32", "windows_nt"}
+        or os_low.startswith(("mingw", "msys"))
+        or any(str(t).strip().lower() in WINDOWS_NODE_TAGS for t in (probe.get("hardware_tags") or ()))
+    )
     if not probe.get("agyis_cli_available"):
-        steps.append("Install agyis-harness CLI on the remote host (not executed automatically).")
-        bootstrap = f"ssh {port_flag}-- {quoted_host} 'command -v uv >/dev/null && uv tool install agyis-harness || pipx install agyis-harness'"
+        if is_win:
+            steps.append("Install agyis-harness CLI on the remote Windows host via install.ps1 (not executed automatically).")
+            bootstrap = (
+                f"ssh {port_flag}-- {quoted_host} "
+                '"powershell -NoProfile -Command \\"Invoke-WebRequest -UseBasicParsing '
+                'https://kuasha420.github.io/agyis-harness/install.ps1 -OutFile $env:TEMP\\agyis-install.ps1; '
+                'powershell -NoProfile -ExecutionPolicy Bypass -File $env:TEMP\\agyis-install.ps1\\""'
+            )
+        else:
+            steps.append("Install agyis-harness CLI on the remote host (not executed automatically).")
+            bootstrap = f"ssh {port_flag}-- {quoted_host} 'command -v uv >/dev/null && uv tool install agyis-harness || pipx install agyis-harness'"
     if not probe.get("agy_cli_available"):
         steps.append("Install antigravity-cli (`agy`) on the remote host to enable headless worker dispatch.")
     elif int(probe.get("active_ls_count") or 0) == 0:
@@ -456,7 +483,23 @@ def probe_onboarding_candidate(
             res[k] = probe.get(k)
         res["recommended_tags"] = derive_hardware_tags(probe)
         res["recommended_role"] = infer_node_role(probe, is_local=tmp.is_local)
-        res["discovered_repos"] = discover_remote_repos(tmp, runner=runner, local_runner=local_runner, timeout=timeout) if discover_repos else []
+        if discover_repos:
+            disc_node = (
+                FleetNode(
+                    alias=tmp.alias,
+                    ssh_host=tmp.ssh_host,
+                    ssh_port=tmp.ssh_port,
+                    hardware_tags=tuple(res["recommended_tags"]),
+                    is_local=tmp.is_local,
+                )
+                if not tmp.hardware_tags and res["recommended_tags"]
+                else tmp
+            )
+            res["discovered_repos"] = discover_remote_repos(
+                disc_node, runner=runner, local_runner=local_runner, timeout=timeout
+            )
+        else:
+            res["discovered_repos"] = []
     else:
         res.update({"recommended_tags": [], "recommended_role": "worker", "discovered_repos": []})
     res["next_steps"], res["bootstrap_command"] = _build_next_steps(alias, probe, port=tmp.ssh_port)
