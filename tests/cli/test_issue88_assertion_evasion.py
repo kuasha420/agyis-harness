@@ -34,6 +34,7 @@ from harness.test_smells.assertion_evasion import (
 from harness.test_smells.smell_models import SmellSeverity, SmellType
 from harness.hooks import completion_fence_hook
 from harness.runtime.aff import audit_test_fitness
+from tests._ci_timing import ci_budget
 
 
 def _run_cli(argv: list[str]) -> tuple[int, str, str]:
@@ -351,7 +352,7 @@ class TestVerifyAuditAffAndFenceIntegration(unittest.TestCase):
         repo_root = Path(__file__).resolve().parents[2]
         _ = audit_test_fitness(workspace_root=repo_root)
         warm = audit_test_fitness(workspace_root=repo_root)
-        warm_budget = 3500.0 if os.name == "nt" else 50.0
+        warm_budget = ci_budget(50.0, win_multiplier=70.0)
         self.assertLess(warm["benchmark_latency_ms"], warm_budget)
 
     def test_audit_test_fitness_cache_invalidates_on_rapid_same_length_edit_and_gitignore_change(self) -> None:

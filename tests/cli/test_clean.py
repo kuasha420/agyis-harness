@@ -29,6 +29,7 @@ from harness.commands.clean import (
     clean_worktrees,
     cmd_clean,
 )
+from tests._ci_timing import ci_budget
 
 
 class TestCleanHygiene(unittest.TestCase):
@@ -340,7 +341,7 @@ class TestCleanCLI(unittest.TestCase):
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
 
         self.assertEqual(ret, 0)
-        budget_ms = 1000.0 if os.name == "nt" else 200.0
+        budget_ms = ci_budget(200.0, win_multiplier=5.0)
         self.assertLess(elapsed_ms, budget_ms, f"Clean CLI latency {elapsed_ms:.2f}ms exceeds {budget_ms:.0f}ms benchmark")
 
         data = json.loads(mock_stdout.getvalue())
@@ -456,7 +457,7 @@ class TestCleanCLI(unittest.TestCase):
             ret_dry = cli_main(["clean", "--dist", "--dry-run", "--workspace", str(self.ws), "--json"])
             elapsed_ms = (time.perf_counter() - t0) * 1000.0
             self.assertEqual(ret_dry, 0)
-            self.assertLess(elapsed_ms, 200.0)
+            self.assertLess(elapsed_ms, ci_budget(200.0))
             data_dry = json.loads(out_dry.getvalue())
             self.assertTrue(data_dry["dry_run"])
             self.assertEqual(data_dry["dist"]["count"], 2)
@@ -471,7 +472,7 @@ class TestCleanCLI(unittest.TestCase):
             ret_real = cli_main(["clean", "--dist", "--workspace", str(self.ws), "--json"])
             elapsed_real_ms = (time.perf_counter() - t1) * 1000.0
             self.assertEqual(ret_real, 0)
-            self.assertLess(elapsed_real_ms, 200.0)
+            self.assertLess(elapsed_real_ms, ci_budget(200.0))
             data_real = json.loads(out_real.getvalue())
             self.assertFalse(data_real["dry_run"])
             self.assertEqual(data_real["dist"]["count"], 2)

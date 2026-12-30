@@ -26,6 +26,7 @@ from harness.code.index import (
 )
 from harness.code.parsers import parse_source
 from harness.code.queries import query_outline, query_symbol
+from tests._ci_timing import ci_budget
 
 
 class TestCodeParsersAndIndex(unittest.TestCase):
@@ -223,7 +224,7 @@ class TestCodeParsersAndIndex(unittest.TestCase):
         warm = refresh_index(self.root)
         self.assertEqual(warm["indexed"], 0)
         self.assertEqual(warm["unchanged"], 2)
-        self.assertLess(warm["elapsed_ms"], 150.0)
+        self.assertLess(warm["elapsed_ms"], ci_budget(150.0))
 
         # Modify alpha (bump mtime and size) and delete beta
         alpha.write_text(

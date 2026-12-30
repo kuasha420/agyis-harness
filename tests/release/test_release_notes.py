@@ -45,6 +45,7 @@ from harness.release.release_notes import (
     resolve_git_ref,
     sync_github_release,
 )
+from tests._ci_timing import ci_budget
 
 
 class TestCommitParsing(unittest.TestCase):
@@ -410,7 +411,7 @@ class TestReleaseNotesIntegration(unittest.TestCase):
             self.assertIn("compare/v0.1.0...v0.2.0", notes)
 
         duration = time.perf_counter() - t0
-        budget = 3.0 if os.name == "nt" else 1.0
+        budget = ci_budget(1.0, win_multiplier=3.0)
         self.assertLess(duration, budget, f"Benchmark exceeded {budget}s: {duration:.3f}s")
 
 

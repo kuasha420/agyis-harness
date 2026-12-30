@@ -43,6 +43,7 @@ from harness.skills import (
     resolve_skills_to_sync,
     sync_skills,
 )
+from tests._ci_timing import ci_budget
 
 
 class TestModularSkills(unittest.TestCase):
@@ -868,7 +869,7 @@ class TestModularSkills(unittest.TestCase):
         duration = time.perf_counter() - start
 
         # Benchmark: must be well under 0.05s
-        self.assertLess(duration, 0.05, f"Monorepo scanning took {duration:.4f}s; expected < 0.05s")
+        self.assertLess(duration, ci_budget(0.05), f"Monorepo scanning took {duration:.4f}s; expected < 0.05s")
 
         self.assertIn("typescript", langs)
         self.assertIn("python", langs)

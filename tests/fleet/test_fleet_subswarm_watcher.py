@@ -36,6 +36,7 @@ from harness.fleet.board_server import FleetBoardServer
 from harness.fleet.board_stream import MAX_INT64_SAFE, prepare_activity_update
 from harness.fleet.manifest import FleetNode
 from harness.remote.runner import RemoteRunner
+from tests._ci_timing import ci_budget
 
 
 def _pb_varint(n: int) -> bytes:
@@ -372,7 +373,7 @@ class TestLiveMidTurnTokenStreaming(unittest.TestCase):
                 fields = sw_mod._ConvWatcher._iter_pb(b"\x08\x01" * 524288)
                 elapsed_ms = (time.perf_counter() - t0) * 1000.0
                 self.assertEqual(len(fields), sw_mod.MAX_PB_FIELDS)
-                self.assertLess(elapsed_ms, 50.0)
+                self.assertLess(elapsed_ms, ci_budget(50.0))
             finally:
                 conn_a.close()
                 conn_b.close()

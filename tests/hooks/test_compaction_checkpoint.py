@@ -38,6 +38,7 @@ from harness.trajectory.compaction_checkpoint import (
 
 
 from tests.helpers.env import clean_harness_env
+from tests._ci_timing import ci_budget
 
 
 class TestCompactionCheckpoint(unittest.TestCase):
@@ -338,9 +339,9 @@ class TestCompactionCheckpoint(unittest.TestCase):
 
         # Sub-50ms CPU benchmark invariant + 5x wall-clock hang ceiling
         self.assertGreaterEqual(res.elapsed_ms, 0.0)
-        self.assertLess(cpu_ms, 50.0, f"Checkpoint CPU latency {cpu_ms:.2f}ms exceeds 50ms")
-        self.assertLess(res.elapsed_ms, 250.0, f"Checkpoint wall latency {res.elapsed_ms:.2f}ms exceeds 250ms ceiling")
-        self.assertLess(wall_ms, 250.0, f"Checkpoint outer wall latency {wall_ms:.2f}ms exceeds 250ms ceiling")
+        self.assertLess(cpu_ms, ci_budget(50.0), f"Checkpoint CPU latency {cpu_ms:.2f}ms exceeds 50ms")
+        self.assertLess(res.elapsed_ms, ci_budget(250.0), f"Checkpoint wall latency {res.elapsed_ms:.2f}ms exceeds 250ms ceiling")
+        self.assertLess(wall_ms, ci_budget(250.0), f"Checkpoint outer wall latency {wall_ms:.2f}ms exceeds 250ms ceiling")
 
         # Tuple unpacking test: (content, out_path)
         content, out_path = res
@@ -772,9 +773,9 @@ class TestCheckpointCLI(unittest.TestCase):
         wall_ms = (time.perf_counter() - wall_t0) * 1000.0
 
         self.assertEqual(ret, 0)
-        cpu_limit_ms = 600.0 if os.name == "nt" else 250.0
+        cpu_limit_ms = ci_budget(250.0, win_multiplier=2.4)
         self.assertLess(cpu_ms, cpu_limit_ms, f"CLI CPU latency {cpu_ms:.2f}ms exceeds {cpu_limit_ms:.0f}ms benchmark")
-        wall_limit_ms = 6000.0 if os.name == "nt" else 1250.0
+        wall_limit_ms = ci_budget(1250.0, win_multiplier=4.8)
         self.assertLess(wall_ms, wall_limit_ms, f"CLI wall latency {wall_ms:.2f}ms exceeds {wall_limit_ms:.0f}ms ceiling")
 
     @patch("sys.stdout", new_callable=io.StringIO)

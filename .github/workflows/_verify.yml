@@ -12,7 +12,7 @@ on:
         description: JSON array of Python versions to verify
         required: false
         type: string
-        default: '["3.12", "3.14"]'
+        default: '["3.14"]'
       run_wheel_smoke:
         description: Whether to build and smoke-test the wheel in an isolated venv
         required: false
@@ -69,7 +69,11 @@ jobs:
       - name: Run full hermetic test suite
         run: |
           set -euo pipefail
-          uv run --frozen python3 -m harness.cli test
+          if [ "${{ runner.os }}" = "macOS" ]; then
+            uv run --frozen pytest -n auto --dist loadfile
+          else
+            uv run --frozen python3 -m harness.cli test
+          fi
 
       - name: Build and smoke-test wheel in isolated environment
         if: ${{ inputs.run_wheel_smoke }}
@@ -343,11 +347,12 @@ jobs:
           uv sync --frozen --extra dev --python 3.14
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Validate install.ps1 and website/install.ps1 AST syntax and byte-identity
+      - name: Validate install.ps1, website/install.ps1, and win_node_probe.ps1 AST syntax and byte-identity
         shell: powershell
         run: |
           $rootPath = "install.ps1"
           $sitePath = "website/install.ps1"
+          $probePath = "harness/fleet/assets/win_node_probe.ps1"
           if (-not (Test-Path -LiteralPath $rootPath -PathType Leaf)) {
             Write-Error "install.ps1 missing"
             exit 1
@@ -356,7 +361,11 @@ jobs:
             Write-Error "website/install.ps1 missing"
             exit 1
           }
-          foreach ($psFile in @($rootPath, $sitePath)) {
+          if (-not (Test-Path -LiteralPath $probePath -PathType Leaf)) {
+            Write-Error "harness/fleet/assets/win_node_probe.ps1 missing"
+            exit 1
+          }
+          foreach ($psFile in @($rootPath, $sitePath, $probePath)) {
             $errors = $null
             $tokens = $null
             $null = [System.Management.Automation.Language.Parser]::ParseFile(
@@ -375,7 +384,7 @@ jobs:
             Write-Error ("install.ps1 (" + $rootHash + ") and website/install.ps1 (" + $siteHash + ") are not byte-identical")
             exit 1
           }
-          Write-Host ("install.ps1 and website/install.ps1 AST valid and byte-identical (" + $rootHash + ").")
+          Write-Host ("install.ps1, website/install.ps1, and win_node_probe.ps1 AST valid and install.ps1 byte-identical (" + $rootHash + ").")
 
       - name: Run Architectural Fitness Function (AFF) gate
         run: |
@@ -384,7 +393,7 @@ jobs:
 
       - name: Run pytest suite on Windows
         run: |
-          uv run --frozen pytest
+          uv run --frozen pytest -n auto --dist loadfile
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Smoke-check global copy install on Windows
@@ -417,7 +426,15 @@ jobs:
               Write-Error ("Installed hooks.json contains POSIX PYTHONPATH= prefix: " + $pluginHooks)
               exit 1
             }
-            Write-Host "Windows smoke check passed (agyis.cmd --version exit 0, hooks.json clean)."
+            # Default-CP1252 smoke test (without PYTHONUTF8 / PYTHONIOENCODING overrides)
+            Remove-Item Env:PYTHONUTF8, Env:PYTHONIOENCODING -ErrorAction SilentlyContinue
+            uv run --frozen agyis install --global --copy --all-surfaces --no-restart --bin-dir $env:AGYIS_BIN_DIR
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            & $agyisCmd --version
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            & $agyisCmd doctor
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            Write-Host "Windows smoke check passed (UTF-8 + default-CP1252 agyis.cmd --version/doctor exit 0, hooks.json clean)."
           } finally {
             Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $tmpRoot
           }

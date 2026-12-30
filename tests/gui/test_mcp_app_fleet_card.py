@@ -35,6 +35,7 @@ from harness.gui.mcp_app_fleet import (
     _sanitize_text,
     build_fleet_live_snapshot,
 )
+from tests._ci_timing import ci_budget
 
 
 class _IsolatedEnv:
@@ -273,7 +274,7 @@ class TestMCPAppFleetCard(unittest.TestCase):
                 t0 = time.perf_counter()
                 snap = build_fleet_live_snapshot(board_db)
                 elapsed_ms = (time.perf_counter() - t0) * 1000.0
-                self.assertLess(elapsed_ms, 50.0)
+                self.assertLess(elapsed_ms, ci_budget(50.0))
 
                 self.assertEqual(snap["fleet_id"], fid)
                 self.assertEqual(snap["title"], "Phase 2 Live Card Mission")

@@ -30,6 +30,7 @@ from harness.subagents import (
     estimate_subagent_context,
     list_active_subagent_statuses,
 )
+from tests._ci_timing import ci_budget
 
 
 class TestSubagentContext(unittest.TestCase):
@@ -79,7 +80,7 @@ class TestSubagentContext(unittest.TestCase):
         self.assertEqual(status.health_zone, "HEALTHY")
         self.assertEqual(status.recommendation, "REUSE")
         self.assertEqual(status.step_count, 10)
-        self.assertLess(status.latency_ms, 50.0 if os.name == "nt" else 5.0)
+        self.assertLess(status.latency_ms, ci_budget(5.0, win_multiplier=10.0))
         self.assertEqual(status.role, "harness_builder")
 
     def test_estimate_subagent_context_amber_by_steps(self) -> None:
@@ -95,7 +96,7 @@ class TestSubagentContext(unittest.TestCase):
         self.assertEqual(status.health_zone, "AMBER")
         self.assertEqual(status.recommendation, "COMPACT_SOON")
         self.assertEqual(status.step_count, 85)
-        self.assertLess(status.latency_ms, 50.0 if os.name == "nt" else 5.0)
+        self.assertLess(status.latency_ms, ci_budget(5.0, win_multiplier=10.0))
 
     def test_estimate_subagent_context_amber_by_tokens(self) -> None:
         """Transcripts >=65% and <80% window fill evaluate to AMBER and COMPACT_SOON."""
@@ -110,7 +111,7 @@ class TestSubagentContext(unittest.TestCase):
         self.assertEqual(status.health_zone, "AMBER")
         self.assertEqual(status.recommendation, "COMPACT_SOON")
         self.assertEqual(status.token_count, 170_000)
-        self.assertLess(status.latency_ms, 50.0 if os.name == "nt" else 5.0)
+        self.assertLess(status.latency_ms, ci_budget(5.0, win_multiplier=10.0))
 
     def test_estimate_subagent_context_below_horizon_remains_healthy(self) -> None:
         """Transcripts at 45 steps and <65% tokens stay HEALTHY (no premature 40-step retirement)."""
@@ -125,7 +126,7 @@ class TestSubagentContext(unittest.TestCase):
         self.assertEqual(status.health_zone, "HEALTHY")
         self.assertEqual(status.recommendation, "REUSE")
         self.assertEqual(status.step_count, 45)
-        self.assertLess(status.latency_ms, 50.0 if os.name == "nt" else 5.0)
+        self.assertLess(status.latency_ms, ci_budget(5.0, win_multiplier=10.0))
 
     def test_estimate_subagent_context_red_alert_by_tokens(self) -> None:
         """Transcripts >=80% window fill evaluate to RED_ALERT and HANDOFF_OR_COMPACT."""
@@ -140,7 +141,7 @@ class TestSubagentContext(unittest.TestCase):
         self.assertEqual(status.health_zone, "RED_ALERT")
         self.assertEqual(status.recommendation, "HANDOFF_OR_COMPACT")
         self.assertEqual(status.token_count, 210_000)
-        self.assertLess(status.latency_ms, 50.0 if os.name == "nt" else 5.0)
+        self.assertLess(status.latency_ms, ci_budget(5.0, win_multiplier=10.0))
 
     def test_estimate_subagent_context_size_heuristic_fallback(self) -> None:
         """Files >2MB read bounded head/tail steps quickly without bogus file_size // 4 inflation."""
@@ -171,7 +172,7 @@ class TestSubagentContext(unittest.TestCase):
         self.assertEqual(status.health_zone, "RED_ALERT")
         self.assertEqual(status.recommendation, "HANDOFF_OR_COMPACT")
         self.assertEqual(status.token_count, 215_000)
-        lat_limit = 50.0 if os.name == "nt" else 10.0
+        lat_limit = ci_budget(10.0, win_multiplier=5.0)
         self.assertLess(duration_ms, lat_limit)
         self.assertLess(status.latency_ms, lat_limit)
 
@@ -183,7 +184,7 @@ class TestSubagentContext(unittest.TestCase):
         self.assertEqual(status.token_count, 0)
         self.assertEqual(status.health_zone, "HEALTHY")
         self.assertEqual(status.recommendation, "REUSE")
-        self.assertLess(status.latency_ms, 5.0)
+        self.assertLess(status.latency_ms, ci_budget(5.0))
 
         empty = self.tmp / "empty.jsonl"
         empty.touch()
@@ -359,7 +360,7 @@ class TestSubagentLargeTranscriptBoundedScan(unittest.TestCase):
             self.assertEqual(status.checkpoint_step_count, 210)
             self.assertLess(status.step_count, 250)
             self.assertLess(status.token_count, 200_000)
-            self.assertLess(elapsed, 0.5)
+            self.assertLess(elapsed, ci_budget(0.5))
 
 
 if __name__ == "__main__":

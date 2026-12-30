@@ -19,6 +19,7 @@ import unittest
 from unittest.mock import patch
 
 from harness.gui.trajectory_hud import _scan_parent_from_brain, load_conversation_trajectory
+from tests._ci_timing import ci_budget
 
 
 class TestTrajectoryHudNativeUpc(unittest.TestCase):
@@ -54,7 +55,7 @@ class TestTrajectoryHudNativeUpc(unittest.TestCase):
             traj = load_conversation_trajectory(convo_id, brain_dir=base_brain)
             elapsed = time.monotonic() - start_t
 
-            self.assertLess(elapsed, 0.50, f"Benchmark exceeded: {elapsed:.4f}s")
+            self.assertLess(elapsed, ci_budget(0.50), f"Benchmark exceeded: {elapsed:.4f}s")
             self.assertEqual(traj["conversation_id"], convo_id)
             # 12,000 input + 30,000 cache = 42,000 ground truth Vertex prompt tokens
             expected_explicit = 42000

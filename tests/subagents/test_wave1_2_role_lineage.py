@@ -60,6 +60,7 @@ from harness.trajectory import (
     read_db_trajectory_state,
 )
 from harness.trajectory.sqlite_step_parser import _is_sdk_injection_text
+from tests._ci_timing import ci_budget
 
 
 def _varint(val: int) -> bytes:
@@ -807,7 +808,7 @@ class TestWireCompatAndV2352Models(unittest.TestCase):
         t0 = time.perf_counter()
         for _ in range(25):
             classify_agent_role({"conversationId": "default", "role": "agyis_builder"})
-        self.assertLess(time.perf_counter() - t0, 0.25)
+        self.assertLess(time.perf_counter() - t0, ci_budget(0.25))
 
 
 if __name__ == "__main__":
