@@ -8,18 +8,20 @@ Pure-stdlib `<50ms` Server-Sent Events pub/sub hub (`harness/fleet/board_sse.py`
 
 Zero harness imports (strictly stdlib leaf). Provides `BoardEventHub` backed by
 `threading.Condition`, monotonic version counters, bounded recent event history,
-concurrent client cap (`max_clients=32`), and instant non-hanging shutdown via `close()`.
+concurrent client cap (`max_clients=3`), and instant non-hanging shutdown via `close()`.
 """
 
 from __future__ import annotations
 
-from collections import deque
+from collections import OrderedDict, deque
 import json
 import threading
 import time
 from typing import Any, Dict, Mapping, Optional, Tuple
 
-DEFAULT_MAX_CLIENTS = 32
+DEFAULT_MAX_CLIENTS = 3
+DEFAULT_MAX_CLIENT_TTL_SECONDS = 75.0
+DEFAULT_SSE_RETRY_MS = 1000
 DEFAULT_HISTORY_SIZE = 64
 DEFAULT_KEEPALIVE_SECONDS = 25.0
 SSE_KEEPALIVE_BYTES = b": keepalive\n\n"
@@ -56,12 +58,16 @@ class BoardEventHub:
         *,
         max_clients: int = DEFAULT_MAX_CLIENTS,
         max_history: int = DEFAULT_HISTORY_SIZE,
+        evict_oldest: bool = True,
     ) -> None:
         self._max_clients = max(1, int(max_clients))
+        self._evict_oldest = bool(evict_oldest)
         self._cond = threading.Condition(threading.Lock())
         self._version = 0
         self._closed = False
-        self._active_clients = 0
+        self._next_client_id = 1
+        self._clients: OrderedDict[int, bool] = OrderedDict()
+        self._legacy_clients = 0
         self._events: deque[Dict[str, Any]] = deque(maxlen=max(1, int(max_history)))
 
     @property
@@ -77,25 +83,46 @@ class BoardEventHub:
     @property
     def active_clients(self) -> int:
         with self._cond:
-            return self._active_clients
+            return len(self._clients) + self._legacy_clients
 
     @property
     def max_clients(self) -> int:
         return self._max_clients
 
+    def _evict_if_needed_locked(self) -> bool:
+        """Ensure room for one more client. Caller holds `self._cond`."""
+        while len(self._clients) + self._legacy_clients >= self._max_clients:
+            if not self._evict_oldest or not self._clients:
+                return False
+            self._clients.popitem(last=False)
+            self._cond.notify_all()
+        return True
+
+    def register_client(self) -> Optional[int]:
+        """Register an SSE client handle; evicts oldest client when `evict_oldest=True`."""
+        with self._cond:
+            if self._closed or not self._evict_if_needed_locked():
+                return None
+            cid = self._next_client_id
+            self._next_client_id += 1
+            self._clients[cid] = True
+            return cid
+
     def client_enter(self) -> bool:
         """Reserve an SSE client slot; returns False when closed or at max_clients."""
         with self._cond:
-            if self._closed or self._active_clients >= self._max_clients:
+            if self._closed or not self._evict_if_needed_locked():
                 return False
-            self._active_clients += 1
+            self._legacy_clients += 1
             return True
 
-    def client_exit(self) -> None:
-        """Release a previously acquired SSE client slot."""
+    def client_exit(self, client_id: Optional[int] = None) -> None:
+        """Idempotently release a previously acquired SSE client slot."""
         with self._cond:
-            if self._active_clients > 0:
-                self._active_clients -= 1
+            if client_id is not None:
+                self._clients.pop(client_id, None)
+            elif self._legacy_clients > 0:
+                self._legacy_clients -= 1
 
     def publish(
         self,
@@ -125,19 +152,25 @@ class BoardEventHub:
         self,
         last_version: int,
         timeout: float = DEFAULT_KEEPALIVE_SECONDS,
+        *,
+        client_id: Optional[int] = None,
     ) -> Tuple[int, Optional[Dict[str, Any]], bool]:
-        """Block until version > last_version, hub closes, or timeout elapses.
+        """Block until version > last_version, hub closes, client is evicted, or timeout elapses.
 
-        Returns `(current_version, event_or_none, closed)`.
+        Returns `(current_version, event_or_none, closed_or_evicted)`.
         """
         deadline = time.monotonic() + max(0.0, float(timeout))
         with self._cond:
-            while not self._closed and self._version <= last_version:
+            while (
+                not self._closed
+                and (client_id is None or client_id in self._clients)
+                and self._version <= last_version
+            ):
                 remaining = deadline - time.monotonic()
                 if remaining <= 0.0:
                     return self._version, None, False
                 self._cond.wait(timeout=remaining)
-            if self._closed:
+            if self._closed or (client_id is not None and client_id not in self._clients):
                 return self._version, None, True
             latest = dict(self._events[-1]) if self._events else None
             if latest and str(latest.get("kind") or "").lower() in _HEARTBEAT_KINDS:
@@ -154,6 +187,7 @@ class BoardEventHub:
         """Mark hub closed and wake all waiting SSE threads immediately."""
         with self._cond:
             self._closed = True
+            self._clients.clear()
             self._cond.notify_all()
 
 
@@ -162,6 +196,8 @@ __all__ = [
     "DEFAULT_HISTORY_SIZE",
     "DEFAULT_KEEPALIVE_SECONDS",
     "DEFAULT_MAX_CLIENTS",
+    "DEFAULT_MAX_CLIENT_TTL_SECONDS",
+    "DEFAULT_SSE_RETRY_MS",
     "SSE_KEEPALIVE_BYTES",
     "format_sse_event",
 ]

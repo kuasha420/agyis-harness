@@ -7,75 +7,32 @@
 
 from __future__ import annotations
 
-import argparse
+import argparse, hashlib, hmac, importlib.resources, json, os, secrets, signal, sys, threading, time
 from collections import OrderedDict
-import hashlib
-import hmac
 from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
-import importlib.resources
-import json
-import os
 from pathlib import Path
-import secrets
-import signal
-import sys
-import threading
-import time
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 from urllib.parse import parse_qs, unquote, urlparse
 
-from harness.fleet.board_client import (
-    LOOPBACK_HOST,
-    MAX_CACHE,
-    discover_active_broker,
-    read_token_map,
-    register_fleet_token,
-    resolve_broker_file_path,
-    resolve_fleet_data_dir,
-    resolve_nodes_snapshot_path,
-    resolve_token_file_path,
-    unregister_fleet_token,
-    write_secure_json,
-)
+from harness.fleet.board_auth import BoardAuthStore, handle_auth_bootstrap_get as _route_handle_auth_bootstrap_get, handle_auth_bootstrap_post as _route_handle_auth_bootstrap_post, parse_cookie as _parse_cookie
+from harness.fleet.board_client import LOOPBACK_HOST, MAX_CACHE, discover_active_broker, read_token_map, register_fleet_token, resolve_broker_file_path, resolve_fleet_data_dir, resolve_nodes_snapshot_path, resolve_token_file_path, unregister_fleet_token, write_secure_json
 from harness.fleet.board_db import FleetBoardDB, MAX_LIMIT
-from harness.fleet.board_server_routes import (
-    _enrich_fleet_snapshot,
-    attach_subswarms_to_snapshot,
-    collect_member_subswarms,
-    handle_action as _route_handle_action,
-    handle_crosstalk_create as _route_handle_crosstalk_create,
-    handle_crosstalk_send as _route_handle_crosstalk_send,
-    handle_crosstalk_swarms as _route_handle_crosstalk_swarms,
-    handle_crosstalk_threads as _route_handle_crosstalk_threads,
-    handle_member_logs as _route_handle_member_logs,
-    handle_sse_events as _route_handle_sse_events,
-)
-from harness.fleet.board_sse import BoardEventHub, DEFAULT_KEEPALIVE_SECONDS, DEFAULT_MAX_CLIENTS
+from harness.fleet.board_server_routes import _enrich_fleet_snapshot, attach_subswarms_to_snapshot, collect_member_subswarms, handle_action as _route_handle_action, handle_crosstalk_create as _route_handle_crosstalk_create, handle_crosstalk_send as _route_handle_crosstalk_send, handle_crosstalk_swarms as _route_handle_crosstalk_swarms, handle_crosstalk_threads as _route_handle_crosstalk_threads, handle_member_logs as _route_handle_member_logs, handle_sse_events as _route_handle_sse_events
+from harness.fleet.board_sse import BoardEventHub, DEFAULT_KEEPALIVE_SECONDS, DEFAULT_MAX_CLIENTS, DEFAULT_MAX_CLIENT_TTL_SECONDS
 from harness.fleet.board_stream import execute_activity_get, execute_activity_post
-from harness.fleet.board_wakeups import (
-    WakeupCoalescer,
-    has_desktop_ls_env,
-    should_wake_coordinator,
-)
+from harness.fleet.board_wakeups import WakeupCoalescer, has_desktop_ls_env, should_wake_coordinator
 from harness.utils.context import get_active_brain_dir
 from harness.utils.state import atomic_write_text, utc_now_iso
 
-MAX_BODY_BYTES = 1 * 1024 * 1024
-MAX_FRAME_BYTES = 8 * 1024 * 1024
-NODES_REFRESH_TTL_S = 120.0
+MAX_BODY_BYTES, MAX_FRAME_BYTES, NODES_REFRESH_TTL_S = 1 * 1024 * 1024, 8 * 1024 * 1024, 120.0
 ALLOWED_ORIGIN_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 HTML_CSP = "frame-src 'none'; child-src 'none'"
 STATIC_ROUTES: Dict[str, Tuple[str, str]] = {
-    "/": ("index.html", "text/html; charset=utf-8"),
-    "/index.html": ("index.html", "text/html; charset=utf-8"),
-    "/styles.css": ("styles.css", "text/css; charset=utf-8"),
-    "/bridge.js": ("bridge.js", "application/javascript; charset=utf-8"),
-    "/preload.js": ("bridge.js", "application/javascript; charset=utf-8"),
-    "/dom.js": ("dom.js", "application/javascript; charset=utf-8"),
-    "/hive.js": ("hive.js", "application/javascript; charset=utf-8"),
-    "/app.js": ("app.js", "application/javascript; charset=utf-8"),
-    "/graph.js": ("graph.js", "application/javascript; charset=utf-8"),
-    "/raw.js": ("raw.js", "application/javascript; charset=utf-8"),
+    "/": ("index.html", "text/html; charset=utf-8"), "/index.html": ("index.html", "text/html; charset=utf-8"),
+    "/styles.css": ("styles.css", "text/css; charset=utf-8"), "/bridge.js": ("bridge.js", "application/javascript; charset=utf-8"),
+    "/preload.js": ("bridge.js", "application/javascript; charset=utf-8"), "/dom.js": ("dom.js", "application/javascript; charset=utf-8"),
+    "/hive.js": ("hive.js", "application/javascript; charset=utf-8"), "/app.js": ("app.js", "application/javascript; charset=utf-8"),
+    "/graph.js": ("graph.js", "application/javascript; charset=utf-8"), "/raw.js": ("raw.js", "application/javascript; charset=utf-8"),
 }
 FRAME_MIME_TYPES: Dict[str, str] = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
 
@@ -251,7 +208,7 @@ def _run_bg_nodes_refresh(srv: FleetBoardServer) -> None:
 
 
 class _LoopbackHTTPServer(ThreadingHTTPServer):
-    allow_reuse_address, daemon_threads = True, True
+    allow_reuse_address, daemon_threads, request_queue_size = True, True, 64
 
     def __init__(self, server_address: Tuple[str, int], board_server: FleetBoardServer) -> None:
         self.board_server = board_server
@@ -302,6 +259,9 @@ class _BoardRequestHandler(BaseHTTPRequestHandler):
     def _ui_token(self, query: Dict[str, List[str]]) -> str:
         return (self.headers.get("X-Sidecar-Token") or "").strip() or ((query.get("token") or [""])[0]).strip()
 
+    def _session_id(self) -> str:
+        return _parse_cookie(self.headers.get("Cookie"))
+
     def _has_any_auth(self, query: Dict[str, List[str]]) -> bool:
         return bool(self.headers.get("X-Sidecar-Token") or query.get("token") or self.headers.get("Authorization"))
 
@@ -316,6 +276,8 @@ class _BoardRequestHandler(BaseHTTPRequestHandler):
             return self._send_bytes(200, body, mime, {"Cache-Control": "no-store", **({"Content-Security-Policy": HTML_CSP} if asset_name == "index.html" else {})})
         if route == "/health":
             return self._send_json(200, ctrl.health_payload())
+        if route == "/auth/bootstrap":
+            return _route_handle_auth_bootstrap_get(self, ctrl, query)
         if route == "/api/events":
             return _route_handle_sse_events(self, ctrl, query)
         if route == "/api/fleet":
@@ -324,16 +286,16 @@ class _BoardRequestHandler(BaseHTTPRequestHandler):
                 return self._send_json(401, {"ok": False, "error": "Invalid sidecar UI token"})
             return self._send_json(200, ctrl.build_fleet_response(query, include_frame_token=ctrl.verify_ui_token(ui_tok)))
         if route == "/api/member/logs":
-            return self._send_json(*_route_handle_member_logs(ctrl, query)) if ctrl.authorize_ui_only(self._ui_token(query), has_any_auth=self._has_any_auth(query)) else self._send_json(401, {"ok": False, "error": "Unauthorized member logs access"})
+            return self._send_json(*_route_handle_member_logs(ctrl, query)) if ctrl.authorize_ui_only(self._ui_token(query), has_any_auth=self._has_any_auth(query), session_id=self._session_id()) else self._send_json(401, {"ok": False, "error": "Unauthorized member logs access"})
         if route == "/api/frame":
-            if not ctrl.authorize_ui_only(self._ui_token(query), has_any_auth=self._has_any_auth(query)):
+            if not ctrl.authorize_ui_only(self._ui_token(query), has_any_auth=self._has_any_auth(query), session_id=self._session_id()):
                 return self._send_json(401, {"ok": False, "error": "Unauthorized frame access"})
             status, payload, mime = ctrl.read_frame_bytes((query.get("path") or [""])[0])
             return self._send_bytes(200, payload, mime, {"Cache-Control": "private, max-age=60"}) if status == 200 and isinstance(payload, bytes) else self._send_json(status, {"ok": False, "error": str(payload)})
         if route == "/api/board/read":
             req_fleet = (query.get("fleet_id") or [""])[0].strip()
             ok, matched = ctrl.verify_bearer_token(_extract_bearer_token(self.headers.get("Authorization")), fleet_id=req_fleet)
-            if not ok and ctrl.verify_ui_token(self._ui_token(query)):
+            if not ok and (ctrl.verify_ui_token(self._ui_token(query)) or ctrl._auth.verify_ui_session(self._session_id())):
                 ok, matched = True, req_fleet
             return self._send_json(*ctrl.handle_board_read(query, fallback_fleet_id=matched)) if ok else self._send_json(401, {"ok": False, "error": "Unauthorized board read"})
         if route == "/api/board/activity":
@@ -358,12 +320,14 @@ class _BoardRequestHandler(BaseHTTPRequestHandler):
         body, err = self._read_json_body()
         if err is not None or body is None:
             return self._send_json((err or (400, ""))[0], {"ok": False, "error": (err or (400, "Invalid request"))[1]})
-        bearer, ui_tok, req_fleet = _extract_bearer_token(self.headers.get("Authorization")), self._ui_token(query), str(body.get("fleet_id") or "").strip()
+        bearer, ui_tok, sid, req_fleet = _extract_bearer_token(self.headers.get("Authorization")), self._ui_token(query), self._session_id(), str(body.get("fleet_id") or "").strip()
+        if route == "/api/auth/bootstrap":
+            return self._send_json(*_route_handle_auth_bootstrap_post(ctrl, body)) if ctrl.authorize_ui_only(ui_tok, has_any_auth=self._has_any_auth(query), session_id=sid) else self._send_json(401, {"ok": False, "error": "Unauthorized bootstrap"})
         if route == "/api/board/post":
-            ok, auth_kind, matched = ctrl.authorize_post(req_fleet, bearer=bearer, ui_tok=ui_tok, has_auth_header=bool(self.headers.get("Authorization")), has_ui_header=bool(self.headers.get("X-Sidecar-Token") or query.get("token")))
+            ok, auth_kind, matched = ctrl.authorize_post(req_fleet, bearer=bearer, ui_tok=ui_tok, has_auth_header=bool(self.headers.get("Authorization")), has_ui_header=bool(self.headers.get("X-Sidecar-Token") or query.get("token")), session_id=sid)
             return self._send_json(*ctrl.handle_board_post(body, auth_kind=auth_kind, fallback_fleet_id=matched)) if ok else self._send_json(401, {"ok": False, "error": "Unauthorized board post"})
         if route == "/api/board/wake":
-            ok, _auth_kind, matched = ctrl.authorize_post(req_fleet, bearer=bearer, ui_tok=ui_tok, has_auth_header=bool(self.headers.get("Authorization")), has_ui_header=bool(self.headers.get("X-Sidecar-Token") or query.get("token")))
+            ok, _auth_kind, matched = ctrl.authorize_post(req_fleet, bearer=bearer, ui_tok=ui_tok, has_auth_header=bool(self.headers.get("Authorization")), has_ui_header=bool(self.headers.get("X-Sidecar-Token") or query.get("token")), session_id=sid)
             return self._send_json(*ctrl.handle_board_wake(body, fallback_fleet_id=matched)) if ok else self._send_json(401, {"ok": False, "error": "Unauthorized board wake"})
         if route == "/api/board/activity":
             ok, matched = ctrl.verify_bearer_token(bearer, fleet_id=req_fleet)
@@ -377,7 +341,7 @@ class _BoardRequestHandler(BaseHTTPRequestHandler):
                 return self._send_json(401, {"ok": False, "error": "Unauthorized crosstalk create"})
             return self._send_json(*_route_handle_crosstalk_create(ctrl, body))
         if route == "/api/action":
-            return self._send_json(*_route_handle_action(ctrl, body)) if ctrl.authorize_ui_only(ui_tok, has_any_auth=self._has_any_auth(query)) else self._send_json(401, {"ok": False, "error": "Unauthorized action"})
+            return self._send_json(*_route_handle_action(ctrl, body)) if ctrl.authorize_ui_only(ui_tok, has_any_auth=self._has_any_auth(query), session_id=sid) else self._send_json(401, {"ok": False, "error": "Unauthorized action"})
         self._send_json(404, {"ok": False, "error": f"Not found: {route}"})
 
 
@@ -402,6 +366,8 @@ class FleetBoardServer:
         remote_steer_handler: Optional[RemoteSteerHandler] = None,
         sse_keepalive_seconds: float = DEFAULT_KEEPALIVE_SECONDS,
         max_sse_clients: int = DEFAULT_MAX_CLIENTS,
+        sse_max_lifetime_seconds: float = DEFAULT_MAX_CLIENT_TTL_SECONDS,
+        sse_evict_oldest: bool = True,
         enable_bg_node_refresh: bool = False,
         nodes_refresh_ttl_s: float = NODES_REFRESH_TTL_S,
         nodes_refresh_fn: Optional[Callable[[], Any]] = None,
@@ -430,8 +396,10 @@ class FleetBoardServer:
         self._model_handler, self._suspend_handler, self._revive_handler = model_handler, suspend_handler, revive_handler
         self._threads_handler, self._steer_handler = threads_handler, steer_handler
         self._swarms_handler, self._create_handler, self._remote_steer_handler = swarms_handler, create_handler, remote_steer_handler
-        self._event_hub = BoardEventHub(max_clients=max_sse_clients)
+        self._event_hub = BoardEventHub(max_clients=max_sse_clients, evict_oldest=bool(sse_evict_oldest))
         self._sse_keepalive = max(0.05, float(sse_keepalive_seconds))
+        self.sse_max_lifetime_seconds = max(0.05, float(sse_max_lifetime_seconds))
+        self._auth = BoardAuthStore()
         self._enable_bg_node_refresh = bool(enable_bg_node_refresh)
         self._nodes_refresh_ttl_s = max(0.0, float(nodes_refresh_ttl_s))
         self._nodes_refresh_fn = nodes_refresh_fn
@@ -451,7 +419,7 @@ class FleetBoardServer:
         return f"http://{self.host}:{self.port}"
 
     def health_payload(self) -> Dict[str, Any]:
-        return {"ok": True, "host": self.host, "port": self.port, "mode": self.mode, "pid": os.getpid(), "started_at": self._started_at}
+        return {"ok": True, "host": self.host, "port": self.port, "board_url": self.url, "mode": self.mode, "pid": os.getpid(), "started_at": self._started_at}
 
     def publish_tick(self, fleet_id: str, *, head_seq: int = 0, kind: str = "tick") -> int:
         """Emit an SSE tick on `BoardEventHub` with current DB ETag when fleet exists."""
@@ -554,31 +522,37 @@ class FleetBoardServer:
                 return True, target
         return False, ""
 
-    def authorize_ui_only(self, ui_tok: str, *, has_any_auth: bool) -> bool:
+    def authorize_ui_only(self, ui_tok: str, *, has_any_auth: bool, session_id: str = "") -> bool:
         """Gate UI-only routes (/api/action, /api/frame): fail closed in ephemeral or bearer-active mode."""
         if self.ui_token:
-            return self.verify_ui_token(ui_tok)
+            return self.verify_ui_token(ui_tok) or self._auth.verify_ui_session(session_id)
         global_tok = self._explicit_fleet_token if self._explicit_fleet_token is not None else (os.environ.get("AGYIS_FLEET_TOKEN") or "").strip()
         eff_tokens = _effective_fleet_tokens(self._lock, self._file_cache, self.token_file, self._fleet_tokens)
         return not (self.mode == "ephemeral" or has_any_auth or bool(global_tok) or bool(eff_tokens))
 
-    def authorize_post(self, req_fleet: str, *, bearer: Optional[str], ui_tok: str, has_auth_header: bool, has_ui_header: bool) -> Tuple[bool, str, str]:
+    def authorize_post(self, req_fleet: str, *, bearer: Optional[str], ui_tok: str, has_auth_header: bool, has_ui_header: bool, session_id: str = "") -> Tuple[bool, str, str]:
         if bearer is not None or has_auth_header:
             ok_b, matched = self.verify_bearer_token(bearer, fleet_id=req_fleet)
             return (True, "bearer", matched) if ok_b else (False, "", "")
-        return (True, "ui", req_fleet) if self.authorize_ui_only(ui_tok, has_any_auth=has_ui_header) else (False, "", "")
+        return (True, "ui", req_fleet) if self.authorize_ui_only(ui_tok, has_any_auth=has_ui_header, session_id=session_id) else (False, "", "")
 
     def build_fleet_response(self, query: Dict[str, List[str]], *, include_frame_token: bool) -> Dict[str, Any]:
         self.maybe_refresh_nodes_async()
         req_fleet, req_etag = (query.get("fleet_id") or [""])[0].strip() or None, (query.get("etag") or [""])[0].strip() or None
         raw_cid = ((query.get("conversation_id") or query.get("conversationId") or [""])[0]).strip() or None
         raw_ws = (query.get("workspace") or [""])[0].strip()
-        ws_norm = (unquote(raw_ws.removeprefix("file://")).rstrip("/\\") or None) if raw_cid is None and raw_ws else None
+        ws_norm = (unquote(raw_ws.removeprefix("file://")).rstrip("/\\") or None) if raw_ws else None
+        query_cid, query_ws, scope_fallback = raw_cid, (None if raw_cid else ws_norm), ""
         raw_since, raw_tail = (query.get("since") or [""])[0].strip(), (query.get("tail") or [str(MAX_LIMIT)])[0].strip()
         nodes_snap, nodes_sig = self._read_nodes_snapshot()
         nodes_list = list(nodes_snap.get("nodes") or []) if isinstance(nodes_snap.get("nodes"), list) else []
         quota_obj = nodes_snap.get("quota") if isinstance(nodes_snap.get("quota"), dict) else {"available": False, "decision": "unknown"}
-        eff_id = self.board_db.resolve_active_fleet_id(req_fleet, coordinator_cid=raw_cid, repo_root=ws_norm)
+        eff_id = self.board_db.resolve_active_fleet_id(req_fleet, coordinator_cid=query_cid, repo_root=query_ws)
+        if raw_cid and not eff_id and ws_norm:
+            fb_fleets = self.board_db.list_fleets(repo_root=ws_norm, limit=50)
+            if fb_fleets:
+                chosen = next((f for f in fb_fleets if req_fleet and str(f.get("fleet_id") or "") == req_fleet), None) or next((f for f in fb_fleets if str(f.get("status") or "").lower() == "active"), fb_fleets[0])
+                eff_id, query_cid, query_ws, scope_fallback = str(chosen.get("fleet_id") or "") or None, None, ws_norm, "workspace"
         combined_etag, sub_map = "", {}
         fleet_row = self.board_db.get_fleet(eff_id) if eff_id else None
         if eff_id and fleet_row is not None:
@@ -587,8 +561,14 @@ class FleetBoardServer:
             sig_parts = [p for p in (nodes_sig, sub_sig) if p]
             combined_etag = hashlib.sha256(f"{db_etag}:{':'.join(sig_parts)}".encode("utf-8")).hexdigest()[:32] if sig_parts else db_etag
             if req_etag is not None and req_etag == combined_etag:
-                return {"unchanged": True, "delta": False, "etag": combined_etag, "fleets": self.board_db.list_fleets(coordinator_cid=raw_cid, repo_root=ws_norm, limit=50), "fleet": fleet_row, "plan": None, "channels": [], "members": [], "messages": [], "screenshots": [], "harvests": [], "alerts": [], "sub_swarms": [], "nodes": nodes_list, "quota": quota_obj}
-        snap = self.board_db.build_board_snapshot(eff_id, etag=None, since=int(raw_since) if raw_since.isdigit() else None, tail=int(raw_tail) if raw_tail.isdigit() else MAX_LIMIT, coordinator_cid=raw_cid, repo_root=ws_norm)
+                res_unch: Dict[str, Any] = {"unchanged": True, "delta": False, "etag": combined_etag, "board_url": self.url, "fleets": self.board_db.list_fleets(coordinator_cid=query_cid, repo_root=query_ws, limit=50), "fleet": fleet_row, "plan": None, "channels": [], "members": [], "messages": [], "screenshots": [], "harvests": [], "alerts": [], "sub_swarms": [], "nodes": nodes_list, "quota": quota_obj}
+                if scope_fallback:
+                    res_unch["scope_fallback"] = scope_fallback
+                return res_unch
+        snap = self.board_db.build_board_snapshot(eff_id, etag=None, since=int(raw_since) if raw_since.isdigit() else None, tail=int(raw_tail) if raw_tail.isdigit() else MAX_LIMIT, coordinator_cid=query_cid, repo_root=query_ws)
+        snap["board_url"] = self.url
+        if scope_fallback:
+            snap["scope_fallback"] = scope_fallback
         if combined_etag:
             snap["etag"] = combined_etag
         _enrich_fleet_snapshot(snap, nodes_list, quota_obj, ui_token=self.ui_token, include_frame_token=include_frame_token, anchor_alias=str(nodes_snap.get("anchor") or "").strip())

@@ -482,6 +482,71 @@ console.log("OK_PHASE2B_APP_JS");
         self.assertEqual(res.returncode, 0, f"app.js regression failed:\nSTDOUT: {res.stdout}\nSTDERR: {res.stderr}")
         self.assertIn("OK_PHASE2B_APP_JS", res.stdout)
 
+        # In-memory SSE route checks: auth gating (token + session cookie), retry header, and TTL deadline
+        import io
+        from types import SimpleNamespace
+        from harness.fleet.board_server_routes import handle_sse_events
+        from harness.fleet.board_sse import BoardEventHub, DEFAULT_SSE_RETRY_MS
+
+        class _FakeSSEHandler:
+            def __init__(self, tok: str = "", sid: str = "") -> None:
+                self._tok, self._sid = tok, sid
+                self.status = 0
+                self.headers: dict[str, str] = {}
+                self.json_body: dict = {}
+                self.wfile = io.BytesIO()
+                self.close_connection = False
+
+            def _ui_token(self, _q: dict) -> str:
+                return self._tok
+
+            def _session_id(self) -> str:
+                return self._sid
+
+            def _send_json(self, code: int, body: dict) -> None:
+                self.status, self.json_body = code, body
+
+            def send_response(self, code: int) -> None:
+                self.status = code
+
+            def send_header(self, k: str, v: str) -> None:
+                self.headers[k] = v
+
+            def end_headers(self) -> None:
+                pass
+
+        hub = BoardEventHub(max_clients=2)
+        auth = SimpleNamespace(verify_ui_session=lambda s: s == "sid-ok")
+        ctrl = SimpleNamespace(
+            ui_token="tok-ok",
+            verify_ui_token=lambda t: t == "tok-ok",
+            _auth=auth,
+            _event_hub=hub,
+            board_db=SimpleNamespace(resolve_active_fleet_id=lambda _x: "flt-1"),
+            _sse_keepalive=0.05,
+            sse_max_lifetime_seconds=0.08,
+        )
+        # 1) Missing token & session -> 401
+        h_deny = _FakeSSEHandler()
+        handle_sse_events(h_deny, ctrl, {})
+        self.assertEqual(h_deny.status, 401)
+        # 2) Valid token -> 200, retry line emitted, TTL waits for deadline and emits keepalive
+        h_tok = _FakeSSEHandler(tok="tok-ok")
+        handle_sse_events(h_tok, ctrl, {})
+        self.assertEqual(h_tok.status, 200)
+        raw_tok = h_tok.wfile.getvalue()
+        self.assertTrue(raw_tok.startswith(f"retry: {DEFAULT_SSE_RETRY_MS}\n\n".encode("utf-8")))
+        self.assertIn(b": keepalive\n\n", raw_tok)
+        # 3) Valid session cookie without token -> 200
+        h_sid = _FakeSSEHandler(sid="sid-ok")
+        handle_sse_events(h_sid, ctrl, {})
+        self.assertEqual(h_sid.status, 200)
+        # 4) Empty ui_token (auth disabled) -> 200
+        ctrl.ui_token = ""
+        h_open = _FakeSSEHandler()
+        handle_sse_events(h_open, ctrl, {})
+        self.assertEqual(h_open.status, 200)
+
 
 if __name__ == "__main__":
     unittest.main()

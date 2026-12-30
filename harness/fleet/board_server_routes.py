@@ -22,7 +22,7 @@ from urllib.parse import quote
 
 from harness.crosstalk.crosstalk import discover_conversations, steer_conversation
 from harness.crosstalk.crosstalk_baton import MAX_CROSSTALK_HOPS, validate_crosstalk_guards
-from harness.fleet.board_sse import SSE_KEEPALIVE_BYTES, format_sse_event
+from harness.fleet.board_sse import DEFAULT_SSE_RETRY_MS, SSE_KEEPALIVE_BYTES, format_sse_event
 from harness.fleet.board_stream import sanitize_activity
 from harness.fleet.harvest import land_fleet_worker
 from harness.fleet.ops import recover_node
@@ -207,10 +207,12 @@ def attach_subswarms_to_snapshot(
 def handle_sse_events(handler: Any, ctrl: Any, query: Dict[str, List[str]]) -> None:
     """Serve `GET /api/events` as `text/event-stream` backed by `BoardEventHub`."""
     ui_tok = handler._ui_token(query)
-    if ctrl.ui_token and not ctrl.verify_ui_token(ui_tok):
+    sid = handler._session_id() if hasattr(handler, "_session_id") else ""
+    if ctrl.ui_token and not (ctrl.verify_ui_token(ui_tok) or ctrl._auth.verify_ui_session(sid)):
         return handler._send_json(401, {"ok": False, "error": "Unauthorized events stream"})
     hub = ctrl._event_hub
-    if not hub.client_enter():
+    cid = hub.register_client() if hasattr(hub, "register_client") else (1 if hub.client_enter() else None)
+    if cid is None:
         return handler._send_json(503, {"ok": False, "error": "SSE client capacity reached"})
     req_fleet = (query.get("fleet_id") or [""])[0].strip()
     try:
@@ -220,14 +222,22 @@ def handle_sse_events(handler: Any, ctrl: Any, query: Dict[str, List[str]]) -> N
             handler.send_header(k, v)
         handler.end_headers()
         last_ver, eff_fleet = hub.version, req_fleet or (ctrl.board_db.resolve_active_fleet_id(None) or "")
+        handler.wfile.write(f"retry: {int(DEFAULT_SSE_RETRY_MS)}\n\n".encode("utf-8"))
         handler.wfile.write(format_sse_event("hello", {"ok": True, "version": last_ver, "fleet_id": eff_fleet, "ts": round(time.time(), 3)}))
         handler.wfile.flush()
         keepalive = float(getattr(ctrl, "_sse_keepalive", 25.0))
+        ttl = max(0.05, float(getattr(ctrl, "sse_max_lifetime_seconds", 75.0)))
+        deadline = time.monotonic() + ttl
         while True:
-            next_ver, ev, closed = hub.wait_next(last_ver, timeout=keepalive)
+            remaining = deadline - time.monotonic()
+            if remaining <= 0.0:
+                break
+            next_ver, ev, closed = hub.wait_next(last_ver, timeout=min(keepalive, remaining), client_id=cid)
             if closed:
                 break
             if ev is None:
+                if time.monotonic() >= deadline:
+                    break
                 handler.wfile.write(SSE_KEEPALIVE_BYTES)
                 handler.wfile.flush()
                 continue
@@ -239,7 +249,7 @@ def handle_sse_events(handler: Any, ctrl: Any, query: Dict[str, List[str]]) -> N
     except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
         pass
     finally:
-        hub.client_exit()
+        hub.client_exit(cid)
 
 
 def handle_crosstalk_threads(ctrl: Any, query: Dict[str, List[str]]) -> Tuple[int, Dict[str, Any]]:

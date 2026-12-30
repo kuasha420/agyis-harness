@@ -85,6 +85,7 @@ _READONLY_AGYIS_CLI_RE = re.compile(
     r"(?:--[a-z0-9-]+(?:=[^\s]+)?\s+)*"
     r"(?:status\b|doctor\b(?![^;&|\n]*--heal\b)|audit\b|intel\s+audit\b|rules\s+(?:--lint|lint|list|show)\b"
     r"|crosstalk\s+(?:list|search|status|inspect)\b"
+    r"|fleet\s+(?:read|board-status|status)\b"
     r"|ext\s+(?:list|status|info|show|inspect|audit|lint|check|verify)\b)",
     re.I,
 )

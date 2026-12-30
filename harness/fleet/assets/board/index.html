@@ -30,9 +30,11 @@
    <div class="fleet-picker-wrap"><select id="fleet-select" class="fleet-select" aria-label="Select fleet" data-testid="fleet-select"></select></div>
    <div class="header-pills">
     <span id="live-pill" class="live" role="status" data-testid="fleet-live"><span class="live-dot" aria-hidden="true"></span><span id="live-label">Live</span></span>
+    <span id="scope-pill" class="pill pill-warn hidden" title="No fleet bound to this conversation; showing active workspace fleet" data-testid="scope-fallback-pill">Workspace fallback</span>
     <span id="quota-pill" class="pill pill-muted" data-testid="fleet-quota">Quota --</span>
     <span id="nodes-pill" class="pill pill-muted" data-testid="fleet-nodes">0/0 nodes</span>
     <button id="theme-toggle" type="button" class="btn btn-sm theme-btn" aria-label="Toggle color theme" aria-pressed="false" data-testid="theme-toggle">Light</button>
+    <button id="open-external" type="button" class="btn btn-sm icon-btn" aria-label="Open Fleet Board in browser" title="Open in external browser" data-testid="open-external"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 2.5h4v4M13.5 2.5 7 9M12.5 9.5v3a1 1 0 0 1-1 1h-8a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1h3"/></svg></button>
    </div>
   </div>
   <div id="workspace-strip" class="ws-strip hidden" data-testid="fleet-workspace-strip">

@@ -35,12 +35,13 @@ color-scheme:light;
 --fb-sb-thumb:#6d7888;--fb-sb-track:var(--fb-bg);
 }
 :root[data-theme-user="light"]{--fb-bg:#f6f7f9;--fb-fg:#1b1f27;--fb-mbg:#ebedf2;--fb-mfg:#5a6475;--fb-card:#ffffff;--fb-cbd:rgba(27,31,39,.12);--fb-bd:rgba(27,31,39,.12);--fb-sec:#e6e9f0;--fb-acc:#e4e8f0;--fb-afg:#1b1f27;--fb-ph:#6d7788;--fb-err:#c43245;--fb-sb-thumb:#6d7888;--fb-sb-track:#f6f7f9}
-:root[data-theme-user="dark"]{--fb-bg:#0d1016;--fb-fg:#e8ecf4;--fb-mbg:#171c26;--fb-mfg:#98a2b3;--fb-card:#131822;--fb-cbd:rgba(232,236,244,.12);--fb-bd:rgba(232,236,244,.12);--fb-sec:#1c2230;--fb-acc:#222938;--fb-afg:#e8ecf4;--fb-ph:#7a8496;--fb-err:#e05263;--fb-sb-thumb:#5e6a80;--fb-sb-track:#0d1016}
+:root[data-theme-user="dark"]{--fb-bg:#050b0c;--fb-fg:#eaf6f6;--fb-mbg:#081113;--fb-mfg:#8bb1b6;--fb-card:#0d191c;--fb-cbd:rgba(234,246,246,.12);--fb-bd:rgba(234,246,246,.12);--fb-sec:#122327;--fb-acc:#122327;--fb-afg:#eaf6f6;--fb-ph:#6b9196;--fb-err:#e05263;--fb-sb-thumb:#4d747a;--fb-sb-track:#050b0c}
 :root{scrollbar-color:var(--fb-sb-thumb) var(--fb-sb-track);scrollbar-width:thin}
 *{box-sizing:border-box;scrollbar-color:var(--fb-sb-thumb) var(--fb-sb-track);scrollbar-width:thin}
 html,body,.board,.main{overflow-x:hidden;overflow-x:clip;max-width:100%}
 html,body{margin:0;padding:0;min-height:100%;background:var(--fb-bg);color:var(--fb-fg);font:13px/1.45 var(--fb-font);-webkit-font-smoothing:antialiased}
-.hidden{display:none !important}
+.hidden,[hidden]{display:none !important}
+.icon-btn{display:inline-flex;align-items:center;justify-content:center;padding:3px 6px}
 button,input,select{font:inherit;color:inherit}
 button{cursor:pointer}
 input::placeholder{color:var(--fb-ph)}
@@ -343,7 +344,7 @@ code,pre{font-family:var(--fb-mono)}
 :root{--fb-sb-thumb:#9ee6e0;--fb-sb-track:#050b0c}
 :root[data-theme="light"]{--fb-sb-thumb:#1b1f27;--fb-sb-track:#ffffff}
 :root[data-theme-user="light"]{--fb-sb-thumb:#1b1f27;--fb-sb-track:#ffffff}
-:root[data-theme-user="dark"]{--fb-sb-thumb:#e8ecf4;--fb-sb-track:#0d1016}
+:root[data-theme-user="dark"]{--fb-sb-thumb:#9ee6e0;--fb-sb-track:#050b0c}
 }
 @supports not (scrollbar-color:auto){
 :root,*{scrollbar-width:auto}

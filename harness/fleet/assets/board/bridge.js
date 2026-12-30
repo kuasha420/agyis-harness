@@ -6,7 +6,8 @@
  if (typeof module === "object" && module.exports) module.exports = api;
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
 "use strict";
-const MAX_LISTENERS = 32, MAX_SOURCES = 8, MAX_URL_LEN = 8192, THEME_KEY = "agyis_fleet_theme";
+const MAX_LISTENERS = 32, MAX_SOURCES = 1, MAX_URL_LEN = 8192, THEME_KEY = "agyis_fleet_theme";
+const SSE_BC_NAME = "agyis-fleet-board-sse", SSE_LEASE_MS = 6000, SSE_BEAT_MS = 2500, SSE_WAIT_MS = 120;
 const PURE_MODS = new Set(["Control", "Meta", "Alt", "Shift", "AltGraph"]);
 const TABS = ["overview", "board", "members", "graph", "raw"];
 function readConfig(w) {
@@ -126,13 +127,18 @@ function createFleetBridge(win = globalThis.window, doc = globalThis.document, f
   if (((ev.ctrlKey || ev.metaKey) && !ev.altKey && (k === "c" || k === "v" || k === "x")) || (ed && !ev.ctrlKey && !ev.metaKey)) return;
   postHost("sidecar-key-event", { eventType: "keydown", key: ev.key, code: ev.code || "", ctrlKey: Boolean(ev.ctrlKey), metaKey: Boolean(ev.metaKey), altKey: Boolean(ev.altKey), shiftKey: Boolean(ev.shiftKey), repeat: Boolean(ev.repeat) });
  }
+ let destroyed = false;
+ const onUnload = () => bridge.destroy();
  win?.addEventListener?.("message", onMessage); win?.addEventListener?.("keydown", onKeyDown);
+ win?.addEventListener?.("pagehide", onUnload); win?.addEventListener?.("beforeunload", onUnload);
  lastHostBg = readHostBgVar();
  const storedT = getStoredTheme();
  if (cfgTheme) { manualTheme = cfgTheme; applyTheme(cfgTheme, true); }
  else if (storedT) { manualTheme = storedT; applyTheme(storedT, true); }
  else probeTheme();
+ const isEmbedded = () => Boolean(win?.parent && win.parent !== win);
  const bridge = {
+  isEmbedded,
   getToken: () => { syncConfig(); return token; },
   getConversationId: () => { syncConfig(); return conversationId; },
   getWorkspaceUris: () => [...workspaceUris],
@@ -167,26 +173,57 @@ function createFleetBridge(win = globalThis.window, doc = globalThis.document, f
   connectEvents(url, handlers = {}) {
    syncConfig();
    const onTick = typeof handlers.onTick === "function" ? handlers.onTick : null, onState = typeof handlers.onState === "function" ? handlers.onState : null;
-   const ES = typeof win?.EventSource === "function" ? win.EventSource : null;
-   let state = "polling", closed = false;
-   const setState = (n) => { if (closed || state === n) return; state = n; try { onState?.(state); } catch {} };
-   if (!ES) { try { onState?.("polling"); } catch {} return { close() { closed = true; }, getState: () => state }; }
-   const rawUrl = String(url || "/api/events"), effUrl = token ? `${rawUrl}${rawUrl.includes("?") ? "&" : "?"}token=${encodeURIComponent(token)}` : rawUrl;
-   let es; try { es = new ES(effUrl); } catch { try { onState?.("polling"); } catch {} return { close() { closed = true; }, getState: () => state }; }
-   while (activeSources.size >= MAX_SOURCES) { const old = activeSources.values().next().value; try { old?.close?.(); } catch {} activeSources.delete(old); }
-   const onMsg = (ev) => {
-    if (closed) return; setState("sse"); let p = {};
-    if (typeof ev?.data === "string" && ev.data.trim()) { try { p = JSON.parse(ev.data); } catch { p = { raw: ev.data }; } }
-    try { onTick?.(p); } catch {}
+   const ES = typeof win?.EventSource === "function" ? win.EventSource : null, BC = typeof win?.BroadcastChannel === "function" ? win.BroadcastChannel : null;
+   let st = "polling", closed = false, es = null, bc = null, ldr = false, ok = false, lid = "", beat = 0, bt = null, wd = null, wt = null;
+   const id = Math.random().toString(36).slice(2, 10), setS = (n) => { if (!closed && st !== n) { st = n; try { onState?.(st); } catch {} } };
+   if (!ES) { try { onState?.("polling"); } catch {} return { close() { closed = true; }, getState: () => st }; }
+   const raw = String(url || "/api/events"), eff = token ? `${raw}${raw.includes("?") ? "&" : "?"}token=${encodeURIComponent(token)}` : raw;
+   while (activeSources.size >= MAX_SOURCES) { const o = activeSources.values().next().value; try { o?.close?.(); } catch {} activeSources.delete(o); }
+   const tx = (m) => { if (bc && !closed) { try { bc.postMessage(m); } catch {} } };
+   const tick = (p) => { if (!closed) { setS("sse"); try { onTick?.(p); } catch {} } };
+   const stepDown = (newLid) => { ldr = false; ok = false; lid = newLid; beat = Date.now(); if (bt) { clearInterval(bt); bt = null; } try { es?.close?.(); } catch {} es = null; setS("sse"); };
+   const openEs = () => {
+    if (closed || es) return;
+    try { es = new ES(eff); } catch { es = null; ok = false; setS("polling"); return; }
+    const onM = (e) => {
+     if (closed) return; ok = true; let p = {};
+     if (typeof e?.data === "string" && e.data.trim()) { try { p = JSON.parse(e.data); } catch { p = { raw: e.data }; } }
+     if (ldr) tx({ type: "sse", id, p }); tick(p);
+    };
+    const onO = () => { if (!closed) { ok = true; setS("sse"); if (ldr) tx({ type: "beat", id }); } }, onE = () => { ok = false; setS("polling"); };
+    if (typeof es.addEventListener === "function") { es.addEventListener("open", onO); es.addEventListener("hello", onO); es.addEventListener("tick", onM); es.addEventListener("message", onM); es.addEventListener("error", onE); }
+    else { es.onopen = onO; es.onmessage = onM; es.onerror = onE; }
    };
-   const onOpen = () => { if (!closed) setState("sse"); }, onErr = () => { if (!closed) setState("polling"); };
-   if (typeof es.addEventListener === "function") { es.addEventListener("open", onOpen); es.addEventListener("hello", onOpen); es.addEventListener("tick", onMsg); es.addEventListener("message", onMsg); es.addEventListener("error", onErr); }
-   else { es.onopen = onOpen; es.onmessage = onMsg; es.onerror = onErr; }
-   const handle = { close() { if (closed) return; closed = true; activeSources.delete(handle); try { es.close?.(); } catch {} }, getState: () => state };
+   const claim = () => {
+    if (closed || ldr) return; ldr = true; ok = true; lid = id; beat = Date.now(); tx({ type: "beat", id });
+    if (bt) clearInterval(bt); bt = setInterval(() => { if (!closed && ldr && ok) tx({ type: "beat", id }); }, SSE_BEAT_MS); openEs();
+   };
+   if (BC) { try { bc = new BC(SSE_BC_NAME); } catch { bc = null; } }
+   if (bc) {
+    bc.onmessage = (e) => {
+     const m = e?.data; if (!m || typeof m !== "object" || closed) return;
+     if (m.type === "probe") { if (ldr && ok) tx({ type: "beat", id }); }
+     else if (m.type === "beat" && m.id && m.id !== id) { if (ldr) { if (m.id < id) stepDown(m.id); } else { lid = m.id; beat = Date.now(); if (wt) { clearTimeout(wt); wt = null; } setS("sse"); } }
+     else if (m.type === "sse" && m.id !== id && !ldr) { beat = Date.now(); tick(m.p || {}); }
+     else if (m.type === "resign" && m.id === lid && !ldr) { lid = ""; beat = 0; if (wt) clearTimeout(wt); wt = setTimeout(() => { wt = null; if (!closed && !ldr && !lid) claim(); }, 20 + Math.floor(Math.random() * 80)); }
+    };
+    tx({ type: "probe", id });
+    wt = setTimeout(() => { wt = null; if (!closed && !ldr && Date.now() - beat > SSE_LEASE_MS - 1000) claim(); }, SSE_WAIT_MS);
+    wd = setInterval(() => { if (!closed && !ldr && Date.now() - beat > SSE_LEASE_MS) claim(); }, 2000);
+   } else openEs();
+   const handle = {
+    close() {
+     if (closed) return; if (ldr) tx({ type: "resign", id }); closed = true; activeSources.delete(handle);
+     if (wt) clearTimeout(wt); if (bt) clearInterval(bt); if (wd) clearInterval(wd); wt = bt = wd = null;
+     try { es?.close?.(); } catch {} try { bc?.close?.(); } catch {} es = bc = null;
+    }, getState: () => st,
+   };
    activeSources.add(handle); return handle;
   },
   destroy() {
+   if (destroyed) return; destroyed = true;
    win?.removeEventListener?.("message", onMessage); win?.removeEventListener?.("keydown", onKeyDown);
+   win?.removeEventListener?.("pagehide", onUnload); win?.removeEventListener?.("beforeunload", onUnload);
    try { styleObserver?.disconnect?.(); } catch {}
    for (const h of [...activeSources]) { try { h.close(); } catch {} }
    activeSources.clear(); themeSubs.clear(); wsSubs.clear(); convSubs.clear(); focusSubs.clear();

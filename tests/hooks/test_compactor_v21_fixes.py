@@ -373,6 +373,90 @@ class TestCompactorV21Fixes(unittest.TestCase):
         self.assertIn("[rea:binary_session", res["overwriteResult"])
         self.assertLess(len(res["overwriteResult"]), 1_000)
 
+    def test_fleet_readonly_commands_use_8kb_budget_and_mutating_stay_2kb(self) -> None:
+        # Realistic ~4.5 KB single-message fleet read JSON payload
+        payload_body = json.dumps(
+            {
+                "fleet_id": "fleet_c4d8328a9c",
+                "messages": [
+                    {
+                        "seq": 344,
+                        "sender": "reviewer-1",
+                        "role": "reviewer",
+                        "verdict": "PASS",
+                        "body": "Verified diff and hermetic suite. " * 125,
+                    }
+                ],
+            },
+            indent=2,
+        )
+        self.assertGreater(len(payload_body), 4000)
+        self.assertLess(len(payload_body), 5500)
+        self.assertLessEqual(len(payload_body), RE_CLI_MAX_OUTPUT_CHARS)
+
+        # Read-only fleet commands (including pre-tool hook prefixes and python -m invocation)
+        # must pass through uncompacted at the 8 KiB budget.
+        for cmd in (
+            "agyis fleet read --fleet fleet_c4d8328a9c --seqs 344 --json",
+            'export PATH="/usr/bin:$PATH"; agyis fleet read --fleet fleet_c4d8328a9c --seqs 344 --json',
+            "export PAGER=cat; ./agyis fleet read --fleet fleet_c4d8328a9c --seqs 344 --json",
+            "python3 -m harness.cli fleet read --fleet fleet_c4d8328a9c --seqs 344 --json",
+            "agyis fleet board-status --fleet fleet_c4d8328a9c --json",
+            "agyis fleet status --json",
+        ):
+            rec = process_payload(
+                {
+                    "conversationId": "c-fleet-ro",
+                    "stepIdx": 10,
+                    "toolCall": {"name": "run_command", "args": {"CommandLine": cmd}},
+                    "output": payload_body,
+                    "exitCode": 0,
+                },
+                state_dir=self.state_dir,
+            )
+            self.assertFalse(rec["wasCompacted"], f"Expected uncompacted output for: {cmd}")
+            self.assertNotIn("[... AGYIS Compactor:", rec["compactedOutput"], cmd)
+            self.assertEqual(rec["compactedOutput"], payload_body, cmd)
+
+        # Oversized ~14 KB fleet read dump must still compact cleanly using the 8 KiB (3000/3000) budget.
+        big_fleet = ("H" * 3100) + "\n" + ("M" * 8000) + "\n" + ("T" * 3100)
+        self.assertGreater(len(big_fleet), 14_000)
+        rec_big = process_payload(
+            {
+                "conversationId": "c-fleet-big",
+                "stepIdx": 11,
+                "toolCall": {
+                    "name": "run_command",
+                    "args": {"CommandLine": "agyis fleet read --fleet fleet_c4d8328a9c --json"},
+                },
+                "output": big_fleet,
+                "exitCode": 0,
+            },
+            state_dir=self.state_dir,
+        )
+        self.assertTrue(rec_big["wasCompacted"])
+        self.assertIn("[... AGYIS Compactor:", rec_big["compactedOutput"])
+        self.assertTrue(rec_big["compactedOutput"].startswith("H" * 3000))
+        self.assertTrue(rec_big["compactedOutput"].endswith("T" * 3000))
+
+        # Mutating fleet commands must NOT be exempted and must remain capped at 2,048 chars.
+        rec_post = process_payload(
+            {
+                "conversationId": "c-fleet-post",
+                "stepIdx": 12,
+                "toolCall": {
+                    "name": "run_command",
+                    "args": {"CommandLine": "agyis fleet post --fleet fleet_c4d8328a9c --text 'status update'"},
+                },
+                "output": payload_body,
+                "exitCode": 0,
+            },
+            state_dir=self.state_dir,
+        )
+        self.assertTrue(rec_post["wasCompacted"])
+        self.assertIn("[... AGYIS Compactor:", rec_post["compactedOutput"])
+        self.assertLess(len(rec_post["compactedOutput"]), 2048)
+
 
 if __name__ == "__main__":
     unittest.main()
