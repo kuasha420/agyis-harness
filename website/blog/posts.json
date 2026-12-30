@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0.0",
   "title": "Field Notes",
-  "count": 8,
+  "count": 11,
   "posts": [
     {
       "slug": "xray-v2-2-field-note",
@@ -19,7 +19,7 @@
       "immortal_relic": false,
       "historical_freeze": false,
       "url": "/blog/xray-v2-2-field-note/",
-      "excerpt": "Coordinate every machine you own through /fleet and a native Fleet Board sidecar, backed by silent hooks with 0 cache busts and 22.66 ms code lookups.",
+      "excerpt": "Coordinate Linux, macOS Apple Silicon, and Windows 11 through /fleet and 9 fleet_* MCP tools, proven across 6,978 sessions at 95.69% KV cache hit.",
       "cover": {
         "dark": "assets/art/art-xray-showcase.webp",
         "light": "assets/art/art-xray-showcase-light.webp",
@@ -27,24 +27,159 @@
       },
       "stats": [
         {
-          "figure": "/fleet",
-          "label": "Native sidecar board",
-          "sub": "9 MCP tools + CLI"
+          "figure": "6,978",
+          "label": "Exported sessions",
+          "sub": "1.15M steps · 29.01B+ tok"
         },
         {
-          "figure": "40 ms",
-          "label": "Peer wakeup relay",
-          "sub": "$0 idle token park"
+          "figure": "95.69%",
+          "label": "Soak KV cache hit",
+          "sub": "999 sessions · 5 machines"
         },
         {
-          "figure": "0 busts",
-          "label": "Hook cache misses",
-          "sub": "10,945 soak calls"
-        },
-        {
-          "figure": "-48.4%",
-          "label": "Fewer edit failures",
+          "figure": "-32.1%",
+          "label": "Edit error rate",
           "sub": "22.66 ms code index"
+        },
+        {
+          "figure": "/fleet",
+          "label": "9 MCP tools + CLI",
+          "sub": "40 ms wake · $0 idle"
+        }
+      ]
+    },
+    {
+      "slug": "steering-1164-agent-hours",
+      "title": "How Humans Actually Steer 1,164 Agent-Hours (Hint: Not in the Subagents)",
+      "date": "2026-12-30",
+      "author": "Arafat Zahan (@kuasha420)",
+      "badge": "Field Study",
+      "tags": [
+        "Field Study",
+        "Architecture"
+      ],
+      "read_time": "6 min read",
+      "featured": false,
+      "era_lock": "xray",
+      "immortal_relic": false,
+      "historical_freeze": true,
+      "url": "/blog/steering-1164-agent-hours/",
+      "excerpt": "587 real human interventions mapped across 173 roots and 826 subagents: 230.69 steps/nudge, run_command triggers, and 1,201-char defect reviews.",
+      "cover": {
+        "dark": "assets/art/art-human-steering.webp",
+        "light": "assets/art/art-human-steering-light.webp",
+        "xray_native": true
+      },
+      "stats": [
+        {
+          "figure": "230.69",
+          "label": "Steps / intervention",
+          "sub": "+33.8% vs Regent"
+        },
+        {
+          "figure": "82.7%",
+          "label": "Subagent share",
+          "sub": "826 sub · 173 roots"
+        },
+        {
+          "figure": "75%",
+          "label": "run_command trigger",
+          "sub": "151 / 201 post-fail"
+        },
+        {
+          "figure": "60x",
+          "label": "Prompt length gap",
+          "sub": "2,667 vs 44 chars"
+        }
+      ]
+    },
+    {
+      "slug": "guardrails-said-no-274-times",
+      "title": "The 274 Times Our Own Guardrails Said No (Including the 17 Times They Were Wrong)",
+      "date": "2026-12-30",
+      "author": "Arafat Zahan (@kuasha420)",
+      "badge": "Field Study",
+      "tags": [
+        "Field Study",
+        "Architecture"
+      ],
+      "read_time": "6 min read",
+      "featured": false,
+      "era_lock": "xray",
+      "immortal_relic": false,
+      "historical_freeze": true,
+      "url": "/blog/guardrails-said-no-274-times/",
+      "excerpt": "Full taxonomy of 274 pre-tool hook denials across 81,464 tool calls: commit gates, anti-loop breakers, fleet_land saves, and 17 false denials fixed mid-soak.",
+      "cover": {
+        "dark": "assets/art/art-guardrails-274.webp",
+        "light": "assets/art/art-guardrails-274-light.webp",
+        "xray_native": true
+      },
+      "stats": [
+        {
+          "figure": "274",
+          "label": "Total hook denials",
+          "sub": "0.34% of 81,464 calls"
+        },
+        {
+          "figure": "114",
+          "label": "Commit gate checks",
+          "sub": "41.6% of all blocks"
+        },
+        {
+          "figure": "4",
+          "label": "fleet_land kill saves",
+          "sub": "+2 zero-kill parking"
+        },
+        {
+          "figure": "17 -> 0",
+          "label": "False hint denials",
+          "sub": "Fixed Dec 26 mid-soak"
+        }
+      ]
+    },
+    {
+      "slug": "fleet-five-days-five-machines",
+      "title": "5 Machines, 999 Sessions, 9 Rate Limits: Five Days Inside a Self-Hosted Fleet",
+      "date": "2026-12-30",
+      "author": "Arafat Zahan (@kuasha420)",
+      "badge": "Field Study",
+      "tags": [
+        "Field Study",
+        "Architecture"
+      ],
+      "read_time": "7 min read",
+      "featured": false,
+      "era_lock": "xray",
+      "immortal_relic": false,
+      "historical_freeze": true,
+      "url": "/blog/fleet-five-days-five-machines/",
+      "excerpt": "Empirical telemetry from 5 machines across Linux, macOS Apple Silicon, and Windows 11: 999 sessions, 95.69% KV cache hit, and 0 rate limits on all 4 remotes.",
+      "cover": {
+        "dark": "assets/art/art-fleet-soak.webp",
+        "light": "assets/art/art-fleet-soak-light.webp",
+        "xray_native": true
+      },
+      "stats": [
+        {
+          "figure": "999",
+          "label": "Soak sessions (5d)",
+          "sub": "5 machines · 3 OS classes"
+        },
+        {
+          "figure": "95.69%",
+          "label": "Fleet KV cache hit",
+          "sub": ">95.1% on every node"
+        },
+        {
+          "figure": "9",
+          "label": "Total quota 429s",
+          "sub": "0 on all 4 remotes"
+        },
+        {
+          "figure": "165/205",
+          "label": "Remote slugs recovered",
+          "sub": "Hub v2.2.0 backfill"
         }
       ]
     },

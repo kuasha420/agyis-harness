@@ -6,9 +6,9 @@
   <meta name="color-scheme" content="light dark">
   <script>try{const s=localStorage.getItem("color-scheme");if(s==="light"||s==="dark"){document.querySelector('meta[name="color-scheme"]').content=s;}}catch{}</script>
   <title>Agyis Harness v2.2 X-Ray: Flagship /fleet and Zero-Waste Context | Field Notes</title>
-  <meta name="description" content="v2.2 X-Ray turns every machine on your desk and your cloud sandboxes into one coordinated /fleet inside Antigravity, backed by silent zero-waste context hooks.">
+  <meta name="description" content="v2.2 X-Ray unifies Linux, macOS Apple Silicon, and Windows 11 inside one /fleet control plane, backed by 6,978 exported sessions, 95.69% KV cache hit, and 22.66 ms warm code lookups.">
   <meta property="og:title" content="Agyis Harness v2.2 X-Ray: Flagship /fleet and Zero-Waste Context">
-  <meta property="og:description" content="Native Fleet Board sidecar, 9 fleet_* MCP tools, 40 ms peer wakeups, local Gate 2 custody, and silent hooks with 0 cache busts.">
+  <meta property="og:description" content="Native Fleet Board sidecar, 9 fleet_* MCP tools, 40 ms peer wakeups, 95.69% KV cache hit across 5 machines, and -32.1% edit failures in the v2.2 soak.">
   <meta property="og:type" content="article">
   <meta property="og:url" content="https://kuasha420.github.io/agyis-harness/blog/xray-v2-2-field-note/">
   <link rel="canonical" href="https://kuasha420.github.io/agyis-harness/blog/xray-v2-2-field-note/">
@@ -18,7 +18,7 @@
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Agyis Harness v2.2 X-Ray: Flagship /fleet and Zero-Waste Context">
-  <meta name="twitter:description" content="Flagship /fleet across Linux, macOS Apple Silicon, and Windows 11, plus silent hooks that cut repetitive reads and halve edit failures.">
+  <meta name="twitter:description" content="Flagship /fleet across Linux, macOS Apple Silicon, and Windows 11, validated across 6,978 sessions, 1.15M steps, and 95.69% KV cache hit.">
   <meta name="twitter:image" content="https://kuasha420.github.io/agyis-harness/assets/og-image.png">
   <meta name="theme-color" content="#f3faf9" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#050b0c" media="(prefers-color-scheme: dark)">
@@ -91,27 +91,27 @@
                 <span>By Arafat Zahan (@kuasha420)</span>
               </div>
               <h1 id="main-content" tabindex="-1">Agyis Harness v2.2 X-Ray: Flagship /fleet and Zero-Waste Context</h1>
-              <p class="story-lead">v2.2 X-Ray turns every machine on your desk and your cloud sandboxes into one coordinated <code>/fleet</code> inside Antigravity. Underneath it, silent hooks cut repetitive file reads, halve edit failures, and keep every cache warm.</p>
+              <p class="story-lead">v2.2 X-Ray turns every machine on your desk and your cloud sandboxes into one coordinated <code>/fleet</code> inside Antigravity. Proven across 6,978 exported sessions (1.15M steps, 29.01B+ tokens), silent hooks hit 95.69% KV cache hit, cut edit errors by 32.1%, and kept 98.2% of soak runs Gemini-first.</p>
               <div class="article-stat-strip" aria-label="Agyis Harness v2.2 X-Ray: Flagship /fleet and Zero-Waste Context highlights">
                 <div class="metric-cell">
-                  <span class="metric-figure tabular-num">/fleet</span>
-                  <span class="metric-label">Native sidecar board</span>
-                  <span class="metric-sub">9 MCP tools + CLI</span>
+                  <span class="metric-figure tabular-num">6,978</span>
+                  <span class="metric-label">Exported sessions</span>
+                  <span class="metric-sub">1.15M steps · 29.01B+ tok</span>
                 </div>
                 <div class="metric-cell">
-                  <span class="metric-figure tabular-num">40 ms</span>
-                  <span class="metric-label">Peer wakeup relay</span>
-                  <span class="metric-sub">$0 idle token park</span>
+                  <span class="metric-figure tabular-num">95.69%</span>
+                  <span class="metric-label">Soak KV cache hit</span>
+                  <span class="metric-sub">999 sessions · 5 machines</span>
                 </div>
                 <div class="metric-cell">
-                  <span class="metric-figure tabular-num">0 busts</span>
-                  <span class="metric-label">Hook cache misses</span>
-                  <span class="metric-sub">10,945 soak calls</span>
-                </div>
-                <div class="metric-cell">
-                  <span class="metric-figure tabular-num">-48.4%</span>
-                  <span class="metric-label">Fewer edit failures</span>
+                  <span class="metric-figure tabular-num">-32.1%</span>
+                  <span class="metric-label">Edit error rate</span>
                   <span class="metric-sub">22.66 ms code index</span>
+                </div>
+                <div class="metric-cell">
+                  <span class="metric-figure tabular-num">/fleet</span>
+                  <span class="metric-label">9 MCP tools + CLI</span>
+                  <span class="metric-sub">40 ms wake · $0 idle</span>
                 </div>
               </div>
             </div>
@@ -124,9 +124,10 @@
           <h2>Contents</h2>
           <ul>
             <li><a href="#flagship-fleet">Meet /fleet: one team across every machine you own</a></li>
+            <li><a href="#empirical-proof">Proven across 6,978 exported sessions</a></li>
             <li><a href="#read-and-code">Stop paying to re-read the same files</a></li>
-            <li><a href="#warm-cache-and-edits">Zero hook cache busts and half the edit failures</a></li>
             <li><a href="#release-eras">Release-era themes that respect history (ADR-036)</a></li>
+            <li><a href="#companion-studies">Read the three v2.2.0 GA companion field studies</a></li>
             <li><a href="#try-it">Try X-Ray in two minutes</a></li>
           </ul>
         </aside>
@@ -135,7 +136,7 @@
 <section id="flagship-fleet" aria-labelledby="flagship-fleet-heading">
   <h2 id="flagship-fleet-heading">Meet /fleet: one team across every machine you own</h2>
 <p>Single-host <code>/swarm</code> hits a wall the moment you own a desktop, a laptop, a GPU rig, and cloud sandboxes. You end up juggling terminals, copying patches, and guessing which machine still has quota left.</p>
-<p>Type <code>/fleet</code> and everything snaps into one control plane. You get 9 <code>fleet_*</code> MCP tools with 1:1 CLI twins (<code>fleet_add</code>, <code>fleet_init_session</code>, <code>fleet_kill</code>, <code>fleet_land</code>, <code>fleet_model</code>, <code>fleet_plan</code>, <code>fleet_post</code>, <code>fleet_read</code>, <code>fleet_status</code>), a native <strong>Fleet Board</strong> sidecar (<code>sidecar://agyis-harness/fleet_board/</code>) showing live Topology and hardware bars, and smart placement with <code>node="auto"</code>. Workers can lead nested <code>/swarm</code> teams, park at <strong>$0 idle tokens</strong>, and wake peers in <strong>40 ms</strong> via <code>PeerWakeupRelay</code>.</p>
+<p>Type <code>/fleet</code> and everything snaps into one control plane across <strong>Linux, macOS Apple Silicon, and Windows 11</strong>. You get 9 <code>fleet_*</code> MCP tools with 1:1 CLI twins (<code>fleet_add</code>, <code>fleet_init_session</code>, <code>fleet_kill</code>, <code>fleet_land</code>, <code>fleet_model</code>, <code>fleet_plan</code>, <code>fleet_post</code>, <code>fleet_read</code>, <code>fleet_status</code>), a native <strong>Fleet Board</strong> sidecar (<code>sidecar://agyis-harness/fleet_board/</code>) showing live Topology and hardware bars, and smart placement with <code>node="auto"</code>. Workers can lead nested <code>/swarm</code> teams, park at <strong>$0 idle tokens</strong>, and wake peers in <strong>40 ms</strong> via <code>PeerWakeupRelay</code>.</p>
 <p>Authors edit in isolated remote worktrees (<code>workspace: "share"</code>). When a branch is ready, <code>fleet_land</code> brings it back to your desk for Gate 2 verification and GPG-signed merge. Remote hosts and cloud sandboxes never touch your keys.</p>
 <figure class="xray-art-native" data-no-era-filter>
   <picture class="polarity-dark">
@@ -149,15 +150,15 @@
   <figcaption>The 4-Ring Fleet Beamline links Inward sessions, zero-SSH Crosstalk, LAN Fleet workstations, and cleanroom-gated Cloud Bursts.</figcaption>
 </figure>
 </section>
+<section id="empirical-proof" aria-labelledby="empirical-proof-heading">
+  <h2 id="empirical-proof-heading">Proven across 6,978 exported sessions</h2>
+<p>The freshly exported post-backfill corpus covers <strong><code>6,978</code> sessions</strong>, <strong><code>1,150,955</code> steps</strong>, <strong><code>626,682</code> tool calls</strong> (<code>2.86%</code> adjusted error rate after separating <code>1,762</code> benign exit-1 probes and <code>514</code> truncated-output false errors), <strong><code>9,286</code> interventions</strong>, and <strong><code>137</code> Titans</strong> (<code>29.01B+</code> tokens, <code>93.59%</code> all-time KV cache hit).</p>
+<p>During the 5-day post-<code>v2.1.6</code> soak (<code>999</code> sessions across 5 live machines), fleetwide KV cache hit reached <strong><code>95.69%</code></strong> (<code>&gt;95.1%</code> on every machine), autonomy hit <strong><code>230.69</code> steps/intervention</strong> (<code>+33.8%</code> vs Regent), <strong><code>edit_file</code> error rate dropped <code>-32.1%</code></strong>, and <code>98.2%</code> Gemini-first routing kept quota 429s down to <strong><code>9</code></strong> (<code>0</code> on all 4 remote machines). Repeat <code>agyis audit extract</code> runs also dropped from <code>2m25s</code> to <strong><code>0.38s</code> (381x faster)</strong>.</p>
+</section>
 <section id="read-and-code" aria-labelledby="read-and-code-heading">
   <h2 id="read-and-code-heading">Stop paying to re-read the same files</h2>
-<p>Before v2.2, <code>read_file</code> made up most of our tool output volume, and nearly one in three reads pulled back an unchanged file. A pure-stdlib 3-layer compactor fixes that with zero LLM cost: unchanged reads shrink to a dedup stub (<strong>-97.7%</strong>), changed files send a compact unified diff, and unsliced code files over 16 KB fold into an AST outline (<strong>-87%</strong>).</p>
-<p>Explicit line slices pass through raw, and a back-to-back re-read always gives you the full file. Pair that with <code>agyis code</code>, a local SQLite+FTS5 index that answers outline, symbol, reference, and slice queries in <strong>22.66 ms</strong> warm.</p>
-</section>
-<section id="warm-cache-and-edits" aria-labelledby="warm-cache-and-edits-heading">
-  <h2 id="warm-cache-and-edits-heading">Zero hook cache busts and half the edit failures</h2>
-<p>Across 10,945 live calls, v2.2 hooks caused <strong>0 KV-cache busts</strong> because they stay strictly append-only. Native reads stay hash-free too, avoiding an 8% to 38% token tax on models already trained on string replacement.</p>
-<p>When an edit fails, <code>edit_guard</code> catches the broken syntax silently and injects only the failing lines. Clean edits emit zero tokens. That cut edit failures from <strong>1.59% to 0.82% (-48.4%)</strong>, while Reasoning-Sandwich routing stopped subagents from burning <code>xhigh</code> quota by accident.</p>
+<p>Before v2.2, <code>read_file</code> made up most of our tool output volume, and nearly one in three reads pulled back an unchanged file. A pure-stdlib 3-layer compactor fixes that with zero LLM cost: unchanged reads shrink to a dedup stub (<strong>-99.52%</strong>), changed files send a compact unified diff (<strong>-97.79%</strong>), and unsliced code files over 16 KB fold into an AST outline (<strong>-83.19%</strong>; <code>475</code> live <code>AGYIS:AST_FOLD</code> markers during the soak).</p>
+<p>Explicit line slices pass through raw, and a back-to-back re-read always gives you the full file. Pair that with <code>agyis code</code>, a local SQLite+FTS5 index that answers outline, symbol, reference, and slice queries in <strong><code>22.66 ms</code></strong> warm.</p>
 </section>
 <section id="release-eras" aria-labelledby="release-eras-heading">
   <h2 id="release-eras-heading">Release-era themes that respect history (ADR-036)</h2>
@@ -165,7 +166,15 @@
 <ul>
   <li><strong>Orbital Aegis:</strong> The neutral baseline that unlocked surfaces reset to during maintenance releases.</li>
   <li><strong>Crimson Regent (v2.1):</strong> Permanently locked on <code>/regent/</code> and its field notes.</li>
-  <li><strong>Phosphor X-Ray (v2.2):</strong> The new default across unlocked pages and permanently locked on <code>/xray/</code> and this note.</li>
+  <li><strong>Phosphor X-Ray (v2.2):</strong> The default across unlocked pages and permanently locked on <code>/xray/</code> and this note.</li>
+</ul>
+</section>
+<section id="companion-studies" aria-labelledby="companion-studies-heading">
+  <h2 id="companion-studies-heading">Read the three v2.2.0 GA companion field studies</h2>
+<ul>
+  <li><strong><a href="../fleet-five-days-five-machines/">5 Machines, 999 Sessions, 9 Rate Limits</a>:</strong> Full per-machine telemetry and cross-OS bug post-mortems.</li>
+  <li><strong><a href="../guardrails-said-no-274-times/">The 274 Times Our Own Guardrails Said No</a>:</strong> Every pre-tool hook block, including the 17 false denials fixed mid-soak.</li>
+  <li><strong><a href="../steering-1164-agent-hours/">How Humans Actually Steer 1,164 Agent-Hours</a>:</strong> Root orchestrator vs subagent steering and intervention length profiles.</li>
 </ul>
 </section>
 <section id="try-it" aria-labelledby="try-it-heading">
@@ -175,23 +184,28 @@ agyis fleet onboard
 agyis fleet status
 agyis code outline harness/hooks/read_ledger.py
 agyis audit prefix</code></pre>
-<p class="mono-status">Standalone <code>agyis fleet onboard</code> supports Linux, macOS Apple Silicon &amp; Windows 11 with zero <code>knot-mesh</code> requirement (fail-open LAN mDNS/Bonjour + SSH diagnostics).</p>
+<p class="mono-status">Standalone <code>agyis fleet onboard</code> supports Linux, macOS Apple Silicon &amp; Windows 11 with zero <code>knot-mesh</code> requirement (fail-open LAN mDNS/Bonjour + SSH diagnostics). Backed by <code>4,031</code> hermetic tests across <code>314</code> modules.</p>
 </section>
         <div class="article-crosslinks" aria-label="Related links">
+          <a class="article-crosslink-card" href="../fleet-five-days-five-machines/">
+            <span class="blog-tag">Field Study</span>
+            <strong>5 Machines, 999 Sessions</strong>
+            <span>Five-day multi-OS soak across Linux, macOS Apple Silicon, and Windows 11 with 9 quota 429s.</span>
+          </a>
+          <a class="article-crosslink-card" href="../guardrails-said-no-274-times/">
+            <span class="blog-tag">Field Study</span>
+            <strong>The 274 Guardrail Denials</strong>
+            <span>Every pre-tool hook block across 81,464 calls, including 17 false denials fixed mid-soak.</span>
+          </a>
+          <a class="article-crosslink-card" href="../steering-1164-agent-hours/">
+            <span class="blog-tag">Field Study</span>
+            <strong>Steering 1,164 Agent-Hours</strong>
+            <span>How 587 human interventions concentrate inside root orchestrators while subagents execute.</span>
+          </a>
           <a class="article-crosslink-card" href="../../xray/">
             <span class="blog-tag">Interactive</span>
             <strong>X-Ray &amp; Flagship /fleet</strong>
             <span>Explore the 4-Ring Fleet Board, 3-layer read compactor, and 300s cache cliff.</span>
-          </a>
-          <a class="article-crosslink-card" href="../../brand/">
-            <span class="blog-tag">Identity</span>
-            <strong>Brand &amp; Era Archive</strong>
-            <span>Download X-Ray marks and preview all three release eras side by side.</span>
-          </a>
-          <a class="article-crosslink-card" href="../regent-v2-1-field-note/">
-            <span class="blog-tag">Release</span>
-            <strong>Regent v2.1.0 Field Note</strong>
-            <span>See how Crimson Regent cut MCP bloat by 60.2% while keeping every proof intact.</span>
           </a>
         </div>
         </div>
