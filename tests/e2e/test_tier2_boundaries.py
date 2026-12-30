@@ -27,6 +27,7 @@ from unittest.mock import MagicMock, patch
 from harness.delivery.constants import REPO_ROOT
 from harness.runtime.tool_checks import parse_version
 from tests.e2e.harness_base import OpaqueBoxTestCase
+from tests._ci_timing import ci_budget
 
 
 class TestTier2Boundaries(OpaqueBoxTestCase):
@@ -350,7 +351,7 @@ class TestTier2Boundaries(OpaqueBoxTestCase):
         code, out, err = self.run_cli(["doctor", "-w", str(self.ws), "--json"])
         elapsed = time.perf_counter() - t0
 
-        max_elapsed = 3.5 if os.environ.get("CI") or os.environ.get("GITHUB_ACTIONS") or os.name == "nt" else 1.0
+        max_elapsed = ci_budget(1.0, ci_multiplier=3.5, win_multiplier=3.5)
         self.assertLess(elapsed, max_elapsed, f"Doctor fast-path exceeded {max_elapsed}s benchmark: {elapsed:.3f}s")
         data = self.parse_json_stdout(out)
         self.assertFalse(data.get("rea", False))

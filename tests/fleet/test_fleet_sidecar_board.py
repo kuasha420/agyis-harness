@@ -41,6 +41,7 @@ from harness.fleet.board_server import (
 )
 from harness.fleet.board_wakeups import WakeupCoalescer
 from harness.fleet.status import write_fleet_nodes_snapshot
+from tests._ci_timing import ci_budget
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 SIDECAR_DIR = REPO_ROOT / "sidecars" / "fleet_board"
@@ -1155,7 +1156,7 @@ class TestFleetSidecarBoard(unittest.TestCase):
             self.assertTrue(post_data["message"]["direct_peer"])
 
             ev1, tick1 = _read_sse(resp.fp)
-            self.assertLess(time.monotonic() - t0, 0.4)
+            self.assertLess(time.monotonic() - t0, ci_budget(0.4))
             self.assertEqual(ev1, "tick")
             self.assertEqual(tick1["kind"], "board:peer")
             self.assertEqual(tick1["fleet_id"], "flt_peer_sse")

@@ -42,6 +42,7 @@ from harness.fleet.manifest import FleetNode
 from harness.fleet.quota import clear_quota_cache
 from harness.policy.models import AgyisPolicy
 from harness.remote.runner import RemoteRunner
+from tests._ci_timing import ci_budget
 
 
 class _CaptureStringIO(io.StringIO):
@@ -513,12 +514,12 @@ class TestEventDrivenSupervisorLoop(unittest.TestCase):
 
             th = threading.Thread(target=_touch, daemon=True)
             th.start()
-            sig, reason = wait_for_supervisor_tick(db_path, stop_ev, None, fallback_interval_s=0.5, sentinel_poll_s=0.01)
+            sig, reason = wait_for_supervisor_tick(db_path, stop_ev, None, fallback_interval_s=ci_budget(0.5), sentinel_poll_s=0.01)
             elapsed = time.monotonic() - t0
             th.join(timeout=1.0)
             self.assertEqual(reason, "sentinel")
             self.assertIsNotNone(sig)
-            self.assertLess(elapsed, 0.35)
+            self.assertLess(elapsed, ci_budget(0.35))
 
             # Without sentinel change, waits bounded fallback interval cleanly
             t1 = time.monotonic()

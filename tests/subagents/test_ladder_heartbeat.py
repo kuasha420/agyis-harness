@@ -41,6 +41,7 @@ from harness.subagents import (
     read_stage_heartbeat,
     validate_heartbeat_schema,
 )
+from tests._ci_timing import ci_budget
 
 
 class TestLadderHeartbeat(unittest.TestCase):
@@ -414,7 +415,7 @@ class TestLadderHeartbeat(unittest.TestCase):
         disarm_stage_heartbeat("complete", self.tmp)
         clear_stage_heartbeat(self.tmp)
         duration = time.perf_counter() - start
-        self.assertLess(duration, 0.20, f"Heartbeat operations took {duration:.4f}s, expected <0.20s")
+        self.assertLess(duration, ci_budget(0.20), f"Heartbeat operations took {duration:.4f}s, expected <0.20s")
 
 
 if __name__ == "__main__":

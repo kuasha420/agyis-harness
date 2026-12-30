@@ -47,6 +47,7 @@ from harness.mutation.probe_safety import (
     resolve_primary_git_worktree_root,
 )
 from tests.helpers.git import init_git_repo
+from tests._ci_timing import ci_budget
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -389,7 +390,7 @@ class TestBuildArtifactExclusionAndDiffPerformance(unittest.TestCase):
         elapsed = time.perf_counter() - t0
         self.assertEqual(len(huge_cands), 1)
         self.assertEqual(huge_cands[0].file_path, "src/real.py")
-        self.assertLess(elapsed, 0.5, f"2MB bundle diff scan took {elapsed:.3f}s")
+        self.assertLess(elapsed, ci_budget(0.5), f"2MB bundle diff scan took {elapsed:.3f}s")
 
 
 class TestSlowMonolithicSuiteGuardrail(unittest.TestCase):

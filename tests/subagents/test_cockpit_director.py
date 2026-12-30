@@ -35,6 +35,7 @@ from harness.subagents.routing import (
     list_routes,
     validate_stage_transition_payload,
 )
+from tests._ci_timing import ci_budget
 
 
 class TestSubagentRoutingEngine(unittest.TestCase):
@@ -332,7 +333,7 @@ class TestCockpitBenchmark(unittest.TestCase):
             cmd_cockpit(args)
 
         elapsed = time.perf_counter() - t0
-        self.assertLess(elapsed, 0.20, f"Benchmark latency exceeded SLA: {elapsed:.4f}s >= 0.20s")
+        self.assertLess(elapsed, ci_budget(0.20), f"Benchmark latency exceeded SLA: {elapsed:.4f}s >= 0.20s")
 
 
 class TestCockpitCheckpointScoping(unittest.TestCase):

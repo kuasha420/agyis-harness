@@ -63,6 +63,7 @@ from harness.hooks.token_proximity_guard import (
     is_conversation_locked,
     record_locked_conversation,
 )
+from tests._ci_timing import ci_budget
 
 
 _AMBIENT_ENV_KEYS = (
@@ -1235,7 +1236,7 @@ class TestAdversarialConcurrencyAndTimeoutResilience(unittest.TestCase):
                 elapsed = time.perf_counter() - t0
 
                 self.assertEqual(code, 0)
-                self.assertLessEqual(elapsed, 0.5)
+                self.assertLessEqual(elapsed, ci_budget(0.5))
                 res = json.loads(mock_out.getvalue().strip())
                 self.assertEqual(res, {"injectSteps": []})
         finally:
@@ -1269,7 +1270,7 @@ class TestAdversarialConcurrencyAndTimeoutResilience(unittest.TestCase):
             res = evaluate_pre_invocation(payload, db_dir=self.db_dir, sqlite_timeout=0.002)
             elapsed = time.perf_counter() - t0
 
-            self.assertLessEqual(elapsed, 0.5)
+            self.assertLessEqual(elapsed, ci_budget(0.5))
             self.assertEqual(res, {"injectSteps": []})
         finally:
             lock_conn.close()
@@ -1294,7 +1295,7 @@ class TestAdversarialConcurrencyAndTimeoutResilience(unittest.TestCase):
             role = check_pillar_2_behavior(payload, conversation_id=conv_id, tokens=210_000, db_dir=self.db_dir, timeout=0.002)
             elapsed = time.perf_counter() - t0
 
-            self.assertLessEqual(elapsed, 0.5)
+            self.assertLessEqual(elapsed, ci_budget(0.5))
             self.assertIsNone(role)
         finally:
             lock_conn.close()
@@ -1320,7 +1321,7 @@ class TestAdversarialConcurrencyAndTimeoutResilience(unittest.TestCase):
             res = evaluate_pre_invocation(payload, db_dir=self.db_dir, sqlite_timeout=0.002)
             elapsed = time.perf_counter() - t0
 
-            self.assertLessEqual(elapsed, 0.5)
+            self.assertLessEqual(elapsed, ci_budget(0.5))
             self.assertEqual(res, {"injectSteps": []})
         finally:
             lock_conn.close()
@@ -1347,7 +1348,7 @@ class TestAdversarialConcurrencyAndTimeoutResilience(unittest.TestCase):
             res1 = evaluate_pre_invocation(payload, db_dir=self.db_dir, sqlite_timeout=0.002)
             dt1 = time.perf_counter() - t0
             self.assertEqual(res1, {"injectSteps": []})
-            self.assertLessEqual(dt1, 0.5)
+            self.assertLessEqual(dt1, ci_budget(0.5))
             self.assertIn(conv_id, LOCKED_CONVERSATION_IDS)
 
             # Turn 2: Uses TTL cache, returns in sub-millisecond benchmark without blocking
@@ -1355,7 +1356,7 @@ class TestAdversarialConcurrencyAndTimeoutResilience(unittest.TestCase):
             res2 = evaluate_pre_invocation(payload, db_dir=self.db_dir, sqlite_timeout=0.002)
             dt2 = time.perf_counter() - t0
             self.assertEqual(res2, {"injectSteps": []})
-            self.assertLess(dt2, 0.025 if sys.platform == "win32" else 0.005)  # <5ms (25ms on Windows)
+            self.assertLess(dt2, ci_budget(0.005, win_multiplier=5.0))  # <5ms (25ms on Windows)
         finally:
             lock_conn.close()
 

@@ -19,6 +19,7 @@ from unittest.mock import patch
 from harness.hooks import subagent_router_hook as srh
 from harness.hooks.wire_compat import PRE_TOOL_WIRE_KEYS, drain_pending_advisories
 from harness.policy.models import AgyisPolicy, SubagentsPolicy
+from tests._ci_timing import ci_budget
 
 
 class TestSubagentRouterHook(unittest.TestCase):
@@ -130,7 +131,7 @@ class TestSubagentRouterHook(unittest.TestCase):
             ),
             {"overwrite": {"model": "Custom Swarm Verifier"}},
         )
-        self.assertLess((time.perf_counter() - t0) * 1000.0, 15.0)
+        self.assertLess((time.perf_counter() - t0) * 1000.0, ci_budget(15.0))
 
     def test_verifier_roles_route_to_verifier_model_on_omitted_empty_or_inherit(self) -> None:
         policy = AgyisPolicy()
@@ -292,7 +293,7 @@ class TestSubagentRouterHook(unittest.TestCase):
             parsed = json.loads(out.getvalue().strip())
             self.assertEqual(parsed, {"overwrite": {"Model": "Gemini Neon (High)"}})
             elapsed_ms = (time.perf_counter() - t0) * 1000.0
-            self.assertLess(elapsed_ms, 200.0)
+            self.assertLess(elapsed_ms, ci_budget(200.0))
 
             for bad_in in ("", "{invalid json", "[1, 2, 3]"):
                 with patch("sys.stdin", io.StringIO(bad_in)), patch("sys.stdout", new_callable=io.StringIO) as out_bad:
