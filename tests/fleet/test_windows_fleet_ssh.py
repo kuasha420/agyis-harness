@@ -156,6 +156,10 @@ class TestWinProbeAssetAndHelpers(unittest.TestCase):
         self.assertIn("Set-StrictMode -Version Latest", script)
         self.assertIn("microsoft (basic|remote) display", script.lower())
         self.assertIn("Test-Path -LiteralPath", script)
+        self.assertIn("if(!$p.ExitCode){return _L $o.Result 120}", script)
+        self.assertNotIn("-or $a -match 'ver'", script)
+        self.assertNotIn("$e.Result", script)
+        self.assertIn("if($null -eq $v){'missing'}", script)
         self.assertNotIn("??", script)
         self.assertNotIn("?.", script)
         for key in (
@@ -207,6 +211,7 @@ class TestWinProbeAssetAndHelpers(unittest.TestCase):
         self.assertLess(len(probe_cmd), 8191, "5-root probe must fit under cmd.exe 8,191-char limit")
         outer, inner = _inflate_probe_cmd(probe_cmd)
         self.assertTrue(outer.startswith("$RepoRoots=@('Z:\\','C:\\Bob''s Repo','r3','r4','r5');"))
+        self.assertIn(",[IO.Compression.CompressionMode]0)", outer)
         self.assertNotIn("'r6'", outer)
         self.assertIn("OS=windows", inner)
         self.assertIn("AGY_CLI=", inner)

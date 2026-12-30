@@ -166,7 +166,7 @@ def build_win_node_probe_command(repo_roots: Sequence[str] = ()) -> str:
     wrapper = (
         f"$RepoRoots=@({items});"
         f"&([scriptblock]::Create([IO.StreamReader]::new([IO.Compression.DeflateStream]::new("
-        f"[IO.MemoryStream]::new([Convert]::FromBase64String('{b64}')),0)).ReadToEnd()))"
+        f"[IO.MemoryStream]::new([Convert]::FromBase64String('{b64}')),[IO.Compression.CompressionMode]0)).ReadToEnd()))"
     )
     return encode_powershell_command(wrapper)
 
