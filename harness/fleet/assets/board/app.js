@@ -171,6 +171,8 @@ function createFleetBoardApp(options = {}) {
   inspectTarget: null, logsOpenFor: "", logsReqSeq: 0, modelSeedFor: "", lbShots: [], lbIdx: 0, lbCompare: false, localAnchor: "", msgBySeq: new Map(), nodeByAlias: new Map(), memberByName: new Map(),
  };
  const resetFleet = (id) => { S.fleetId = id; S.etag = ""; S.lastSeq = 0; S.expandedSeqs.clear(); };
+ const matchesCid = (f) => !S.conversationId || !f?.coordinator_cid || str(f.coordinator_cid).trim() === S.conversationId;
+ const switchConv = (cid) => { S.conversationId = cid; S.userPinnedFleet = false; S.autoSwitchedFleetId = ""; resetFleet(""); closeInspector(); syncWsStrip(); };
  const syncWsStrip = () => {
   if (!E.wsStrip) return;
   if (E.wsLabel) { const ws = fmtWorkspaceLabel(S.workspaceFilter); pt(E.wsLabel, ws.label ? `Workspace: ${ws.label}` : ""); pa(E.wsLabel, "title", ws.title || null); }
@@ -296,8 +298,7 @@ function createFleetBoardApp(options = {}) {
   }
  }
  function renderHeader() {
-  const snap = S.snap, cid = S.conversationId, matchesCid = (f) => !cid || !f?.coordinator_cid || str(f.coordinator_cid).trim() === cid;
-  const fleets = sortFleets(arr(snap?.fleets).filter(matchesCid)), active = (snap?.fleet && matchesCid(snap.fleet)) ? snap.fleet : null;
+  const snap = S.snap, fleets = sortFleets(arr(snap?.fleets).filter(matchesCid)), active = (snap?.fleet && matchesCid(snap.fleet)) ? snap.fleet : null;
   rec(E.fleetSelect, fleets.length ? fleets : (active ? [active] : []), (f) => str(f.fleet_id || ""), (f) => {
    const o = mk(doc, "option", "", `${f.title || f.fleet_id} (${f.status || "active"})`); o.value = str(f.fleet_id || ""); return o;
   }, (o, f) => { pt(o, `${f.title || f.fleet_id} (${f.status || "active"})`); o.value = str(f.fleet_id || ""); o.selected = bool(active && o.value === str(active.fleet_id || "")); });
@@ -636,14 +637,14 @@ function createFleetBoardApp(options = {}) {
  const openLightbox = (v) => { if (!E.lb) return; S.lbIdx = typeof v === "number" ? v : Math.max(0, S.lbShots.findIndex((s) => s.safeUrl === v?.safeUrl)); hid(E.lb, false); renderLightbox(); };
  const closeLightbox = () => { S.lbCompare = false; hid(E.lb, true); };
  function renderAll() {
-  const snap = S.snap, hasFleet = bool(snap && (snap.fleet || arr(snap.fleets).length));
+  const snap = S.snap, hasFleet = bool(snap && ((snap.fleet && matchesCid(snap.fleet)) || arr(snap.fleets).some(matchesCid)));
   hid(E.loading, true); hid(E.empty, hasFleet); hid(E.board, !hasFleet); if (!hasFleet) return;
   rebuildIndexes(snap); renderHeader(); renderOverview(); renderBoard(); renderMembers();
   if (S.tab === "graph") activeTopo()?.update(snap); renderRaw(S.tab === "raw"); if (S.inspectTarget) renderInspector();
  }
  function maybeAutoFollowActive(fleetObj, fleetsArr) {
   if (S.userPinnedFleet || !fleetObj || lo(fleetObj.status) === "active") return false;
-  const target = sortFleets(fleetsArr).find((f) => f && lo(f.status) === "active" && str(f.fleet_id || "") !== str(fleetObj.fleet_id || "")), targetId = str(target?.fleet_id || "");
+  const target = sortFleets(arr(fleetsArr).filter(matchesCid)).find((f) => f && lo(f.status) === "active" && str(f.fleet_id || "") !== str(fleetObj.fleet_id || "")), targetId = str(target?.fleet_id || "");
   if (!targetId || S.autoSwitchedFleetId === targetId) return false;
   S.autoSwitchedFleetId = targetId; resetFleet(targetId);
   showToast(`Switched to active fleet: ${target.title || targetId}`);
@@ -653,8 +654,10 @@ function createFleetBoardApp(options = {}) {
  function applySnapshot(data) {
   if (!data || typeof data !== "object") return;
   if (data.unchanged === true) { if (Array.isArray(data.fleets) && S.snap) { S.snap.fleets = data.fleets; renderHeader(); } setLive("live", "Live"); maybeAutoFollowActive(data.fleet || S.snap?.fleet, data.fleets || S.snap?.fleets); return; }
-  const prevSeq = S.lastSeq, oldSnap = S.snap, nextSnap = (data.delta === true && oldSnap) ? { ...oldSnap, ...data, delta: false, unchanged: false, messages: mergeMessages(oldSnap.messages, data.messages) } : { ...data, messages: mergeMessages([], data.messages) };
-  S.prevSnap = (oldSnap && str(oldSnap?.fleet?.fleet_id || "") === str(nextSnap?.fleet?.fleet_id || "")) ? oldSnap : null; S.snap = nextSnap;
+  const prevSeq = S.lastSeq, oldSnap = S.snap, oldFid = str(oldSnap?.fleet?.fleet_id || ""), newFid = str(data?.fleet?.fleet_id || "");
+  const sameDelta = data.delta === true && oldSnap && (!newFid || !oldFid || oldFid === newFid);
+  const nextSnap = sameDelta ? { ...oldSnap, ...data, delta: false, unchanged: false, messages: mergeMessages(oldSnap.messages, data.messages) } : { ...data, messages: mergeMessages([], data.messages) };
+  S.prevSnap = (oldSnap && oldFid === str(nextSnap?.fleet?.fleet_id || "")) ? oldSnap : null; S.snap = nextSnap;
   if (S.snap.etag) S.etag = str(S.snap.etag); if (S.snap.fleet?.fleet_id) S.fleetId = str(S.snap.fleet.fleet_id);
   const msgs = S.snap.messages || []; S.lastSeq = msgs.length ? num(msgs[msgs.length - 1].seq || 0) : 0;
   if (S.lastSeq > prevSeq && prevSeq > 0) flashLive();
@@ -676,12 +679,13 @@ function createFleetBoardApp(options = {}) {
   if (S.pollingInFlight) { S.pendingPoll = true; return; }
   S.pollingInFlight = true;
   const liveCid = str(bridge?.getConversationId?.() || "").trim();
-  if (liveCid !== S.conversationId) { S.conversationId = liveCid; S.userPinnedFleet = false; S.autoSwitchedFleetId = ""; resetFleet(""); syncWsStrip(); }
-  const qs = new URLSearchParams();
-  if (S.fleetId) qs.set("fleet_id", S.fleetId); if (S.etag) qs.set("etag", S.etag); if (S.lastSeq > 0) qs.set("since", str(S.lastSeq));
-  qs.set("tail", str(MAX_MESSAGES)); if (S.conversationId) qs.set("conversation_id", S.conversationId); else if (S.workspaceFilter) qs.set("workspace", S.workspaceFilter);
-  try { applySnapshot(await bridge.getJson(`/api/fleet?${qs.toString()}`)); }
-  catch { if (!S.snap) { applySnapshot({ fleet: null, fleets: [], members: [], messages: [] }); setLive("offline", "Offline"); } else setLive("stale", "Reconnecting"); }
+  if (liveCid !== S.conversationId) switchConv(liveCid);
+  const reqCid = S.conversationId, reqFleet = S.fleetId, qs = new URLSearchParams();
+  if (reqFleet) qs.set("fleet_id", reqFleet); if (S.etag) qs.set("etag", S.etag); if (S.lastSeq > 0) qs.set("since", str(S.lastSeq));
+  qs.set("tail", str(MAX_MESSAGES)); if (reqCid) qs.set("conversation_id", reqCid); else if (S.workspaceFilter) qs.set("workspace", S.workspaceFilter);
+  const isStale = () => S.destroyed || S.conversationId !== reqCid || S.fleetId !== reqFleet;
+  try { const data = await bridge.getJson(`/api/fleet?${qs.toString()}`); if (!isStale()) applySnapshot(data); }
+  catch { if (!isStale()) { if (!S.snap) { applySnapshot({ fleet: null, fleets: [], members: [], messages: [] }); setLive("offline", "Offline"); } else setLive("stale", "Reconnecting"); } }
   finally { S.pollingInFlight = false; if (S.pendingPoll && !S.destroyed) { S.pendingPoll = false; pollOnce(); } }
  }
  doc.querySelectorAll(".tab").forEach((b) => on(b, "click", () => switchTab(b.getAttribute("data-tab"))));
@@ -742,7 +746,7 @@ function createFleetBoardApp(options = {}) {
  on(E.wsClear, "click", () => { S.workspaceFilter = ""; hid(E.wsStrip, true); S.etag = ""; pollOnce(); });
  const unsubTheme = bridge?.onThemeChange ? bridge.onThemeChange(syncThemeBtn) : () => {};
  const unsubWs = bridge.onWorkspaceChange((uris) => { S.workspaceFilter = uris[0] || ""; syncWsStrip(); S.etag = ""; pollOnce(); });
- const unsubConv = bridge?.onConversationChange ? bridge.onConversationChange((cid) => { const nextCid = str(cid || "").trim(); if (nextCid === S.conversationId) return; S.conversationId = nextCid; S.userPinnedFleet = false; S.autoSwitchedFleetId = ""; resetFleet(""); syncWsStrip(); pollOnce(); }) : () => {};
+ const unsubConv = bridge?.onConversationChange ? bridge.onConversationChange((cid) => { const nextCid = str(cid || "").trim(); if (nextCid === S.conversationId) return; switchConv(nextCid); pollOnce(); }) : () => {};
  const unsubFocus = bridge.onFocusFleet((p) => { if (p.fleetId && p.fleetId !== S.fleetId) { resetFleet(str(p.fleetId)); pollOnce(); } if (p.tab) switchTab(str(p.tab)); if (p.seq) jumpToSeq(num(p.seq)); });
  const onVis = () => { if (!doc.hidden) pollOnce().then(schedulePoll); };
  const onEsc = (ev) => { if (ev?.key !== "Escape") return; if (E.lb && !isHid(E.lb)) closeLightbox(); else if (S.inspectTarget) closeInspector(); };

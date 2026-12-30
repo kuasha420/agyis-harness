@@ -113,6 +113,7 @@ function createFleetBridge(win = globalThis.window, doc = globalThis.document, f
   } else if (m.type === "conversation-change" || (m.type === "context-change" && typeof m.payload?.conversationId === "string")) {
    const p = m.payload || {}, raw = typeof p.conversationId === "string" ? p.conversationId : (typeof p.conversation_id === "string" ? p.conversation_id : (typeof p.cid === "string" ? p.cid : ""));
    const nextCid = String(raw).trim();
+   lastCfgCid = readConfig(win).conversationId;
    if (nextCid !== conversationId) { conversationId = nextCid; emit(convSubs, conversationId); }
   } else if (m.type === "focus-fleet") emit(focusSubs, m.payload && typeof m.payload === "object" ? m.payload : {});
  }

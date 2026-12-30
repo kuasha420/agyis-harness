@@ -1666,8 +1666,55 @@ async function runClassicBrowserVmScenario(responsePayload, label, withEventSour
     sc.winListeners.message.forEach((fn) => fn({ data: { type: "conversation-change", payload: { conversationId: "" } } }));
     await new Promise((r) => setImmediate(r));
     if (scBridge.getConversationId() !== "") throw new Error("Cleared conversationId reverted to URL param: " + scBridge.getConversationId());
+
+    // lastCfgCid stays synced when host mutates config alongside conversation-change, so a later clear won't revert
+    sc.win.__ANTIGRAVITY_SIDECAR_CONFIG__ = { conversationId: "cid-cfg-mut" };
+    sc.winListeners.message.forEach((fn) => fn({ data: { type: "conversation-change", payload: { conversationId: "cid-cfg-mut" } } }));
+    await new Promise((r) => setImmediate(r));
+    sc.winListeners.message.forEach((fn) => fn({ data: { type: "conversation-change", payload: { conversationId: "" } } }));
+    await new Promise((r) => setImmediate(r));
+    if (scBridge.getConversationId() !== "") throw new Error("Cleared conversationId reverted to mutated config: " + scBridge.getConversationId());
     scApp.destroy();
     scBridge.destroy();
+
+    // In-flight pollOnce() race: switching conversation mid-fetch drops stale response, closes inspector, and polls cid-2 cleanly without since/fleet_id
+    const rc = createBoardDom("?token=tok_race_1&conversationId=cid-race-1");
+    const rcFetches = [];
+    let releaseStale;
+    const rcBridge = createFleetBridge(rc.win, rc.doc, (url) => {
+      rcFetches.push(url);
+      if (rcFetches.length === 1) {
+        return new Promise((res) => { releaseStale = () => res({ ok: true, status: 200, async json() { return { etag: "etag-stale", fleet: { fleet_id: "flt-race-1", title: "Old", coordinator_cid: "cid-race-1", status: "active" }, fleets: [{ fleet_id: "flt-race-1", coordinator_cid: "cid-race-1", status: "active" }], members: [], messages: [{ seq: 9, agent: "w1", text: "secret-cid-1" }] }; } }); });
+      }
+      return Promise.resolve({ ok: true, status: 200, async json() { return { etag: "etag-race-2", fleet: { fleet_id: "flt-race-2", title: "New", coordinator_cid: "cid-race-2", status: "active" }, fleets: [{ fleet_id: "flt-race-2", coordinator_cid: "cid-race-2", status: "active" }], members: [], messages: [{ seq: 2, agent: "w2", text: "clean-cid-2" }] }; } });
+    });
+    const rcApp = createFleetBoardApp({ doc: rc.doc, win: rc.win, bridge: rcBridge, autoPoll: false });
+    rcApp.applySnapshot({ etag: "etag-init", fleet: { fleet_id: "flt-race-1", title: "Old", coordinator_cid: "cid-race-1", status: "active" }, fleets: [{ fleet_id: "flt-race-1", coordinator_cid: "cid-race-1", status: "active" }], members: [{ name: "w1", node_alias: "local" }], messages: [{ seq: 5, agent: "w1", text: "init-1" }] });
+    rcApp.openInspector({ kind: "lead", member: { name: "w1", node_alias: "local" } });
+    if (rc.byId["inspector-drawer"].classList.contains("hidden")) throw new Error("Inspector should be open before switch");
+    const inflight = rcApp.pollOnce();
+    rc.winListeners.message.forEach((fn) => fn({ data: { type: "conversation-change", payload: { conversationId: "cid-race-2" } } }));
+    if (!rc.byId["inspector-drawer"].classList.contains("hidden")) throw new Error("Inspector drawer stayed open across conversation switch");
+    releaseStale();
+    await inflight;
+    await new Promise((r) => setImmediate(r));
+    const rcUrl2 = new URL(rcFetches[1], "http://127.0.0.1");
+    if (rcUrl2.searchParams.get("conversation_id") !== "cid-race-2" || rcUrl2.searchParams.has("fleet_id") || rcUrl2.searchParams.has("since") || rcUrl2.searchParams.has("etag")) {
+      throw new Error("In-flight switch leaked stale query params into cid-2 poll: " + rcUrl2.search);
+    }
+    if (rcApp.state.fleetId !== "flt-race-2" || rcApp.state.snap.messages.some((m) => m.text === "secret-cid-1" || m.text === "init-1")) {
+      throw new Error("Stale cid-1 messages leaked into cid-2 state");
+    }
+    // Cross-fleet delta merge guard + foreign-only snapshot shows #empty-state and never auto-follows foreign fleet
+    rcApp.applySnapshot({ delta: true, etag: "etag-xflt", fleet: { fleet_id: "flt-other", coordinator_cid: "cid-other", status: "active" }, fleets: [{ fleet_id: "flt-other", coordinator_cid: "cid-other", status: "active" }], members: [], messages: [{ seq: 3, agent: "x", text: "foreign-msg" }] });
+    if (rcApp.state.snap.messages.some((m) => m.text === "clean-cid-2")) throw new Error("Cross-fleet delta merged old messages into different fleet");
+    if (rc.byId["empty-state"].classList.contains("hidden") || !rc.byId["board"].classList.contains("hidden")) {
+      throw new Error("Foreign-only snapshot must show #empty-state and hide #board");
+    }
+    rcApp.applySnapshot({ etag: "etag-done-2", fleet: { fleet_id: "flt-race-2", coordinator_cid: "cid-race-2", status: "done" }, fleets: [{ fleet_id: "flt-race-2", coordinator_cid: "cid-race-2", status: "done" }, { fleet_id: "flt-foreign-act", coordinator_cid: "cid-other", status: "active" }], members: [], messages: [] });
+    if (rcApp.state.autoSwitchedFleetId === "flt-foreign-act") throw new Error("maybeAutoFollowActive followed a foreign conversation fleet");
+    rcApp.destroy();
+    rcBridge.destroy();
 
     // Pre-existing host win.sidecar.conversationId is respected without recursion
     const hostDom = createBoardDom("?token=tok_host_1");
