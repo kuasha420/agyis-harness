@@ -17,6 +17,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.2.0-rc12] - 2026-12-30
+
+### Bug Fixes & Hardening
+- fix(fleet): address Windows CI review feedback in db_sig and WAL test
+- fix(fleet): use fstat and shm wal-index counters in db_sig for Windows NTFS
+- fix(fleet-board): drop stale inflight poll on conversation switch and sync lastCfgCid
+- fix(telemetry): guard Darwin SSLContext fallback on missing cafile and accept context in mocks
+- fix(fleet-board): scope sidecar UI and API strictly to active conversation
+- fix(fleet): raise Windows probe timeouts, parallelize win_node_probe, enrich OpenSSH auth error
+- fix(soak): inject macOS SSL_CERT_FILE/SSLContext and resolve Windows WORKGROUP SID
+
+### Documentation & Usability
+- docs(ssot): reconcile unified test count (4,012 tests / 309 modules)
+- docs(ssot): reconcile unified test count (4,011 tests / 309 modules)
+- docs(ssot): reconcile unified test count (4,009 tests / 309 modules)
+- docs(skills): add project-scoped agyis-release-rollout skill
+
+### Maintenance & Release
+- test(macos): use Path.as_posix() for Windows compatibility in SSL mock
+
+---
+
 ## [2.2.0-rc11] - 2026-12-30
 
 ### Maintenance & Release
@@ -1440,7 +1462,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial release candidate for Agyis Harness for Google Antigravity™.
 - Autonomous agent runtime harness, empirical audit telemetry pipeline, and lifecycle hooks immune system.
 
-[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc11...HEAD
+[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc12...HEAD
+[2.2.0-rc12]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc11...v2.2.0-rc12
 [2.2.0-rc11]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc10...v2.2.0-rc11
 [2.2.0-rc10]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc9...v2.2.0-rc10
 [2.2.0-rc9]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc8...v2.2.0-rc9
