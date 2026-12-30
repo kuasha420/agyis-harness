@@ -52,6 +52,7 @@ from harness.hooks.token_proximity_guard import (
     format_terminal_gauge,
     run_token_proximity_guard,
 )
+from tests._ci_timing import ci_budget
 
 
 class TestExecutionerStepHorizon(unittest.TestCase):
@@ -266,7 +267,7 @@ class TestStepHorizonBenchmark(unittest.TestCase):
         elapsed = time.perf_counter() - t0
         self.assertLess(
             elapsed,
-            0.20,
+            ci_budget(0.20),
             f"Step horizon cycle evaluation took {elapsed:.4f}s (SLA is <0.20s)",
         )
 

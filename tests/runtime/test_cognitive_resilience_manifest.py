@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Optional
 
 from harness.telemetry.schema import SCHEMA_SQL
+from tests._ci_timing import ci_budget
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 FROZEN_ARCHIVE_COMMIT = "0069329"
@@ -142,7 +143,7 @@ class TestCognitiveResilienceManifest(unittest.TestCase):
     def tearDownClass(cls):
         elapsed = time.perf_counter() - cls.start_time
         # Assert sub-second benchmark invariant (<1.0s)
-        if elapsed >= 1.0:
+        if elapsed >= ci_budget(1.0):
             raise AssertionError(f"Test suite exceeded sub-second benchmark: {elapsed:.3f}s")
 
     def test_01_manifest_exists_and_comprehensiveness(self):

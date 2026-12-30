@@ -33,6 +33,7 @@ from harness.hooks.completion_fence_hook import (
     reset_state,
     save_state,
 )
+from tests._ci_timing import ci_budget
 
 
 class TestCompletionFenceHook(unittest.TestCase):
@@ -363,7 +364,7 @@ class TestCompletionFenceHook(unittest.TestCase):
             record_verification(success=True, conv_id=conv_id, state_dir=self.state_dir)
 
         duration = time.perf_counter() - start
-        budget_s = (8.0 if os.environ.get("CI") else 3.0) if sys.platform == "win32" else 1.0
+        budget_s = ci_budget(1.0, win_multiplier=3.0)
         self.assertLess(
             duration,
             budget_s,

@@ -863,7 +863,7 @@ class TestCompletionFenceHardeningM2(unittest.TestCase):
         """
         orig_cwd = os.getcwd()
         try:
-            os.chdir("/tmp")
+            os.chdir(tempfile.gettempdir())
 
             relative_paths = [
                 "src/app.py",
@@ -890,7 +890,7 @@ class TestCompletionFenceHardeningM2(unittest.TestCase):
         """
         orig_cwd = os.getcwd()
         try:
-            os.chdir("/tmp")
+            os.chdir(tempfile.gettempdir())
 
             absolute_scratch_paths = [
                 "/tmp/scratch.py",
