@@ -233,6 +233,27 @@ ensure_local_bin_on_path() {
   esac
 }
 
+resolve_installed_agyis_bin() {
+  if [ -n "${UV_TOOL_BIN_DIR:-}" ] && [ -f "${UV_TOOL_BIN_DIR}/agyis" ] && [ -x "${UV_TOOL_BIN_DIR}/agyis" ]; then
+    printf '%s\n' "${UV_TOOL_BIN_DIR}/agyis"
+    return 0
+  fi
+  if [ -n "${XDG_BIN_HOME:-}" ] && [ -f "${XDG_BIN_HOME}/agyis" ] && [ -x "${XDG_BIN_HOME}/agyis" ]; then
+    printf '%s\n' "${XDG_BIN_HOME}/agyis"
+    return 0
+  fi
+  if [ -n "${HOME:-}" ] && [ -f "${HOME}/.local/bin/agyis" ] && [ -x "${HOME}/.local/bin/agyis" ]; then
+    printf '%s\n' "${HOME}/.local/bin/agyis"
+    return 0
+  fi
+  _ri_cmd="$(command -v agyis 2>/dev/null || true)"
+  if [ -n "$_ri_cmd" ] && [ -f "$_ri_cmd" ] && [ -x "$_ri_cmd" ]; then
+    printf '%s\n' "$_ri_cmd"
+    return 0
+  fi
+  return 1
+}
+
 ensure_uv() {
   ensure_local_bin_on_path
   if command -v uv >/dev/null 2>&1; then
@@ -454,10 +475,7 @@ if command -v uv >/dev/null 2>&1; then
 fi
 
 ensure_local_bin_on_path
-AGYIS_BIN="$(command -v agyis || true)"
-if [ -z "$AGYIS_BIN" ] && [ -x "${HOME}/.local/bin/agyis" ]; then
-  AGYIS_BIN="${HOME}/.local/bin/agyis"
-fi
+AGYIS_BIN="$(resolve_installed_agyis_bin || true)"
 [ -n "$AGYIS_BIN" ] || die "agyis binary not found after uv tool install."
 
 say "Registering global Antigravity plugin: agyis ${PLUGIN_ARGS}"

@@ -304,6 +304,61 @@ function Resolve-DevCheckout {
     return $null
 }
 
+function Expand-ReleaseList {
+    param([object]$Payload)
+    $result = @()
+    if ($null -eq $Payload) {
+        return ,$result
+    }
+    if ($Payload -is [System.Array] -or ($Payload -is [System.Collections.IEnumerable] -and -not ($Payload -is [string]))) {
+        foreach ($item in $Payload) {
+            if ($null -eq $item) {
+                continue
+            }
+            if ($item -is [System.Array] -or ($item -is [System.Collections.IEnumerable] -and -not ($item -is [string]))) {
+                foreach ($nested in $item) {
+                    if ($null -ne $nested) {
+                        $result += $nested
+                    }
+                }
+            } else {
+                $result += $item
+            }
+        }
+    } else {
+        $result += $Payload
+    }
+    return ,$result
+}
+
+function Resolve-InstalledAgyisBinary {
+    param(
+        [string]$LocalBinDir = $Script:LocalBinDir,
+        [string]$UvToolBinDir = $env:UV_TOOL_BIN_DIR
+    )
+    $invalidChars = [System.IO.Path]::GetInvalidPathChars()
+    $candidates = @()
+    foreach ($dir in @($UvToolBinDir, $LocalBinDir)) {
+        if ([string]::IsNullOrWhiteSpace($dir)) {
+            continue
+        }
+        if ($dir.IndexOfAny($invalidChars) -ge 0) {
+            continue
+        }
+        $candidates += (Join-Path $dir 'agyis.exe')
+    }
+    foreach ($candidate in $candidates) {
+        if (-not [string]::IsNullOrWhiteSpace($candidate) -and (Test-Path -LiteralPath $candidate -PathType Leaf)) {
+            return $candidate
+        }
+    }
+    $agyisCmd = Get-Command agyis -CommandType Application -TotalCount 1 -ErrorAction SilentlyContinue
+    if ($agyisCmd -and $agyisCmd.Source) {
+        return $agyisCmd.Source
+    }
+    return $null
+}
+
 function Select-VerifiedWheelAssets {
     param(
         [Parameter(Mandatory = $true)][object]$Release
@@ -371,7 +426,8 @@ function Get-ReleaseAssets {
         $apiUrl = 'https://api.github.com/repos/' + $RepoSlug + '/releases?per_page=30'
         Assert-HttpsUrl -Url $apiUrl
         Write-Info ("Querying GitHub releases (channel=rc): " + $apiUrl)
-        $releases = @(Invoke-RestMethod -UseBasicParsing -Uri $apiUrl -Headers $headers)
+        $rawReleases = Invoke-RestMethod -UseBasicParsing -Uri $apiUrl -Headers $headers
+        $releases = Expand-ReleaseList -Payload $rawReleases
         foreach ($rel in $releases) {
             if ($null -eq $rel) {
                 continue
@@ -516,16 +572,15 @@ try {
 
 Add-LocalBinToUserPath -Skip:$SkipPath
 
-$agyisCmd = Get-Command agyis -ErrorAction SilentlyContinue
-if ($agyisCmd) {
-    $agyisBin = $agyisCmd.Source
-} else {
-    $fallbackBin = Join-Path $Script:LocalBinDir 'agyis.exe'
-    if (Test-Path -LiteralPath $fallbackBin -PathType Leaf) {
-        $agyisBin = $fallbackBin
-    } else {
-        Stop-Install ("agyis executable not found after uv tool install (checked PATH and " + $fallbackBin + ").")
+$agyisBin = Resolve-InstalledAgyisBinary
+if (-not $agyisBin) {
+    $checkedLocations = @()
+    if (-not [string]::IsNullOrWhiteSpace($env:UV_TOOL_BIN_DIR)) {
+        $checkedLocations += ("UV_TOOL_BIN_DIR (" + $env:UV_TOOL_BIN_DIR + ")")
     }
+    $checkedLocations += (Join-Path $Script:LocalBinDir 'agyis.exe')
+    $checkedLocations += 'PATH'
+    Stop-Install ("agyis executable not found after uv tool install (checked " + ($checkedLocations -join ', ') + ").")
 }
 
 Write-Info ("Registering global Antigravity plugin: agyis " + ($pluginArgs -join ' '))
