@@ -134,7 +134,7 @@ agyis doctor --json
    agyis sync --service install
    ```
 
-3. **Multi-node LAN/Tailscale fleet** (standalone orchestration across Linux & macOS Apple Silicon SSH nodes — zero `knot-mesh` required, fail-open LAN mDNS/Bonjour + SSH diagnostics):
+3. **Multi-node LAN/Tailscale fleet** (standalone orchestration across Linux, macOS Apple Silicon, and Windows 11 SSH nodes — zero `knot-mesh` required, fail-open LAN mDNS/Bonjour + SSH diagnostics):
    ```sh
    agyis fleet onboard
    agyis fleet node list

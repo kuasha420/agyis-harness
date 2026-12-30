@@ -160,7 +160,7 @@ Orchestrate multi-device Ring 3 SSH nodes and Ring 4 cloud agents from a shared 
 
 ### Onboard Ring 3 Nodes (Zero `knot-mesh` Required)
 
-Standalone Ring 3 SSH onboarding works across **Linux & macOS Apple Silicon** with **zero `knot-mesh` dependency**, transport-aware dispatch (`headless_stream` vs `visible`), and fail-open LAN mDNS/Bonjour + SSH diagnostics:
+Standalone Ring 3 SSH onboarding works across **Linux, macOS Apple Silicon, and Windows 11** with **zero `knot-mesh` dependency**, transport-aware dispatch (`headless_stream` vs `visible`), and fail-open LAN mDNS/Bonjour + SSH diagnostics:
 
 ```bash
 agyis fleet onboard                                     # Auto-probe local anchor & discover SSH/Tailscale peers

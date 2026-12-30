@@ -6,9 +6,9 @@
   <meta name="color-scheme" content="light dark">
   <script>try{const s=localStorage.getItem("color-scheme");if(s==="light"||s==="dark"){document.querySelector('meta[name="color-scheme"]').content=s;}}catch{}</script>
   <title>Empirical Proof | Agyis Harness 2.2.0-rc12</title>
-  <meta name="description" content="Build at the speed of thought. Stay in the pilot's seat. Empirical telemetry proof for Agyis Harness: 4,815 real sessions, 11.89B prompt and cache tokens, and SHA-256 verified bundles.">
+  <meta name="description" content="Build at the speed of thought. Stay in the pilot's seat. Empirical telemetry proof for Agyis Harness: 6,978 real sessions, 28.89B prompt and cache tokens, and SHA-256 verified bundles.">
   <meta property="og:title" content="Empirical Proof | Agyis Harness 2.2.0-rc12">
-  <meta property="og:description" content="4,815 real sessions, 92.11% cache hit across 11.89B tokens, 62.31% compaction savings, and verified codebase rehabilitation.">
+  <meta property="og:description" content="6,978 real sessions, 93.59% cache hit across 28.89B tokens, 65.69% compaction savings, and verified codebase rehabilitation.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://kuasha420.github.io/agyis-harness/telemetry/">
   <link rel="canonical" href="https://kuasha420.github.io/agyis-harness/telemetry/">
@@ -17,7 +17,7 @@
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Empirical Proof | Agyis Harness 2.2.0-rc12">
-  <meta name="twitter:description" content="4,815 real sessions, 11.89B prompt and cache tokens, interactive SVG charts, and SHA-256 verified bundles.">
+  <meta name="twitter:description" content="6,978 real sessions, 28.89B prompt and cache tokens, interactive SVG charts, and SHA-256 verified bundles.">
   <meta name="twitter:image" content="https://kuasha420.github.io/agyis-harness/assets/og-image.png">
   <meta name="theme-color" content="#f3faf9" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#050b0c" media="(prefers-color-scheme: dark)">
@@ -36,39 +36,41 @@
   <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
   <div id="status-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
 
-  <header class="site-header">
-    <nav id="site-nav" class="container nav-inner" aria-label="Primary">
-      <a href="../" class="brand-link">
-        <img src="../assets/logo.svg" alt="" width="30" height="30">
-        <span class="brand-name">Agyis</span>
-      </a>
-      <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav-links" aria-label="Toggle navigation menu">Menu</button>
-      <ul id="site-nav-links" class="nav-links">
-        <li><a href="../" class="nav-link">Home</a></li>
-        <li><a href="../regent/" class="nav-link">Regent</a></li>
-        <li><a href="../xray/" class="nav-link">X-Ray</a></li>
-        <li><a href="./" class="nav-link is-active" aria-current="page">Proof</a></li>
-        <li><a href="../cognitive/" class="nav-link">Pilot's Seat</a></li>
-        <li><a href="../hud-re/" class="nav-link">HUD &amp; RE</a></li>
-        <li><a href="../blog/" class="nav-link">Field Notes</a></li>
-        <li><a href="../brand/" class="nav-link">Brand</a></li>
-        <li><a href="https://github.com/kuasha420/agyis-harness/tree/main/docs" class="nav-link" target="_blank" rel="noopener noreferrer">Docs<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
-        <li><a href="https://github.com/kuasha420/agyis-harness" class="nav-link" target="_blank" rel="noopener noreferrer">GitHub<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
-      </ul>
-      <div class="nav-actions">
-        <button type="button" class="theme-toggle" id="theme-toggle">
-          <span class="theme-toggle-opt theme-toggle-opt--to-light">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
-            <span class="sr-only">Switch to light theme</span>
-          </span>
-          <span class="theme-toggle-opt theme-toggle-opt--to-dark">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
-            <span class="sr-only">Switch to dark theme</span>
-          </span>
-        </button>
-      </div>
-    </nav>
-  </header>
+  <!-- agyis:partial:nav root=".." active="telemetry" -->
+<header class="site-header">
+  <nav id="site-nav" class="container nav-inner" aria-label="Primary">
+    <a href="../" class="brand-link">
+      <img src="../assets/logo.svg" alt="" width="30" height="30">
+      <span class="brand-name">Agyis</span>
+    </a>
+    <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav-links" aria-label="Toggle navigation menu">Menu</button>
+    <ul id="site-nav-links" class="nav-links">
+      <li><a href="../" class="nav-link">Home</a></li>
+      <li><a href="../regent/" class="nav-link">Regent</a></li>
+      <li><a href="../xray/" class="nav-link">X-Ray</a></li>
+      <li><a href="../telemetry/" class="nav-link is-active" aria-current="page">Proof</a></li>
+      <li><a href="../cognitive/" class="nav-link">Pilot's Seat</a></li>
+      <li><a href="../hud-re/" class="nav-link">HUD &amp; RE</a></li>
+      <li><a href="../blog/" class="nav-link">Field Notes</a></li>
+      <li><a href="../brand/" class="nav-link">Brand</a></li>
+      <li><a href="https://github.com/kuasha420/agyis-harness/tree/main/docs" class="nav-link" target="_blank" rel="noopener noreferrer">Docs<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+      <li><a href="https://github.com/kuasha420/agyis-harness" class="nav-link" target="_blank" rel="noopener noreferrer">GitHub<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+    </ul>
+    <div class="nav-actions">
+      <button type="button" class="theme-toggle" id="theme-toggle">
+        <span class="theme-toggle-opt theme-toggle-opt--to-light">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+          <span class="sr-only">Switch to light theme</span>
+        </span>
+        <span class="theme-toggle-opt theme-toggle-opt--to-dark">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+          <span class="sr-only">Switch to dark theme</span>
+        </span>
+      </button>
+    </div>
+  </nav>
+</header>
+<!-- /agyis:partial:nav -->
 
   <main>
     <section class="subpage-banner subpage-banner--dual depth-stage depth-stage--compact" aria-labelledby="main-content">
@@ -78,7 +80,7 @@
       <div class="container depth-content">
         <div class="subpage-banner-inner">
           <h1 id="main-content" tabindex="-1">Empirical proof</h1>
-          <p>4,815 real sessions. 11.89B prompt and cache tokens. Verified.</p>
+          <p><span data-metric="total_sessions">6,978</span> real sessions. <span data-metric="protobuf_total_tokens_b">28.89B</span> prompt and cache tokens. Verified.</p>
         </div>
       </div>
     </section>
@@ -86,19 +88,19 @@
     <div class="container">
       <div class="metric-hairline" aria-label="Corpus summary metrics">
         <div class="metric-cell">
-          <span class="metric-figure" id="kpi-sessions">4,815</span>
+          <span class="metric-figure" id="kpi-sessions" data-metric="total_sessions">6,978</span>
           <span class="metric-label">sessions</span>
         </div>
         <div class="metric-cell">
-          <span class="metric-figure" id="kpi-cache-hit">92.11%</span>
+          <span class="metric-figure" id="kpi-cache-hit" data-metric="protobuf_cache_hit_pct">93.59%</span>
           <span class="metric-label">cache hit</span>
         </div>
         <div class="metric-cell">
-          <span class="metric-figure" id="kpi-compaction">62.31%</span>
+          <span class="metric-figure" id="kpi-compaction" data-metric="compaction_2kb_pct">65.69%</span>
           <span class="metric-label">compaction</span>
         </div>
         <div class="metric-cell">
-          <span class="metric-figure" id="kpi-error-rate">3.20%</span>
+          <span class="metric-figure" id="kpi-error-rate" data-metric="adjusted_fail_rate_pct">2.86%</span>
           <span class="metric-label">error rate</span>
         </div>
       </div>
@@ -196,7 +198,7 @@
         <div class="chart-header">
           <div>
             <h2 id="era-heading">From runaway retries to 92% cache stability</h2>
-            <p class="story-lead">Across 15 chronological release eras, deterministic hooks cut human interventions 74% (1.65 to 0.43 per 100 steps) and dropped loop candidates 46x. Session volume bars stay visible underneath so low-N windows stay transparent.</p>
+            <p class="story-lead">Across <span data-metric="eras_count">17</span> chronological release eras, deterministic hooks cut human interventions steeply and compressed loop candidates across <span data-metric="total_steps">1,150,955</span> steps. Session volume bars stay visible underneath so low-N windows stay transparent.</p>
           </div>
           <div class="control-bar">
             <label class="control-field" for="era-metric-select">
@@ -211,7 +213,7 @@
             <label class="control-field" for="era-cohort-select">
               <span>Cohort</span>
               <select id="era-cohort-select">
-                <option value="all">All 4,815 sessions</option>
+                <option value="all">All 6,978 sessions</option>
               </select>
             </label>
           </div>
@@ -238,7 +240,7 @@
           <div class="drawer-body">
             <div tabindex="0" role="region" aria-labelledby="era-table-caption" class="table-wrapper">
               <table class="data-table">
-                <caption id="era-table-caption">Chronological release era metrics across 15 eras</caption>
+                <caption id="era-table-caption">Chronological release era metrics across 17 eras</caption>
                 <thead>
                   <tr>
                     <th scope="col">Era</th>
@@ -334,7 +336,7 @@
         <div class="chart-header">
           <div>
             <h2 id="compactor-heading">Stop paying for dead terminal noise</h2>
-            <p class="story-lead" id="compactor-volume-desc">Unchecked test logs and file dumps burned 255M output tokens across 462,965 tool calls. Capping routine stdout at 2KB cuts 62.31% of volume while preserving every failure diagnostic verbatim.</p>
+            <p class="story-lead" id="compactor-volume-desc">Unchecked test logs and file dumps burned 255M output tokens across <span data-metric="total_tool_calls">626,682</span> tool calls. Capping routine stdout at 2KB cuts <span data-metric="compaction_2kb_pct">65.69%</span> of volume while preserving every failure diagnostic verbatim.</p>
           </div>
           <div class="control-bar">
             <div id="compactor-cap-controls" class="segmented segmented--compact segmented--cinema" role="radiogroup" aria-label="Compactor threshold cap">
@@ -445,7 +447,7 @@
               <button type="button" class="info-popover-btn" popovertarget="context-popover" aria-label="Dataset note on context saturation">?</button>
             </p>
             <div id="context-popover" popover class="info-popover">
-              <p id="context-dynamics-note">Across 273,335,224 estimated tokens (1,768 protobuf-instrumented sessions totaling 11.89B prompt and cache tokens at 92.11% cache hit), 135,850 steps exceed 2KB (54.01% potential token savings). Average errors climb 10.7x and interventions climb 6.1x from under-20k runs to 200k+ runs. 105 Titan sessions (1,000+ steps each) represent 2.2% of runs yet consume 30.4% of recorded steps (263,475) and 30.5% of tool calls.</p>
+              <p id="context-dynamics-note">Across 273,335,224 estimated tokens (1,768 protobuf-instrumented sessions totaling 28.89B prompt and cache tokens at 93.59% cache hit), 135,850 steps exceed 2KB (54.01% potential token savings). Average errors climb 10.7x and interventions climb 6.1x from under-20k runs to 200k+ runs. 137 Titan sessions (1,000+ steps each) represent 2.0% of runs yet consume 27.9% of recorded steps (321,321).</p>
             </div>
           </div>
         </div>
@@ -554,7 +556,7 @@
         <details class="drawer-details">
           <summary>Inspect provenance, sync endpoints, and SHA-256 ledger</summary>
           <div class="drawer-body stack-md">
-            <p class="telemetry-meta-line" id="corpus-span-line">Corpus span: 2026-05-24 to 2026-12-15 UTC | 15 eras | Export schema 1.1.0 | Generated 2026-12-28T10:10:43Z</p>
+            <p class="telemetry-meta-line" id="corpus-span-line">Corpus span: 2026-05-24 to 2026-12-30 UTC | 17 eras | Export schema 1.2.0 | Generated 2026-12-30T18:19:25Z</p>
 
             <div class="provenance-callout">
               <div class="provenance-callout-head">
@@ -596,11 +598,11 @@
                 <h3>Capture surfaces and ingestion sources</h3>
                 <p>Corpus spans both Antigravity IDE sessions and headless CLI runs across SQLite and transcript storage formats.</p>
                 <ul class="stream-stat-list" id="surface-kind-list">
-                  <li><span>IDE surface (<code>client_surfaces.ide</code>)</span><span class="stream-stat-val">4,509 sessions (859,536 steps)</span></li>
-                  <li><span>CLI surface (<code>client_surfaces.cli</code>)</span><span class="stream-stat-val">306 sessions (6,263 steps)</span></li>
-                  <li><span><code>sqlite_db</code> source records</span><span class="stream-stat-val">2,088 sessions</span></li>
-                  <li><span><code>transcript_full</code> source records</span><span class="stream-stat-val">1,848 sessions</span></li>
-                  <li><span><code>transcript</code> source records</span><span class="stream-stat-val">879 sessions</span></li>
+                  <li><span>IDE sessions <code class="sub-code">client_surfaces.ide</code></span><span class="stream-stat-val">4,509 sessions (859,536 steps)</span></li>
+                  <li><span>Headless CLI sessions <code class="sub-code">client_surfaces.cli</code></span><span class="stream-stat-val">306 sessions (6,263 steps)</span></li>
+                  <li><span>SQLite database captures <code class="sub-code">sqlite_db</code></span><span class="stream-stat-val">2,088 sessions</span></li>
+                  <li><span>Full transcript logs <code class="sub-code">transcript_full</code></span><span class="stream-stat-val">1,848 sessions</span></li>
+                  <li><span>Compact transcript logs <code class="sub-code">transcript</code></span><span class="stream-stat-val">879 sessions</span></li>
                 </ul>
               </article>
 
@@ -644,7 +646,7 @@
             </div>
 
             <div>
-              <h3 class="chart-sub-heading">Live export privacy audit (<code>manifest.json.privacy_audit</code>)</h3>
+              <h3 class="chart-sub-heading">Export privacy checks <code class="sub-code">manifest.json.privacy_audit</code></h3>
               <div class="integrity-strip" id="privacy-audit-grid" aria-live="polite">
                 <div class="integrity-tile">
                   <span class="integrity-key">raw_prompts_included</span>
@@ -689,28 +691,28 @@
                   <tbody id="manifest-bundles-tbody">
                     <tr>
                       <td data-label="Bundle file"><code>deep_metrics.json</code></td>
-                      <td data-label="Size (bytes)">77,550</td>
-                      <td data-label="SHA-256 digest"><code class="hash-code">8fb0e0ab5af252d187630dee09109c46391bbb877793bd7e145c381fc5f7bd43</code></td>
+                      <td data-label="Size (bytes)">90,513</td>
+                      <td data-label="SHA-256 digest"><code class="hash-code">eee7bcc634183d81a1f74bce10d90fb865b31da0ca097bd15d89329abc1055a3</code></td>
                     </tr>
                     <tr>
                       <td data-label="Bundle file"><code>eras.json</code></td>
-                      <td data-label="Size (bytes)">99,934</td>
-                      <td data-label="SHA-256 digest"><code class="hash-code">9ddeeee8f6c1703b5a98a034d49ff21bf66054ef4f49e83a45c0bec9d7816918</code></td>
+                      <td data-label="Size (bytes)">125,003</td>
+                      <td data-label="SHA-256 digest"><code class="hash-code">fb8563af4f5caf69d8c47175d59b9d9a62eeaebd34b716304cb5461133c31820</code></td>
                     </tr>
                     <tr>
                       <td data-label="Bundle file"><code>fleet_and_team.json</code></td>
-                      <td data-label="Size (bytes)">7,677</td>
-                      <td data-label="SHA-256 digest"><code class="hash-code">4f43941b61bb59b8aea3ff9de48d247df753d61a9a5f510904dc27c7eccdc575</code></td>
+                      <td data-label="Size (bytes)">8,387</td>
+                      <td data-label="SHA-256 digest"><code class="hash-code">970d63a742ef98bb56940dd23db4b617d7e859d0ac361f5cf7df6fac162eebcd</code></td>
                     </tr>
                     <tr>
                       <td data-label="Bundle file"><code>models.json</code></td>
-                      <td data-label="Size (bytes)">44,333</td>
-                      <td data-label="SHA-256 digest"><code class="hash-code">9513f3a8e85ffebdc477017cf3360667ac722c55f17ec80081d69b20c3facebe</code></td>
+                      <td data-label="Size (bytes)">52,375</td>
+                      <td data-label="SHA-256 digest"><code class="hash-code">6f7d5ef71254a934fe1f6330554438acbc96ed41092820a62c14177cc41972dd</code></td>
                     </tr>
                     <tr>
                       <td data-label="Bundle file"><code>overview.json</code></td>
-                      <td data-label="Size (bytes)">2,480</td>
-                      <td data-label="SHA-256 digest"><code class="hash-code">eff7d5df6faaf8aa56e016598e7648ac5ae59f66443a7d3cb49af3f227e6f9ca</code></td>
+                      <td data-label="Size (bytes)">2,573</td>
+                      <td data-label="SHA-256 digest"><code class="hash-code">747edb1497990ced9a77cdbf32c18eb1375fdcbf521e1b7aee1a3df28119168c</code></td>
                     </tr>
                     <tr>
                       <td data-label="Bundle file"><code>regent.json</code></td>
@@ -719,8 +721,13 @@
                     </tr>
                     <tr>
                       <td data-label="Bundle file"><code>surfaces.json</code></td>
-                      <td data-label="Size (bytes)">37,872</td>
-                      <td data-label="SHA-256 digest"><code class="hash-code">34975d046d7eb478fe51fecd85f981bfad858f4339e76ea7995db8e42b138220</code></td>
+                      <td data-label="Size (bytes)">41,803</td>
+                      <td data-label="SHA-256 digest"><code class="hash-code">efa47cea63344c1693c6cb4825392074028c4167c89fbaf87b2680a5da7b885f</code></td>
+                    </tr>
+                    <tr>
+                      <td data-label="Bundle file"><code>xray.json</code></td>
+                      <td data-label="Size (bytes)">12,982</td>
+                      <td data-label="SHA-256 digest"><code class="hash-code">dc5ca55ea4d06ac050fc3c33d3ba5962a17335e2871037e0c489ae0035084a11</code></td>
                     </tr>
                   </tbody>
                 </table>
@@ -734,69 +741,71 @@
     <div id="chart-tooltip" class="chart-tooltip" role="tooltip" aria-hidden="true"></div>
   </main>
 
-  <footer class="site-footer">
-    <div class="container footer-inner">
-      <div class="footer-brand">
-        <a href="../" class="brand-link">
-          <img src="../assets/logo.svg" alt="" width="24" height="24">
-          <span class="brand-name">Agyis</span>
-        </a>
-        <p>Copyright (c) 2026 Arafat Zahan (@kuasha420). Corporate Stewardship &amp; Infrastructure: Purrfect Software Limited (PSL), governed by ICARO-42/b Ordinance (Company-Supported Personal IP Framework). Released under Apache License 2.0.</p>
-        <p class="footer-legal">Google Antigravity&trade; is a trademark of Google LLC. Agyis Harness is an independent open-source project and is not affiliated with, endorsed by, or sponsored by Google LLC.</p>
-        <div class="footer-pills" aria-label="Platform and stewardship links">
-          <a class="footer-pill" href="https://antigravity.google" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m12 6 2 4 4 2-4 2-2 4-2-4-4-2 4-2z"/></svg><span>Google Antigravity</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
-          <a class="footer-pill" href="https://deepmind.google" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 21 8.5 18 19 6 19 3 8.5"/><path d="M12 2v17M3 8.5l9 4 9-4"/></svg><span>Google DeepMind</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
-          <a class="footer-pill" href="https://github.com/purrfectsoft" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9V4l4 3h6l4-3v5l2 4-4 7H7L3 13z"/><circle cx="9.5" cy="13" r="1"/><circle cx="14.5" cy="13" r="1"/></svg><span>PurrfectSoft</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
-          <a class="footer-pill" href="https://github.com/agyis-labs" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6m-5 0v5l-5 9a2 2 0 0 0 1.7 3h10.6A2 2 0 0 0 19 17l-5-9V3"/></svg><span>Agyis Labs</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
-          <a class="footer-pill" href="https://github.com/kuasha420" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 20 7 20 17 12 22 4 17 4 7"/><path d="m9 10 3 2-3 2m4 0h3"/></svg><span>@kuasha420</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
-        </div>
-        <div class="footer-era-preview">
-          <span class="footer-era-label">Era preview</span>
-          <div class="era-switcher" data-era-switcher role="group" aria-label="Release era theme preview">
-            <button type="button" class="era-switcher-btn is-active" data-era-option="xray" aria-pressed="true">X-Ray</button>
-            <button type="button" class="era-switcher-btn" data-era-option="crimson" aria-pressed="false">Regent</button>
-            <button type="button" class="era-switcher-btn" data-era-option="aegis" aria-pressed="false">Aegis</button>
-          </div>
+  <!-- agyis:partial:footer root=".." active="telemetry" -->
+<footer class="site-footer">
+  <div class="container footer-inner">
+    <div class="footer-brand">
+      <a href="../" class="brand-link">
+        <img src="../assets/logo.svg" alt="" width="24" height="24">
+        <span class="brand-name">Agyis</span>
+      </a>
+      <p>Copyright (c) 2026 Arafat Zahan (@kuasha420). Corporate Stewardship &amp; Infrastructure: Purrfect Software Limited (PSL), governed by ICARO-42/b Ordinance (Company-Supported Personal IP Framework). Released under Apache License 2.0.</p>
+      <p class="footer-legal">Google Antigravity&trade; is a trademark of Google LLC. Agyis Harness is an independent open-source project and is not affiliated with, endorsed by, or sponsored by Google LLC.</p>
+      <div class="footer-pills" aria-label="Platform and stewardship links">
+        <a class="footer-pill" href="https://antigravity.google" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m12 6 2 4 4 2-4 2-2 4-2-4-4-2 4-2z"/></svg><span>Google Antigravity</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+        <a class="footer-pill" href="https://deepmind.google" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 21 8.5 18 19 6 19 3 8.5"/><path d="M12 2v17M3 8.5l9 4 9-4"/></svg><span>Google DeepMind</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+        <a class="footer-pill" href="https://github.com/purrfectsoft" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9V4l4 3h6l4-3v5l2 4-4 7H7L3 13z"/><circle cx="9.5" cy="13" r="1"/><circle cx="14.5" cy="13" r="1"/></svg><span>PurrfectSoft</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+        <a class="footer-pill" href="https://github.com/agyis-labs" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6m-5 0v5l-5 9a2 2 0 0 0 1.7 3h10.6A2 2 0 0 0 19 17l-5-9V3"/></svg><span>Agyis Labs</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+        <a class="footer-pill" href="https://github.com/kuasha420" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 20 7 20 17 12 22 4 17 4 7"/><path d="m9 10 3 2-3 2m4 0h3"/></svg><span>@kuasha420</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+      </div>
+      <div class="footer-era-preview">
+        <span class="footer-era-label">Era preview</span>
+        <div class="era-switcher" data-era-switcher role="group" aria-label="Release era theme preview">
+          <button type="button" class="era-switcher-btn is-active" data-era-option="xray" aria-pressed="true">X-Ray</button>
+          <button type="button" class="era-switcher-btn" data-era-option="crimson" aria-pressed="false">Regent</button>
+          <button type="button" class="era-switcher-btn" data-era-option="aegis" aria-pressed="false">Aegis</button>
         </div>
       </div>
-      <nav aria-label="Footer">
-        <div class="footer-columns">
-          <div class="footer-col">
-            <h3>Navigate</h3>
-            <ul class="footer-col-list">
-              <li><a href="../">Home</a></li>
-              <li><a href="../regent/">Regent</a></li>
-              <li><a href="../xray/">X-Ray</a></li>
-              <li><a href="./" aria-current="page">Proof</a></li>
-              <li><a href="../cognitive/">Pilot's Seat</a></li>
-              <li><a href="../hud-re/">HUD &amp; RE</a></li>
-              <li><a href="../blog/">Field Notes</a></li>
-              <li><a href="../brand/">Brand</a></li>
-            </ul>
-          </div>
-          <div class="footer-col">
-            <h3>Ecosystem</h3>
-            <ul class="footer-col-list">
-              <li><a href="https://github.com/agyis-labs/opencode-connector" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="12" r="3"/><circle cx="18" cy="12" r="3"/><path d="M9 12h6"/></svg><span>OpenCode Connector</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
-              <li><a href="https://github.com/agyis-labs/opencode-zero" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="m13 8-3 4h4l-3 4"/></svg><span>OpenCode Zero</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
-              <li><a href="https://github.com/agyis-labs/skills" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 20 8 12 14 4 8"/><path d="m4 14 8 6 8-6"/></svg><span>Agyis Skills</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
-              <li><a href="https://github.com/kuasha420/knot-mesh" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="5" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="m10.7 7.2-3.4 8.6m6-8.6 3.4 8.6M8.5 18h7"/></svg><span>Knot Mesh</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
-              <li><a href="https://github.com/project-immortal" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg><span>Project Immortal</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
-            </ul>
-          </div>
-          <div class="footer-col">
-            <h3>Resources</h3>
-            <ul class="footer-col-list">
-              <li><a href="https://github.com/kuasha420/agyis-harness/tree/main/docs" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg><span>Docs</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
-              <li><a href="https://github.com/kuasha420/agyis-harness" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></svg><span>GitHub</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
-              <li><a href="https://github.com/kuasha420/agyis-harness/releases/tag/v2.2.0-rc12" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><circle cx="7" cy="7" r="1"/></svg><span>Releases</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
-              <li><a href="../blog/self-rehab-v1-to-v2/">Case Studies</a></li>
-              <li><a href="../blog/project-immortal-cleanroom-re/">Cleanroom RE Study</a></li>
-            </ul>
-          </div>
-        </div>
-      </nav>
     </div>
-  </footer>
+    <nav aria-label="Footer">
+      <div class="footer-columns">
+        <div class="footer-col">
+          <h3>Navigate</h3>
+          <ul class="footer-col-list">
+            <li><a href="../">Home</a></li>
+            <li><a href="../regent/">Regent</a></li>
+            <li><a href="../xray/">X-Ray</a></li>
+            <li><a href="../telemetry/" aria-current="page">Proof</a></li>
+            <li><a href="../cognitive/">Pilot's Seat</a></li>
+            <li><a href="../hud-re/">HUD &amp; RE</a></li>
+            <li><a href="../blog/">Field Notes</a></li>
+            <li><a href="../brand/">Brand</a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h3>Ecosystem</h3>
+          <ul class="footer-col-list">
+            <li><a href="https://github.com/agyis-labs/opencode-connector" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="12" r="3"/><circle cx="18" cy="12" r="3"/><path d="M9 12h6"/></svg><span>OpenCode Connector</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+            <li><a href="https://github.com/agyis-labs/opencode-zero" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="m13 8-3 4h4l-3 4"/></svg><span>OpenCode Zero</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+            <li><a href="https://github.com/agyis-labs/skills" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 20 8 12 14 4 8"/><path d="m4 14 8 6 8-6"/></svg><span>Agyis Skills</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+            <li><a href="https://github.com/kuasha420/knot-mesh" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="5" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="m10.7 7.2-3.4 8.6m6-8.6 3.4 8.6M8.5 18h7"/></svg><span>Knot Mesh</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+            <li><a href="https://github.com/project-immortal" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg><span>Project Immortal</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h3>Resources</h3>
+          <ul class="footer-col-list">
+            <li><a href="https://github.com/kuasha420/agyis-harness/tree/main/docs" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg><span>Docs</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+            <li><a href="https://github.com/kuasha420/agyis-harness" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></svg><span>GitHub</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+            <li><a href="https://github.com/kuasha420/agyis-harness/releases/tag/v2.2.0-rc12" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><circle cx="7" cy="7" r="1"/></svg><span>Releases</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+            <li><a href="../blog/self-rehab-v1-to-v2/">Case Studies</a></li>
+            <li><a href="../blog/project-immortal-cleanroom-re/">Cleanroom RE Study</a></li>
+          </ul>
+        </div>
+      </div>
+    </nav>
+  </div>
+</footer>
+<!-- /agyis:partial:footer -->
 </body>
 </html>

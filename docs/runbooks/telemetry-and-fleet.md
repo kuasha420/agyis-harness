@@ -90,7 +90,7 @@ Before any session leaves your workstation, `harness/telemetry/redaction.py` str
 
 ## 3. Harvesting & Syncing Local Telemetry
 
-**`agyis sync` runs in local-only mode out of the box** (no remote Hub required). Ingest local Antigravity transcripts into `data/telemetry.db` (`AGYIS_TELEMETRY_DB`), preview the payload, and push in reverse-proxy-safe batches ($\le 10$ sessions or $\le 2,500$ steps per HTTP chunk) only when a remote Hub endpoint is configured:
+**`agyis sync` runs in local-only mode out of the box** (no remote Hub required). Ingest local Antigravity transcripts into the canonical `~/.local/share/agyis/telemetry.db` (`AGYIS_TELEMETRY_DB` override), preview the payload, and push in reverse-proxy-safe batches ($\le 10$ sessions or $\le 2,500$ steps per HTTP chunk) only when a remote Hub endpoint is configured:
 
 ```bash
 # 1. Harvest local transcripts into SQLite
@@ -141,7 +141,7 @@ agyis sync --watch --interval 10.0
 
 ## 5. Multi-Device Fleet Sync Verification
 
-Onboard and manage standalone Ring 3 SSH nodes across **Linux & macOS Apple Silicon** with **zero `knot-mesh` dependency** (fail-open LAN mDNS/Bonjour + SSH diagnostics), then verify telemetry & harness health over ControlMaster SSH (`ADR-027`):
+Onboard and manage standalone Ring 3 SSH nodes across **Linux, macOS Apple Silicon, and Windows 11** with **zero `knot-mesh` dependency** (fail-open LAN mDNS/Bonjour + SSH diagnostics), then verify telemetry & harness health over ControlMaster SSH (`ADR-027`):
 
 ```bash
 # Standalone Ring 3 node onboarding & management (zero knot-mesh required)

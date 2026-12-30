@@ -99,7 +99,7 @@ agyis [-h] [-v]
 
 ### 3. `test`
 * **Syntax**: `agyis test [-v] [-s <dir>] [--diff] [--branch <ref>] [--affected] [--pkg <name>] [--full] [--harmonize] [--dry-run] [--mutation] [--staged] [--working-tree] [--files <path>] [--max-mutants <N>] [--sample {stratified,none}] [--strict-cap] [--timeout <sec>] [--no-buffer] [--allow-no-tests] [--json]`
-* **Purpose**: Executes diff-aware or full project test suites (`--full` macro sweep across **300** `tests/<domain>/test_*.py` + **9** `tests/e2e/test_*.py` modules = `309` total, **4,012** tests, while targeted component modules satisfy the `<1.0s` sub-second benchmark invariant), consults `.agyis/test_manifest.json` before `packageManager`/lockfile runner detection, rejects non-Python repos lacking executable runners (`no_executable_runner`, exit `1`) unless `--allow-no-tests` is passed, and clears verification fence flags on success.
+* **Purpose**: Executes diff-aware or full project test suites (`--full` macro sweep across **<!-- agyis:fact:live_modules -->314<!-- /agyis:fact -->** recursive `tests/<domain>/test_*.py` modules, **<!-- agyis:fact:live_tests -->4,031<!-- /agyis:fact -->** tests, while targeted component modules satisfy the `<1.0s` sub-second benchmark invariant), consults `.agyis/test_manifest.json` before `packageManager`/lockfile runner detection, rejects non-Python repos lacking executable runners (`no_executable_runner`, exit `1`) unless `--allow-no-tests` is passed, and clears verification fence flags on success.
 * **Flags**:
   - `-v`, `--verbose`: Enables detailed individual test case reporting.
   - `-s`, `--start-dir <path>`: Directory containing test suites (defaults to `tests/`).
@@ -470,7 +470,7 @@ agyis [-h] [-v]
 
 ### 34. `fleet`
 * **Syntax**: `agyis fleet {init,status,exec,dispatch,fanout,wait,handoff,send,threads,swarms,quota,sync-git,keepawake,recover,route,offload,harvest,sidecar,cloud-status,start,add,post,read,board-status,plan,land,kill,close,model,suspend,revive,wait-event,onboard,node} [args]`
-* **Purpose**: Standalone local ControlMaster SSH Fleet Engine, multi-host Fleet Board (`board.db`), and dual-surface Ring 4 Cloud Remote Agent orchestrator (Linux & macOS Apple Silicon, **zero `knot-mesh` dependency**).
+* **Purpose**: Standalone local ControlMaster SSH Fleet Engine, multi-host Fleet Board (`board.db`), and dual-surface Ring 4 Cloud Remote Agent orchestrator (Linux, macOS Apple Silicon, and Windows 11, **zero `knot-mesh` dependency**).
 * **Key Subcommands**:
   - **Node Onboarding & Management**: `onboard` (auto-probes local anchor, discovers SSH/Tailscale peers, fail-open LAN mDNS/Bonjour + SSH diagnostics), `node {discover,add,list,remove,enable,disable,refresh}`, `init` (scaffolds `0600` `~/.config/agyis/fleet.json`).
   - **Fleet Board & Lifecycle**: `start`, `add`, `post`, `read`, `board-status`, `plan`, `land`, `kill`, `close`, `model`, `suspend`, `revive`, `wait-event`.

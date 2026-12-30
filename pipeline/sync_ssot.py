@@ -220,6 +220,29 @@ def is_frozen_path(rel_posix: str, content: str) -> bool:
     return False
 
 
+_NAV_KEYS: Tuple[str, ...] = (
+    "home",
+    "regent",
+    "xray",
+    "telemetry",
+    "cognitive",
+    "hud_re",
+    "blog",
+    "brand",
+)
+
+_DEFAULT_ERA_SWITCHER_HTML = (
+    '      <div class="footer-era-preview">\n'
+    '        <span class="footer-era-label">Era preview</span>\n'
+    '        <div class="era-switcher" data-era-switcher role="group" aria-label="Release era theme preview">\n'
+    '          <button type="button" class="era-switcher-btn is-active" data-era-option="xray" aria-pressed="true">X-Ray</button>\n'
+    '          <button type="button" class="era-switcher-btn" data-era-option="crimson" aria-pressed="false">Regent</button>\n'
+    '          <button type="button" class="era-switcher-btn" data-era-option="aegis" aria-pressed="false">Aegis</button>\n'
+    '        </div>\n'
+    '      </div>\n'
+)
+
+
 def _render_partial(partials_dir: Path, name: str, attrs_raw: str, facts: Dict[str, str]) -> Optional[str]:
     partial_file = partials_dir / f"{name}.html"
     if not partial_file.is_file():
@@ -229,18 +252,31 @@ def _render_partial(partials_dir: Path, name: str, attrs_raw: str, facts: Dict[s
         "version": facts.get("version", ""),
         "version_tag": facts.get("version_tag", ""),
         "root": ".",
+        "logo": "assets/logo.svg",
+        "site_name": "Agyis",
+        "footer_legal_extra": "",
+        "era_switcher": _DEFAULT_ERA_SWITCHER_HTML,
     }
     for k, v in _ATTR_RE.findall(attrs_raw):
         ctx[k] = v
-    active = ctx.get("active", "")
-    if active:
-        ctx[f"active_{active}"] = ' aria-current="page"'
 
-    def _subst(match: re.Match[str]) -> str:
-        key = match.group(1)
-        return ctx.get(key, "")
+    if ctx.get("era_switcher", "true").lower() in ("false", "0", "none", "off"):
+        ctx["era_switcher"] = ""
+    elif ctx.get("era_switcher", "true").lower() in ("true", "1", "on"):
+        ctx["era_switcher"] = _DEFAULT_ERA_SWITCHER_HTML
 
-    return _PLACEHOLDER_RE.sub(_subst, template)
+    active = ctx.get("active", "").replace("-", "_")
+    for key in _NAV_KEYS:
+        is_active = key == active
+        ctx[f"active_{key}"] = ' aria-current="page"' if is_active else ""
+        ctx[f"active_{key}_cls"] = " is-active" if is_active else ""
+        ctx[f"active_{key}_aria"] = ' aria-current="page"' if is_active else ""
+
+    rendered = _PLACEHOLDER_RE.sub(lambda match: ctx.get(match.group(1), ""), template)
+    header_cls = ctx.get("header_class", "").strip()
+    if name == "nav" and header_cls:
+        rendered = rendered.replace('<header class="site-header">', f'<header class="site-header {header_cls}">', 1)
+    return rendered
 
 
 def sync_text(
