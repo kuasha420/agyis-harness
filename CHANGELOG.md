@@ -17,6 +17,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.2.0-rc9] - 2026-12-30
+
+### Native Windows 10/11 Compatibility & Parity (PR #191)
+- Pure-stdlib `msvcrt`/`fcntl` file locking (`file_lock.py`) and 64-bit Win32 process liveness (`proc.py`)
+- NTFS junction-safe delivery & Git symlink-stub support (`fs_links.py`, `installer.py`, `surfaces.py`, `surface_merge.py`)
+- Windows `hooks.json` direct+nested entry adaptation (`copy_install.py`), PowerShell `command_safety_hook`, and `cmd.exe`-safe quoting (`discovery_py_imports.py`)
+- Win32 pipe/LSP/Watchtower/registry parity (`board_stream.py`, `fleet_board.py`, `lsp_bridge.py`, `surface_checks.py`, `projects.py`)
+
+### Native PowerShell Installer & Task Scheduler
+- Fail-closed UTF-8 BOM PowerShell 5.1+/7+ `install.ps1` + byte-identical `website/install.ps1` mirror with `-Channel <stable|rc|dev>`, download-then-execute All-OS Quickstart (`website/index.html`, `README.md`, `INSTALL.md`), and acyclic Windows Task Scheduler lifecycle (`schtasks.py` + `schtasks_services.py`)
+
+### 4-OS CI Matrix & Reliability Hardening
+- Added `windows-latest` (PS 5.1 AST + byte-identity + `pytest` + live `agyis.cmd --version` & clean `hooks.json` smoke check) and `archlinux:latest` CI jobs alongside Ubuntu (`3.12`/`3.14`) and macOS (`3.12`/`3.14`)
+- Hardened `subswarm_watcher.py` with SQLite file change-counter/WAL-salt detection & busy-retry guard
+- Eliminated Git 2.56 `maintenance.lock` `copytree` races & shared-CI timing flakes (including CI jitter budgets in `test_e2e_safety_net.py`)
+
+### Verification
+- `3,976` hermetic tests across `306` modules, `AFF 100.0/100` (`396` Py / `24` JS, `0` defects), `0` anti-synthetic rejections/warnings, `agy plugin validate --strict` `0` findings
+
+---
+
 ## [2.2.0-rc8] - 2026-12-28
 
 ### Maintenance & Release
@@ -1383,7 +1404,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial release candidate for Agyis Harness for Google Antigravity™.
 - Autonomous agent runtime harness, empirical audit telemetry pipeline, and lifecycle hooks immune system.
 
-[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc8...HEAD
+[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc9...HEAD
+[2.2.0-rc9]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc8...v2.2.0-rc9
 [2.2.0-rc8]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc7...v2.2.0-rc8
 [2.2.0-rc7]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc6...v2.2.0-rc7
 [2.2.0-rc6]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc5...v2.2.0-rc6

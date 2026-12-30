@@ -49,7 +49,7 @@ curl -fsSL --proto '=https' --tlsv1.2 https://kuasha420.github.io/agyis-harness/
 curl -fsSL --proto '=https' --tlsv1.2 https://kuasha420.github.io/agyis-harness/install.sh | sh -s -- --channel rc
 
 # Or pin an exact release tag
-curl -fsSL --proto '=https' --tlsv1.2 https://kuasha420.github.io/agyis-harness/install.sh | sh -s -- --version v2.2.0-rc8
+curl -fsSL --proto '=https' --tlsv1.2 https://kuasha420.github.io/agyis-harness/install.sh | sh -s -- --version v2.2.0-rc9
 ```
 
 - **Restricted `curl` fallback**: download the `.whl` and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/kuasha420/agyis-harness/releases), verify the digest locally, and run:
@@ -81,7 +81,7 @@ Invoke-WebRequest -UseBasicParsing https://kuasha420.github.io/agyis-harness/ins
 & "$env:TEMP\agyis-install.ps1" -Channel rc -Yes
 
 # Pin an exact release tag
-& "$env:TEMP\agyis-install.ps1" -Version v2.2.0-rc8
+& "$env:TEMP\agyis-install.ps1" -Version v2.2.0-rc9
 
 # Install from the dev branch (unverified source checkout on @develop)
 & "$env:TEMP\agyis-install.ps1" -Channel dev

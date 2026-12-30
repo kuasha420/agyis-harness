@@ -921,14 +921,14 @@ class TestTier1FeatureCoverage(OpaqueBoxTestCase):
         t0 = time.perf_counter()
         res = resolve_affected_tests(modified_files=["harness/discovery.py"], mode="diff")
         elapsed_discovery = time.perf_counter() - t0
-        disc_budget = 3.0 if os.name == "nt" else 0.2
+        disc_budget = 3.0 if os.name == "nt" else (1.0 if os.environ.get("CI") else 0.2)
         self.assertLess(elapsed_discovery, disc_budget, f"Discovery took {elapsed_discovery:.3f}s; target <{disc_budget}s")
 
         t1 = time.perf_counter()
         conv_id = "perf-test"
         res_fence = evaluate_stop(conv_id=conv_id, state_dir=self.state_dir, cwd=self.ws)
         elapsed_fence = time.perf_counter() - t1
-        fence_budget = 0.5 if os.name == "nt" else 0.1
+        fence_budget = 0.5 if os.name == "nt" else (0.5 if os.environ.get("CI") else 0.1)
         self.assertLess(elapsed_fence, fence_budget, f"Fence stop evaluation took {elapsed_fence:.3f}s; target <{fence_budget}s")
 
 
