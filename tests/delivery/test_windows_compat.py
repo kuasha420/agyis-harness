@@ -309,8 +309,10 @@ class TestWindowsCompat(unittest.TestCase):
         self.assertEqual(_decode_file_uri_path(urlparse("file://C:host/share")), "//C:host/share")
 
     def test_junction_switch_to_copy_and_wheel_preserves_source_dir(self) -> None:
+        import zipfile
         from harness.delivery.constants import DeliveryMode
         from harness.delivery.installer import PluginInstaller
+        from harness.delivery.surface_merge import verify_target_path_safety
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -325,7 +327,6 @@ class TestWindowsCompat(unittest.TestCase):
             plugins_dir = root / "config" / "plugins"
             plugins_dir.mkdir(parents=True)
             target = plugins_dir / "agyis-harness"
-            # Simulate an NTFS junction pointing at src (POSIX symlink with is_junction patched True)
             target.symlink_to(src)
 
             inst = PluginInstaller(
@@ -336,32 +337,21 @@ class TestWindowsCompat(unittest.TestCase):
                 surfaces=[root / "surf"],
             )
 
-            # NOTE: harness/delivery/surface_merge.py:272 checks target_dir.is_symlink() instead of
-            # is_link_or_junction(target_dir); scoped outside this PR slice, so keep symlink identity
-            # intact during safety check while forcing installer.py to take the junction path.
-            unlinked: list[Path] = []
-
-            def _fake_unlink(p: Path) -> None:
-                unlinked.append(Path(p))
-                os.unlink(p)
-
+            # True NTFS junction semantics (is_symlink()=False, is_junction()=True):
+            # verify_target_path_safety must allow junctions pointing at source_dir,
+            # while still rejecting a junction located at or containing source_dir.
             with patch.object(Path, "is_symlink", return_value=False), \
-                 patch("harness.utils.fs_links.is_junction", return_value=True):
+                 patch("harness.utils.fs_links.is_junction", side_effect=lambda p: Path(p) == target):
+                verify_target_path_safety(src, target)
                 self.assertTrue(inst.is_installed(target))
                 self.assertEqual(inst.get_install_info(target)["mode"], "symlink")
 
-            with patch("harness.delivery.installer.is_link_or_junction", side_effect=lambda p: Path(p) == target and target not in unlinked), \
-                 patch("harness.delivery.installer.unlink_link_or_junction", side_effect=_fake_unlink):
-                res_copy = inst.install(mode=DeliveryMode.COPY, target_dir=target)
+            with patch.object(Path, "is_symlink", return_value=False), \
+                 patch("harness.utils.fs_links.is_junction", side_effect=lambda p: Path(p) == src):
+                with self.assertRaises(ValueError):
+                    verify_target_path_safety(src, src)
 
-            self.assertTrue(res_copy.success, res_copy.message)
-            self.assertEqual(unlinked, [target])
-            self.assertTrue(sentinel.is_file(), "Switching junction -> COPY must preserve source_dir")
-
-            # Also test COPY path directly when target.is_symlink() is False (true NTFS junction semantics)
-            copy_junc_target = root / "junc_copy_plugins" / "agyis-harness"
-            copy_junc_target.parent.mkdir(parents=True)
-            copy_junc_target.symlink_to(src)
+            # Junction (is_symlink=False) -> COPY passes real verify_target_path_safety and preserves source_dir
             unlinked_j: list[Path] = []
 
             def _fake_unlink_j(p: Path) -> None:
@@ -369,21 +359,19 @@ class TestWindowsCompat(unittest.TestCase):
                 os.unlink(p)
 
             with patch.object(Path, "is_symlink", return_value=False), \
-                 patch("harness.delivery.installer.verify_target_path_safety"), \
-                 patch("harness.delivery.installer.is_link_or_junction", side_effect=lambda p: Path(p) == copy_junc_target and copy_junc_target not in unlinked_j), \
+                 patch("harness.utils.fs_links.is_junction", side_effect=lambda p: Path(p) == target and target not in unlinked_j), \
                  patch("harness.delivery.installer.unlink_link_or_junction", side_effect=_fake_unlink_j):
-                res_copy_j = inst.install(mode=DeliveryMode.COPY, target_dir=copy_junc_target)
+                res_copy_j = inst.install(mode=DeliveryMode.COPY, target_dir=target)
 
             self.assertTrue(res_copy_j.success, res_copy_j.message)
-            self.assertEqual(unlinked_j, [copy_junc_target])
+            self.assertEqual(unlinked_j, [target])
             self.assertTrue(sentinel.is_file(), "Junction (is_symlink=False) -> COPY must preserve source_dir")
 
-            # Now test junction (is_symlink=False) -> WHEEL
-            shutil_rm_target = root / "wheel_plugins" / "agyis-harness"
-            shutil_rm_target.parent.mkdir(parents=True)
-            shutil_rm_target.symlink_to(src)
+            # Junction (is_symlink=False) -> WHEEL passes real verify_target_path_safety and preserves source_dir
+            wheel_target = root / "wheel_plugins" / "agyis-harness"
+            wheel_target.parent.mkdir(parents=True)
+            wheel_target.symlink_to(src)
             fake_whl = root / "fake.whl"
-            import zipfile
             with zipfile.ZipFile(fake_whl, "w") as zf:
                 zf.writestr("harness/__init__.py", "")
             unlinked_w: list[Path] = []
@@ -394,13 +382,12 @@ class TestWindowsCompat(unittest.TestCase):
 
             with patch.object(inst, "_build_frozen_wheel", return_value=fake_whl), \
                  patch.object(Path, "is_symlink", return_value=False), \
-                 patch("harness.delivery.installer.verify_target_path_safety"), \
-                 patch("harness.delivery.installer.is_link_or_junction", side_effect=lambda p: Path(p) == shutil_rm_target and shutil_rm_target not in unlinked_w), \
+                 patch("harness.utils.fs_links.is_junction", side_effect=lambda p: Path(p) == wheel_target and wheel_target not in unlinked_w), \
                  patch("harness.delivery.installer.unlink_link_or_junction", side_effect=_fake_unlink_w):
-                res_whl = inst.install(mode=DeliveryMode.WHEEL, target_dir=shutil_rm_target)
+                res_whl = inst.install(mode=DeliveryMode.WHEEL, target_dir=wheel_target)
 
             self.assertTrue(res_whl.success, res_whl.message)
-            self.assertEqual(unlinked_w, [shutil_rm_target])
+            self.assertEqual(unlinked_w, [wheel_target])
             self.assertTrue(sentinel.is_file(), "Switching junction -> WHEEL must preserve source_dir")
 
             # Symlink mode message surfaces fallback link kind (junction / copied)

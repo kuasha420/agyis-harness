@@ -21,6 +21,8 @@ from pathlib import Path
 import shutil
 from typing import Any, Dict, Optional
 
+from harness.utils.fs_links import is_link_or_junction
+
 _DEFAULT_AGENTS_MD = "# Global Agent Rules\n"
 
 
@@ -270,9 +272,9 @@ def verify_target_path_safety(
         not is_source_repo and (resolved_source / "plugin.json").is_file()
     )
 
-    if target_dir.is_symlink():
-        symlink_location = target_dir.parent.resolve() / target_dir.name
-        if symlink_location == resolved_source or resolved_source.is_relative_to(symlink_location):
+    if is_link_or_junction(target_dir):
+        link_location = target_dir.parent.resolve() / target_dir.name
+        if link_location == resolved_source or resolved_source.is_relative_to(link_location):
             raise ValueError("Target cannot be or contain source repository root")
         return
 
