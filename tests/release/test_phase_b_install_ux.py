@@ -50,8 +50,16 @@ class TestPhaseBInstallUX(unittest.TestCase):
         )
 
         # Ensure strictly POSIX shebang
-        first_line = INSTALL_SH.read_text(encoding="utf-8").splitlines()[0]
+        script_text = INSTALL_SH.read_text(encoding="utf-8")
+        first_line = script_text.splitlines()[0]
         self.assertEqual(first_line, "#!/bin/sh")
+
+        with self.subTest("prefer_uv_local_bin_over_stale_path_shim"):
+            local_pos = script_text.find('elif [ -x "${HOME}/.local/bin/agyis" ]; then')
+            cmd_pos = script_text.find('AGYIS_BIN="$(command -v agyis || true)"')
+            self.assertNotEqual(local_pos, -1, "install.sh must check ${HOME}/.local/bin/agyis")
+            self.assertNotEqual(cmd_pos, -1, "install.sh must retain command -v fallback")
+            self.assertLess(local_pos, cmd_pos, "install.sh must prefer ~/.local/bin/agyis over stale PATH shims")
 
     def test_install_sh_help_and_dry_run(self) -> None:
         help_proc = subprocess.run(

@@ -454,9 +454,13 @@ if command -v uv >/dev/null 2>&1; then
 fi
 
 ensure_local_bin_on_path
-AGYIS_BIN="$(command -v agyis || true)"
-if [ -z "$AGYIS_BIN" ] && [ -x "${HOME}/.local/bin/agyis" ]; then
+AGYIS_BIN=""
+if [ -n "${UV_TOOL_BIN_DIR:-}" ] && [ -x "${UV_TOOL_BIN_DIR}/agyis" ]; then
+  AGYIS_BIN="${UV_TOOL_BIN_DIR}/agyis"
+elif [ -x "${HOME}/.local/bin/agyis" ]; then
   AGYIS_BIN="${HOME}/.local/bin/agyis"
+else
+  AGYIS_BIN="$(command -v agyis || true)"
 fi
 [ -n "$AGYIS_BIN" ] || die "agyis binary not found after uv tool install."
 

@@ -7,11 +7,13 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 
 
@@ -106,6 +108,9 @@ class TestInstallPs1(unittest.TestCase):
             self.assertIn("/releases?per_page=30", text)
             self.assertIn(".git@develop", text)
             self.assertIn("Select-VerifiedWheelAssets", text)
+            self.assertIn("Expand-ReleaseList", text)
+            self.assertIn("Resolve-InstalledAgyisBinary", text)
+            self.assertNotIn("@(Invoke-RestMethod", code)
             self.assertIn("-Channel <name>", text)
             self.assertIn("channel=dev", text)
             self.assertIn("channel: \" + $Channel", text)
@@ -223,6 +228,110 @@ class TestInstallPs1(unittest.TestCase):
         )
         self.assertNotEqual(conflict_proc.returncode, 0)
         self.assertIn("Cannot specify both -Copy and -Symlink", conflict_proc.stdout + conflict_proc.stderr)
+
+        with self.subTest("ps51_rc_release_list_unwrap_and_binary_precedence"):
+            escaped_script = str(INSTALL_PS1).replace("'", "''")
+            with tempfile.TemporaryDirectory() as tmp:
+                tmp_path = Path(tmp)
+                stale_dir = tmp_path / "stale_bin"
+                local_dir = tmp_path / "local_bin"
+                uv_dir = tmp_path / "uv_bin"
+                empty_dir = tmp_path / "empty_bin"
+                for d in (stale_dir, local_dir, uv_dir, empty_dir):
+                    d.mkdir()
+                (stale_dir / "agyis.cmd").write_text("@echo off\r\necho stale\r\n", encoding="utf-8")
+                (local_dir / "agyis.exe").write_bytes(b"fake-local-exe")
+                (uv_dir / "agyis.exe").write_bytes(b"fake-uv-exe")
+
+                ps_code = f"""
+$ErrorActionPreference = 'Stop'
+$tokens = $null; $errors = $null
+$ast = [System.Management.Automation.Language.Parser]::ParseFile('{escaped_script}', [ref]$tokens, [ref]$errors)
+if ($errors -and $errors.Count -gt 0) {{ throw "Parse errors" }}
+$funcs = $ast.FindAll({{ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }}, $true)
+foreach ($fn in $funcs) {{
+    if ($fn.Name -in @('Stop-Install', 'Assert-HttpsUrl', 'Expand-ReleaseList', 'Select-VerifiedWheelAssets', 'Resolve-InstalledAgyisBinary')) {{
+        Invoke-Expression $fn.Extent.Text
+    }}
+}}
+
+$draftRel = [pscustomobject]@{{
+    tag_name = 'v2.2.0-rc10'
+    draft = $true
+    assets = @(
+        [pscustomobject]@{{ name = 'agyis_harness-2.2.0rc10-py3-none-any.whl'; browser_download_url = 'https://example.invalid/rc10.whl' }},
+        [pscustomobject]@{{ name = 'SHA256SUMS.txt'; browser_download_url = 'https://example.invalid/rc10-sums.txt' }}
+    )
+}}
+$rcRel = [pscustomobject]@{{
+    tag_name = 'v2.2.0-rc9'
+    draft = $false
+    assets = @(
+        [pscustomobject]@{{ name = 'agyis_harness-2.2.0rc9-py3-none-any.whl'; browser_download_url = 'https://example.invalid/rc9.whl' }},
+        [pscustomobject]@{{ name = 'SHA256SUMS.txt'; browser_download_url = 'https://example.invalid/rc9-sums.txt' }}
+    )
+}}
+
+# 1. Nested array (PowerShell 5.1 Invoke-RestMethod array wrapped in @(...))
+$nested = @(, @($draftRel, $rcRel))
+$expandedNested = Expand-ReleaseList -Payload $nested
+$selectedNested = $null
+foreach ($rel in $expandedNested) {{
+    if ($rel.draft) {{ continue }}
+    $selectedNested = Select-VerifiedWheelAssets -Release $rel
+    if ($selectedNested) {{ break }}
+}}
+
+# 2. Flat array (Invoke-RestMethod direct return)
+$expandedFlat = Expand-ReleaseList -Payload @($draftRel, $rcRel)
+$selectedFlat = $null
+foreach ($rel in $expandedFlat) {{
+    if ($rel.draft) {{ continue }}
+    $selectedFlat = Select-VerifiedWheelAssets -Release $rel
+    if ($selectedFlat) {{ break }}
+}}
+
+# 3. Single object (PS7 single-element JSON array unroll)
+$expandedSingle = Expand-ReleaseList -Payload $rcRel
+$selectedSingle = Select-VerifiedWheelAssets -Release $expandedSingle[0]
+
+# 4. Empty / null payloads
+$expandedNull = Expand-ReleaseList -Payload $null
+
+# 5. Binary precedence: local_bin\\agyis.exe beats earlier stale_bin\\agyis.cmd on PATH
+$env:PATH = '{str(stale_dir).replace("'", "''")};{str(local_dir).replace("'", "''")};' + $env:PATH
+$resolvedLocal = Resolve-InstalledAgyisBinary -LocalBinDir '{str(local_dir).replace("'", "''")}' -UvToolBinDir ''
+$resolvedUv = Resolve-InstalledAgyisBinary -LocalBinDir '{str(local_dir).replace("'", "''")}' -UvToolBinDir '{str(uv_dir).replace("'", "''")}'
+$resolvedFallback = Resolve-InstalledAgyisBinary -LocalBinDir '{str(empty_dir).replace("'", "''")}' -UvToolBinDir ''
+
+[pscustomobject]@{{
+    nested_count = $expandedNested.Count
+    nested_tag = $selectedNested.Tag
+    flat_tag = $selectedFlat.Tag
+    single_tag = $selectedSingle.Tag
+    null_count = $expandedNull.Count
+    resolved_local = $resolvedLocal
+    resolved_uv = $resolvedUv
+    resolved_fallback = $resolvedFallback
+}} | ConvertTo-Json -Compress
+"""
+                proc = subprocess.run(
+                    [ps, "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps_code],
+                    capture_output=True,
+                    text=True,
+                    timeout=15,
+                    check=False,
+                )
+                self.assertEqual(proc.returncode, 0, msg=f"PowerShell test failed:\n{proc.stdout}\n{proc.stderr}")
+                data = json.loads(proc.stdout.strip())
+                self.assertEqual(data["nested_count"], 2)
+                self.assertEqual(data["nested_tag"], "v2.2.0-rc9")
+                self.assertEqual(data["flat_tag"], "v2.2.0-rc9")
+                self.assertEqual(data["single_tag"], "v2.2.0-rc9")
+                self.assertEqual(data["null_count"], 0)
+                self.assertEqual(Path(data["resolved_local"]).resolve(), (local_dir / "agyis.exe").resolve())
+                self.assertEqual(Path(data["resolved_uv"]).resolve(), (uv_dir / "agyis.exe").resolve())
+                self.assertEqual(Path(data["resolved_fallback"]).resolve(), (stale_dir / "agyis.cmd").resolve())
 
 
 if __name__ == "__main__":
