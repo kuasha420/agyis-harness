@@ -213,22 +213,49 @@ class TestExtractRunner(unittest.TestCase):
     def test_run_jsonl_extract_skips_unchanged_and_force_reextracts(self) -> None:
         import os
 
+        from harness.telemetry.extract_runner import extract_session as real_extract_session
+
         tp = _write_sample_jsonl(self.brain_dir, "sess-inc", cmd="echo first")
-        # Set mtime strictly <= transcript end_time (2026-10-01T10:00:05Z -> 1790848805)
-        os.utime(tp, (1790848805, 1790848805))
+        # Antigravity naturally flushes transcripts 1-26s AFTER sessions.end_time
+        # (2026-10-01T10:00:05Z -> 1790848805); set mtime to +25s to verify size-based skip.
+        os.utime(tp, (1790848830, 1790848830))
 
         rc1 = run_jsonl_extract(self.db_path, brain_dir=self.brain_dir, verbose=False)
         self.assertEqual(rc1, 0)
 
-        with patch("harness.telemetry.extract_runner.extract_session", wraps=__import__("harness.telemetry.extract_runner", fromlist=["extract_session"]).extract_session) as mock_ext:
+        # Unchanged size with mtime 25s after end_time MUST be skipped.
+        with patch("harness.telemetry.extract_runner.extract_session", wraps=real_extract_session) as mock_ext:
             rc2 = run_jsonl_extract(self.db_path, brain_dir=self.brain_dir, verbose=False)
         self.assertEqual(rc2, 0)
         mock_ext.assert_not_called()
 
-        with patch("harness.telemetry.extract_runner.extract_session", wraps=__import__("harness.telemetry.extract_runner", fromlist=["extract_session"]).extract_session) as mock_ext_force:
+        # force=True MUST re-extract even when size is unchanged.
+        with patch("harness.telemetry.extract_runner.extract_session", wraps=real_extract_session) as mock_ext_force:
             rc3 = run_jsonl_extract(self.db_path, brain_dir=self.brain_dir, force=True, verbose=False)
         self.assertEqual(rc3, 0)
         mock_ext_force.assert_called_once()
+
+        # Appending bytes (growing st_size) MUST trigger re-extraction.
+        with tp.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps({
+                "step_index": 3,
+                "type": "USER_INPUT",
+                "created_at": "2026-10-01T10:00:40Z",
+                "content": "Follow-up step",
+            }) + "\n")
+        with patch("harness.telemetry.extract_runner.extract_session", wraps=real_extract_session) as mock_ext_grow:
+            rc4 = run_jsonl_extract(self.db_path, brain_dir=self.brain_dir, verbose=False)
+        self.assertEqual(rc4, 0)
+        mock_ext_grow.assert_called_once()
+
+        # Upgrading transcript.jsonl -> transcript_full.jsonl (even with exact same size) MUST trigger re-extraction.
+        full_tp = tp.with_name("transcript_full.jsonl")
+        full_tp.write_bytes(tp.read_bytes())
+        tp.unlink()
+        with patch("harness.telemetry.extract_runner.extract_session", wraps=real_extract_session) as mock_ext_upgrade:
+            rc5 = run_jsonl_extract(self.db_path, brain_dir=self.brain_dir, verbose=False)
+        self.assertEqual(rc5, 0)
+        mock_ext_upgrade.assert_called_once()
 
     def test_sanitize_model_display_name_strips_system_directives(self) -> None:
         from harness.telemetry.sibling_db import sanitize_model_display_name

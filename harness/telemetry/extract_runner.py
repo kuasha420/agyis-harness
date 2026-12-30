@@ -13,7 +13,6 @@ so `agyis audit extract` operates cleanly in wheel installs.
 
 from __future__ import annotations
 
-from datetime import timezone
 import json
 from pathlib import Path
 import re
@@ -28,7 +27,6 @@ from harness.telemetry.extractor import (
     extract_session,
     upsert_session_telemetry,
 )
-from harness.telemetry.models import parse_iso_ts
 
 
 def _canon_args_key(ajson: Optional[str], asnip: Optional[str], cmd_line: Optional[str]) -> str:
@@ -184,38 +182,33 @@ def backfill_tool_volumes(
 
 def _preload_existing_sessions(
     conn: Any,
-) -> Dict[str, Tuple[Optional[int], int, Optional[float]]]:
-    """Preload `{session_id: (file_size_bytes, source_kind_rank, end_time_epoch)}` once."""
-    existing: Dict[str, Tuple[Optional[int], int, Optional[float]]] = {}
+) -> Dict[str, Tuple[Optional[int], int]]:
+    """Preload `{session_id: (file_size_bytes, source_kind_rank)}` once."""
+    existing: Dict[str, Tuple[Optional[int], int]] = {}
     cur = conn.cursor()
-    for sid, fsize, sk, tp, end_ts in cur.execute(
-        "SELECT session_id, file_size_bytes, source_kind, transcript_path, end_time FROM sessions"
+    for sid, fsize, sk, tp in cur.execute(
+        "SELECT session_id, file_size_bytes, source_kind, transcript_path FROM sessions"
     ).fetchall():
-        parsed_end = parse_iso_ts(end_ts) if end_ts else None
-        if parsed_end is not None and parsed_end.tzinfo is None:
-            parsed_end = parsed_end.replace(tzinfo=timezone.utc)
-        end_epoch = parsed_end.timestamp() if parsed_end is not None else None
         existing[str(sid)] = (
             int(fsize) if fsize is not None else None,
             _infer_source_kind_rank(sk, tp),
-            end_epoch,
         )
     return existing
 
 
 def _should_skip_unchanged(
     transcript_path: Path,
-    existing_sessions: Dict[str, Tuple[Optional[int], int, Optional[float]]],
+    existing_sessions: Dict[str, Tuple[Optional[int], int]],
 ) -> bool:
-    """Return True when transcript matches already-ingested size, rank, and end_time."""
+    """Return True when append-only transcript matches already-ingested size and rank."""
     if not existing_sessions:
         return False
     session_id = transcript_path.parts[-4] if len(transcript_path.parts) >= 4 else transcript_path.parent.name
     entry = existing_sessions.get(session_id)
     if entry is None:
         return False
-    ex_size, ex_rank, ex_end_epoch = entry
-    if ex_size is None or ex_end_epoch is None:
+    ex_size, ex_rank = entry
+    if ex_size is None or ex_size <= 0:
         return False
     inc_rank = _infer_source_kind_rank(None, str(transcript_path))
     if inc_rank > ex_rank:
@@ -224,7 +217,7 @@ def _should_skip_unchanged(
         st = transcript_path.stat()
     except OSError:
         return False
-    return st.st_size == ex_size and st.st_mtime <= ex_end_epoch
+    return st.st_size == ex_size
 
 
 def run_jsonl_extract(
