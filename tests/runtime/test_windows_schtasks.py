@@ -19,7 +19,7 @@ import xml.etree.ElementTree as ET
 from harness.delivery import upgrade_systemd
 from harness.gui import systemd as gui_systemd
 from harness.telemetry.sync import systemd as sync_systemd
-from harness.utils import schtasks
+from harness.utils import schtasks, schtasks_services
 
 
 def _cp(args: list[str] | None = None, returncode: int = 0, stdout: str = "", stderr: str = "") -> subprocess.CompletedProcess[str]:
@@ -77,6 +77,57 @@ class TestSchtasksCommandBuilders(unittest.TestCase):
         self.assertEqual(root.findtext("t:Actions/t:Exec/t:Command", namespaces=ns), r"C:\Program Files\Agyis\agyis.exe")
         self.assertEqual(root.findtext("t:Actions/t:Exec/t:Arguments", namespaces=ns), 'sync --watch --label "a&b"')
         self.assertEqual(root.findtext("t:Actions/t:Exec/t:WorkingDirectory", namespaces=ns), r"C:\Work & Data")
+        self.assertEqual(root.findtext("t:Settings/t:Enabled", namespaces=ns), "true")
+
+    def test_build_onlogon_task_xml_disabled_and_validation(self) -> None:
+        xml_text = schtasks.build_onlogon_task_xml(
+            schtasks.WATCHTOWER_TASK_NAME,
+            r'"C:\My Dir\\" gui --server',
+            user_id=r"DESKTOP\Jane",
+            enabled=False,
+        )
+        root = ET.fromstring(xml_text.encode("utf-16"))
+        ns = {"t": "http://schemas.microsoft.com/windows/2004/02/mit/task"}
+        self.assertEqual(root.findtext("t:Triggers/t:LogonTrigger/t:Enabled", namespaces=ns), "false")
+        self.assertEqual(root.findtext("t:Settings/t:Enabled", namespaces=ns), "false")
+        self.assertEqual(root.findtext("t:Actions/t:Exec/t:Command", namespaces=ns), r"C:\My Dir\\")
+        self.assertEqual(root.findtext("t:Actions/t:Exec/t:Arguments", namespaces=ns), "gui --server")
+
+        # Fail-closed when user_id is empty or unresolvable
+        with self.assertRaises(ValueError):
+            schtasks.build_onlogon_task_xml(schtasks.SYNC_TASK_NAME, "agyis sync", user_id="")
+        with patch.dict("os.environ", {"USERNAME": "", "USER": "", "USERDOMAIN": ""}, clear=False), \
+             patch("harness.utils.schtasks.getpass.getuser", return_value=""):
+            with self.assertRaises(ValueError):
+                schtasks.build_onlogon_task_xml(schtasks.SYNC_TASK_NAME, "agyis sync")
+
+        # Reject XML 1.0 illegal control characters
+        for bad_ctrl in ("\x00", "\x07", "\x0b", "\x0c", "\x1f"):
+            with self.subTest(ctrl=repr(bad_ctrl)):
+                with self.assertRaises(ValueError):
+                    schtasks.build_onlogon_task_xml(
+                        schtasks.SYNC_TASK_NAME,
+                        f"agyis sync{bad_ctrl}",
+                        user_id=r"DESKTOP\Jane",
+                    )
+
+    def test_split_leading_executable_backslash_parity(self) -> None:
+        self.assertEqual(
+            schtasks._split_leading_executable(r'"C:\My Dir\\" sync --watch'),
+            (r"C:\My Dir\\", "sync --watch"),
+        )
+        self.assertEqual(
+            schtasks._split_leading_executable(r'"a\"b c" arg1 arg2'),
+            (r'a\"b c', "arg1 arg2"),
+        )
+        self.assertEqual(
+            schtasks._split_leading_executable(r'"a\\\"b c" arg1'),
+            (r'a\\\"b c', "arg1"),
+        )
+        self.assertEqual(
+            schtasks._split_leading_executable(r'"C:\dir\\\\" --flag'),
+            (r"C:\dir\\\\", "--flag"),
+        )
 
     def test_build_create_delete_query_run_end_cmds(self) -> None:
         c_logon = schtasks.build_create_cmd(schtasks.SYNC_TASK_NAME, "agyis sync --watch", schedule="ONLOGON")
@@ -332,6 +383,48 @@ class TestCrossPlatformSchtasksDispatch(unittest.TestCase):
             bad = gui_systemd.manage_watchtower_service("bogus")
             self.assertFalse(bad["success"])
             self.assertEqual(bad["exit_code"], 2)
+
+    def test_upgrade_status_distinguishes_unknown_from_not_installed(self) -> None:
+        with patch("harness.utils.schtasks.run_schtasks", return_value=_cp(returncode=1, stderr="ERROR: Access is denied.")):
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = schtasks_services.manage_upgrade_schtasks_service("status", json_output=True)
+            self.assertEqual(rc, 1)
+            payload = json.loads(buf.getvalue())
+            self.assertEqual(payload["state"], "unknown")
+
+            err_buf = io.StringIO()
+            with contextlib.redirect_stderr(err_buf):
+                rc_txt = schtasks_services.manage_upgrade_schtasks_service("status", json_output=False)
+            self.assertEqual(rc_txt, 1)
+            self.assertIn("Access is denied", err_buf.getvalue())
+            self.assertNotIn("is not installed", err_buf.getvalue())
+
+        with patch("harness.utils.schtasks.run_schtasks", return_value=_cp(returncode=1, stderr=_SAMPLE_MISSING)):
+            err_buf = io.StringIO()
+            with contextlib.redirect_stderr(err_buf):
+                rc_miss = schtasks_services.manage_upgrade_schtasks_service("status", json_output=False)
+            self.assertEqual(rc_miss, 1)
+            self.assertIn("is not installed", err_buf.getvalue())
+
+    def test_watchtower_install_plumbs_enable_false_to_onlogon_xml(self) -> None:
+        captured_xml: list[str] = []
+
+        def fake_run(args, *, timeout=15.0, dry_run=False):
+            if "/XML" in args:
+                captured_xml.append(Path(args[args.index("/XML") + 1]).read_text(encoding="utf-16"))
+            return _cp()
+
+        with patch("harness.utils.schtasks.run_schtasks", side_effect=fake_run):
+            res = schtasks_services.manage_watchtower_schtasks_service("install", port=40624, enable=False, start_now=True)
+        self.assertTrue(res["success"])
+        self.assertFalse(res["enabled"])
+        self.assertFalse(res["started"])
+        self.assertEqual(len(captured_xml), 1)
+        root = ET.fromstring(captured_xml[0].encode("utf-16"))
+        ns = {"t": "http://schemas.microsoft.com/windows/2004/02/mit/task"}
+        self.assertEqual(root.findtext("t:Triggers/t:LogonTrigger/t:Enabled", namespaces=ns), "false")
+        self.assertEqual(root.findtext("t:Settings/t:Enabled", namespaces=ns), "false")
 
 
 if __name__ == "__main__":

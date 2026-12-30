@@ -18,7 +18,6 @@ from pathlib import Path
 import re
 import shlex
 import shutil
-import subprocess
 import sys
 from typing import List, Mapping, Optional, Sequence, Set, Tuple
 

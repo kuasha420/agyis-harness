@@ -7,7 +7,7 @@
 
 from __future__ import annotations
 
-import json
+import getpass
 import os
 from pathlib import Path
 import re
@@ -16,9 +16,7 @@ import subprocess
 import sys
 import tempfile
 from typing import Any, Dict, List, Optional, Sequence, Tuple
-from xml.sax.saxutils import escape as xml_escape
-
-from harness.utils import theme
+import xml.etree.ElementTree as ET
 
 TASK_FOLDER = r"\Agyis"
 SYNC_TASK_NAME = r"\Agyis\TelemetrySync"
@@ -27,6 +25,8 @@ WATCHTOWER_TASK_NAME = r"\Agyis\Watchtower"
 
 VALID_SCHEDULES = frozenset({"ONLOGON", "MINUTE", "HOURLY", "DAILY", "WEEKLY"})
 
+_TASK_XML_NS = "http://schemas.microsoft.com/windows/2004/02/mit/task"
+_XML_ILLEGAL_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 _STATUS_RE = re.compile(r"^\s*Status:\s*(.+?)\s*$", re.IGNORECASE | re.MULTILINE)
 _LAST_RESULT_RE = re.compile(r"^\s*Last Result:\s*(-?\d+)\s*$", re.IGNORECASE | re.MULTILINE)
 _NEXT_RUN_RE = re.compile(r"^\s*Next Run Time:\s*(.+?)\s*$", re.IGNORECASE | re.MULTILINE)
@@ -68,9 +68,17 @@ def _split_leading_executable(action_cmd: str) -> Tuple[str, str]:
         return "", ""
     if text[0] == '"':
         idx = 1
+        backslashes = 0
         while idx < len(text):
-            if text[idx] == '"' and (idx == 0 or text[idx - 1] != "\\"):
-                return text[1:idx], text[idx + 1 :].strip()
+            ch = text[idx]
+            if ch == "\\":
+                backslashes += 1
+            elif ch == '"':
+                if backslashes % 2 == 0:
+                    return text[1:idx], text[idx + 1 :].strip()
+                backslashes = 0
+            else:
+                backslashes = 0
             idx += 1
         return text[1:], ""
     parts = text.split(None, 1)
@@ -80,12 +88,24 @@ def _split_leading_executable(action_cmd: str) -> Tuple[str, str]:
 
 
 def _resolve_current_user_id() -> str:
-    """Return `DOMAIN\\Username` (or `Username`) from environment variables."""
+    """Return `DOMAIN\\Username` (or `Username`) from environment variables or getpass."""
     username = os.environ.get("USERNAME") or os.environ.get("USER") or ""
+    if not username:
+        try:
+            username = getpass.getuser() or ""
+        except (OSError, KeyError, ImportError):
+            username = ""
     domain = os.environ.get("USERDOMAIN") or ""
     if username and domain:
         return f"{domain}\\{username}"
     return username
+
+
+def _validate_xml_text(value: str, field_name: str) -> str:
+    """Reject XML 1.0 illegal control characters before building task XML."""
+    if _XML_ILLEGAL_CTRL_RE.search(value):
+        raise ValueError(f"Illegal XML control character in {field_name}")
+    return value
 
 
 def build_onlogon_task_xml(
@@ -94,6 +114,7 @@ def build_onlogon_task_xml(
     *,
     user_id: Optional[str] = None,
     working_dir: Optional[str] = None,
+    enabled: bool = True,
 ) -> str:
     """Build a least-privilege user-scoped Task Scheduler XML for `ONLOGON` tasks.
 
@@ -101,48 +122,52 @@ def build_onlogon_task_xml(
     Access Denied; registering via `/XML` with `<RunLevel>LeastPrivilege</RunLevel>`
     and a user-scoped `<LogonTrigger><UserId>...</UserId>` succeeds without elevation.
     """
+    _validate_xml_text(str(action_cmd), "action_cmd")
     command, arguments = _split_leading_executable(action_cmd)
-    resolved_user = user_id if user_id is not None else _resolve_current_user_id()
-    user_block = f"      <UserId>{xml_escape(resolved_user)}</UserId>\n" if resolved_user else ""
-    args_block = f"      <Arguments>{xml_escape(arguments)}</Arguments>\n" if arguments else ""
-    cwd_block = f"      <WorkingDirectory>{xml_escape(str(working_dir))}</WorkingDirectory>\n" if working_dir else ""
-    uri_esc = xml_escape(str(task_name))
-    cmd_esc = xml_escape(command)
-    return (
-        '<?xml version="1.0" encoding="UTF-16"?>\n'
-        '<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">\n'
-        '  <RegistrationInfo>\n'
-        f'    <URI>{uri_esc}</URI>\n'
-        '  </RegistrationInfo>\n'
-        '  <Triggers>\n'
-        '    <LogonTrigger>\n'
-        f'{user_block}'
-        '      <Enabled>true</Enabled>\n'
-        '    </LogonTrigger>\n'
-        '  </Triggers>\n'
-        '  <Principals>\n'
-        '    <Principal id="Author">\n'
-        f'{user_block}'
-        '      <LogonType>InteractiveToken</LogonType>\n'
-        '      <RunLevel>LeastPrivilege</RunLevel>\n'
-        '    </Principal>\n'
-        '  </Principals>\n'
-        '  <Settings>\n'
-        '    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>\n'
-        '    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>\n'
-        '    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>\n'
-        '    <StartWhenAvailable>true</StartWhenAvailable>\n'
-        '    <Enabled>true</Enabled>\n'
-        '  </Settings>\n'
-        '  <Actions Context="Author">\n'
-        '    <Exec>\n'
-        f'      <Command>{cmd_esc}</Command>\n'
-        f'{args_block}'
-        f'{cwd_block}'
-        '    </Exec>\n'
-        '  </Actions>\n'
-        '</Task>\n'
-    )
+    resolved_user = (user_id if user_id is not None else _resolve_current_user_id()).strip()
+    if not resolved_user:
+        raise ValueError("Cannot build ONLOGON task XML without a non-empty user_id")
+
+    uri_text = _validate_xml_text(str(task_name), "task_name")
+    cmd_text = _validate_xml_text(command, "command")
+    args_text = _validate_xml_text(arguments, "arguments") if arguments else ""
+    user_text = _validate_xml_text(resolved_user, "user_id")
+    cwd_text = _validate_xml_text(str(working_dir), "working_dir") if working_dir else ""
+    enabled_str = "true" if enabled else "false"
+
+    root = ET.Element("Task", {"version": "1.2", "xmlns": _TASK_XML_NS})
+
+    reg_info = ET.SubElement(root, "RegistrationInfo")
+    ET.SubElement(reg_info, "URI").text = uri_text
+
+    triggers = ET.SubElement(root, "Triggers")
+    logon_trigger = ET.SubElement(triggers, "LogonTrigger")
+    ET.SubElement(logon_trigger, "UserId").text = user_text
+    ET.SubElement(logon_trigger, "Enabled").text = enabled_str
+
+    principals = ET.SubElement(root, "Principals")
+    principal = ET.SubElement(principals, "Principal", {"id": "Author"})
+    ET.SubElement(principal, "UserId").text = user_text
+    ET.SubElement(principal, "LogonType").text = "InteractiveToken"
+    ET.SubElement(principal, "RunLevel").text = "LeastPrivilege"
+
+    settings = ET.SubElement(root, "Settings")
+    ET.SubElement(settings, "MultipleInstancesPolicy").text = "IgnoreNew"
+    ET.SubElement(settings, "DisallowStartIfOnBatteries").text = "false"
+    ET.SubElement(settings, "StopIfGoingOnBatteries").text = "false"
+    ET.SubElement(settings, "StartWhenAvailable").text = "true"
+    ET.SubElement(settings, "Enabled").text = enabled_str
+
+    actions = ET.SubElement(root, "Actions", {"Context": "Author"})
+    exec_elem = ET.SubElement(actions, "Exec")
+    ET.SubElement(exec_elem, "Command").text = cmd_text
+    if args_text:
+        ET.SubElement(exec_elem, "Arguments").text = args_text
+    if cwd_text:
+        ET.SubElement(exec_elem, "WorkingDirectory").text = cwd_text
+
+    ET.indent(root, space="  ")
+    return '<?xml version="1.0" encoding="UTF-16"?>\n' + ET.tostring(root, encoding="unicode") + "\n"
 
 
 def format_task_action(executable: str, args: Sequence[str] = ()) -> str:
@@ -276,6 +301,7 @@ def schtasks_install_task(
     schedule: str = "ONLOGON",
     start_time: Optional[str] = None,
     modifier: Optional[int] = None,
+    enabled: bool = True,
     start_now: bool = False,
     timeout: float = 15.0,
     dry_run: bool = False,
@@ -291,7 +317,7 @@ def schtasks_install_task(
             if dry_run:
                 create_argv = build_create_cmd(task_name, action_cmd, schedule=sched, xml_path="<onlogon-task.xml>", force=True)
             else:
-                xml_body = build_onlogon_task_xml(task_name, action_cmd)
+                xml_body = build_onlogon_task_xml(task_name, action_cmd, enabled=enabled)
                 with tempfile.NamedTemporaryFile(mode="w", encoding="utf-16", suffix=".xml", delete=False) as fh:
                     fh.write(xml_body)
                     tmp_xml = Path(fh.name)
@@ -474,255 +500,11 @@ def schtasks_task_status(task_name: str, *, timeout: float = 5.0) -> Dict[str, A
     }
 
 
-def _emit_cli(ok: bool, payload: Dict[str, Any], message: str, *, json_output: bool) -> int:
-    if json_output:
-        print(json.dumps(payload, indent=2))
-    else:
-        stream = sys.stdout if ok else sys.stderr
-        print(theme.badge("PASS" if ok else "FAIL", message, stream=stream), file=stream)
-    return 0 if ok else 1
-
-
-def manage_sync_schtasks_service(
-    action: str,
-    *,
-    interval: float = 5.0,
-    pull_self: bool = True,
-    pull_interval: float = 60.0,
-    json_output: bool = False,
-    start_now: bool = True,
-    dry_run: bool = False,
-) -> int:
-    """Manage `\\Agyis\\TelemetrySync` scheduled task on Windows."""
-    if action == "install":
-        sub_args = ["sync", "--watch", "--interval", str(interval)]
-        if pull_self:
-            sub_args.extend(["--pull-self", "--pull-interval", str(pull_interval)])
-        else:
-            sub_args.append("--no-pull")
-        action_cmd, _ = resolve_agyis_command(sub_args)
-        ok, msg = schtasks_install_task(
-            SYNC_TASK_NAME, action_cmd, schedule="ONLOGON", start_now=start_now, dry_run=dry_run
-        )
-        return _emit_cli(
-            ok,
-            {
-                "service": SYNC_TASK_NAME,
-                "backend": "schtasks",
-                "action": "install",
-                "installed": ok,
-                "started": bool(ok and start_now),
-                "path": SYNC_TASK_NAME,
-                "dry_run": dry_run,
-                **({"error": msg} if not ok else {}),
-            },
-            msg,
-            json_output=json_output,
-        )
-    if action == "status":
-        st = schtasks_task_status(SYNC_TASK_NAME)
-        st["backend"] = "schtasks"
-        if not st["installed"]:
-            if st["state"] == "unknown":
-                return _emit_cli(False, st, st["output"] or f"Failed to query {SYNC_TASK_NAME}.", json_output=json_output)
-            return _emit_cli(
-                False,
-                st,
-                f"Scheduled task '{SYNC_TASK_NAME}' is not installed. Run 'agyis sync --service install'.",
-                json_output=json_output,
-            )
-        return _emit_cli(True, st, f"{SYNC_TASK_NAME}: {st['state']}", json_output=json_output)
-    if action == "start":
-        ok, msg = schtasks_run_task(SYNC_TASK_NAME, dry_run=dry_run)
-        return _emit_cli(ok, {"service": SYNC_TASK_NAME, "backend": "schtasks", "action": "start", "success": ok, "dry_run": dry_run}, msg, json_output=json_output)
-    if action == "stop":
-        ok, msg = schtasks_end_task(SYNC_TASK_NAME, dry_run=dry_run)
-        return _emit_cli(ok, {"service": SYNC_TASK_NAME, "backend": "schtasks", "action": "stop", "success": ok, "dry_run": dry_run}, msg, json_output=json_output)
-    if action == "restart":
-        ok, msg = schtasks_restart_task(SYNC_TASK_NAME, only_if_running=False, dry_run=dry_run)
-        return _emit_cli(ok, {"service": SYNC_TASK_NAME, "backend": "schtasks", "action": "restart", "success": ok, "dry_run": dry_run}, msg, json_output=json_output)
-    if action == "uninstall":
-        ok, msg = schtasks_uninstall_task(SYNC_TASK_NAME, dry_run=dry_run)
-        return _emit_cli(ok, {"service": SYNC_TASK_NAME, "backend": "schtasks", "action": "uninstall", "success": ok, "dry_run": dry_run}, msg, json_output=json_output)
-    sys.stderr.write(theme.badge("FAIL", f"Unknown service action '{action}'.", stream=sys.stderr) + "\n")
-    return 2
-
-
-def try_restart_sync_schtasks_service(*, dry_run: bool = False) -> Dict[str, Any]:
-    """Safely restart `\\Agyis\\TelemetrySync` only if installed and currently running."""
-    if not is_schtasks_available() and not dry_run:
-        return {"service": SYNC_TASK_NAME, "attempted": False, "restarted": False, "reason": "schtasks_not_found"}
-    ok, msg = schtasks_restart_task(SYNC_TASK_NAME, only_if_running=True, dry_run=dry_run)
-    if not ok and msg in ("not_installed", "not_running"):
-        return {"service": SYNC_TASK_NAME, "backend": "schtasks", "attempted": False, "restarted": False, "reason": msg}
-    return {
-        "service": SYNC_TASK_NAME,
-        "backend": "schtasks",
-        "attempted": True,
-        "restarted": ok,
-        "reason": "ok" if ok else msg,
-    }
-
-
-def manage_upgrade_schtasks_service(
-    action: str,
-    *,
-    json_output: bool = False,
-    agyis_bin: Optional[str] = None,
-    start_time: str = "03:17",
-    dry_run: bool = False,
-) -> int:
-    """Manage daily `\\Agyis\\AutoUpgrade` scheduled task on Windows."""
-    if action == "install":
-        action_cmd, _ = resolve_agyis_command(["upgrade", "--auto", "--plugins"], agyis_bin=agyis_bin)
-        ok, msg = schtasks_install_task(
-            UPGRADE_TASK_NAME,
-            action_cmd,
-            schedule="DAILY",
-            start_time=start_time,
-            start_now=False,
-            dry_run=dry_run,
-        )
-        return _emit_cli(
-            ok,
-            {
-                "success": ok,
-                "backend": "schtasks",
-                "action": "install",
-                "service": UPGRADE_TASK_NAME,
-                "path": UPGRADE_TASK_NAME,
-                "dry_run": dry_run,
-                **({"error": msg} if not ok else {}),
-            },
-            msg,
-            json_output=json_output,
-        )
-    if action == "status":
-        st = schtasks_task_status(UPGRADE_TASK_NAME)
-        st["backend"] = "schtasks"
-        if not st["installed"]:
-            return _emit_cli(False, st, f"Scheduled task '{UPGRADE_TASK_NAME}' is not installed.", json_output=json_output)
-        return _emit_cli(True, st, f"{UPGRADE_TASK_NAME}: {st['state']}", json_output=json_output)
-    if action in ("start", "stop", "restart", "uninstall"):
-        if action == "start":
-            ok, msg = schtasks_run_task(UPGRADE_TASK_NAME, dry_run=dry_run)
-        elif action == "stop":
-            ok, msg = schtasks_end_task(UPGRADE_TASK_NAME, dry_run=dry_run)
-        elif action == "restart":
-            ok, msg = schtasks_restart_task(UPGRADE_TASK_NAME, only_if_running=False, dry_run=dry_run)
-        else:
-            ok, msg = schtasks_uninstall_task(UPGRADE_TASK_NAME, dry_run=dry_run)
-        return _emit_cli(
-            ok,
-            {
-                "success": ok,
-                "backend": "schtasks",
-                "action": action,
-                "service": UPGRADE_TASK_NAME,
-                "path": UPGRADE_TASK_NAME,
-                "dry_run": dry_run,
-                **({"error": msg} if not ok else {}),
-            },
-            msg,
-            json_output=json_output,
-        )
-    sys.stderr.write(theme.badge("FAIL", f"Unknown service action '{action}'.", stream=sys.stderr) + "\n")
-    return 2
-
-
-def manage_watchtower_schtasks_service(
-    action: str,
-    *,
-    port: int = 40624,
-    enable: bool = True,
-    start_now: bool = False,
-    state_dir: Optional[str | Path] = None,
-    dry_run: bool = False,
-) -> Dict[str, Any]:
-    """Manage `\\Agyis\\Watchtower` scheduled task on Windows."""
-    del state_dir  # Task Scheduler /TR does not embed arbitrary env vars directly.
-    norm = str(action or "").strip().lower()
-    if norm == "install":
-        action_cmd, _ = resolve_agyis_command(["gui", "--server", "--server-port", str(int(port))])
-        ok, msg = schtasks_install_task(
-            WATCHTOWER_TASK_NAME,
-            action_cmd,
-            schedule="ONLOGON",
-            start_now=bool(enable and start_now),
-            dry_run=dry_run,
-        )
-        return {
-            "success": ok,
-            "service": WATCHTOWER_TASK_NAME,
-            "backend": "schtasks",
-            "action": "install",
-            "installed": ok,
-            "enabled": bool(enable),
-            "started": bool(ok and enable and start_now),
-            "port": int(port),
-            "path": WATCHTOWER_TASK_NAME,
-            "error": None if ok else msg,
-            "exit_code": 0 if ok else 1,
-        }
-    if norm in ("remove", "uninstall"):
-        ok, msg = schtasks_uninstall_task(WATCHTOWER_TASK_NAME, dry_run=dry_run)
-        return {
-            "success": ok,
-            "service": WATCHTOWER_TASK_NAME,
-            "backend": "schtasks",
-            "action": "remove",
-            "installed": False,
-            "removed": ok,
-            "path": WATCHTOWER_TASK_NAME,
-            "error": None if ok else msg,
-            "exit_code": 0 if ok else 1,
-        }
-    if norm == "status":
-        st = schtasks_task_status(WATCHTOWER_TASK_NAME)
-        return {
-            "success": st["state"] != "unknown",
-            "service": WATCHTOWER_TASK_NAME,
-            "backend": "schtasks",
-            "action": "status",
-            "installed": st["installed"],
-            "active": st["active"],
-            "status": st["state"],
-            "path": WATCHTOWER_TASK_NAME,
-            "output": st.get("output", ""),
-            "error": st.get("output") if st["state"] == "unknown" else None,
-            "exit_code": 0 if st["state"] != "unknown" else 1,
-        }
-    if norm in ("start", "stop", "restart"):
-        if norm == "start":
-            ok, msg = schtasks_run_task(WATCHTOWER_TASK_NAME, dry_run=dry_run)
-        elif norm == "stop":
-            ok, msg = schtasks_end_task(WATCHTOWER_TASK_NAME, dry_run=dry_run)
-        else:
-            ok, msg = schtasks_restart_task(WATCHTOWER_TASK_NAME, only_if_running=False, dry_run=dry_run)
-        return {
-            "success": ok,
-            "service": WATCHTOWER_TASK_NAME,
-            "backend": "schtasks",
-            "action": norm,
-            "path": WATCHTOWER_TASK_NAME,
-            "error": None if ok else msg,
-            "exit_code": 0 if ok else 1,
-        }
-    return {
-        "success": False,
-        "service": WATCHTOWER_TASK_NAME,
-        "backend": "schtasks",
-        "action": norm or "unknown",
-        "path": WATCHTOWER_TASK_NAME,
-        "error": f"Unknown watchtower service action '{action}'.",
-        "exit_code": 2,
-    }
-
-
 __all__ = [
     "SYNC_TASK_NAME",
     "TASK_FOLDER",
     "UPGRADE_TASK_NAME",
+    "VALID_SCHEDULES",
     "WATCHTOWER_TASK_NAME",
     "build_create_cmd",
     "build_delete_cmd",
@@ -732,9 +514,6 @@ __all__ = [
     "build_run_cmd",
     "format_task_action",
     "is_schtasks_available",
-    "manage_sync_schtasks_service",
-    "manage_upgrade_schtasks_service",
-    "manage_watchtower_schtasks_service",
     "quote_schtasks_token",
     "resolve_agyis_command",
     "run_schtasks",
@@ -744,5 +523,4 @@ __all__ = [
     "schtasks_run_task",
     "schtasks_task_status",
     "schtasks_uninstall_task",
-    "try_restart_sync_schtasks_service",
 ]

@@ -71,7 +71,7 @@ def create_platform_link(link_path: Path, target_path: Path) -> str:
 
     if is_dir:
         link_str = str(link_path)
-        target_str = str(target_path)
+        target_str = str(target_path.resolve())
         if not any(ch in link_str or ch in target_str for ch in ("\r", "\n", "\x00")):
             ps_bin = shutil.which("powershell") or shutil.which("pwsh") or "powershell"
             ps_env = {**os.environ, "_AGYIS_LINK": link_str, "_AGYIS_TARGET": target_str}
@@ -116,7 +116,13 @@ def resolve_git_symlink_stub(path: Path, base_dir: Optional[Path] = None) -> Pat
         stub = path.read_text(encoding="utf-8", errors="ignore").strip()
     except OSError:
         return path
-    if not stub or "\n" in stub or "\r" in stub or stub.startswith(("{", "[", "#", "<", "/", "\\")):
+    if (
+        not stub
+        or "\x00" in stub
+        or "\n" in stub
+        or "\r" in stub
+        or stub.startswith(("{", "[", "#", "<", "/", "\\"))
+    ):
         return path
     stub_path = Path(stub)
     if (
@@ -129,13 +135,13 @@ def resolve_git_symlink_stub(path: Path, base_dir: Optional[Path] = None) -> Pat
     anchor = base_dir or path.parent
     try:
         root = anchor.resolve()
-        cand = anchor / stub
+        cand = path.parent / stub
         cand_resolved = cand.resolve()
-    except OSError:
+    except (OSError, ValueError):
         return path
     if not cand_resolved.is_relative_to(root):
         return path
-    return cand if cand_resolved.exists() else path
+    return Path(os.path.normpath(cand)) if cand_resolved.exists() else path
 
 
 def resolve_distributable_item(

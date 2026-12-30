@@ -70,7 +70,7 @@ def _build_launcher_content(
         )
     reexec_block = (
         f"{reexec_target_block}"
-        "if os.path.exists(target_py_abs) and os.path.abspath(sys.executable) != target_py_abs:\n"
+        "if os.path.exists(target_py_abs) and os.path.normcase(os.path.abspath(sys.executable)) != os.path.normcase(target_py_abs):\n"
         "    if not os.environ.get('_AGYIS_LAUNCHER_REEXEC'):\n"
         "        os.environ['_AGYIS_LAUNCHER_REEXEC'] = '1'\n"
         "        if sys.platform == 'win32':\n"
@@ -146,10 +146,13 @@ def _build_windows_cmd_shim(python_executable: Optional[str]) -> str:
             py = str(Path(sys.executable).resolve())
         else:
             py = "python"
+    if any(ch in py for ch in ('"', "\r", "\n")):
+        raise ValueError(f"Unsafe character in Python executable path for cmd shim: {py!r}")
+    py_escaped = py.replace("%", "%%")
     return (
         "@echo off\r\n"
         "REM Agyis Harness CLI Windows launcher (harness.cli)\r\n"
-        f'"{py}" "%~dp0agyis" %*\r\n'
+        f'"{py_escaped}" "%~dp0agyis" %*\r\n'
         "exit /b %ERRORLEVEL%\r\n"
     )
 

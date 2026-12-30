@@ -156,7 +156,12 @@ def enforce_single_source_agents_impl(
                 removed.append(str(dup_file))
 
     # Clean stale custom agent artifacts inside installed plugin targets (COPY/WHEEL)
-    target_is_source = target.is_symlink() and target.resolve() == resolved_source
+    target_is_source = False
+    if is_link_or_junction(target):
+        try:
+            target_is_source = target.resolve() == resolved_source
+        except OSError:
+            target_is_source = False
     if not target_is_source:
         try:
             if target.exists() and target.resolve() == resolved_source:

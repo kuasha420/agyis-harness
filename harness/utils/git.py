@@ -109,7 +109,12 @@ def resolve_head_oid(repo_root: Path) -> Optional[bytes]:
         head_raw = (gitdir / "HEAD").read_text(encoding="utf-8", errors="replace").strip()
         if head_raw.startswith("ref:"):
             ref_name = head_raw[len("ref:"):].strip()
-            if not ref_name or ".." in ref_name:
+            if (
+                not ref_name
+                or ".." in ref_name
+                or not ref_name.startswith("refs/")
+                or Path(ref_name).is_absolute()
+            ):
                 return None
             for base in (gitdir, commondir):
                 ref_file = base / ref_name

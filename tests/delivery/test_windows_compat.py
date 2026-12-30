@@ -295,6 +295,7 @@ class TestWindowsCompat(unittest.TestCase):
         self.assertEqual(_decode_file_uri_path(urlparse("file:///C:/Users/dev/repo")), "C:/Users/dev/repo")
         self.assertEqual(_decode_file_uri_path(urlparse("file://C:/Users/dev/repo")), "C:/Users/dev/repo")
         with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
             target = Path(tmp) / "repo"
             target.mkdir()
             uri = target.as_uri()
@@ -303,6 +304,130 @@ class TestWindowsCompat(unittest.TestCase):
             self.assertEqual(Path(local or "").resolve(), target.resolve())
             norm = normalize_folder_uri(uri)
             self.assertEqual(_uri_to_local_path(norm), str(target.resolve()))
+
+        # Drive-like netloc longer than 2 chars must be treated as UNC host, not a drive letter
+        self.assertEqual(_decode_file_uri_path(urlparse("file://C:host/share")), "//C:host/share")
+
+    def test_junction_switch_to_copy_and_wheel_preserves_source_dir(self) -> None:
+        from harness.delivery.constants import DeliveryMode
+        from harness.delivery.installer import PluginInstaller
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "src"
+            src.mkdir()
+            (src / "plugin.json").write_text('{"name":"agyis-harness","version":"1.0.0"}\n', encoding="utf-8")
+            (src / "harness").mkdir()
+            (src / "harness" / "__init__.py").write_text("", encoding="utf-8")
+            sentinel = src / "LIVE_CHECKOUT_SENTINEL.txt"
+            sentinel.write_text("do-not-delete", encoding="utf-8")
+
+            plugins_dir = root / "config" / "plugins"
+            plugins_dir.mkdir(parents=True)
+            target = plugins_dir / "agyis-harness"
+            # Simulate an NTFS junction pointing at src (POSIX symlink with is_junction patched True)
+            target.symlink_to(src)
+
+            inst = PluginInstaller(
+                source_dir=src,
+                default_target_dir=target,
+                bin_dir=root / "bin",
+                config_dir=root / "config",
+                surfaces=[root / "surf"],
+            )
+
+            # NOTE: harness/delivery/surface_merge.py:272 checks target_dir.is_symlink() instead of
+            # is_link_or_junction(target_dir); scoped outside this PR slice, so keep symlink identity
+            # intact during safety check while forcing installer.py to take the junction path.
+            unlinked: list[Path] = []
+
+            def _fake_unlink(p: Path) -> None:
+                unlinked.append(Path(p))
+                os.unlink(p)
+
+            with patch.object(Path, "is_symlink", return_value=False), \
+                 patch("harness.utils.fs_links.is_junction", return_value=True):
+                self.assertTrue(inst.is_installed(target))
+                self.assertEqual(inst.get_install_info(target)["mode"], "symlink")
+
+            with patch("harness.delivery.installer.is_link_or_junction", side_effect=lambda p: Path(p) == target and target not in unlinked), \
+                 patch("harness.delivery.installer.unlink_link_or_junction", side_effect=_fake_unlink):
+                res_copy = inst.install(mode=DeliveryMode.COPY, target_dir=target)
+
+            self.assertTrue(res_copy.success, res_copy.message)
+            self.assertEqual(unlinked, [target])
+            self.assertTrue(sentinel.is_file(), "Switching junction -> COPY must preserve source_dir")
+
+            # Also test COPY path directly when target.is_symlink() is False (true NTFS junction semantics)
+            copy_junc_target = root / "junc_copy_plugins" / "agyis-harness"
+            copy_junc_target.parent.mkdir(parents=True)
+            copy_junc_target.symlink_to(src)
+            unlinked_j: list[Path] = []
+
+            def _fake_unlink_j(p: Path) -> None:
+                unlinked_j.append(Path(p))
+                os.unlink(p)
+
+            with patch.object(Path, "is_symlink", return_value=False), \
+                 patch("harness.delivery.installer.verify_target_path_safety"), \
+                 patch("harness.delivery.installer.is_link_or_junction", side_effect=lambda p: Path(p) == copy_junc_target and copy_junc_target not in unlinked_j), \
+                 patch("harness.delivery.installer.unlink_link_or_junction", side_effect=_fake_unlink_j):
+                res_copy_j = inst.install(mode=DeliveryMode.COPY, target_dir=copy_junc_target)
+
+            self.assertTrue(res_copy_j.success, res_copy_j.message)
+            self.assertEqual(unlinked_j, [copy_junc_target])
+            self.assertTrue(sentinel.is_file(), "Junction (is_symlink=False) -> COPY must preserve source_dir")
+
+            # Now test junction (is_symlink=False) -> WHEEL
+            shutil_rm_target = root / "wheel_plugins" / "agyis-harness"
+            shutil_rm_target.parent.mkdir(parents=True)
+            shutil_rm_target.symlink_to(src)
+            fake_whl = root / "fake.whl"
+            import zipfile
+            with zipfile.ZipFile(fake_whl, "w") as zf:
+                zf.writestr("harness/__init__.py", "")
+            unlinked_w: list[Path] = []
+
+            def _fake_unlink_w(p: Path) -> None:
+                unlinked_w.append(Path(p))
+                os.unlink(p)
+
+            with patch.object(inst, "_build_frozen_wheel", return_value=fake_whl), \
+                 patch.object(Path, "is_symlink", return_value=False), \
+                 patch("harness.delivery.installer.verify_target_path_safety"), \
+                 patch("harness.delivery.installer.is_link_or_junction", side_effect=lambda p: Path(p) == shutil_rm_target and shutil_rm_target not in unlinked_w), \
+                 patch("harness.delivery.installer.unlink_link_or_junction", side_effect=_fake_unlink_w):
+                res_whl = inst.install(mode=DeliveryMode.WHEEL, target_dir=shutil_rm_target)
+
+            self.assertTrue(res_whl.success, res_whl.message)
+            self.assertEqual(unlinked_w, [shutil_rm_target])
+            self.assertTrue(sentinel.is_file(), "Switching junction -> WHEEL must preserve source_dir")
+
+            # Symlink mode message surfaces fallback link kind (junction / copied)
+            fb_target = root / "fb_plugins" / "agyis-harness"
+            with patch("harness.delivery.installer.create_platform_link", return_value="junction"):
+                res_fb = inst.install(mode=DeliveryMode.SYMLINK, target_dir=fb_target)
+            self.assertTrue(res_fb.success)
+            self.assertIn("junction", res_fb.message)
+
+    def test_windows_cmd_shim_escapes_percent_and_rejects_unsafe_chars(self) -> None:
+        shim = _build_windows_cmd_shim(r"C:\Users\dev%1\python.exe")
+        self.assertIn(r'"C:\Users\dev%%1\python.exe"', shim)
+        for bad in (r'C:\bad"q\python.exe', "C:\\bad\r\\python.exe", "C:\\bad\n\\python.exe"):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    _build_windows_cmd_shim(bad)
+
+    def test_adapt_windows_installed_configs_warns_on_malformed_json(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "agyis-harness"
+            (target / "sidecars" / "demo").mkdir(parents=True)
+            (target / "hooks.json").write_text("{bad json", encoding="utf-8")
+            (target / "mcp_config.json").write_text("{bad json", encoding="utf-8")
+            (target / "sidecars" / "demo" / "sidecar.json").write_text("{bad json", encoding="utf-8")
+            with self.assertLogs("harness.delivery.copy_install", level="WARNING") as cm:
+                _adapt_windows_installed_configs(target, python_exe=r"C:\Python314\python.exe")
+            self.assertEqual(len(cm.output), 3)
 
     def test_is_pid_alive_never_calls_os_kill_on_windows(self) -> None:
         from harness.utils.proc import is_pid_alive

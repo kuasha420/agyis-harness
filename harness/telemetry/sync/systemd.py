@@ -420,7 +420,7 @@ def try_restart_service(timeout: float = 5.0) -> Dict[str, Any]:
         if sys.platform == "win32":
             from harness.utils.schtasks import is_schtasks_available
             if is_schtasks_available():
-                from harness.utils.schtasks import try_restart_sync_schtasks_service
+                from harness.utils.schtasks_services import try_restart_sync_schtasks_service
                 return try_restart_sync_schtasks_service()
         from harness.utils.launchd import is_launchd_available
         if is_launchd_available():
@@ -489,7 +489,7 @@ def manage_service(
         if sys.platform == "win32":
             from harness.utils.schtasks import is_schtasks_available
             if is_schtasks_available():
-                from harness.utils.schtasks import manage_sync_schtasks_service
+                from harness.utils.schtasks_services import manage_sync_schtasks_service
                 return manage_sync_schtasks_service(
                     action,
                     interval=interval,

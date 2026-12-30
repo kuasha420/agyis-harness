@@ -429,8 +429,8 @@ class PluginInstaller:
                 target, eff_config, distributables, duplicates_removed, surfaces_synced
             )
         if mode == DeliveryMode.COPY:
-            if target.is_symlink():
-                target.unlink()
+            if is_link_or_junction(target):
+                unlink_link_or_junction(target)
             target.mkdir(parents=True, exist_ok=True)
             installed_items = copy_distributable_tree(
                 self.source_dir, target, self._find_distributable_item
@@ -504,9 +504,10 @@ class PluginInstaller:
                 target.unlink()
 
         target.parent.mkdir(parents=True, exist_ok=True)
-        create_platform_link(target, self.source_dir.resolve())
+        link_kind = create_platform_link(target, self.source_dir.resolve())
         self._install_bin(target)
         self._enable_in_config(target.name, config_dir=eff_config)
+        link_desc = "symlinked" if link_kind == "symlink" else f"linked ({link_kind})"
         return DeliveryResult(
             success=True,
             mode=DeliveryMode.SYMLINK.value,
@@ -515,7 +516,7 @@ class PluginInstaller:
             items_installed=distributables,
             duplicates_removed=duplicates_removed,
             surfaces_synced=surfaces_synced,
-            message=f"Successfully symlinked plugin {target} -> {self.source_dir}",
+            message=f"Successfully {link_desc} plugin {target} -> {self.source_dir}",
         )
 
     def _install_wheel_mode(
@@ -541,8 +542,8 @@ class PluginInstaller:
                     surfaces_synced=surfaces_synced,
                     message=str(exc),
                 )
-            if target.is_symlink():
-                target.unlink()
+            if is_link_or_junction(target):
+                unlink_link_or_junction(target)
             elif target.exists():
                 if target.is_dir():
                     shutil.rmtree(target)
@@ -647,7 +648,7 @@ class PluginInstaller:
                             except OSError:
                                 pass
 
-        if not target.exists() and not target.is_symlink():
+        if not target.exists() and not is_link_or_junction(target):
             return DeliveryResult(
                 success=True,
                 mode="none",
@@ -657,7 +658,7 @@ class PluginInstaller:
                 message=f"Target {target} does not exist; nothing to uninstall",
             )
 
-        if target.is_symlink():
+        if is_link_or_junction(target):
             mode = DeliveryMode.SYMLINK.value
         elif (target / "dist").is_dir() or any(target.glob("*.dist-info")):
             mode = DeliveryMode.WHEEL.value
@@ -722,10 +723,10 @@ class PluginInstaller:
     def is_installed(self, target_dir: Optional[Path] = None) -> bool:
         """Checks whether the plugin is currently installed at target path."""
         target = Path(target_dir) if target_dir is not None else self.default_target_dir
-        if not target.exists() and not target.is_symlink():
+        if not target.exists() and not is_link_or_junction(target):
             return False
 
-        if target.is_symlink():
+        if is_link_or_junction(target):
             try:
                 resolved = target.resolve()
                 return resolved.exists() and (target / "plugin.json").exists()
@@ -743,7 +744,7 @@ class PluginInstaller:
         installed = self.is_installed(target)
 
         mode = "none"
-        if target.is_symlink():
+        if is_link_or_junction(target):
             mode = "symlink"
         elif target.is_dir() and installed:
             mode = (

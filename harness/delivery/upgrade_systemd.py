@@ -312,7 +312,7 @@ def manage_upgrade_service(
             if sys.platform == "win32":
                 from harness.utils.schtasks import is_schtasks_available
                 if is_schtasks_available():
-                    from harness.utils.schtasks import manage_upgrade_schtasks_service
+                    from harness.utils.schtasks_services import manage_upgrade_schtasks_service
                     return manage_upgrade_schtasks_service(
                         action,
                         json_output=json_output,

@@ -59,6 +59,7 @@ class TestWindowsSecurityRemedy(unittest.TestCase):
                 "../outside.txt",
                 "..\\outside.txt",
                 "harness/../../outside.txt",
+                "harness/hooks/hooks.json\x00extra",
                 str(secret.resolve()),
                 "/etc/passwd",
                 r"C:\Windows\win.ini",
@@ -73,6 +74,47 @@ class TestWindowsSecurityRemedy(unittest.TestCase):
                         fs_links.resolve_git_symlink_stub(stub_file, base_dir=root),
                         stub_file,
                     )
+
+            # Nested stub (.agents/skills/X -> ../../harness/skills/X) resolves relative to path.parent
+            nested_target = root / "harness" / "skills" / "demo_skill"
+            nested_target.mkdir(parents=True)
+            nested_stub = root / ".agents" / "skills" / "demo_skill"
+            nested_stub.parent.mkdir(parents=True)
+            nested_stub.write_text("../../harness/skills/demo_skill", encoding="utf-8")
+            self.assertEqual(
+                fs_links.resolve_git_symlink_stub(nested_stub, base_dir=root),
+                nested_target,
+            )
+
+            # Nested stub escaping repo root is rejected even when base_dir=root
+            escape_stub = root / ".agents" / "skills" / "escape"
+            escape_stub.write_text("../../../outside.txt", encoding="utf-8")
+            self.assertEqual(
+                fs_links.resolve_git_symlink_stub(escape_stub, base_dir=root),
+                escape_stub,
+            )
+
+    def test_git_resolve_head_oid_rejects_absolute_and_non_refs(self) -> None:
+        from harness.utils.git import resolve_head_oid
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            git_dir = repo / ".git"
+            git_dir.mkdir(parents=True)
+            fake_oid = "a" * 40
+            outside = Path(tmp) / "outside_ref"
+            outside.write_text(fake_oid + "\n", encoding="utf-8")
+
+            for bad_ref in (str(outside.resolve()), "/etc/passwd", "refs/../HEAD", "HEAD"):
+                (git_dir / "HEAD").write_text(f"ref: {bad_ref}\n", encoding="utf-8")
+                with self.subTest(bad_ref=bad_ref):
+                    self.assertIsNone(resolve_head_oid(repo))
+
+            good_ref = git_dir / "refs" / "heads" / "main"
+            good_ref.parent.mkdir(parents=True)
+            good_ref.write_text(fake_oid + "\n", encoding="utf-8")
+            (git_dir / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+            self.assertEqual(resolve_head_oid(repo), fake_oid.encode("ascii"))
 
     def test_fs_links_type_hints_resolve_without_name_error(self) -> None:
         for fn in (

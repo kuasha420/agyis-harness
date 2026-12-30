@@ -10,6 +10,7 @@ Packaging and copy installation engine for Agyis harness (ADR-014, ADR-030).
 from __future__ import annotations
 
 import json
+import logging
 import os
 from pathlib import Path
 import re
@@ -20,6 +21,8 @@ from typing import Any, Callable, List, Optional
 
 from harness.runtime.tool_checks_common import find_hermetic_uv_python, find_uv_binary
 from harness.utils.fs_links import is_link_or_junction, unlink_link_or_junction
+
+_logger = logging.getLogger(__name__)
 
 
 def build_frozen_wheel(source_dir: Path, output_dir: Path) -> Path:
@@ -136,8 +139,8 @@ def _adapt_windows_installed_configs(target: Path, python_exe: Optional[str] = N
                                     changed = True
                 if changed:
                     hooks_dst.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-        except (OSError, json.JSONDecodeError, ValueError):
-            pass
+        except (OSError, json.JSONDecodeError, ValueError) as exc:
+            _logger.warning("Failed to adapt Windows hooks config %s: %s", hooks_dst, exc)
 
     mcp_dst = target / "mcp_config.json"
     if mcp_dst.is_file():
@@ -152,8 +155,8 @@ def _adapt_windows_installed_configs(target: Path, python_exe: Optional[str] = N
                         changed = True
                 if changed:
                     mcp_dst.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-        except (OSError, json.JSONDecodeError, ValueError):
-            pass
+        except (OSError, json.JSONDecodeError, ValueError) as exc:
+            _logger.warning("Failed to adapt Windows MCP config %s: %s", mcp_dst, exc)
 
     sidecars_dir = target / "sidecars"
     if sidecars_dir.is_dir():
@@ -163,8 +166,8 @@ def _adapt_windows_installed_configs(target: Path, python_exe: Optional[str] = N
                 if isinstance(data, dict) and data.get("command") == "python3":
                     data["command"] = py
                     sc_json.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-            except (OSError, json.JSONDecodeError, ValueError):
-                pass
+            except (OSError, json.JSONDecodeError, ValueError) as exc:
+                _logger.warning("Failed to adapt Windows sidecar config %s: %s", sc_json, exc)
 
 
 def copy_distributable_tree(
