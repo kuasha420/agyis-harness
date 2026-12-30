@@ -295,7 +295,6 @@ class TestWindowsCompat(unittest.TestCase):
         self.assertEqual(_decode_file_uri_path(urlparse("file:///C:/Users/dev/repo")), "C:/Users/dev/repo")
         self.assertEqual(_decode_file_uri_path(urlparse("file://C:/Users/dev/repo")), "C:/Users/dev/repo")
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
             target = Path(tmp) / "repo"
             target.mkdir()
             uri = target.as_uri()
