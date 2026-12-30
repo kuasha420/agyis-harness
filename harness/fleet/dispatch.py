@@ -41,7 +41,7 @@ from harness.fleet.cloud import CliRunner, dispatch_cloud_4b, poll_cloud_4b_job
 from harness.fleet.jobs_db import FleetJobsDB, generate_job_id, is_terminal_status
 from harness.fleet.manifest import FleetManifest, FleetNode, load_manifest
 from harness.fleet.quota import UsageRunner, evaluate_quota_gate
-from harness.fleet.win_probes import build_win_headless_dispatch_command, build_win_python_stdin_runner_command, is_windows_node, run_local_shell
+from harness.fleet.win_probes import build_win_headless_dispatch_command, build_win_python_stdin_runner_command, is_windows_node, ps_single_quote, run_local_shell
 from harness.policy.loader import load_policy_safe
 from harness.policy.models import AgyisPolicy
 from harness.remote.runner import RemoteRunner
@@ -79,10 +79,21 @@ def _run_node_command(
     return eff_runner.run(target=node.ssh_host, remote_cmd=_with_remote_path(remote_cmd), input=input_text, port=node.ssh_port, timeout=timeout, login_shell=login_shell, capture_output=True, text=True)
 
 
+def format_exec_command(tokens: Sequence[str], *, is_windows: bool = False) -> str:
+    """Quote argv tokens for POSIX (`shlex.join`) or Windows (`& '...'`), preserving single-string cmds."""
+    items = [str(t) for t in tokens]
+    if not items:
+        return ""
+    if len(items) == 1:
+        return items[0]
+    return ("& " + " ".join(ps_single_quote(tok) for tok in items)) if is_windows else shlex.join(items)
+
+
 def exec_on_node(
     node_alias: str,
-    command: str,
+    command: str = "",
     *,
+    command_tokens: Optional[Sequence[str]] = None,
     manifest: Optional[FleetManifest] = None,
     manifest_path: Optional[Union[str, Path]] = None,
     runner: Optional[RemoteRunner] = None,
@@ -98,10 +109,15 @@ def exec_on_node(
     if not node.enabled:
         return {"ok": False, "node": node_alias, "returncode": 1, "error": f"Fleet node {node_alias!r} is disabled."}
 
+    eff_command = (
+        format_exec_command(command_tokens, is_windows=is_windows_node(node))
+        if command_tokens
+        else command
+    )
     t0 = time.perf_counter()
     proc = _run_node_command(
         node,
-        command,
+        eff_command,
         runner=runner,
         local_runner=local_runner,
         timeout=timeout,
@@ -771,6 +787,7 @@ __all__ = [
     "dispatch_task",
     "exec_on_node",
     "fanout_tasks",
+    "format_exec_command",
     "format_fanout_operator_ledger",
     "handoff_to_node",
     "wait_for_jobs",

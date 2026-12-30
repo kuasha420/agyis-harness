@@ -99,7 +99,7 @@ FEATURE_REGISTRY: Dict[str, FeatureFlagSpec] = {
         FeatureFlagSpec(
             name="fleet_board_v1",
             stage="ga",
-            description="Multi-device Fleet Board MCP tools (8 fleet_* tools) and reactive driver wakeups",
+            description="Multi-device Fleet Board MCP tools (9 fleet_* tools) and reactive driver wakeups",
             owner_issue="#193",
             default_ga=True,
             default_rc=True,

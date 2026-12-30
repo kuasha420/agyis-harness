@@ -77,6 +77,9 @@ class TestSchtasksCommandBuilders(unittest.TestCase):
         self.assertEqual(root.findtext("t:Actions/t:Exec/t:Command", namespaces=ns), r"C:\Program Files\Agyis\agyis.exe")
         self.assertEqual(root.findtext("t:Actions/t:Exec/t:Arguments", namespaces=ns), 'sync --watch --label "a&b"')
         self.assertEqual(root.findtext("t:Actions/t:Exec/t:WorkingDirectory", namespaces=ns), r"C:\Work & Data")
+        self.assertEqual(root.findtext("t:Settings/t:ExecutionTimeLimit", namespaces=ns), "PT0S")
+        self.assertEqual(root.findtext("t:Settings/t:RestartOnFailure/t:Interval", namespaces=ns), "PT1M")
+        self.assertEqual(root.findtext("t:Settings/t:RestartOnFailure/t:Count", namespaces=ns), "999")
         self.assertEqual(root.findtext("t:Settings/t:Enabled", namespaces=ns), "true")
 
     def test_build_onlogon_task_xml_disabled_and_validation(self) -> None:
@@ -259,6 +262,8 @@ class TestSchtasksLifecycle(unittest.TestCase):
         self.assertFalse(seen_paths[0].exists(), "Temporary XML file must be deleted in finally block")
         self.assertIn("<LogonTrigger>", captured_xml[0])
         self.assertIn("<RunLevel>LeastPrivilege</RunLevel>", captured_xml[0])
+        self.assertIn("<ExecutionTimeLimit>PT0S</ExecutionTimeLimit>", captured_xml[0])
+        self.assertIn("<RestartOnFailure>", captured_xml[0])
 
     def test_restart_only_if_running_skips_not_installed(self) -> None:
         with patch("harness.utils.schtasks.run_schtasks", return_value=_cp(returncode=1, stderr=_SAMPLE_MISSING)) as mock_run:
@@ -452,6 +457,45 @@ class TestCrossPlatformSchtasksDispatch(unittest.TestCase):
         ns = {"t": "http://schemas.microsoft.com/windows/2004/02/mit/task"}
         self.assertEqual(root.findtext("t:Triggers/t:LogonTrigger/t:Enabled", namespaces=ns), "false")
         self.assertEqual(root.findtext("t:Settings/t:Enabled", namespaces=ns), "false")
+
+    def test_resolve_agyis_command_prefers_python_for_cmd_wrapper(self) -> None:
+        with patch("harness.utils.schtasks.shutil.which", return_value=r"C:\Users\dev\AppData\Local\agyis.cmd"), \
+             patch("harness.utils.schtasks.sys.executable", r"C:\Python314\python.exe"):
+            action, exe = schtasks.resolve_agyis_command(
+                ["sync", "--watch"], prefer_python_for_wrappers=True
+            )
+            action_default, exe_default = schtasks.resolve_agyis_command(
+                ["sync", "--watch"], prefer_python_for_wrappers=False
+            )
+        self.assertEqual(exe, r"C:\Python314\python.exe")
+        self.assertEqual(action, r"C:\Python314\python.exe -m harness.cli sync --watch")
+        self.assertEqual(exe_default, r"C:\Users\dev\AppData\Local\agyis.cmd")
+        self.assertEqual(action_default, r"C:\Users\dev\AppData\Local\agyis.cmd sync --watch")
+
+    def test_sync_status_surfaces_last_exit_code_in_human_output(self) -> None:
+        sample = _SAMPLE_READY.replace("Last Result:                          0", "Last Result:                          267014")
+        with patch("harness.utils.schtasks.run_schtasks", return_value=_cp(stdout=sample)):
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = schtasks_services.manage_sync_schtasks_service("status", json_output=False)
+        self.assertEqual(rc, 0)
+        self.assertIn("last_exit_code=267014", buf.getvalue())
+
+    def test_sync_install_verifies_running_state_after_start_now(self) -> None:
+        def fake_run(args, *, timeout=15.0, dry_run=False):
+            if "/Query" in args:
+                return _cp(stdout=_SAMPLE_READY.replace("Last Result:                          0", "Last Result:                          1"))
+            return _cp()
+
+        with patch("harness.utils.schtasks.run_schtasks", side_effect=fake_run):
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = schtasks_services.manage_sync_schtasks_service("install", start_now=True, json_output=True)
+        self.assertEqual(rc, 0)
+        payload = json.loads(buf.getvalue())
+        self.assertFalse(payload["started"])
+        self.assertEqual(payload["state"], "ready")
+        self.assertEqual(payload["last_exit_code"], 1)
 
 
 if __name__ == "__main__":
