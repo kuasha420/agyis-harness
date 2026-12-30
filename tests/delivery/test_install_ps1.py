@@ -236,23 +236,34 @@ class TestInstallPs1(unittest.TestCase):
                 stale_dir = tmp_path / "stale_bin"
                 local_dir = tmp_path / "local_bin"
                 uv_dir = tmp_path / "uv_bin"
+                dir_shadow = tmp_path / "dir_shadow"
                 empty_dir = tmp_path / "empty_bin"
-                for d in (stale_dir, local_dir, uv_dir, empty_dir):
+                for d in (stale_dir, local_dir, uv_dir, dir_shadow, empty_dir):
                     d.mkdir()
                 (stale_dir / "agyis.cmd").write_text("@echo off\r\necho stale\r\n", encoding="utf-8")
                 (local_dir / "agyis.exe").write_bytes(b"fake-local-exe")
                 (uv_dir / "agyis.exe").write_bytes(b"fake-uv-exe")
+                (dir_shadow / "agyis.exe").mkdir()
 
                 ps_code = f"""
+Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $tokens = $null; $errors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile('{escaped_script}', [ref]$tokens, [ref]$errors)
 if ($errors -and $errors.Count -gt 0) {{ throw "Parse errors" }}
 $funcs = $ast.FindAll({{ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }}, $true)
 foreach ($fn in $funcs) {{
-    if ($fn.Name -in @('Stop-Install', 'Assert-HttpsUrl', 'Expand-ReleaseList', 'Select-VerifiedWheelAssets', 'Resolve-InstalledAgyisBinary')) {{
+    if ($fn.Name -in @('Enable-Tls12', 'Assert-HttpsUrl', 'Expand-ReleaseList', 'Select-VerifiedWheelAssets', 'Get-ReleaseAssets', 'Resolve-InstalledAgyisBinary')) {{
         Invoke-Expression $fn.Extent.Text
     }}
+}}
+
+function Write-Info {{ param([string]$Message) }}
+function Stop-Install {{ param([string]$Message) throw ("STOP_INSTALL: " + $Message) }}
+$script:MockReleasePayload = $null
+function Invoke-RestMethod {{
+    param([switch]$UseBasicParsing, [string]$Uri, [hashtable]$Headers)
+    return $script:MockReleasePayload
 }}
 
 $draftRel = [pscustomobject]@{{
@@ -271,48 +282,83 @@ $rcRel = [pscustomobject]@{{
         [pscustomobject]@{{ name = 'SHA256SUMS.txt'; browser_download_url = 'https://example.invalid/rc9-sums.txt' }}
     )
 }}
+$noDraftRel = [pscustomobject]@{{
+    tag_name = 'v2.2.0-rc11'
+    assets = @(
+        [pscustomobject]@{{ name = 'agyis_harness-2.2.0rc11-py3-none-any.whl'; browser_download_url = 'https://example.invalid/rc11.whl' }},
+        [pscustomobject]@{{ name = 'SHA256SUMS.txt'; browser_download_url = 'https://example.invalid/rc11-sums.txt' }}
+    )
+}}
 
 # 1. Nested array (PowerShell 5.1 Invoke-RestMethod array wrapped in @(...))
-$nested = @(, @($draftRel, $rcRel))
-$expandedNested = Expand-ReleaseList -Payload $nested
-$selectedNested = $null
-foreach ($rel in $expandedNested) {{
-    if ($rel.draft) {{ continue }}
-    $selectedNested = Select-VerifiedWheelAssets -Release $rel
-    if ($selectedNested) {{ break }}
-}}
+$script:MockReleasePayload = @(, @($draftRel, $rcRel))
+$selectedNested = Get-ReleaseAssets -RepoSlug 'kuasha420/agyis-harness' -ReleaseVersion '' -ReleaseChannel 'rc'
 
 # 2. Flat array (Invoke-RestMethod direct return)
-$expandedFlat = Expand-ReleaseList -Payload @($draftRel, $rcRel)
-$selectedFlat = $null
-foreach ($rel in $expandedFlat) {{
-    if ($rel.draft) {{ continue }}
-    $selectedFlat = Select-VerifiedWheelAssets -Release $rel
-    if ($selectedFlat) {{ break }}
-}}
+$script:MockReleasePayload = @($draftRel, $rcRel)
+$selectedFlat = Get-ReleaseAssets -RepoSlug 'kuasha420/agyis-harness' -ReleaseVersion '' -ReleaseChannel 'rc'
 
 # 3. Single object (PS7 single-element JSON array unroll)
-$expandedSingle = Expand-ReleaseList -Payload $rcRel
-$selectedSingle = Select-VerifiedWheelAssets -Release $expandedSingle[0]
+$script:MockReleasePayload = $rcRel
+$selectedSingle = Get-ReleaseAssets -RepoSlug 'kuasha420/agyis-harness' -ReleaseVersion '' -ReleaseChannel 'rc'
 
-# 4. Empty / null payloads
-$expandedNull = Expand-ReleaseList -Payload $null
+# 4. Missing-draft release object under StrictMode Latest
+$script:MockReleasePayload = $noDraftRel
+$selectedNoDraft = Get-ReleaseAssets -RepoSlug 'kuasha420/agyis-harness' -ReleaseVersion '' -ReleaseChannel 'rc'
 
-# 5. Binary precedence: local_bin\\agyis.exe beats earlier stale_bin\\agyis.cmd on PATH
+# 5. Empty JSON array fails closed
+$script:MockReleasePayload = ConvertFrom-Json '[]'
+$emptyRejected = $false
+$emptyError = ''
+try {{
+    $null = Get-ReleaseAssets -RepoSlug 'kuasha420/agyis-harness' -ReleaseVersion '' -ReleaseChannel 'rc'
+}} catch {{
+    $emptyRejected = $true
+    $emptyError = $_.Exception.Message
+}}
+
+# 6. Binary precedence via zero-arg env binding ($env:UV_TOOL_BIN_DIR + $Script:LocalBinDir)
 $env:PATH = '{str(stale_dir).replace("'", "''")};{str(local_dir).replace("'", "''")};' + $env:PATH
-$resolvedLocal = Resolve-InstalledAgyisBinary -LocalBinDir '{str(local_dir).replace("'", "''")}' -UvToolBinDir ''
-$resolvedUv = Resolve-InstalledAgyisBinary -LocalBinDir '{str(local_dir).replace("'", "''")}' -UvToolBinDir '{str(uv_dir).replace("'", "''")}'
-$resolvedFallback = Resolve-InstalledAgyisBinary -LocalBinDir '{str(empty_dir).replace("'", "''")}' -UvToolBinDir ''
+$Script:LocalBinDir = '{str(local_dir).replace("'", "''")}'
+$env:UV_TOOL_BIN_DIR = '{str(uv_dir).replace("'", "''")}'
+$resolvedUvZeroArg = Resolve-InstalledAgyisBinary
+
+$env:UV_TOOL_BIN_DIR = ''
+$resolvedLocalZeroArg = Resolve-InstalledAgyisBinary
+
+# 7. Directory named agyis.exe is rejected
+$Script:LocalBinDir = '{str(dir_shadow).replace("'", "''")}'
+$env:UV_TOOL_BIN_DIR = '{str(dir_shadow).replace("'", "''")}'
+$resolvedDirRejected = Resolve-InstalledAgyisBinary
+
+# 8. Function and alias shadowing bypassed in favor of real PATH Application executable
+function agyis {{ return 'shadow-function' }}
+Set-Alias -Name agyis -Value Write-Host -Scope Local
+$Script:LocalBinDir = '{str(empty_dir).replace("'", "''")}'
+$env:UV_TOOL_BIN_DIR = ''
+$resolvedShadowBypass = Resolve-InstalledAgyisBinary
+
+# 9. Whitespace-only and invalid-path-char UV_TOOL_BIN_DIR handled cleanly without throwing
+$env:UV_TOOL_BIN_DIR = '   '
+$resolvedWhitespace = Resolve-InstalledAgyisBinary
+
+$badChar = [System.IO.Path]::GetInvalidPathChars()[0]
+$env:UV_TOOL_BIN_DIR = ('invalid' + $badChar + 'path')
+$resolvedInvalidChar = Resolve-InstalledAgyisBinary
 
 [pscustomobject]@{{
-    nested_count = $expandedNested.Count
     nested_tag = $selectedNested.Tag
     flat_tag = $selectedFlat.Tag
     single_tag = $selectedSingle.Tag
-    null_count = $expandedNull.Count
-    resolved_local = $resolvedLocal
-    resolved_uv = $resolvedUv
-    resolved_fallback = $resolvedFallback
+    no_draft_tag = $selectedNoDraft.Tag
+    empty_rejected = $emptyRejected
+    empty_error = $emptyError
+    resolved_uv_zero_arg = $resolvedUvZeroArg
+    resolved_local_zero_arg = $resolvedLocalZeroArg
+    resolved_dir_rejected = $resolvedDirRejected
+    resolved_shadow_bypass = $resolvedShadowBypass
+    resolved_whitespace = $resolvedWhitespace
+    resolved_invalid_char = $resolvedInvalidChar
 }} | ConvertTo-Json -Compress
 """
                 proc = subprocess.run(
@@ -324,14 +370,19 @@ $resolvedFallback = Resolve-InstalledAgyisBinary -LocalBinDir '{str(empty_dir).r
                 )
                 self.assertEqual(proc.returncode, 0, msg=f"PowerShell test failed:\n{proc.stdout}\n{proc.stderr}")
                 data = json.loads(proc.stdout.strip())
-                self.assertEqual(data["nested_count"], 2)
                 self.assertEqual(data["nested_tag"], "v2.2.0-rc9")
                 self.assertEqual(data["flat_tag"], "v2.2.0-rc9")
                 self.assertEqual(data["single_tag"], "v2.2.0-rc9")
-                self.assertEqual(data["null_count"], 0)
-                self.assertEqual(Path(data["resolved_local"]).resolve(), (local_dir / "agyis.exe").resolve())
-                self.assertEqual(Path(data["resolved_uv"]).resolve(), (uv_dir / "agyis.exe").resolve())
-                self.assertEqual(Path(data["resolved_fallback"]).resolve(), (stale_dir / "agyis.cmd").resolve())
+                self.assertEqual(data["no_draft_tag"], "v2.2.0-rc11")
+                self.assertTrue(data["empty_rejected"], "Empty JSON array must fail closed")
+                self.assertIn("STOP_INSTALL:", data["empty_error"])
+                self.assertIn("channel 'rc'", data["empty_error"])
+                self.assertEqual(Path(data["resolved_uv_zero_arg"]).resolve(), (uv_dir / "agyis.exe").resolve())
+                self.assertEqual(Path(data["resolved_local_zero_arg"]).resolve(), (local_dir / "agyis.exe").resolve())
+                self.assertEqual(Path(data["resolved_dir_rejected"]).resolve(), (stale_dir / "agyis.cmd").resolve())
+                self.assertEqual(Path(data["resolved_shadow_bypass"]).resolve(), (stale_dir / "agyis.cmd").resolve())
+                self.assertEqual(Path(data["resolved_whitespace"]).resolve(), (stale_dir / "agyis.cmd").resolve())
+                self.assertEqual(Path(data["resolved_invalid_char"]).resolve(), (stale_dir / "agyis.cmd").resolve())
 
 
 if __name__ == "__main__":

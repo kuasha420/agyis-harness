@@ -336,20 +336,24 @@ function Resolve-InstalledAgyisBinary {
         [string]$LocalBinDir = $Script:LocalBinDir,
         [string]$UvToolBinDir = $env:UV_TOOL_BIN_DIR
     )
+    $invalidChars = [System.IO.Path]::GetInvalidPathChars()
     $candidates = @()
-    if ($UvToolBinDir) {
-        $candidates += (Join-Path $UvToolBinDir 'agyis.exe')
-    }
-    if ($LocalBinDir) {
-        $candidates += (Join-Path $LocalBinDir 'agyis.exe')
+    foreach ($dir in @($UvToolBinDir, $LocalBinDir)) {
+        if ([string]::IsNullOrWhiteSpace($dir)) {
+            continue
+        }
+        if ($dir.IndexOfAny($invalidChars) -ge 0) {
+            continue
+        }
+        $candidates += (Join-Path $dir 'agyis.exe')
     }
     foreach ($candidate in $candidates) {
-        if ($candidate -and (Test-Path -LiteralPath $candidate -PathType Leaf)) {
+        if (-not [string]::IsNullOrWhiteSpace($candidate) -and (Test-Path -LiteralPath $candidate -PathType Leaf)) {
             return $candidate
         }
     }
-    $agyisCmd = Get-Command agyis -ErrorAction SilentlyContinue
-    if ($agyisCmd) {
+    $agyisCmd = Get-Command agyis -CommandType Application -TotalCount 1 -ErrorAction SilentlyContinue
+    if ($agyisCmd -and $agyisCmd.Source) {
         return $agyisCmd.Source
     }
     return $null
@@ -570,7 +574,13 @@ Add-LocalBinToUserPath -Skip:$SkipPath
 
 $agyisBin = Resolve-InstalledAgyisBinary
 if (-not $agyisBin) {
-    Stop-Install ("agyis executable not found after uv tool install (checked " + (Join-Path $Script:LocalBinDir 'agyis.exe') + " and PATH).")
+    $checkedLocations = @()
+    if (-not [string]::IsNullOrWhiteSpace($env:UV_TOOL_BIN_DIR)) {
+        $checkedLocations += ("UV_TOOL_BIN_DIR (" + $env:UV_TOOL_BIN_DIR + ")")
+    }
+    $checkedLocations += (Join-Path $Script:LocalBinDir 'agyis.exe')
+    $checkedLocations += 'PATH'
+    Stop-Install ("agyis executable not found after uv tool install (checked " + ($checkedLocations -join ', ') + ").")
 }
 
 Write-Info ("Registering global Antigravity plugin: agyis " + ($pluginArgs -join ' '))

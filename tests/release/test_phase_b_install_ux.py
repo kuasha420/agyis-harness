@@ -8,9 +8,11 @@
 from __future__ import annotations
 
 import hashlib
+import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -55,11 +57,90 @@ class TestPhaseBInstallUX(unittest.TestCase):
         self.assertEqual(first_line, "#!/bin/sh")
 
         with self.subTest("prefer_uv_local_bin_over_stale_path_shim"):
-            local_pos = script_text.find('elif [ -x "${HOME}/.local/bin/agyis" ]; then')
-            cmd_pos = script_text.find('AGYIS_BIN="$(command -v agyis || true)"')
-            self.assertNotEqual(local_pos, -1, "install.sh must check ${HOME}/.local/bin/agyis")
-            self.assertNotEqual(cmd_pos, -1, "install.sh must retain command -v fallback")
-            self.assertLess(local_pos, cmd_pos, "install.sh must prefer ~/.local/bin/agyis over stale PATH shims")
+            def _to_sh_path(path: Path) -> str:
+                raw = path.as_posix()
+                if sys.platform == "win32" and len(raw) >= 3 and raw[1] == ":" and raw[2] == "/":
+                    return f"/{raw[0].lower()}{raw[2:]}"
+                return raw
+
+            def _write_stub(path: Path, label: str) -> None:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(f"#!/bin/sh\nprintf 'SELECTED=%s\\n' '{label}'\n", encoding="utf-8")
+                path.chmod(0o755)
+
+            with tempfile.TemporaryDirectory() as tmp:
+                tmp_path = Path(tmp)
+                wheel = tmp_path / "agyis_harness-2.2.0rc5-py3-none-any.whl"
+                wheel.write_bytes(b"hermetic-wheel-for-precedence-test")
+                digest = hashlib.sha256(wheel.read_bytes()).hexdigest()
+                sums = tmp_path / "SHA256SUMS.txt"
+                sums.write_text(f"{digest}  {wheel.name}\n", encoding="utf-8")
+
+                uv_bin = tmp_path / "uv tool bin"
+                xdg_bin = tmp_path / "xdg bin home"
+                fake_home = tmp_path / "home with spaces"
+                local_bin = fake_home / ".local" / "bin"
+                stale_bin = tmp_path / "stale bin"
+                stub_tools = tmp_path / "stub tools"
+
+                _write_stub(stub_tools / "uv", "uv_stub")
+                _write_stub(stale_bin / "agyis", "stale_path")
+                _write_stub(local_bin / "agyis", "home_local_bin")
+                _write_stub(xdg_bin / "agyis", "xdg_bin_home")
+                _write_stub(uv_bin / "agyis", "uv_tool_bin")
+
+                dir_shadow_uv = tmp_path / "uv dir shadow"
+                (dir_shadow_uv / "agyis").mkdir(parents=True)
+                (dir_shadow_uv / "agyis").chmod(0o755)
+
+                base_path = os.environ.get("PATH", "")
+                if sys.platform == "win32":
+                    sh_path_prefix = f"{_to_sh_path(stub_tools)}:{_to_sh_path(stale_bin)}"
+                    env_path = f"{sh_path_prefix}:{base_path}"
+                else:
+                    env_path = f"{stub_tools}:{stale_bin}:{base_path}"
+
+                def _run_install(uv_tool_dir: Path | None, xdg_dir: Path | None, home_dir: Path) -> str:
+                    env = os.environ.copy()
+                    env["PATH"] = env_path
+                    env["HOME"] = _to_sh_path(home_dir)
+                    if uv_tool_dir is not None:
+                        env["UV_TOOL_BIN_DIR"] = _to_sh_path(uv_tool_dir)
+                    else:
+                        env.pop("UV_TOOL_BIN_DIR", None)
+                    if xdg_dir is not None:
+                        env["XDG_BIN_HOME"] = _to_sh_path(xdg_dir)
+                    else:
+                        env.pop("XDG_BIN_HOME", None)
+                    proc = subprocess.run(
+                        [
+                            "sh",
+                            INSTALL_SH.as_posix(),
+                            "--archive",
+                            wheel.as_posix(),
+                            "--checksums",
+                            sums.as_posix(),
+                            "--no-surfaces",
+                            "--no-doctor",
+                        ],
+                        env=env,
+                        capture_output=True,
+                        text=True,
+                        timeout=15,
+                    )
+                    self.assertEqual(proc.returncode, 0, msg=f"install.sh failed:\n{proc.stdout}\n{proc.stderr}")
+                    return proc.stdout
+
+                # 1. UV_TOOL_BIN_DIR beats XDG_BIN_HOME, HOME/.local/bin, and stale PATH shim (with spaces)
+                self.assertIn("SELECTED=uv_tool_bin", _run_install(uv_bin, xdg_bin, fake_home))
+                # 2. Executable directory named 'agyis' in UV_TOOL_BIN_DIR is rejected and falls through to XDG_BIN_HOME
+                self.assertIn("SELECTED=xdg_bin_home", _run_install(dir_shadow_uv, xdg_bin, fake_home))
+                # 3. XDG_BIN_HOME unset falls through to HOME/.local/bin
+                self.assertIn("SELECTED=home_local_bin", _run_install(dir_shadow_uv, None, fake_home))
+                # 4. HOME/.local/bin absent falls through to stale PATH shim
+                empty_home = tmp_path / "empty home"
+                empty_home.mkdir()
+                self.assertIn("SELECTED=stale_path", _run_install(dir_shadow_uv, None, empty_home))
 
     def test_install_sh_help_and_dry_run(self) -> None:
         help_proc = subprocess.run(
