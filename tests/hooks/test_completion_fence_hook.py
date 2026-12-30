@@ -411,7 +411,7 @@ class TestCompletionFenceHookDRA(unittest.TestCase):
             check_command_verification("pnpm test", exit_code=0, conv_id=conv_id, state_dir=self.state_dir, cwd=self.client_dir)
 
         duration = time.perf_counter() - start
-        budget_s = 8.0 if sys.platform == "win32" else 1.0
+        budget_s = ci_budget(1.0, win_multiplier=8.0)
         self.assertLess(
             duration,
             budget_s,
@@ -964,7 +964,7 @@ class TestCompletionFenceHardeningM2(unittest.TestCase):
                 check_command_verification("agyis test", exit_code=0, conv_id=conv_id, state_dir=self.state_dir, cwd=bench_dir)
 
             duration = time.perf_counter() - start
-            budget_s = 9.0 if sys.platform == "win32" else (2.5 if (os.environ.get("CI") or sys.platform == "darwin") else 1.0)
+            budget_s = ci_budget(1.0, win_multiplier=9.0)
             self.assertLess(
                 duration,
                 budget_s,
