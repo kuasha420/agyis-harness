@@ -345,7 +345,7 @@ class TestStatusAndCapabilitiesWindows(unittest.TestCase):
         runner = _RecordingRunner([
             subprocess.CompletedProcess([], 0, "AGY_CLI=missing\nAGENTAPI=available\nLS_COUNT=1\n", "")
         ])
-        pf = preflight_node_transport(win_node, "headless_stream", runner=runner, allow_live_probe=True)  # type: ignore[arg-type]
+        pf = preflight_node_transport(win_node, "headless_stream", snapshot={}, runner=runner, allow_live_probe=True)  # type: ignore[arg-type]
         self.assertFalse(pf["ok"])
         self.assertEqual(pf["code"], "MISSING_AGY_CLI")
         self.assertTrue(pf["suggest_visible"])
@@ -356,7 +356,7 @@ class TestStatusAndCapabilitiesWindows(unittest.TestCase):
             subprocess.CompletedProcess([], 1, "", "The term 'set' is not recognized"),
             subprocess.CompletedProcess([], 0, "AGY_CLI=1.2.3\nAGENTAPI=available\nLS_COUNT=1\n", ""),
         ])
-        pf_retry = preflight_node_transport(untagged, "headless_stream", runner=retry_runner, allow_live_probe=True)  # type: ignore[arg-type]
+        pf_retry = preflight_node_transport(untagged, "headless_stream", snapshot={}, runner=retry_runner, allow_live_probe=True)  # type: ignore[arg-type]
         self.assertTrue(pf_retry["ok"])
         self.assertEqual(len(retry_runner.calls), 2)
         self.assertTrue(str(retry_runner.calls[1]["remote_cmd"]).startswith(ENCODED_PS_PREFIX))
@@ -367,6 +367,7 @@ class TestStatusAndCapabilitiesWindows(unittest.TestCase):
             pf_local = preflight_node_transport(
                 local_win,
                 "headless_stream",
+                snapshot={},
                 local_runner=lambda c, _t: (local_cmds.append(c), subprocess.CompletedProcess([], 0, "AGY_CLI=1.2.3\n", ""))[1],
                 allow_live_probe=True,
             )
