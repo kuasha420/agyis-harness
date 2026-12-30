@@ -292,6 +292,62 @@ class TestCodeCliAndBridges(unittest.TestCase):
                 mock_killpg.assert_not_called()
             self.assertEqual(terminated, ["terminate"])
 
+    def test_lsp_terminate_proc_skips_stdout_close_when_win_reader_alive(self) -> None:
+        import os
+        from types import SimpleNamespace
+        from harness.code.lsp_bridge import _WinPipeReader, _terminate_proc
+
+        for still_alive, expected_closed in ((True, False), (False, True)):
+            stdout_state = {"closed": False}
+
+            class _FakeStdout:
+                @property
+                def closed(self) -> bool:
+                    return stdout_state["closed"]
+
+                def close(self) -> None:
+                    stdout_state["closed"] = True
+
+            reader_events: list[str] = []
+
+            class _FakeReader:
+                def close(self) -> None:
+                    reader_events.append("close")
+
+                def join(self, timeout: float = 0.5) -> None:
+                    reader_events.append(f"join:{timeout}")
+
+                def is_alive(self) -> bool:
+                    return still_alive
+
+            fake_proc = SimpleNamespace(
+                pid=12345,
+                stdin=None,
+                stdout=_FakeStdout(),
+                poll=lambda: 0,
+                terminate=lambda: None,
+                kill=lambda: None,
+                wait=lambda timeout=None: 0,
+            )
+            _terminate_proc(fake_proc, win_reader=_FakeReader())  # type: ignore[arg-type]
+            self.assertEqual(stdout_state["closed"], expected_closed)
+            self.assertEqual(reader_events, ["close", "join:0.5"])
+
+        # Real _WinPipeReader.is_alive() transitions cleanly to False after pipe EOF + join
+        r_fd, w_fd = os.pipe()
+        reader = _WinPipeReader(r_fd)
+        try:
+            self.assertTrue(reader.is_alive())
+            os.close(w_fd)
+            w_fd = -1
+            reader.close()
+            reader.join(timeout=0.5)
+            self.assertFalse(reader.is_alive())
+        finally:
+            if w_fd >= 0:
+                os.close(w_fd)
+            os.close(r_fd)
+
 
 if __name__ == "__main__":
     unittest.main()

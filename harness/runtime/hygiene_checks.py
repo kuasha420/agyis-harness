@@ -343,7 +343,7 @@ def _classify_hook_command(
         if (tok in ("harness.hooks.runner", "runner") or Path(tok).name.lower() == "runner.py") and i + 1 < len(tokens):
             hook_name = tokens[i + 1]
             break
-        if tok == "hook" and i > 0 and ("cli" in tokens[i - 1] or Path(tokens[i - 1]).name in ("agyis", "psl")) and i + 1 < len(tokens):
+        if tok == "hook" and i > 0 and ("cli" in tokens[i - 1] or Path(tokens[i - 1]).stem.lower() in ("agyis", "psl")) and i + 1 < len(tokens):
             hook_name = tokens[i + 1]
             break
 

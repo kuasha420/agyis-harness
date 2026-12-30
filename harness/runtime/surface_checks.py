@@ -160,7 +160,11 @@ def _read_json_version(candidates: List[Path], keys: Tuple[str, ...]) -> Optiona
     return None
 
 
-def _read_windows_uninstall_version(name_prefix: str) -> Optional[str]:
+def _read_windows_uninstall_version(
+    name_prefix: str,
+    *,
+    exclude_prefixes: Tuple[str, ...] = (),
+) -> Optional[str]:
     """Read DisplayVersion from Windows Uninstall registry keys for an installed app."""
     if sys.platform != "win32":
         return None
@@ -174,6 +178,8 @@ def _read_windows_uninstall_version(name_prefix: str) -> Optional[str]:
         (winreg.HKEY_LOCAL_MACHINE, r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"),
     )
     prefix_low = name_prefix.lower()
+    exclude_low = tuple(p.lower() for p in exclude_prefixes if p)
+    fallback_ver: Optional[str] = None
     for hive, root_path in subkeys:
         try:
             with winreg.OpenKey(hive, root_path) as root_key:
@@ -187,17 +193,25 @@ def _read_windows_uninstall_version(name_prefix: str) -> Optional[str]:
                     try:
                         with winreg.OpenKey(root_key, child_name) as child_key:
                             disp, _ = winreg.QueryValueEx(child_key, "DisplayName")
-                            if not isinstance(disp, str) or not disp.lower().startswith(prefix_low):
+                            if not isinstance(disp, str):
+                                continue
+                            disp_low = disp.lower()
+                            if not disp_low.startswith(prefix_low):
+                                continue
+                            if any(disp_low.startswith(ex) for ex in exclude_low):
                                 continue
                             ver, _ = winreg.QueryValueEx(child_key, "DisplayVersion")
                             m = _SEMVER_SURFACE_RE.search(str(ver or ""))
                             if m:
-                                return m.group(1)
+                                if disp_low == prefix_low:
+                                    return m.group(1)
+                                if fallback_ver is None:
+                                    fallback_ver = m.group(1)
                     except OSError:
                         continue
         except OSError:
             continue
-    return None
+    return fallback_ver
 
 
 def _read_macos_bundle_version(candidates: List[Path]) -> Optional[str]:
@@ -302,7 +316,7 @@ def probe_antigravity_surface_versions(
         if desktop_ver is None:
             desktop_ver = _read_macos_bundle_version(desktop_plists)
         if desktop_ver is None and sys.platform == "win32":
-            desktop_ver = _read_windows_uninstall_version("Antigravity")
+            desktop_ver = _read_windows_uninstall_version("Antigravity", exclude_prefixes=("Antigravity IDE",))
 
     return {
         "desktop_version": desktop_ver,

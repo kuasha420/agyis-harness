@@ -147,10 +147,10 @@ def _is_windows_platform() -> bool:
 
 
 def _resolve_win32_token_if_needed(
-    run_tokens: List[str],
+    run_tokens: Optional[List[str]],
     cmd_env: Optional[Dict[str, str]],
     use_shell: bool,
-) -> List[str]:
+) -> Optional[List[str]]:
     if not use_shell and run_tokens and _is_windows_platform():
         search_path = cmd_env.get("PATH") if cmd_env is not None and "PATH" in cmd_env else None
         resolved = shutil.which(run_tokens[0], path=search_path)

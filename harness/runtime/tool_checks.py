@@ -293,8 +293,8 @@ def _is_windows_store_python_stub(path_str: Optional[str]) -> bool:
     """Return True when path is a 0-byte Microsoft Store App Execution Alias for python/python3."""
     if not path_str or sys.platform != "win32":
         return False
-    low = path_str.lower()
-    if "microsoft\\windowsapps\\" not in low:
+    low = path_str.lower().replace("\\", "/")
+    if "microsoft/windowsapps/" not in low:
         return False
     try:
         return Path(path_str).stat().st_size == 0

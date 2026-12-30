@@ -207,8 +207,8 @@ def _spawn_detached_stream_supervisor(spec: Dict[str, Any]) -> Dict[str, Any]:
                         pass
                 except (OSError, subprocess.SubprocessError):
                     pass
-            if reader_thread is not None:
-                reader_thread.join(timeout=1.0)
+        if reader_thread is not None:
+            reader_thread.join(timeout=1.0)
         if reader_thread is None or not reader_thread.is_alive():
             try:
                 sup.stdout.close()

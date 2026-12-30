@@ -360,7 +360,7 @@ def _inject_non_interactive_pagers(
     modified_cmd: str, cmd_bins: List[str], first_token: str, is_compound: bool, is_win: bool, reasons: List[str]
 ) -> str:
     """Enforces non-interactive pager environment variables for git/gh and systemd tools."""
-    has_pager = bool(re.search(r"--no-pager|\b(?:GIT_|GH_)?PAGER=|\$env:(?:GIT_|GH_)?PAGER\s*=", modified_cmd))
+    has_pager = bool(re.search(r"--no-pager|\b(?:GIT_|GH_)?PAGER=|(?i:\$env:(?:GIT_|GH_)?PAGER\s*=)", modified_cmd))
     if any(b in ("git", "gh") for b in cmd_bins) and not has_pager:
         if is_win:
             has_git, has_gh = "git" in cmd_bins, "gh" in cmd_bins
@@ -515,7 +515,7 @@ def sanitize_run_command_args(tool_args: Dict[str, Any], fallback_cmd: str = "")
         modified = True
         cwd_str = str(cwd_val).strip()
         if sys.platform == "win32":
-            cwd_escaped = cwd_str.replace("'", "''")
+            cwd_escaped = re.sub(r"['\u2018\u2019\u201a\u201b]", lambda m: m.group(0) * 2, cwd_str)
             nav = f"Set-Location -LiteralPath '{cwd_escaped}' -ErrorAction Stop"
             base_cmd = f"{nav}; {base_cmd}" if base_cmd else nav
             reasons.append(f"prepended directory navigation: {nav};")

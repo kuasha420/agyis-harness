@@ -777,6 +777,26 @@ class TestInlineScriptGuardPosixScannerV112(unittest.TestCase):
         self.assertIsNotNone(resolved)
         self.assertIn("cpython-3.14.0", str(resolved))
 
+    def test_win32_powershell_pager_case_insensitive_and_smart_quote_cwd(self):
+        """Windows PowerShell PAGER detection is case-insensitive and smart quotes in Cwd are doubled."""
+        from harness.hooks.command_safety_hook import sanitize_command, sanitize_run_command_args
+
+        with patch("harness.hooks.command_safety_hook.sys.platform", "win32"):
+            for cmd in (
+                "$ENV:PAGER='cat'; git status",
+                "$Env:GIT_PAGER='cat'; git diff",
+                "$env:GH_PAGER=''; gh pr view",
+            ):
+                dec, mod_cmd, _ = sanitize_command(cmd)
+                self.assertEqual(dec, "allow")
+                self.assertIsNone(mod_cmd, f"Must not double-prefix pager for: {cmd}")
+
+            raw_cwd = "C:\\Users\\O\u2018\u2019\u201a\u201b'Brien\\repo"
+            cleaned, modified, _ = sanitize_run_command_args({"Cwd": raw_cwd, "CommandLine": "git status"})
+            self.assertTrue(modified)
+            expected_esc = "C:\\Users\\O\u2018\u2018\u2019\u2019\u201a\u201a\u201b\u201b''Brien\\repo"
+            self.assertIn(f"Set-Location -LiteralPath '{expected_esc}' -ErrorAction Stop; git status", cleaned["CommandLine"])
+
 
 if __name__ == "__main__":
     unittest.main()

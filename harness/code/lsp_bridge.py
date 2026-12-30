@@ -127,6 +127,9 @@ class _WinPipeReader:
             except queue.Empty:
                 break
 
+    def is_alive(self) -> bool:
+        return self._thread.is_alive()
+
     def join(self, timeout: float = 0.5) -> None:
         if self._thread.is_alive():
             self._thread.join(timeout=timeout)
@@ -281,11 +284,12 @@ def _terminate_proc(
                 pass
     if win_reader is not None:
         win_reader.join(timeout=0.5)
-    try:
-        if proc.stdout is not None and not proc.stdout.closed:
-            proc.stdout.close()
-    except OSError:
-        pass
+    if win_reader is None or not win_reader.is_alive():
+        try:
+            if proc.stdout is not None and not proc.stdout.closed:
+                proc.stdout.close()
+        except OSError:
+            pass
 
 
 def probe_lsp_diagnostics(
