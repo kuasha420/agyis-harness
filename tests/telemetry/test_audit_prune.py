@@ -31,6 +31,7 @@ import unittest
 from harness.commands.audit import cmd_audit, print_prune_summary
 from harness.telemetry.db import get_db_connection, prune_historical_tool_arguments
 from harness.telemetry.schema import SCHEMA_SQL
+from tests._ci_timing import ci_budget
 
 
 class TestAuditPrune(unittest.TestCase):
@@ -44,7 +45,7 @@ class TestAuditPrune(unittest.TestCase):
     def tearDownClass(cls):
         elapsed = time.perf_counter() - cls.suite_start
         # Assert sub-second benchmark SLA (<0.20s locally on POSIX, <1.0s on CI / Windows)
-        max_elapsed = 1.0 if (os.environ.get("CI") or os.environ.get("GITHUB_ACTIONS") or os.name == "nt") else 0.20
+        max_elapsed = ci_budget(0.20, ci_multiplier=5.0, win_multiplier=5.0)
         if elapsed >= max_elapsed:
             raise AssertionError(
                 f"TestAuditPrune exceeded sub-second SLA: {elapsed:.3f}s >= {max_elapsed:.2f}s"

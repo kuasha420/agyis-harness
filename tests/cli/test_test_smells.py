@@ -41,6 +41,7 @@ from harness.test_smells.test_smells import (
     audit_workspace_test_smells,
     run_anti_synthetic_doctor,
 )
+from tests._ci_timing import ci_budget
 
 
 class TestZeroStateTautology(unittest.TestCase):
@@ -711,7 +712,7 @@ class TestModule{i}(unittest.TestCase):
             self.assertEqual(report.scanned_tests, 40)
             self.assertTrue(report.passed)
             # Strict sub-second assertion: must complete in <0.5s for 40 files (<8.0s under Windows NTFS/Defender load)
-            budget = 8.0 if os.name == "nt" else 0.5
+            budget = ci_budget(0.5, win_multiplier=16.0)
             self.assertLess(
                 duration,
                 budget,

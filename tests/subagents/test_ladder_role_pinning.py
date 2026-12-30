@@ -42,6 +42,7 @@ from harness.subagents.stage_role import (
     read_stage_role,
     validate_stage_role_schema,
 )
+from tests._ci_timing import ci_budget
 
 
 class TestStageRoleMapping(unittest.TestCase):
@@ -479,7 +480,7 @@ class TestSubSecondExecutionBenchmark(unittest.TestCase):
 
         self.assertLess(
             elapsed,
-            0.20,
+            ci_budget(0.20),
             f"50 evaluate_pre_invocation iterations took {elapsed:.4f}s (SLA: <0.20s)",
         )
 

@@ -602,11 +602,18 @@ class TestPeerRelayStatFastSkip(unittest.TestCase):
         self.assertGreater(STAT_SKIP_MAX_AGE_SECONDS, 0.0)
         self.assertLessEqual(STAT_SKIP_MAX_AGE_SECONDS, 1.0)
         delivered: List[int] = []
+        skip_window = ci_budget(
+            0.05,
+            ci_multiplier=10.0,
+            macos_multiplier=6.0,
+            win_multiplier=10.0,
+            xdist_multiplier=4.0,
+        )
         relay = PeerWakeupRelay(
             self.db,
             active_targets_fn=lambda: {self.fid: ["bob"]},
             deliver_fn=lambda _f, _w, _txt, seq=0: delivered.append(int(seq)) or {"ok": True},
-            stat_skip_max_age_s=0.05,
+            stat_skip_max_age_s=skip_window,
         )
         self.assertEqual(relay.poll_once(), 0)
         sig_before = _stat_db_signature(self.db.db_path)
@@ -622,7 +629,7 @@ class TestPeerRelayStatFastSkip(unittest.TestCase):
         # Within safety window it fast-skips, then once window elapses safety-net MUST deliver (never dropped!)
         self.assertEqual(relay.poll_once(), 0)
         self.assertEqual(delivered, [])
-        relay._last_full_poll_mono -= 0.1
+        relay._last_full_poll_mono -= skip_window + 0.1
         self.assertEqual(relay.poll_once(), 1)
         self.assertEqual(delivered, [msg["seq"]])
 
