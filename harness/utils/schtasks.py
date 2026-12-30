@@ -96,6 +96,8 @@ def _resolve_current_user_id() -> str:
         except (OSError, KeyError, ImportError):
             username = ""
     domain = os.environ.get("USERDOMAIN") or ""
+    if domain.strip().upper() == "WORKGROUP":
+        domain = (os.environ.get("COMPUTERNAME") or "").strip()
     if username and domain:
         return f"{domain}\\{username}"
     return username

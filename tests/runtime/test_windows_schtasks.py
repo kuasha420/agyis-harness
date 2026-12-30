@@ -111,6 +111,33 @@ class TestSchtasksCommandBuilders(unittest.TestCase):
                         user_id=r"DESKTOP\Jane",
                     )
 
+    def test_resolve_current_user_id_workgroup_uses_computername(self) -> None:
+        cases = [
+            ({"USERNAME": "dev", "USERDOMAIN": "WORKGROUP", "COMPUTERNAME": "WIN-BOX01"}, r"WIN-BOX01\dev"),
+            ({"USERNAME": "dev", "USERDOMAIN": " workgroup ", "COMPUTERNAME": " WIN-BOX02 "}, r"WIN-BOX02\dev"),
+            ({"USERNAME": "dev", "USERDOMAIN": "WORKGROUP", "COMPUTERNAME": ""}, "dev"),
+            ({"USERNAME": "dev", "USERDOMAIN": "WORKGROUP", "COMPUTERNAME": "   "}, "dev"),
+            ({"USERNAME": "dev", "USERDOMAIN": "CORP", "COMPUTERNAME": "WIN-BOX01"}, r"CORP\dev"),
+            ({"USERNAME": "dev", "USERDOMAIN": "", "COMPUTERNAME": "WIN-BOX01"}, "dev"),
+        ]
+        for env_vals, expected in cases:
+            with self.subTest(env=env_vals), patch.dict("os.environ", env_vals, clear=False):
+                self.assertEqual(schtasks._resolve_current_user_id(), expected)
+
+        with patch.dict(
+            "os.environ",
+            {"USERNAME": "dev", "USERDOMAIN": "WORKGROUP", "COMPUTERNAME": "WIN-OPENSSH"},
+            clear=False,
+        ):
+            xml_text = schtasks.build_onlogon_task_xml(
+                schtasks.SYNC_TASK_NAME,
+                r'"C:\Program Files\Agyis\agyis.exe" sync --watch',
+            )
+        root = ET.fromstring(xml_text.encode("utf-16"))
+        ns = {"t": "http://schemas.microsoft.com/windows/2004/02/mit/task"}
+        self.assertEqual(root.findtext("t:Triggers/t:LogonTrigger/t:UserId", namespaces=ns), r"WIN-OPENSSH\dev")
+        self.assertEqual(root.findtext("t:Principals/t:Principal/t:UserId", namespaces=ns), r"WIN-OPENSSH\dev")
+
     def test_split_leading_executable_backslash_parity(self) -> None:
         self.assertEqual(
             schtasks._split_leading_executable(r'"C:\My Dir\\" sync --watch'),

@@ -89,6 +89,11 @@ def get_launchd_plist_path(label: str, launchagents_dir: Optional[Union[str, Pat
     return get_user_launchagents_dir(launchagents_dir) / f"{label}.plist"
 
 
+def _resolve_ssl_cert_file() -> str:
+    """Return SSL_CERT_FILE env override or macOS system CA bundle path."""
+    return os.environ.get("SSL_CERT_FILE", "").strip() or "/etc/ssl/cert.pem"
+
+
 def render_sync_launchd_plist(
     *,
     interval_sec: float = 5.0,
@@ -106,7 +111,7 @@ def render_sync_launchd_plist(
         sub_args.append("--no-pull")
     prog_args, using_agyis = _resolve_agyis_program_args(sub_args, python_bin=python_bin, agyis_bin=agyis_bin)
     work_dir = _resolve_durable_working_dir(working_dir, using_agyis_bin=using_agyis)
-    env_vars: Dict[str, str] = {}
+    env_vars: Dict[str, str] = {"SSL_CERT_FILE": _resolve_ssl_cert_file()}
     if not using_agyis:
         harness_root = _resolve_harness_root()
         if harness_root is not None:
@@ -281,7 +286,7 @@ def manage_watchtower_launchd_service(
     if norm == "install":
         prog_args, using_agyis = _resolve_agyis_program_args(["gui", "--server", "--server-port", str(int(port))])
         work_dir = _resolve_durable_working_dir(None, using_agyis_bin=using_agyis)
-        env_vars: Dict[str, str] = {}
+        env_vars: Dict[str, str] = {"SSL_CERT_FILE": _resolve_ssl_cert_file()}
         if not using_agyis:
             harness_root = _resolve_harness_root()
             if harness_root is not None:
@@ -349,7 +354,7 @@ def manage_upgrade_launchd_service(
     if action == "install":
         prog_args, using_agyis = _resolve_agyis_program_args(["upgrade", "--auto", "--plugins"], agyis_bin=agyis_bin)
         work_dir = _resolve_durable_working_dir(None, using_agyis_bin=using_agyis)
-        env_vars: Dict[str, str] = {}
+        env_vars: Dict[str, str] = {"SSL_CERT_FILE": _resolve_ssl_cert_file()}
         if not using_agyis:
             harness_root = _resolve_harness_root()
             if harness_root is not None:
