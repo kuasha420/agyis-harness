@@ -17,6 +17,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.2.0-rc10] - 2026-12-30
+
+### Features & Architecture
+- feat(fleet): add full Windows OpenSSH PowerShell parity across fleet and remote runner
+
+### Bug Fixes & Hardening
+- fix(fleet): raise PeerWakeupRelay.stop default timeout to 2.0s and retry Win32 temp cleanup
+- fix(fleet): compact zero-dollar PS launchers, UTF-8 Python bridge, untagged onboarding discovery, and win32 test parity
+- fix(fleet): cast DeflateStream CompressionMode and gate --version on exit 0 for PS 5.1
+- fix(fleet): address Stage 3 review findings for probe size, zero-iex URL, python stub, and git guards
+- fix(stdio,mcp,theme): reconfigure MCP stdin, sanitize unmapped ASCII fallbacks, expand CP1252 tests
+- fix(stdio,theme,install): harden Windows CP1252 console encoding and UTF-8 fallback
+- fix(install): address Stage 3 review findings for PS 5.1 fallback, POSIX -f/-x, and XDG_BIN_HOME
+- fix(install): unwrap PS 5.1 RC release arrays and prefer uv agyis binary over stale PATH shims
+
+### Documentation & Usability
+- docs(ssot): reconcile unified test and module counts (4,006 tests / 309 modules / 399 Py)
+
+### Maintenance & Release
+- test(windows): add macos tags to mac-mini fixture and scale install subprocess timeouts via ci_budget
+- test(xdist): widen xdist_multiplier=4.0 on two 5ms/50ms micro-SLAs under 24-worker load
+- test(telemetry): give TestAuditPrune Win CI xdist 4.0s headroom
+- test(ci): fix Windows CI /tmp chdir, stat-skip window, and migrate remaining SLA assertions
+- test(fleet): isolate test_capabilities_preflight_windows from live fleet_nodes.json snapshot
+- test(fleet): poll newline-terminated NDJSON after fleet_post under xdist load
+- ci(tests): add ci_budget helper, enable pytest-xdist, fix APFS cache flake, and retire Python 3.12 CI
+
+---
+
 ## [2.2.0-rc9] - 2026-12-30
 
 ### Native Windows 10/11 Compatibility & Parity (PR #191)
@@ -1404,7 +1433,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial release candidate for Agyis Harness for Google Antigravity™.
 - Autonomous agent runtime harness, empirical audit telemetry pipeline, and lifecycle hooks immune system.
 
-[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc9...HEAD
+[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc10...HEAD
+[2.2.0-rc10]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc9...v2.2.0-rc10
 [2.2.0-rc9]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc8...v2.2.0-rc9
 [2.2.0-rc8]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc7...v2.2.0-rc8
 [2.2.0-rc7]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc6...v2.2.0-rc7
