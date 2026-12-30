@@ -367,6 +367,22 @@ class TestMacosLaunchdAndBootstrap(unittest.TestCase):
                 self.assertIn("--interval", sync_pl["ProgramArguments"])
                 self.assertIn("10.0", sync_pl["ProgramArguments"])
                 self.assertIn("--pull-self", sync_pl["ProgramArguments"])
+                self.assertEqual(sync_pl["EnvironmentVariables"]["SSL_CERT_FILE"], "/etc/ssl/cert.pem")
+
+                with patch.dict(os.environ, {"SSL_CERT_FILE": "/custom/ca-bundle.pem"}, clear=False):
+                    custom_sync_pl = plistlib.loads(render_sync_launchd_plist())
+                    self.assertEqual(custom_sync_pl["EnvironmentVariables"]["SSL_CERT_FILE"], "/custom/ca-bundle.pem")
+                    manage_watchtower_launchd_service("install", port=40625, launchagents_dir=la_dir)
+                    custom_wt_pl = plistlib.loads((la_dir / f"{WATCHTOWER_LAUNCHD_LABEL}.plist").read_bytes())
+                    self.assertEqual(custom_wt_pl["EnvironmentVariables"]["SSL_CERT_FILE"], "/custom/ca-bundle.pem")
+                    with patch("sys.stdout", new_callable=io.StringIO):
+                        manage_upgrade_launchd_service("install", json_output=True, launchagents_dir=la_dir)
+                    custom_up_pl = plistlib.loads((la_dir / f"{UPGRADE_LAUNCHD_LABEL}.plist").read_bytes())
+                    self.assertEqual(custom_up_pl["EnvironmentVariables"]["SSL_CERT_FILE"], "/custom/ca-bundle.pem")
+
+                with patch.dict(os.environ, {"SSL_CERT_FILE": "   "}, clear=False):
+                    blank_sync_pl = plistlib.loads(render_sync_launchd_plist())
+                    self.assertEqual(blank_sync_pl["EnvironmentVariables"]["SSL_CERT_FILE"], "/etc/ssl/cert.pem")
 
                 # Sync LaunchAgent full cycle
                 with patch("sys.stdout", new_callable=io.StringIO) as out_buf:
@@ -415,6 +431,7 @@ class TestMacosLaunchdAndBootstrap(unittest.TestCase):
                 self.assertTrue(wt_inst["success"])
                 wt_pl = plistlib.loads((la_dir / f"{WATCHTOWER_LAUNCHD_LABEL}.plist").read_bytes())
                 self.assertIn("40625", wt_pl["ProgramArguments"])
+                self.assertEqual(wt_pl["EnvironmentVariables"]["SSL_CERT_FILE"], "/etc/ssl/cert.pem")
                 calls.clear()
                 ok_re, _ = launchd_install_agent(
                     WATCHTOWER_LAUNCHD_LABEL,
@@ -434,6 +451,7 @@ class TestMacosLaunchdAndBootstrap(unittest.TestCase):
                     self.assertEqual(rc_up, 0)
                 up_pl = plistlib.loads((la_dir / f"{UPGRADE_LAUNCHD_LABEL}.plist").read_bytes())
                 self.assertEqual(up_pl["StartCalendarInterval"], {"Hour": 3, "Minute": 17})
+                self.assertEqual(up_pl["EnvironmentVariables"]["SSL_CERT_FILE"], "/etc/ssl/cert.pem")
                 calls.clear()
                 with patch("sys.stdout", new_callable=io.StringIO):
                     self.assertEqual(manage_upgrade_launchd_service("start", json_output=True, launchagents_dir=la_dir), 0)
@@ -724,6 +742,89 @@ class TestMacosProbesSecurityAndPaths(unittest.TestCase):
                 self.assertGreater(tr_srv.server_port, 0)
             finally:
                 tr_srv.server_close()
+
+
+    def test_macos_darwin_ssl_context_and_telemetry_urlopen_wiring(self) -> None:
+        import urllib.error
+        from harness.telemetry import migrate_db
+        from harness.telemetry.sync import client as sync_client, pull_helpers, push
+
+        # Outside darwin -> None
+        with patch.object(sync_client.sys, "platform", "linux"):
+            self.assertIsNone(sync_client.get_darwin_ssl_context())
+
+        # Darwin with explicit SSL_CERT_FILE -> None
+        with (
+            patch.object(sync_client.sys, "platform", "darwin"),
+            patch.dict(os.environ, {"SSL_CERT_FILE": "/custom/cert.pem"}, clear=False),
+        ):
+            self.assertIsNone(sync_client.get_darwin_ssl_context())
+
+        # Darwin with unset/blank SSL_CERT_FILE and missing /etc/ssl/cert.pem -> None
+        with (
+            patch.object(sync_client.sys, "platform", "darwin"),
+            patch.dict(os.environ, {"SSL_CERT_FILE": ""}, clear=False),
+            patch("harness.telemetry.sync.client.Path.is_file", return_value=False),
+        ):
+            self.assertIsNone(sync_client.get_darwin_ssl_context())
+
+        # Darwin with unset/blank SSL_CERT_FILE and present /etc/ssl/cert.pem -> SSLContext
+        sentinel_ctx = object()
+        with (
+            patch.object(sync_client.sys, "platform", "darwin"),
+            patch.dict(os.environ, {"SSL_CERT_FILE": "   "}, clear=False),
+            patch("harness.telemetry.sync.client.Path.is_file", return_value=True),
+            patch("harness.telemetry.sync.client.ssl.create_default_context", return_value=sentinel_ctx) as mock_ssl,
+        ):
+            self.assertIs(sync_client.get_darwin_ssl_context(), sentinel_ctx)
+            mock_ssl.assert_called_once_with(cafile="/etc/ssl/cert.pem")
+
+        class _FakeResp:
+            def __init__(self, body: bytes) -> None:
+                self._body = body
+
+            def read(self) -> bytes:
+                return self._body
+
+            def __enter__(self) -> "_FakeResp":
+                return self
+
+            def __exit__(self, *args: object) -> bool:
+                return False
+
+        # Verify all telemetry HTTP call sites pass context=<ctx> on darwin (including 404 fallbacks)
+        def _run_with_ctx(ctx_value: object) -> list[dict]:
+            recorded: list[dict] = []
+
+            def _fake_urlopen(req, **kwargs):
+                recorded.append(dict(kwargs))
+                url = req.full_url
+                if url.endswith("/api/v1/sync/pull?limit=1") or url.endswith("/api/v1/sync/push"):
+                    raise urllib.error.HTTPError(url, 404, "Not Found", {}, io.BytesIO(b""))
+                return _FakeResp(b'{"schema_version": 2, "capabilities": ["server_seq_cursor"], "sessions": []}')
+
+            with (
+                patch("harness.telemetry.sync.client.get_darwin_ssl_context", return_value=ctx_value),
+                patch("harness.telemetry.sync.pull_helpers.get_darwin_ssl_context", return_value=ctx_value),
+                patch("harness.telemetry.sync.push.get_darwin_ssl_context", return_value=ctx_value),
+                patch("urllib.request.urlopen", side_effect=_fake_urlopen),
+            ):
+                sync_client.verify_auth_token(endpoint="https://hub.example", token="tok")
+                sync_client.probe_hub_capabilities(endpoint="https://hub.example", timeout=3.0)
+                pull_helpers.fetch_pull_page("https://hub.example", "limit=1", {}, 0.0)
+                push._post_batch_with_retry("https://hub.example", b"{}", {}, 0.0)
+                migrate_db.check_telemetry_hub_capabilities(endpoint="https://hub.example", timeout=2.0)
+            return recorded
+
+        darwin_calls = _run_with_ctx(sentinel_ctx)
+        self.assertEqual(len(darwin_calls), 7)
+        for kw in darwin_calls:
+            self.assertIs(kw.get("context"), sentinel_ctx)
+
+        other_calls = _run_with_ctx(None)
+        self.assertEqual(len(other_calls), 7)
+        for kw in other_calls:
+            self.assertNotIn("context", kw)
 
 
 if __name__ == "__main__":

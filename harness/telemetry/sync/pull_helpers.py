@@ -17,6 +17,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from harness.telemetry.sync.client import get_darwin_ssl_context
+
 
 def fetch_pull_page(
     endpoint_clean: str,
@@ -27,19 +29,23 @@ def fetch_pull_page(
     """Fetches a single pull page with /delta fallback and transient retry backoff."""
     primary_url = f"{endpoint_clean}/api/v1/sync/pull?{query_str}"
     req = urllib.request.Request(primary_url, headers=headers, method="GET")
+    ctx = get_darwin_ssl_context()
+    urlopen_kwargs: Dict[str, Any] = {"timeout": 30.0}
+    if ctx is not None:
+        urlopen_kwargs["context"] = ctx
     max_attempts = 3
     body = ""
     for attempt in range(max_attempts):
         try:
             try:
-                with urllib.request.urlopen(req, timeout=30.0) as resp:
+                with urllib.request.urlopen(req, **urlopen_kwargs) as resp:
                     body = resp.read().decode("utf-8")
                 break
             except urllib.error.HTTPError as err:
                 if err.code == 404:
                     fallback_url = f"{endpoint_clean}/api/v1/telemetry/delta?{query_str}"
                     req_fb = urllib.request.Request(fallback_url, headers=headers, method="GET")
-                    with urllib.request.urlopen(req_fb, timeout=30.0) as resp:
+                    with urllib.request.urlopen(req_fb, **urlopen_kwargs) as resp:
                         body = resp.read().decode("utf-8")
                     break
                 raise
