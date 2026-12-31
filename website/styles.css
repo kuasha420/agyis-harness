@@ -12073,7 +12073,7 @@ main {
 @media (max-width: 640px) {
   .hero-studio {
     padding-block-start: 4.75rem;
-    padding-block-end: 2.25rem;
+    padding-block-end: 4.5rem;
   }
 
   .hero-studio-title {
@@ -12309,8 +12309,8 @@ main {
   }
 
   .hero-video-control {
-    inset-block-end: 0.65rem;
-    inset-inline-end: 0.65rem;
+    inset-block-end: 0.9rem;
+    inset-inline-end: 0.9rem;
     padding: 0.3rem 0.65rem;
     font-size: 0.75rem;
   }
@@ -12333,17 +12333,16 @@ main {
 
 .pilot-tabs {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.35rem;
+  gap: 0.4rem;
+  max-inline-size: 100%;
   padding: 0.3rem;
   margin-block: 0;
   border-radius: var(--studio-radius-card);
   border: 1px solid var(--studio-hairline-strong);
   background-color: var(--studio-bg);
-  overflow-x: auto;
-  scrollbar-width: none;
-  -ms-overflow-style: none;
+  overflow: visible;
 }
 
 .pilot-tabs::-webkit-scrollbar {
@@ -12357,7 +12356,7 @@ main {
   align-items: center;
   justify-content: center;
   min-block-size: 2.5rem;
-  padding: 0.55rem 1rem;
+  padding: 0.45rem 0.8rem;
   border-radius: var(--studio-radius-control);
   border: 1px solid transparent;
   background-color: transparent;
@@ -12422,18 +12421,17 @@ main {
 }
 
 .pilot-panel code {
-  display: inline-block;
-  width: fit-content;
-  max-inline-size: 100%;
-  padding: 0.35rem 0.65rem;
+  display: inline;
+  padding: 0.1em 0.38em;
   border-radius: var(--studio-radius-control);
   border: 1px solid var(--studio-hairline);
   background-color: var(--studio-surface);
   color: var(--accent);
   font-family: var(--studio-font-mono);
-  font-size: var(--studio-text-sm);
+  font-size: 0.9em;
   font-weight: 500;
-  overflow-x: auto;
+  line-height: inherit;
+  vertical-align: baseline;
 }
 
 .pilot-receipt-note {
@@ -12633,5 +12631,47 @@ a.story-card:focus-visible {
   .story-grid,
   .ecosystem-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+/* Polarity visibility enforcement: prevent .ui-pane/.studio-figure picture rules
+   from overriding hidden polarity variants and leaving blank layout gaps. */
+:root:has(> head > meta[name="color-scheme"][content="light"]) .polarity-dark,
+:root[data-theme="light"] .polarity-dark,
+:root:has(> head > meta[name="color-scheme"][content="light"]) .ui-pane picture.polarity-dark,
+:root[data-theme="light"] .ui-pane picture.polarity-dark,
+:root:has(> head > meta[name="color-scheme"][content="light"]) .studio-figure picture.polarity-dark,
+:root[data-theme="light"] .studio-figure picture.polarity-dark,
+:root:has(> head > meta[name="color-scheme"][content="light"]) .studio-video-frame.polarity-dark,
+:root[data-theme="light"] .studio-video-frame.polarity-dark {
+  display: none !important;
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]):not(:has(> head > meta[name="color-scheme"][content="dark"])) .polarity-dark,
+  :root:not([data-theme="dark"]):not(:has(> head > meta[name="color-scheme"][content="dark"])) .ui-pane picture.polarity-dark,
+  :root:not([data-theme="dark"]):not(:has(> head > meta[name="color-scheme"][content="dark"])) .studio-figure picture.polarity-dark,
+  :root:not([data-theme="dark"]):not(:has(> head > meta[name="color-scheme"][content="dark"])) .studio-video-frame.polarity-dark {
+    display: none !important;
+  }
+}
+
+:root:has(> head > meta[name="color-scheme"][content="dark"]) .polarity-light,
+:root[data-theme="dark"] .polarity-light,
+:root:has(> head > meta[name="color-scheme"][content="dark"]) .ui-pane picture.polarity-light,
+:root[data-theme="dark"] .ui-pane picture.polarity-light,
+:root:has(> head > meta[name="color-scheme"][content="dark"]) .studio-figure picture.polarity-light,
+:root[data-theme="dark"] .studio-figure picture.polarity-light,
+:root:has(> head > meta[name="color-scheme"][content="dark"]) .studio-video-frame.polarity-light,
+:root[data-theme="dark"] .studio-video-frame.polarity-light {
+  display: none !important;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]):not(:has(> head > meta[name="color-scheme"][content="light"])) .polarity-light,
+  :root:not([data-theme="light"]):not(:has(> head > meta[name="color-scheme"][content="light"])) .ui-pane picture.polarity-light,
+  :root:not([data-theme="light"]):not(:has(> head > meta[name="color-scheme"][content="light"])) .studio-figure picture.polarity-light,
+  :root:not([data-theme="light"]):not(:has(> head > meta[name="color-scheme"][content="light"])) .studio-video-frame.polarity-light {
+    display: none !important;
   }
 }
