@@ -1141,6 +1141,67 @@ body[data-route="xray"] .xray-studio-frame {
   overflow: hidden;
 }
 
+/* Layer video & polarity fallback images cleanly inside 16:9 hero stage */
+.xray-hero-stage > .studio-video-frame {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.xray-hero-stage > .studio-video-frame .studio-video {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+}
+
+.xray-hero-stage > .studio-video-frame > .video-toggle-btn {
+  inset-block-start: 0.75rem;
+  inset-inline-end: 0.75rem;
+  inset-block-end: auto;
+}
+
+.xray-hero-stage > picture {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  inline-size: 100%;
+  block-size: 100%;
+  margin: 0;
+}
+
+.xray-hero-stage > picture img {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+}
+
+.xray-hero-stage > figcaption {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: 0;
+  z-index: 4;
+  margin: 0;
+  padding: 0.55rem 0.9rem;
+  border-block-start: 1px solid var(--cinema-border);
+  background-color: var(--cinema-glass-strong);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: var(--cinema-ink);
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  line-height: 1.4;
+}
+
+.xray-subnav {
+  inset-block-start: 3.45rem;
+  z-index: 90;
+  background-color: var(--surface-glass);
+  border-block-end: 1px solid var(--border);
+}
+
 @media (prefers-reduced-motion: no-preference) {
   body[data-route="xray"] .xray-ring-btn:hover {
     transform: translate3d(0, -1px, 0);

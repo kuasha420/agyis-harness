@@ -3208,35 +3208,61 @@ function loadLazyVideoSources(video) {
 
 function setVideoToggleLabel(btn, isPlaying) {
   if (!btn) return;
-  const label = isPlaying ? "Pause" : "Play";
+  const isMotionTarget = btn.hasAttribute("data-video-target");
+  const label = isMotionTarget
+    ? (isPlaying ? "Pause motion" : "Play motion")
+    : (isPlaying ? "Pause" : "Play");
   const labelEl = btn.querySelector ? btn.querySelector("[data-video-toggle-label]") : null;
   if (labelEl) {
     labelEl.textContent = label;
   } else {
     btn.textContent = label;
   }
-  btn.setAttribute("aria-label", isPlaying ? "Pause video" : "Play video");
+  btn.setAttribute(
+    "aria-label",
+    isMotionTarget
+      ? (isPlaying ? "Pause ambient motion" : "Play ambient motion")
+      : (isPlaying ? "Pause video" : "Play video")
+  );
+  if (isMotionTarget && btn.hasAttribute("aria-pressed")) {
+    btn.removeAttribute("aria-pressed");
+  }
+}
+
+function unwrapVideoElement(el) {
+  if (!el) return null;
+  if (String(el.tagName || "").toUpperCase() === "VIDEO") return el;
+  if (typeof el.querySelector === "function") {
+    return el.querySelector("video") || el;
+  }
+  return el;
 }
 
 function resolveToggleVideo(btn) {
   if (!btn) return null;
-  const targetId = btn.getAttribute("aria-controls") || btn.getAttribute("data-video-toggle");
+  const targetId =
+    btn.getAttribute("data-video-target") ||
+    btn.getAttribute("aria-controls") ||
+    btn.getAttribute("data-video-toggle");
   if (targetId && typeof document.getElementById === "function") {
     const byId = document.getElementById(targetId);
-    if (byId) return byId;
+    if (byId) return unwrapVideoElement(byId);
   }
   if (typeof btn.closest === "function") {
     const container = btn.closest(".hero-studio, .studio-video-frame, .media-video-card, .ui-pane, [data-ui-showcase]");
     if (container && typeof container.querySelector === "function") {
-      return container.querySelector("[data-studio-video]");
+      return unwrapVideoElement(container.querySelector("[data-studio-video]"));
     }
   }
   return null;
 }
 
 function initStudioVideos(root = document) {
-  const videos = Array.from(root.querySelectorAll ? root.querySelectorAll("[data-studio-video]") : []);
-  const toggles = Array.from(root.querySelectorAll ? root.querySelectorAll("[data-video-toggle]") : []);
+  const rawVideos = Array.from(root.querySelectorAll ? root.querySelectorAll("[data-studio-video]") : []);
+  const videos = rawVideos.map(unwrapVideoElement).filter(Boolean);
+  const toggles = Array.from(
+    root.querySelectorAll ? root.querySelectorAll("[data-video-toggle], [data-video-target]") : []
+  );
   if (!videos.length && !toggles.length) return;
 
   const reduced = prefersReducedMotion();
