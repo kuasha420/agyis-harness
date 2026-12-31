@@ -18,6 +18,8 @@ import threading
 import time
 from typing import Any, Collection, Dict, IO, List, Mapping, Optional, Tuple, Union
 
+from harness.fleet.monitor_watchdog import enforce_monitor_cursor_watchdog, is_cursor_halted
+
 TERMINAL_OR_IDLE_STATES = frozenset({"waiting", "stopped", "done", "failed", "killed"})
 GENERIC_ACTIVITIES = frozenset({"", "working", "running", "in_progress", "started", "session initialized", "processing brief", "processing wakeup", "running sub-swarm"})
 _STEP_UPDATE_KINDS = frozenset({
@@ -417,9 +419,10 @@ def prepare_activity_update(
         kwargs["state"] = str(body["state"]).strip()[:MAX_STATE_LEN]
     if body.get("activity") is not None:
         kwargs["activity"] = sanitize_activity(body["activity"], max_len=MAX_ACTIVITY_LEN)
-    if body.get("model") is not None:
-        if clean_model := str(body["model"]).strip()[:MAX_MODEL_LEN]:
-            kwargs["model"] = clean_model
+    raw_eff_model = body.get("effective_model") if body.get("effective_model") is not None else body.get("model")
+    if raw_eff_model is not None:
+        if clean_model := str(raw_eff_model).strip()[:MAX_MODEL_LEN]:
+            kwargs["effective_model"] = clean_model
     if body.get("conversation_id") is not None:
         clean_cid = str(body["conversation_id"]).strip()[:MAX_CID_LEN]
         if clean_cid:
@@ -431,13 +434,16 @@ def prepare_activity_update(
             elif not bool(body.get("heuristic_cid")):
                 kwargs["conversation_id"] = clean_cid
 
+    advancing_read_seq = False
     for ik in ("steps", "tokens_used", "last_read_seq", "last_post_seq"):
         if body.get(ik) is not None:
             val, err = _parse_bounded_int(body[ik], ik)
             if err is not None or val is None:
                 return None, err
-            if ik in {"steps", "tokens_used"}:
+            if ik in {"steps", "tokens_used", "last_read_seq"}:
                 cur_val = max(0, min(int(current_member.get(ik) or 0), MAX_INT64_SAFE))
+                if ik == "last_read_seq" and val > cur_val:
+                    advancing_read_seq = True
                 val = max(cur_val, val)
             kwargs[ik] = val
     if body.get("step_delta") is not None:
@@ -455,15 +461,32 @@ def prepare_activity_update(
     if cur_state == "killed" or (is_watcher and cur_state in TERMINAL_OR_IDLE_STATES):
         kwargs.pop("state", None)
         kwargs.pop("activity", None)
+    elif is_cursor_halted(current_member) and not advancing_read_seq:
+        kwargs["state"] = "stopped"
+        kwargs["activity"] = str(current_member.get("activity") or "Halted: stale monitor cursor cap")
     elif is_watcher and "activity" in kwargs:
         inc_act = str(kwargs["activity"]).strip()
         cur_act = str(current_member.get("activity") or "").strip()
         if _is_generic_activity(inc_act) and not _is_generic_activity(cur_act):
             kwargs.pop("activity", None)
     meta_patch = body.get("metadata_patch")
-    if isinstance(meta_patch, dict):
-        kwargs["metadata_patch"] = meta_patch
+    merged_patch: Dict[str, Any] = dict(meta_patch) if isinstance(meta_patch, dict) else {}
+    if advancing_read_seq:
+        _merge_read_cursor_reset_patch(merged_patch, kwargs, current_member)
+    if merged_patch:
+        kwargs["metadata_patch"] = merged_patch
     return kwargs, None
+
+
+def _merge_read_cursor_reset_patch(
+    merged_patch: Dict[str, Any], kwargs: Mapping[str, Any], current_member: Mapping[str, Any],
+) -> None:
+    merged_patch.setdefault("steps_at_last_read", int(kwargs.get("steps", current_member.get("steps") or 0)))
+    merged_patch.setdefault("tokens_at_last_read", int(kwargs.get("tokens_used", current_member.get("tokens_used") or 0)))
+    merged_patch.setdefault("cursor_warned_at", "")
+    merged_patch.setdefault("cursor_warned_read_seq", None)
+    merged_patch.setdefault("cursor_halted_at", "")
+    merged_patch.setdefault("cursor_halted_read_seq", None)
 
 
 def build_activity_lookup_response(
@@ -527,10 +550,17 @@ def execute_activity_post(
             updated = board_db.update_member_activity(eff_id, member_name, **kwargs)
         except ValueError as exc:
             return 400, {"ok": False, "error": str(exc)}, None
-    if updated is None:
-        return 404, {"ok": False, "error": f"Member {member_name!r} not found"}, None
+        if updated is None:
+            return 404, {"ok": False, "error": f"Member {member_name!r} not found"}, None
+        try:
+            updated, watchdog_verdict = enforce_monitor_cursor_watchdog(board_db, eff_id, member_name, updated)
+        except Exception:  # noqa: BLE001 — watchdog must never break telemetry ingestion
+            watchdog_verdict = None
     tick_kind = "sub_swarm" if (isinstance(kwargs.get("metadata_patch"), dict) and "sub_swarm" in kwargs["metadata_patch"]) else "activity"
-    return 200, {"ok": True, "fleet_id": eff_id, "member": updated}, (eff_id, tick_kind)
+    payload: Dict[str, Any] = {"ok": True, "fleet_id": eff_id, "member": updated}
+    if watchdog_verdict is not None:
+        payload["monitor_watchdog"] = watchdog_verdict
+    return 200, payload, (eff_id, tick_kind)
 
 
 _REMOTE_STDIN_ENV_EXEC = (

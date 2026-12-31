@@ -114,6 +114,7 @@ def _register_core_fleet_subparsers(fleet_sub: argparse._SubParsersAction) -> No
     p_stat.add_argument("--cloud", action="store_true", help="Include Ring 4A/4B cloud status")
     p_stat.add_argument("--timeout", type=float, default=8.0, help="Per-node probe timeout in seconds (default: 8)")
     p_stat.add_argument("--no-snapshot", action="store_true", help="Do not write fleet_nodes.json cache")
+    _fleet_board.bind_non_board_fleet_hint(p_stat, suggested_cmd="agyis fleet board-status")
 
     p_exec = fleet_sub.add_parser("exec", help="Execute bounded command on a Ring 3 node over ControlMaster SSH")
     p_exec.add_argument("node", type=str, help="Target node alias")

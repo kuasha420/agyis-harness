@@ -21,6 +21,7 @@ from harness.fleet.board_server_routes import _enrich_fleet_snapshot, attach_sub
 from harness.fleet.board_sse import BoardEventHub, DEFAULT_KEEPALIVE_SECONDS, DEFAULT_MAX_CLIENTS, DEFAULT_MAX_CLIENT_TTL_SECONDS
 from harness.fleet.board_stream import execute_activity_get, execute_activity_post
 from harness.fleet.board_wakeups import WakeupCoalescer, has_desktop_ls_env, should_wake_coordinator
+from harness.fleet.monitor_watchdog import advance_read_cursor_from_messages
 from harness.utils.context import get_active_brain_dir
 from harness.utils.state import atomic_write_text, utc_now_iso
 
@@ -610,7 +611,11 @@ class FleetBoardServer:
         since = int(raw_since) if raw_since.isdigit() else None
         seqs = [int(x) for x in raw_seqs.split(",") if x.strip().isdigit()] if raw_seqs else None
         msgs = self.board_db.read_messages(eff_id, since=since, seqs=seqs, channel=(query.get("channel") or [""])[0].strip() or None, limit=int(raw_limit) if raw_limit.isdigit() else 50)
-        return 200, {"ok": True, "fleet_id": eff_id, "messages": msgs, "head_seq": max((int(m.get("seq") or 0) for m in msgs), default=since or 0), "etag": self.board_db.compute_etag(eff_id)}
+        max_ret_seq = max((int(m.get("seq") or 0) for m in msgs), default=0)
+        req_agent = ((query.get("agent") or query.get("reader") or [""])[0]).strip()
+        if req_agent:
+            advance_read_cursor_from_messages(self.board_db, eff_id, req_agent, msgs, since=since)
+        return 200, {"ok": True, "fleet_id": eff_id, "messages": msgs, "head_seq": max_ret_seq or (since or 0), "etag": self.board_db.compute_etag(eff_id)}
 
     def handle_board_post(self, body: Dict[str, Any], *, auth_kind: str, fallback_fleet_id: str) -> Tuple[int, Dict[str, Any]]:
         req_fleet = str(body.get("fleet_id") or "").strip() or fallback_fleet_id or None

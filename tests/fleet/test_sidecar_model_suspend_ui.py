@@ -428,10 +428,13 @@ if (!posts.some((p) => p.url === "/api/action" && p.payload.action === "revive" 
   throw new Error("Revive click did not post revive action: " + JSON.stringify(posts));
 }
 
-// Click Model on w-run -> opens Inspector + focuses model input; submit calls action:"model"
+// Click Model on w-run -> opens Inspector + seeds & focuses model input; submit calls action:"model"
 btnOf(cRun, "model-open").click();
 if (byId["inspector-drawer"].classList.contains("hidden") || !byId["insp-model-input"].focused) {
   throw new Error("Model trigger did not open inspector & focus input");
+}
+if (!byId["insp-model-input"].value) {
+  throw new Error("Model input was not seeded with member.model");
 }
 byId["insp-model-input"].value = "gemini-4-hydrogen";
 byId["insp-model-effort"].value = "medium";

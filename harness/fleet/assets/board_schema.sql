@@ -37,6 +37,8 @@ CREATE TABLE IF NOT EXISTS fleet_members (
     workspace_path TEXT NOT NULL DEFAULT '',
     branch_name TEXT NOT NULL DEFAULT '',
     model TEXT NOT NULL DEFAULT '',
+    requested_model TEXT NOT NULL DEFAULT '',
+    effective_model TEXT NOT NULL DEFAULT '',
     state TEXT NOT NULL DEFAULT 'waiting',
     local INTEGER NOT NULL DEFAULT 0,
     conversation_id TEXT NOT NULL DEFAULT '',
@@ -61,6 +63,8 @@ CREATE TABLE IF NOT EXISTS fleet_messages (
     text TEXT NOT NULL,
     mentions_json TEXT NOT NULL DEFAULT '{}',
     created_at TEXT NOT NULL,
+    delivered_at TEXT NOT NULL DEFAULT '',
+    relay_latency_ms REAL,
     FOREIGN KEY (fleet_id) REFERENCES fleets (fleet_id) ON DELETE CASCADE
 );
 

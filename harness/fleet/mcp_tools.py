@@ -14,10 +14,8 @@ CLI 1:1 with mobile/CLI plain-text Markdown content and structured results.
 from __future__ import annotations
 
 from dataclasses import dataclass
-import json
-import os
+import json, os, re
 from pathlib import Path
-import re
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 from harness.fleet.board_client import (
@@ -35,6 +33,8 @@ from harness.fleet.harvest import GateRunner, land_fleet_worker
 from harness.fleet.jobs_db import FleetJobsDB
 from harness.fleet.manifest import LOCAL_NODE_ALIASES, FleetManifest
 from harness.fleet.mcp_tools_lifecycle import build_fleet_model_tool_definition, handle_fleet_model_tool, has_unlanded_work
+from harness.fleet.model_aliases import canonicalize_model_id
+from harness.fleet.monitor_watchdog import advance_read_cursor_from_messages
 from harness.fleet.quota import UsageRunner, evaluate_quota_gate
 from harness.fleet.status import collect_fleet_status
 from harness.fleet.sync_git import LocalShellRunner, cleanup_remote_worktree, provision_remote_worktree
@@ -177,10 +177,7 @@ def build_fleet_tool_definitions(mk_tool: MkToolFn) -> List[Dict[str, Any]]:
             "fleet_read",
             "Read paginated Fleet Board messages (since/seqs/channel) or compact status table (status=true for fleet-monitor).",
             {
-                "fleet_id": {"type": "string"}, "since": {"type": "integer", "minimum": 0},
-                "seqs": {"type": "array", "items": {"type": "integer", "minimum": 1}},
-                "channel": {"type": "string"}, "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIMIT, "default": 50},
-                "status": {"type": "boolean", "default": False},
+                "fleet_id": {"type": "string"}, "agent": {"type": "string"}, "since": {"type": "integer", "minimum": 0}, "seqs": {"type": "array", "items": {"type": "integer", "minimum": 1}}, "channel": {"type": "string"}, "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIMIT, "default": 50}, "status": {"type": "boolean", "default": False},
             },
             model_meta, read_only=True,
         ),
@@ -423,8 +420,8 @@ def _register_shard_worker(
     member = board_db.upsert_member(
         fid, w_name, node_alias=node_alias, host_label=node_alias, role=role, transport=transport,
         workspace_mode=ws_mode, workspace_path=wt_path, branch_name=branch_name, model=model,
-        state="working" if ctx.auto_launch else "waiting", local=is_local,
-        channels=ch_list or None, metadata=meta,
+        requested_model=model, effective_model="", state="working" if ctx.auto_launch else "waiting",
+        local=is_local, channels=ch_list or None, metadata=meta,
     )
     post_body = w_brief if w_brief.lower().startswith(f"@{w_name}") else f"@{w_name} {w_brief}"
     brief_post = board_db.post_message(fid, "coordinator", post_body, channel=post_channel, kind="brief")
@@ -515,7 +512,7 @@ def _handle_add(server: Any, args: Dict[str, Any], tool_error: ToolErrorFn) -> D
     ledger_path = _refresh_ledger_safe(board_db, fid, fleet, default_ws)
     names_str = ", ".join(f"`{m['name']}`" for m in added_members)
     text = f"Added {len(added_members)} worker(s) to Fleet `{fid}`: {names_str} (node=`{node_alias}`, transport=`{transport}`, workspace=`{ws_mode}`)."
-    payload: Dict[str, Any] = {"ok": True, "fleet_id": fid, "members": added_members, "brief_posts": brief_posts, "quota": quota_gate.to_dict(), "cleanroom": cleanroom_dict, "fleet_ledger_path": ledger_path}
+    payload: Dict[str, Any] = {"ok": True, "fleet_id": fid, "members": added_members, "brief_posts": brief_posts, "requested_model": model, "canonical_model": canonicalize_model_id(model), "quota": quota_gate.to_dict(), "cleanroom": cleanroom_dict, "fleet_ledger_path": ledger_path}
     if route_info is not None:
         payload.update({"routed_node": node_alias, "routing_reasons": route_info["reasons"], "same_node_fallback": bool(route_info.get("same_node_fallback"))})
     return server._build_result(text, payload)
@@ -613,12 +610,14 @@ def _handle_read(server: Any, args: Dict[str, Any], tool_error: ToolErrorFn) -> 
             return tool_error("seqs must be a list of positive integers.")
 
     remote_env = resolve_remote_board_env() if _allow_remote_http(server) else None
+    eff_agent = str(args.get("agent") or "").strip() or (str(remote_env.get("worker") or "").strip() if remote_env else "") or os.environ.get("AGYIS_FLEET_WORKER", "").strip()
     if remote_env is not None:
         req_fid = str(args.get("fleet_id") or remote_env["fleet_id"]).strip()
         res = remote_board_read(
             remote_env["board_url"], remote_env["token"], fleet_id=req_fid,
             since=raw_since, seqs=list(raw_seqs) if raw_seqs is not None else None,
             channel=str(args.get("channel") or "").strip() or None, limit=int(args.get("limit", 50)), status=status_flag,
+            agent=eff_agent,
         )
         if not res.get("ok"):
             return tool_error(str(res.get("error") or "Remote Fleet Board read failed."))
@@ -639,6 +638,8 @@ def _handle_read(server: Any, args: Dict[str, Any], tool_error: ToolErrorFn) -> 
         fid, since=raw_since, seqs=list(raw_seqs) if raw_seqs is not None else None,
         channel=str(args.get("channel") or "").strip() or None, limit=int(args.get("limit", 50)),
     )
+    if eff_agent:
+        advance_read_cursor_from_messages(board_db, fid, eff_agent, messages, since=raw_since)
     return server._build_result(_format_read_preview(fid, messages), {"ok": True, "fleet_id": fid, "count": len(messages), "messages": messages})
 
 
