@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <script>try{const s=localStorage.getItem("color-scheme");if(s==="light"||s==="dark"){document.querySelector('meta[name="color-scheme"]').content=s;}}catch{}</script>
-  <title>Agyis Harness 2.2.0-rc16 | Run one AI team across every machine you own.</title>
-  <meta name="description" content="Run one AI team across Linux, macOS, and Windows with /fleet. Cut wasted tokens, catch mistakes before they land, and pause overnight without losing context.">
+  <title>Agyis Harness 2.2.0-rc16 | Build at the speed of thought. Stay in the pilot's seat.</title>
+  <meta name="description" content="Build at the speed of thought. Stay in the pilot's seat. Run one AI team across every machine you own from your Antigravity with silent token compaction and deterministic guardrails.">
   <meta property="og:title" content="Agyis Harness 2.2.0-rc16">
-  <meta property="og:description" content="Run one AI team across every machine you own. Real Fleet Board, silent token compaction, and deterministic guardrails for Google Antigravity.">
+  <meta property="og:description" content="Build at the speed of thought. Stay in the pilot's seat. Run one AI team across every machine you own from your Antigravity.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://kuasha420.github.io/agyis-harness/">
   <link rel="canonical" href="https://kuasha420.github.io/agyis-harness/">
@@ -17,7 +17,7 @@
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Agyis Harness 2.2.0-rc16">
-  <meta name="twitter:description" content="Run one AI team across every machine you own. Real Fleet Board, token compaction, and deterministic guardrails for Google Antigravity.">
+  <meta name="twitter:description" content="Build at the speed of thought. Stay in the pilot's seat. Run one AI team across every machine you own from your Antigravity.">
   <meta name="twitter:image" content="https://kuasha420.github.io/agyis-harness/assets/og-image.png">
   <meta name="theme-color" content="#f3faf9" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#050b0c" media="(prefers-color-scheme: dark)">
@@ -72,11 +72,10 @@
     <section id="hero-stage" class="hero-studio" aria-labelledby="main-content">
       <div class="hero-studio-backdrop" aria-hidden="true">
         <div class="studio-video-frame polarity-dark" data-studio-video>
-          <video class="studio-video" autoplay loop muted playsinline width="1280" height="720" poster="./assets/media/hero-studio-poster.webp">
+          <video id="hero-bg-video" class="studio-video" autoplay loop muted playsinline width="1280" height="720" poster="./assets/media/hero-studio-poster.webp">
             <source src="./assets/media/hero-studio-loop.webm" type="video/webm">
             <source src="./assets/media/hero-studio-loop.mp4" type="video/mp4">
           </video>
-          <button type="button" class="video-toggle-btn" data-video-toggle aria-label="Pause video">Pause</button>
         </div>
         <picture class="hero-studio-fallback polarity-dark">
           <source srcset="./assets/studio/hero-desk-dark.webp" type="image/webp">
@@ -87,29 +86,30 @@
           <img src="./assets/studio/hero-desk-light.jpg" alt="" width="1344" height="756" fetchpriority="high">
         </picture>
       </div>
+      <button type="button" class="video-toggle-btn hero-video-control polarity-dark" data-video-toggle data-video-target="hero-bg-video" aria-controls="hero-bg-video" aria-label="Pause background video">Pause</button>
 
       <div class="container hero-studio-inner">
         <div class="hero-studio-copy">
-          <h1 id="main-content" tabindex="-1">Run one AI team across every machine you own.</h1>
-          <p class="hero-summary">Stop burning rate limits on duplicate reads. Coordinate Linux, macOS, and Windows with <code>/fleet</code>, catch bugs before they land, and pause overnight cleanly.</p>
+          <h1 id="main-content" tabindex="-1">Build at the speed of thought. Stay in the <span class="hero-seat-accent">pilot's seat</span>.</h1>
+          <p class="hero-summary">Run one AI team across every machine you own from your Antigravity. Keep your hands on the wheel, your tokens lean, and every change verified.</p>
           <div class="hero-actions">
             <a href="#quickstart" class="btn-primary">Install in 30s</a>
           </div>
         </div>
 
-        <div class="ui-showcase" data-ui-showcase aria-label="Real Fleet Board interactive showcase">
+        <div class="ui-showcase" data-ui-showcase aria-label="Real Antigravity Pilot Cockpit interactive showcase">
           <div class="ui-showcase-bar">
             <div class="ui-window-dots" aria-hidden="true">
               <span></span><span></span><span></span>
             </div>
-            <div class="ui-showcase-tabs" role="tablist" aria-label="Fleet Board views">
-              <button type="button" class="ui-tab is-active" role="tab" id="ui-tab-board" data-ui-tab="board" aria-controls="ui-pane-board" aria-selected="true">Board</button>
-              <button type="button" class="ui-tab" role="tab" id="ui-tab-topology" data-ui-tab="topology" aria-controls="ui-pane-topology" aria-selected="false">Topology</button>
+            <div class="ui-showcase-tabs" role="tablist" aria-label="Pilot Cockpit views">
+              <button type="button" class="ui-tab is-active" role="tab" id="ui-tab-board" data-ui-tab="board" aria-controls="ui-pane-board" aria-selected="true">Fleet Board</button>
+              <button type="button" class="ui-tab" role="tab" id="ui-tab-hud" data-ui-tab="hud" aria-controls="ui-pane-hud" aria-selected="false">Trajectory HUD</button>
+              <button type="button" class="ui-tab" role="tab" id="ui-tab-topology" data-ui-tab="topology" aria-controls="ui-pane-topology" aria-selected="false">Live Topology</button>
               <button type="button" class="ui-tab" role="tab" id="ui-tab-members" data-ui-tab="members" aria-controls="ui-pane-members" aria-selected="false">Members</button>
-              <button type="button" class="ui-tab" role="tab" id="ui-tab-overview" data-ui-tab="overview" aria-controls="ui-pane-overview" aria-selected="false">Overview</button>
               <button type="button" class="ui-tab" role="tab" id="ui-tab-demo" data-ui-tab="demo" aria-controls="ui-pane-demo" aria-selected="false">Demo Loop</button>
             </div>
-            <span class="ui-showcase-meta">Fleet Board &middot; real capture</span>
+            <span class="ui-showcase-meta">Inside Antigravity &middot; real captures</span>
           </div>
 
           <div class="ui-showcase-viewport">
@@ -121,6 +121,13 @@
               <picture class="polarity-light">
                 <source srcset="./assets/ui/fleet-board-board-light.webp" type="image/webp">
                 <img src="./assets/ui/fleet-board-board-light.jpg" alt="Real Agyis Fleet Board message feed in light mode showing multi-machine agent handoffs" width="1440" height="900">
+              </picture>
+            </div>
+
+            <div class="ui-pane" id="ui-pane-hud" data-ui-pane="hud" role="tabpanel" aria-labelledby="ui-tab-hud" hidden>
+              <picture>
+                <source srcset="./assets/ui/hud-real-overview.webp" type="image/webp">
+                <img src="./assets/ui/hud-real-overview.jpg" alt="Real Agyis Trajectory HUD showing live token pressure bars, checkpoints, and step inspector" width="1920" height="1086" loading="lazy">
               </picture>
             </div>
 
@@ -143,17 +150,6 @@
               <picture class="polarity-light">
                 <source srcset="./assets/ui/fleet-board-members-light.webp" type="image/webp">
                 <img src="./assets/ui/fleet-board-members-light.jpg" alt="Real Agyis Fleet Board members list in light mode showing active roles and host bindings" width="1440" height="900" loading="lazy">
-              </picture>
-            </div>
-
-            <div class="ui-pane" id="ui-pane-overview" data-ui-pane="overview" role="tabpanel" aria-labelledby="ui-tab-overview" hidden>
-              <picture class="polarity-dark">
-                <source srcset="./assets/ui/fleet-board-overview-dark.webp" type="image/webp">
-                <img src="./assets/ui/fleet-board-overview-dark.jpg" alt="Real Agyis Fleet Board overview screen in dark mode summarizing active machines and tasks" width="1440" height="900" loading="lazy">
-              </picture>
-              <picture class="polarity-light">
-                <source srcset="./assets/ui/fleet-board-overview-light.webp" type="image/webp">
-                <img src="./assets/ui/fleet-board-overview-light.jpg" alt="Real Agyis Fleet Board overview screen in light mode summarizing active machines and tasks" width="1440" height="900" loading="lazy">
               </picture>
             </div>
 
@@ -259,11 +255,63 @@ agyis onboard .</code></pre>
       </div>
     </section>
 
+    <section id="pilot" class="ops-band ops-band--tint" aria-labelledby="pilot-heading">
+      <div class="container builder-split">
+        <figure class="studio-figure">
+          <picture class="polarity-dark">
+            <source srcset="./assets/studio/pilot-desk-dark.webp" type="image/webp">
+            <img src="./assets/studio/pilot-desk-dark.jpg" alt="Focused builder desk in dark lighting steering an AI engineering team from Google Antigravity" width="1344" height="756" fetchpriority="high">
+          </picture>
+          <picture class="polarity-light">
+            <source srcset="./assets/studio/pilot-desk-light.webp" type="image/webp">
+            <img src="./assets/studio/pilot-desk-light.jpg" alt="Focused builder desk in daylight steering an AI engineering team from Google Antigravity" width="1344" height="756">
+          </picture>
+          <figcaption>You set direction and approve merges. Your agents handle the repetition.</figcaption>
+        </figure>
+
+        <div class="stack-md">
+          <h2 id="pilot-heading">Stay in the pilot's seat</h2>
+          <p>Parallel agents should feel like a calm crew, not a room full of tabs shouting for attention. Keep architecture, trade-offs, and final merges in your hands.</p>
+
+          <div class="pilot-controls" data-tabs="pilot-controls">
+            <div class="pilot-tabs" role="tablist" aria-label="Operator controls">
+              <button type="button" class="pilot-tab" role="tab" id="pilot-tab-pause" aria-controls="pilot-panel-pause" aria-selected="true">Pause overnight</button>
+              <button type="button" class="pilot-tab" role="tab" id="pilot-tab-steer" aria-controls="pilot-panel-steer" aria-selected="false">Steer mid-flight</button>
+              <button type="button" class="pilot-tab" role="tab" id="pilot-tab-handoff" aria-controls="pilot-panel-handoff" aria-selected="false">Clean handoffs</button>
+              <button type="button" class="pilot-tab" role="tab" id="pilot-tab-hud" aria-controls="pilot-panel-hud" aria-selected="false">See every token</button>
+            </div>
+
+            <div class="pilot-panel" id="pilot-panel-pause" role="tabpanel" aria-labelledby="pilot-tab-pause">
+              <p>Suspend running workers cleanly with <code>/pause</code> and reattach tomorrow with <code>/resume</code>, working trees and context intact.</p>
+            </div>
+
+            <div class="pilot-panel" id="pilot-panel-steer" role="tabpanel" aria-labelledby="pilot-tab-steer" hidden="until-found">
+              <p>Cockpit Director splits work across 9 built-in roles so your reviewer never grades its own code, keeping 99.8% of steering calmly in your root seat.</p>
+            </div>
+
+            <div class="pilot-panel" id="pilot-panel-handoff" role="tabpanel" aria-labelledby="pilot-tab-handoff" hidden="until-found">
+              <p>Pass redacted <code>/crosstalk</code> batons across threads and save <code>45 ms</code> atomic checkpoints before compaction so nothing drifts.</p>
+            </div>
+
+            <div class="pilot-panel" id="pilot-panel-hud" role="tabpanel" aria-labelledby="pilot-tab-hud" hidden="until-found">
+              <p>Watch live context pressure in <code>agyis gui</code> before limits hit, with zero surprise resets.</p>
+            </div>
+          </div>
+
+          <p class="proof-ledger-line">Across <strong>1,164 agent-hours</strong>, <strong>587 human steers</strong> stayed concentrated in the pilot's seat instead of babysitting workers.</p>
+          <div class="hero-actions">
+            <a href="./cognitive/" class="btn-secondary">Meet your flight crew</a>
+            <a href="./blog/steering-1164-agent-hours/" class="text-link">Read the steering study &rarr;</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <section id="fleet" class="regent-section" aria-labelledby="fleet-heading">
       <div class="container builder-split">
         <div class="stack-md">
-          <h2 id="fleet-heading">One /fleet across every computer you own</h2>
-          <p>Stop babysitting five separate terminal tabs. Type <code>/fleet</code> to put your Linux workstation, macOS Apple Silicon laptop, and Windows 11 desktop on one shared board while your keys stay safely on your desk.</p>
+          <h2 id="fleet-heading">Run one AI team across every machine you own, from your Antigravity</h2>
+          <p>Stop babysitting five separate terminal tabs. Type <code>/fleet</code> to put your Linux workstation, macOS Apple Silicon laptop, and Windows 11 desktop on one shared board while your SSH and GPG keys stay safely on your desk.</p>
           <div class="metric-hairline">
             <div class="metric-cell">
               <span class="metric-figure tabular-num">5</span>
@@ -292,37 +340,6 @@ agyis onboard .</code></pre>
             </video>
             <button type="button" class="video-toggle-btn" data-video-toggle aria-label="Pause video">Pause</button>
           </div>
-        </div>
-      </div>
-    </section>
-
-    <section id="efficiency" class="ops-band ops-band--tint" aria-labelledby="efficiency-heading">
-      <div class="container">
-        <div class="section-header">
-          <h2 id="efficiency-heading">Stop burning tokens &amp; rate limits</h2>
-          <p>Your AI spends most of its budget re-reading files it already saw. Silent hooks trim bloat, keep prompt caches warm, and jump straight to the right line of code.</p>
-        </div>
-        <div class="regent-kpi-strip">
-          <div class="regent-kpi-card">
-            <span class="regent-kpi-value tabular-num" data-metric="compactor_l1_saved_pct">-99.52%</span>
-            <span class="regent-kpi-label">3-layer read compactor cuts unchanged re-reads</span>
-          </div>
-          <div class="regent-kpi-card">
-            <span class="regent-kpi-value tabular-num" data-metric="code_index_warm_ms">22.66 ms</span>
-            <span class="regent-kpi-label">Warm local <code>agyis code</code> SQLite + FTS5 lookup</span>
-          </div>
-          <div class="regent-kpi-card">
-            <span class="regent-kpi-value tabular-num">95.69%</span>
-            <span class="regent-kpi-label">Prompt cache hit rate during 5-day soak</span>
-          </div>
-          <div class="regent-kpi-card">
-            <span class="regent-kpi-value tabular-num">9</span>
-            <span class="regent-kpi-label">Rate limits across 5 days of multi-machine runs</span>
-          </div>
-        </div>
-        <div class="proof-footer-bar">
-          <p class="proof-ledger-line">Backed by <strong><span data-metric="total_sessions">7,080</span> sessions</strong>, <strong><span data-metric="total_steps">1,168,351</span> steps</strong>, and <strong><span data-metric="total_tool_calls">636,416</span> tool calls</strong>.</p>
-          <a href="./xray/#panel-compactor" class="text-link">Test the compactor labs &rarr;</a>
         </div>
       </div>
     </section>
@@ -436,7 +453,38 @@ rg "legacy_token" src/ || [ $? -eq 1 ]</code></pre>
       </div>
     </section>
 
-    <section id="optics" class="ops-band ops-band--tint" aria-labelledby="optics-heading">
+    <section id="efficiency" class="ops-band ops-band--tint" aria-labelledby="efficiency-heading">
+      <div class="container">
+        <div class="section-header">
+          <h2 id="efficiency-heading">Stop burning tokens &amp; rate limits</h2>
+          <p>Your AI spends most of its budget re-reading files it already saw. Silent hooks trim bloat, keep prompt caches warm, and jump straight to the right line of code.</p>
+        </div>
+        <div class="regent-kpi-strip">
+          <div class="regent-kpi-card">
+            <span class="regent-kpi-value tabular-num" data-metric="compactor_l1_saved_pct">-99.52%</span>
+            <span class="regent-kpi-label">3-layer read compactor cuts unchanged re-reads</span>
+          </div>
+          <div class="regent-kpi-card">
+            <span class="regent-kpi-value tabular-num" data-metric="code_index_warm_ms">22.66 ms</span>
+            <span class="regent-kpi-label">Warm local <code>agyis code</code> SQLite + FTS5 lookup</span>
+          </div>
+          <div class="regent-kpi-card">
+            <span class="regent-kpi-value tabular-num">95.69%</span>
+            <span class="regent-kpi-label">Prompt cache hit rate during 5-day soak</span>
+          </div>
+          <div class="regent-kpi-card">
+            <span class="regent-kpi-value tabular-num">9</span>
+            <span class="regent-kpi-label">Rate limits across 5 days of multi-machine runs</span>
+          </div>
+        </div>
+        <div class="proof-footer-bar">
+          <p class="proof-ledger-line">Backed by <strong><span data-metric="total_sessions">7,080</span> sessions</strong>, <strong><span data-metric="total_steps">1,168,351</span> steps</strong>, and <strong><span data-metric="total_tool_calls">636,416</span> tool calls</strong>.</p>
+          <a href="./xray/#panel-compactor" class="text-link">Test the compactor labs &rarr;</a>
+        </div>
+      </div>
+    </section>
+
+    <section id="optics" class="ops-band" aria-labelledby="optics-heading">
       <div class="container builder-split">
         <figure class="studio-figure">
           <a href="./hud-re/#trajectory-hud" aria-label="Open full Trajectory HUD capture">
@@ -476,37 +524,38 @@ rg "legacy_token" src/ || [ $? -eq 1 ]</code></pre>
             <p>Took an untested checkout app from 0% to 43% test ratio and caught 6 payment bugs before launch.</p>
           </a>
 
-          <a class="story-card" href="./blog/xray-v2-2-field-note/">
+          <a class="story-card" href="./blog/fleet-five-days-five-machines/">
             <picture>
               <source srcset="./assets/studio/fleet-workstation-dark.webp" type="image/webp">
-              <img src="./assets/studio/fleet-workstation-dark.jpg" alt="Multi-machine desk setup running the 5-machine v2.2 soak" width="1344" height="756" loading="lazy">
+              <img src="./assets/studio/fleet-workstation-dark.jpg" alt="Multi-machine desk setup running 5 machines and 999 sessions" width="1344" height="756" loading="lazy">
             </picture>
-            <h3>5-machine soak at 95.69% cache hit</h3>
-            <p>Five days across Linux, macOS, and Windows with only 9 rate limits and zero hook-caused cache busts.</p>
+            <h3>5 machines, 999 sessions, 9 rate limits</h3>
+            <p>Five days across Linux, macOS, and Windows at 95.69% cache hit with zero hook-caused cache busts.</p>
           </a>
 
-          <a class="story-card" href="./blog/self-rehab-v1-to-v2/">
+          <a class="story-card" href="./blog/guardrails-said-no-274-times/">
             <picture>
               <source srcset="./assets/studio/cover-guardrails-274.webp" type="image/webp">
-              <img src="./assets/studio/cover-guardrails-274.jpg" alt="Builder desk representing 274 guardrail saves during self-rehab" width="1344" height="756" loading="lazy">
+              <img src="./assets/studio/cover-guardrails-274.jpg" alt="Builder desk representing 274 times guardrails said no" width="1344" height="756" loading="lazy">
             </picture>
-            <h3>274 guardrail saves before bad edits landed</h3>
+            <h3>274 times our guardrails said no</h3>
             <p>Every pre-tool hook block across 81,464 calls, including 17 false positives caught and fixed mid-soak.</p>
           </a>
 
-          <a class="story-card" href="./telemetry/">
+          <a class="story-card" href="./blog/steering-1164-agent-hours/">
             <picture>
-              <source srcset="./assets/studio/regent-endurance-dark.webp" type="image/webp">
-              <img src="./assets/studio/regent-endurance-dark.jpg" alt="Late-night builder workstation representing the 990M-token marathon" width="1344" height="756" loading="lazy">
+              <source srcset="./assets/studio/cover-human-steering.webp" type="image/webp">
+              <img src="./assets/studio/cover-human-steering.jpg" alt="Focused builder desk representing steering 1,164 agent-hours from the pilot's seat" width="1344" height="756" loading="lazy">
             </picture>
-            <h3>990M-token marathon &amp; live proof</h3>
-            <p>Explore all <span data-metric="total_sessions">7,080</span> sessions, <span data-metric="total_steps">1,168,351</span> steps, and interactive telemetry charts.</p>
+            <h3>Steering 1,164 agent-hours from the pilot's seat</h3>
+            <p>How 587 human steers kept multi-machine agents aligned without babysitting individual workers.</p>
           </a>
         </div>
 
         <div class="proof-footer-bar">
-          <a href="./telemetry/" class="text-link">Open Stories &amp; Proof &rarr;</a>
-          <a href="./blog/" class="text-link">Read all Field Notes &rarr;</a>
+          <a href="./telemetry/" class="text-link">Explore all <span data-metric="total_sessions">7,080</span> sessions &amp; charts &rarr;</a>
+          <a href="./blog/regent-990m-field-study/" class="text-link">990.4M-token marathon &rarr;</a>
+          <a href="./blog/" class="text-link">All 11 Field Notes &rarr;</a>
         </div>
       </div>
     </section>
@@ -518,13 +567,17 @@ rg "legacy_token" src/ || [ $? -eq 1 ]</code></pre>
           <p>Open-source companions for guardrails, free-tier model routing, portable skills, and multi-computer hardware.</p>
         </div>
 
-        <div class="ecosystem-grid">
-          <a class="story-card" href="https://github.com/kuasha420/agyis-harness" target="_blank" rel="noopener noreferrer">
-            <h3>Agyis Harness</h3>
-            <p>Zero-dependency CLI, hooks, Fleet Board, and Trajectory HUD for Google Antigravity.</p>
+        <div class="ecosystem-lead">
+          <a class="ecosystem-lead-link" href="https://github.com/kuasha420/agyis-harness" target="_blank" rel="noopener noreferrer">
+            <div class="ecosystem-lead-copy">
+              <h3>Agyis Harness</h3>
+              <p>Zero-dependency CLI, hooks, Fleet Board, and Trajectory HUD for Google Antigravity.</p>
+            </div>
             <span class="ecosystem-repo">kuasha420/agyis-harness</span>
           </a>
+        </div>
 
+        <div class="ecosystem-grid">
           <a class="story-card" href="https://github.com/agyis-labs/opencode-connector" target="_blank" rel="noopener noreferrer">
             <h3>OpenCode Connector</h3>
             <p>Two-way Antigravity and OpenCode bridge over read-only SQLite, crosstalk, and MCP.</p>
