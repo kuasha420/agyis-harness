@@ -1686,7 +1686,7 @@ function initTitanAndSaturation(deepData, tooltip) {
       : null;
 
     if (summaryCopy && errMult) {
-      const peakK = Math.round(Number(pb.max_peak_context_tokens || 625118) / 1000);
+      const peakK = Math.round(Number(pb.max_peak_context_tokens || 714646) / 1000);
       const intClause = intMult ? ` and interventions jump ${intMult}x` : "";
       summaryCopy.textContent = `Errors climb ${errMult}x${intClause} once context passes 200k tokens (peaking at ${formatInt(peakK)}k).`;
     }
