@@ -89,6 +89,7 @@ _SUBAGENTS_FALSE_ROLES = frozenset({
 
 _EXACT_ROLE_BUCKETS: Dict[str, frozenset[str]] = {
     "investigator": frozenset({"investigator", "agyis_investigator", "detective", "forensic"}),
+    "regent": frozenset({"regent", "regent_governor", "agyis_regent"}),
     "auditor": frozenset({"auditor", "harness_auditor", "agyis_auditor", "qa_verifier", "qa", "research"}),
     "planner": frozenset({"planner", "agyis_planner", "designer", "researcher"}),
     "coordinator": frozenset({"coordinator", "agyis_coordinator", "orchestrator", "swarm_lead", "swarm_orchestrator"}),
@@ -99,6 +100,7 @@ _EXACT_ROLE_BUCKETS: Dict[str, frozenset[str]] = {
 }
 _SUBSTR_ROLE_TOKENS: Dict[str, Tuple[str, ...]] = {
     "investigator": ("investigator", "detective"),
+    "regent": ("regent_governor", "agyis_regent"),
     "auditor": ("auditor",),
     "planner": ("planner",),
     "coordinator": ("coordinator",),
@@ -189,7 +191,13 @@ def check_crosstalk_role_guard(
         role = explicit_raw or exact_agent or resolved_role or ""
     r_lower = role.strip().lower().replace("-", "_")
     explicit_subagents_false = _has_explicit_subagents_false(payload)
-    if any(tok in r_lower for tok in ("coordinator", "planner", "architect", "orchestrator", "flight_director")) and not explicit_subagents_false:
+    is_regent_role = r_lower in _EXACT_ROLE_BUCKETS["regent"] or any(
+        tok in r_lower for tok in _SUBSTR_ROLE_TOKENS["regent"]
+    )
+    if (
+        is_regent_role
+        or any(tok in r_lower for tok in ("coordinator", "planner", "architect", "orchestrator", "flight_director"))
+    ) and not explicit_subagents_false:
         return None
     is_restricted = (
         r_lower in _SUBAGENTS_FALSE_ROLES
@@ -251,6 +259,13 @@ def _classify_role_flags(role: str, payload: dict) -> Dict[str, bool]:
 def _evaluate_mutation_tool_block(payload: dict, role: str, flags: Dict[str, bool]) -> Optional[dict]:
     """Evaluates file-mutation tool blocks for read-only / artifact-only roles."""
     target_path = _extract_target_file(payload)
+    if flags["regent"]:
+        if target_path and is_exempt_file(target_path):
+            return None
+        return {
+            "decision": "deny",
+            "reason": "[AGYIS WRITE GUARD] Regent Invariant: regent is strictly zero-mutation on repository files and can only write to artifacts or scratch.",
+        }
     if flags["investigator"]:
         if target_path and is_exempt_file(target_path):
             return None
@@ -281,11 +296,11 @@ def _evaluate_shell_tool_block(
     payload: dict, tool_call: object, role: str, flags: Dict[str, bool], exact_agent: str, explicit_raw: str, conv_id: str,
 ) -> Optional[dict]:
     """Evaluates mutating shell commands and crosstalk role advisories for restricted roles."""
-    shell_restricted = any(flags[k] for k in ("reviewer", "planner", "coordinator", "auditor", "investigator", "explicit_write_false"))
+    shell_restricted = any(flags[k] for k in ("reviewer", "planner", "coordinator", "auditor", "investigator", "regent", "explicit_write_false"))
     if not flags["custodian"] and shell_restricted:
         tool_args = tool_call.get("args", {}) if isinstance(tool_call, dict) and isinstance(tool_call.get("args"), dict) else {}
         cmd = tool_args.get("CommandLine") or tool_args.get("command") or payload.get("CommandLine") or payload.get("command") or ""
-        allow_scratch = (flags["investigator"] or flags["coordinator"]) and not (
+        allow_scratch = (flags["investigator"] or flags["coordinator"] or flags["regent"]) and not (
             flags["reviewer"] or flags["planner"] or flags["auditor"] or flags["explicit_write_false"]
         )
         scratch_roots = _extract_scratch_roots(payload) if allow_scratch else None
@@ -327,7 +342,7 @@ def check_auditor_write_block(payload: dict) -> Optional[dict]:
         if not flags["main"] or _has_explicit_subagents_false(payload):
             return check_crosstalk_role_guard(payload, role=role, exact_agent=exact_agent, explicit_raw=explicit_raw, conv_id=conv_id)
         return None
-    should_block = any(flags[k] for k in ("investigator", "auditor", "planner", "coordinator", "reviewer", "custodian", "explicit_write_false"))
+    should_block = any(flags[k] for k in ("investigator", "regent", "auditor", "planner", "coordinator", "reviewer", "custodian", "explicit_write_false"))
     if not should_block:
         return check_crosstalk_role_guard(payload, role=role, exact_agent=exact_agent, explicit_raw=explicit_raw, conv_id=conv_id)
     tool_call = payload.get("toolCall", {})

@@ -620,13 +620,14 @@ class TestMCPAppServer(unittest.TestCase):
                 self.assertIn("Failed to load HUD asset", bad_asset_resp["error"]["message"])
                 self.assertNotIn("Feature flag configuration error", bad_asset_resp["error"]["message"])
 
-            # 3. rc and dev channels enable all 25 tools (16 Regent + 9 Fleet) by default
+            # 3. rc enables 25 tools (16 Regent + 9 Fleet); dev adds app_regent_control (26 total)
             for chan_idx, chan_name in enumerate(("rc", "dev"), start=9):
                 with _IsolatedMCPFeatureEnv(state_dir, {"AGYIS_RELEASE_CHANNEL": chan_name}):
                     server = MCPAppServer(brain_dir=brain_dir, workspace_root=ws_dir, state_dir=state_dir)
                     chan_tools = server.handle_message({"jsonrpc": "2.0", "id": chan_idx * 10 + 1, "method": "tools/list"})
                     assert chan_tools is not None
-                    self.assertEqual(len(chan_tools["result"]["tools"]), 25)
+                    expected_count = 26 if chan_name == "dev" else 25
+                    self.assertEqual(len(chan_tools["result"]["tools"]), expected_count)
                     chan_res = server.handle_message({"jsonrpc": "2.0", "id": chan_idx * 10 + 2, "method": "resources/list"})
                     assert chan_res is not None
                     self.assertEqual(len(chan_res["result"]["resources"]), 2)

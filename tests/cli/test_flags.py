@@ -87,7 +87,7 @@ class TestFlagsCli(unittest.TestCase):
 
     def test_list_and_status_text_and_json_modes(self) -> None:
         with _IsolatedCliEnv(self.cfg_dir):
-            # Default action (no subcommand) lists all 4 GA flags enabled by default on stable
+            # Default action (no subcommand) lists all 5 GA flags ON and 1 dev flag (regent_governor) OFF on stable
             rc, out, err = self._run_cli(["flags", "--channel", "stable", "-w", str(self.ws_dir)])
             self.assertEqual(rc, 0)
             self.assertEqual(err, "")
@@ -95,9 +95,10 @@ class TestFlagsCli(unittest.TestCase):
             self.assertIn("watchtower_v2", out)
             self.assertIn("cron_policy_automation", out)
             self.assertIn("[ON]", out)
-            self.assertNotIn("[OFF]", out)
+            self.assertIn("regent_governor", out)
+            self.assertIn("[OFF]", out)
 
-            # JSON list on rc channel (all 5 enabled)
+            # JSON list on rc channel (5 GA enabled, 1 dev regent_governor disabled)
             rc_j, out_j, err_j = self._run_cli(["flags", "--json", "--channel", "rc", "list", "-w", str(self.ws_dir)])
             self.assertEqual(rc_j, 0)
             self.assertEqual(err_j, "")
@@ -105,12 +106,13 @@ class TestFlagsCli(unittest.TestCase):
             self.assertTrue(payload["success"])
             self.assertEqual(payload["action"], "list")
             self.assertEqual(payload["channel"], "rc")
-            self.assertEqual(payload["count"], 5)
+            self.assertEqual(payload["count"], 6)
             by_name = {f["name"]: f for f in payload["flags"]}
             self.assertTrue(by_name["watchtower_v2"]["enabled"])
             self.assertTrue(by_name["swarm_task_graphs"]["enabled"])
             self.assertTrue(by_name["cron_policy_automation"]["enabled"])
             self.assertTrue(by_name["fleet_board_v1"]["enabled"])
+            self.assertFalse(by_name["regent_governor"]["enabled"])
 
             # Status for single flag (text + JSON)
             rc_s, out_s, _ = self._run_cli(["flags", "status", "watchtower_v2", "--channel", "rc", "-w", str(self.ws_dir)])

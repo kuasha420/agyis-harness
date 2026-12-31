@@ -48,13 +48,14 @@ class TestFeatureFlagsRegistryAndChannels(unittest.TestCase):
     def tearDown(self) -> None:
         self.tmp.cleanup()
 
-    def test_seeded_registry_exact_five_tracks_and_defaults(self) -> None:
+    def test_seeded_registry_exact_six_tracks_and_defaults(self) -> None:
         expected = {
             "watchtower_v2": ("ga", "#132", True, True, True),
             "interactive_cockpit_mcp": ("ga", "#132", True, True, True),
             "swarm_task_graphs": ("ga", "#91", True, True, True),
             "cron_policy_automation": ("ga", "#134", True, True, True),
             "fleet_board_v1": ("ga", "#193", True, True, True),
+            "regent_governor": ("dev", "ADR-037", False, False, True),
         }
         self.assertEqual(set(FEATURE_REGISTRY.keys()), set(expected.keys()))
         for name, (stage, issue, d_ga, d_rc, d_dev) in expected.items():
@@ -231,7 +232,7 @@ class TestFeatureFlagsPrecedenceAndPersistence(unittest.TestCase):
                     env={"AGYIS_FEATURES": "watchtower_v2=sometimes"},
                 )
 
-            # list_feature_flags returns all 5 in registry order
+            # list_feature_flags returns all 6 in registry order
             listed = list_feature_flags(workspace_root=self.ws_dir, channel="rc")
             self.assertEqual([item["name"] for item in listed], list(FEATURE_REGISTRY.keys()))
 
@@ -380,7 +381,7 @@ class TestFeatureFlagsPrecedenceAndPersistence(unittest.TestCase):
             self.assertEqual(ok_rep["status"], "OK")
             self.assertEqual(ok_rep["channel"], "stable")
             self.assertEqual(ok_rep["enabled_count"], 5)
-            self.assertEqual(ok_rep["total_flags"], 5)
+            self.assertEqual(ok_rep["total_flags"], 6)
             self.assertEqual(ok_rep["unknown_flags"], [])
             self.assertEqual(ok_rep["invalid_values"], [])
             self.assertIsNone(ok_rep["remediation"])

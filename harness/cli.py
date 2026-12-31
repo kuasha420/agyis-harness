@@ -72,6 +72,7 @@ _LAZY_EXPORTS: Dict[str, Tuple[str, str]] = {
     "cmd_fleet": ("harness.commands.fleet", "cmd_fleet"),
     "cmd_automation": ("harness.commands.automation", "cmd_automation"),
     "cmd_workflow": ("harness.commands.workflow", "cmd_workflow"),
+    "cmd_regent": ("harness.commands.regent", "cmd_regent"),
     "cmd_code": ("harness.commands.code", "cmd_code"),
     "cmd_re": ("harness.commands.re", "main"),
     "cmd_ext": ("harness.commands.ext", "main"),
@@ -111,6 +112,7 @@ _SUBCOMMAND_ATTRS: Dict[str, str] = {
     "fleet": "cmd_fleet",
     "automation": "cmd_automation",
     "workflow": "cmd_workflow",
+    "regent": "cmd_regent",
     "code": "cmd_code",
 }
 

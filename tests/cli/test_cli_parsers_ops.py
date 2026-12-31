@@ -35,7 +35,7 @@ class TestCliParsersOps(unittest.TestCase):
                 parser.parse_args([retired])
             self.assertEqual(ctx.exception.code, 2)
 
-        for expected in ("gui", "release", "checkpoint", "cockpit", "clean", "project", "crosstalk", "summarize", "re", "ext"):
+        for expected in ("gui", "release", "checkpoint", "cockpit", "clean", "project", "crosstalk", "summarize", "regent", "re", "ext"):
             self.assertIn(expected, subparsers.choices)
         gui_brief = parser.parse_args(["gui", "--gemma-brief"])
         self.assertTrue(gui_brief.gemma_brief)

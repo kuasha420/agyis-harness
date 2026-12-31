@@ -394,9 +394,65 @@
     refs.cycleTotals.textContent = Number(m.commits_24h || 0) + "c · " + formatSteps(m.steps_24h) + " st";
 
     renderHealthStrip(refs.healthStrip, health, m);
+    renderRegentWatches(inst, st.regent_watches);
     renderTriageFeed(inst);
     renderPulseChart(refs.pulseChart, m.hourly_24h);
     if (typeof inst.onState === "function") { try { inst.onState(st); } catch (_) {} }
+  }
+
+  function renderRegentWatches(inst, watches) {
+    var box = inst && inst.refs && inst.refs.regentStrip;
+    if (!box) return;
+    var list = Array.isArray(watches) ? watches : [];
+    if (!list.length) {
+      if (box.classList) box.classList.add("hidden");
+      clearNode(box);
+      return;
+    }
+    if (box.classList) box.classList.remove("hidden");
+    var head = appendAll(makeEl("div", "wt-regent-head"), [
+      makeEl("span", "wt-fleet-col-title", "Regent Watches"),
+      makeEl("span", "wt-scan-badge", list.length + " active/recent")
+    ]);
+    var grid = makeEl("div", "wt-regent-list");
+    var callFn = (typeof inst.onRegentAction === "function")
+      ? inst.onRegentAction
+      : ((typeof window !== "undefined" && typeof window.callTool === "function")
+        ? function (p) { return window.callTool("app_regent_control", p); }
+        : null);
+    for (var i = 0; i < list.length && i < 8; i++) {
+      var w = list[i] || {};
+      var cid = String(w.target_cid || "");
+      var shortCid = cid.length > 10 ? (cid.slice(0, 8) + "…") : (cid || "unknown");
+      var modeLabel = String(w.mode || "") === "hot_btw" ? "Hot /btw" : "Cold Sovereign";
+      var cadence = String(w.cadence_state || "CRUISE").toUpperCase();
+      var autoRaw = String(w.autonomy || "advisory").toLowerCase();
+      var autoLabel = autoRaw === "armed" ? "ARMED" : (autoRaw === "disarmed" ? "DISARMED" : (autoRaw === "auto" || autoRaw === "auto_goal" ? "AUTO /goal" : "ADVISED"));
+      var ratio = (Number(w.steers_sent || 0)) + "/" + (Number(w.ticks_total || 0)) + " steers/ticks";
+      var meta = appendAll(makeEl("div", "wt-regent-meta"), [
+        makeEl("span", "wt-regent-cid", shortCid),
+        makeEl("span", "wt-badge", modeLabel),
+        makeEl("span", "wt-badge", cadence),
+        makeEl("span", "wt-badge", autoLabel),
+        makeEl("span", "wt-regent-ratio", ratio)
+      ]);
+      var btns = makeEl("div", "wt-regent-actions");
+      var actions = ["arm", "disarm", "pause", "retire"];
+      for (var ai = 0; ai < actions.length; ai++) {
+        (function (act, targetCid) {
+          var b = makeEl("button", "wt-btn wt-regent-btn", act.charAt(0).toUpperCase() + act.slice(1));
+          b.type = "button";
+          b.setAttribute("data-regent-action", act);
+          b.addEventListener("click", function () {
+            if (callFn) callFn({ target_cid: targetCid, action: act });
+            else copyTextWithFallback("agyis regent " + act + " " + targetCid);
+          });
+          btns.appendChild(b);
+        })(actions[ai], cid);
+      }
+      grid.appendChild(appendAll(makeEl("div", "wt-regent-card"), [meta, btns]));
+    }
+    replaceKids(box, [head, grid]);
   }
 
   function makeMetricCard(cardCls, lblCls, valCls, lblText, valText) {
@@ -444,6 +500,7 @@
       appendAll(makeEl("summary", "wt-gemma-brief-summary"), [makeEl("span", "wt-gemma-brief-title", "Local Gemma Intelligence · $0 Cloud Cost"), gemmaRuntimeBadge]),
       gemmaBriefBody
     ]);
+    var regentStrip = makeEl("div", "wt-regent-strip hidden");
 
     var healMode = makeEl("span", "wt-heal-mode tone-muted", "Heal: --"), scanBadge = makeEl("span", "wt-scan-badge", "watchtower.v2");
     var feedHead = appendAll(makeEl("div", "wt-fleet-col-head"), [
@@ -493,12 +550,12 @@
     var cycleBlock = appendAll(makeEl("div", "wt-cycle-block"), [appendAll(makeEl("div", "wt-cycle-head"), [cycleSummary, cycleTotals]), pulseChart]);
     var pulseCol = appendAll(makeEl("div", "wt-fleet-col wt-fleet-col-pulse"), [pulseHead, pulseGrid, healthStrip, kpiStrip, cycleBlock]);
 
-    appendAll(rootEl, [topbar, macroBanner, gemmaBrief, appendAll(makeEl("div", "wt-fleet-grid"), [feedCol, pulseCol])]);
+    appendAll(rootEl, [topbar, macroBanner, gemmaBrief, regentStrip, appendAll(makeEl("div", "wt-fleet-grid"), [feedCol, pulseCol])]);
     container.appendChild(rootEl);
 
     inst.refs = {
       rootEl: rootEl, tierBar: tierBar, tierButtons: tierButtons, counts: countSpans,
-      kindBar: kindBar, kindButtons: kindButtons, healthStrip: healthStrip,
+      kindBar: kindBar, kindButtons: kindButtons, healthStrip: healthStrip, regentStrip: regentStrip,
       liveDot: liveDot, liveMode: liveMode, refreshBtn: refreshBtn,
       macroTag: macroTag, macroVerdict: macroVerdict, macroFocus: macroFocus, macroEngine: macroEngine, macroTs: macroTs,
       gemmaBrief: gemmaBrief, gemmaRuntimeBadge: gemmaRuntimeBadge, gemmaBriefBody: gemmaBriefBody,
@@ -633,6 +690,7 @@
       container: container, baseUrl: typeof opts.baseUrl === "string" ? opts.baseUrl.replace(/\/+$/, "") : "",
       pollIntervalMs: Number(opts.pollIntervalMs) > 0 ? Number(opts.pollIntervalMs) : DEFAULT_POLL_MS,
       onState: typeof opts.onState === "function" ? opts.onState : null,
+      onRegentAction: typeof opts.onRegentAction === "function" ? opts.onRegentAction : null,
       activeTier: "priority", activeKind: "all", state: null, psyPinned: false, sseOpen: false,
       eventSource: null, pollTimer: null, unmounted: false, cleanups: [], refs: null
     };

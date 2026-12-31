@@ -1389,7 +1389,7 @@ class TestSkillsHardening(unittest.TestCase):
         repo_root = Path(__file__).resolve().parents[2]
         skills_dir = repo_root / "harness" / "skills"
         files = sorted(skills_dir.glob("*/SKILL.md"))
-        self.assertEqual(len(files), 31, "Expected 31 modular skills after v2.2 D3 consolidation + Wave 6 /fleet")
+        self.assertEqual(len(files), 32, "Expected 32 modular skills after v2.2 D3 consolidation + Wave 6 /fleet + ADR-037 /regent")
         return files
 
     def test_all_skills_under_24kb_platform_limit(self) -> None:
@@ -1650,7 +1650,7 @@ class TestFleetOpsAndSkillConsolidation(unittest.TestCase):
             self.assertTrue(link.is_symlink())
             self.assertEqual(os.readlink(link).replace("\\", "/"), f"../../harness/skills/{new_pack}")
 
-        self.assertEqual(len(list_skills()), 31)
+        self.assertEqual(len(list_skills()), 32)
         self.assertEqual(GROUP_PRESETS["stack"], ["agyis-stack-standards"])
         self.assertEqual(GROUP_PRESETS["testing"], ["agyis-test-contracts", "agyis-test-harmonize"])
         for fleet_sk in ("fleet", "fleet-monitor", "fleet-ops"):

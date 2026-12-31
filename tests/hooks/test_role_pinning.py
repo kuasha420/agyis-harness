@@ -688,6 +688,22 @@ class TestCompactionContinuityAndStateReconciliation(unittest.TestCase):
         self.assertIsNotNone(match_bad_str)
         self.assertEqual(match_bad_str[0], ROLE_FLIGHT_DIRECTOR)
 
+        # Sticky root pin with crosstalk_role="regent" (empty agent_name) must not be evicted by stale_root_auditor
+        match_regent = _resolve_sticky_pin_match(
+            {
+                "checkpoint": 0,
+                "pinned_role": ROLE_FORENSIC_AUDITOR,
+                "crosstalk_role": "regent",
+                "sticky_origin": "explicit",
+            },
+            is_child=False,
+            has_delegated=True,
+            is_post_compaction=True,
+            db_metrics=None,
+        )
+        self.assertIsNotNone(match_regent)
+        self.assertEqual(match_regent[0], ROLE_FORENSIC_AUDITOR)
+
         # Post-is_child exception falls back to ROLE_DEEP_EXECUTION / child_fallback
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

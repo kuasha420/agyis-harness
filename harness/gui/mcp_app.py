@@ -60,11 +60,13 @@ _RO_ANNOTATIONS: Dict[str, bool] = {"readOnlyHint": True, "destructiveHint": Fal
 _RW_ANNOTATIONS: Dict[str, bool] = {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True}
 _OBSERVATORY_TOOLS = frozenset({
     "app_load_re_overlay", "app_load_mcp_telemetry", "app_load_observatory",
-    "app_re_overlay_mutate", "app_watchtower_autoheal", "get_watchtower_state", "run_watchtower_brief",
+    "app_re_overlay_mutate", "app_watchtower_autoheal", "app_regent_control",
+    "get_watchtower_state", "run_watchtower_brief",
 })
 _APP_ONLY_TOOLS = frozenset({
     "app_list_conversations", "app_load_trajectory", "app_load_re_overlay", "app_load_mcp_telemetry",
     "app_load_observatory", "app_save_cockpit_prefs", "app_re_overlay_mutate", "app_watchtower_autoheal",
+    "app_regent_control",
     *FLEET_CARD_APP_ONLY_TOOLS,
 })
 _FILE_ENTRYPOINT_TOOLS = frozenset({"view_re_artifact"})
