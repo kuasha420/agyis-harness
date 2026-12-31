@@ -1,8 +1,54 @@
 {
   "schema_version": "1.0.0",
   "title": "Field Notes",
-  "count": 11,
+  "count": 12,
   "posts": [
+    {
+      "slug": "immortal-4-77b-fleet-qa",
+      "title": "4.77B Tokens After Regent: Fleet Emergence, Agentic QA, and the Cleanroom Gauntlet",
+      "date": "2027-01-01",
+      "author": "Arafat Zahan (@kuasha420)",
+      "badge": "Field Study",
+      "tags": [
+        "Field Study",
+        "Reverse Engineering",
+        "Architecture"
+      ],
+      "read_time": "17 min read",
+      "featured": true,
+      "era_lock": "xray",
+      "immortal_relic": true,
+      "historical_freeze": true,
+      "url": "/blog/immortal-4-77b-fleet-qa/",
+      "excerpt": "Eight days after Regent: 4.77B tokens at 96.25% KV hit, 480 commits across 13 flights, a 5-OS cross-machine fleet, and tiered cognitive QA for $4.19 total.",
+      "cover": {
+        "dark": "assets/studio/immortal-xray-bench-dark.webp",
+        "light": "assets/studio/immortal-xray-bench-light.webp",
+        "xray_native": true
+      },
+      "stats": [
+        {
+          "figure": "4.77B",
+          "label": "Post-Regent tokens",
+          "sub": "96.25% KV hit · 482 sessions"
+        },
+        {
+          "figure": "480",
+          "label": "Commits (13 flights)",
+          "sub": "+406.5K LOC · 2,008 tests"
+        },
+        {
+          "figure": "59 / 55",
+          "label": "Archetypes / live maps",
+          "sub": "100% L4 · 944/944 cards"
+        },
+        {
+          "figure": "$4.19",
+          "label": "Total cloud QA spend",
+          "sub": "<$0.02 across Flights 054–058"
+        }
+      ]
+    },
     {
       "slug": "xray-v2-2-field-note",
       "title": "Agyis Harness v2.2 X-Ray: Flagship /fleet and Zero-Waste Context",

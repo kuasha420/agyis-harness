@@ -255,10 +255,17 @@ Body text here.
         tree = ET.fromstring(feed_xml)
         ns = {"a": "http://www.w3.org/2005/Atom"}
         entries = tree.findall("a:entry", ns)
-        self.assertEqual(len(entries), 11)
+        self.assertEqual(len(entries), 12)
 
         manifest = json.loads((cfg.output_dir / cfg.manifest_filename).read_text(encoding="utf-8"))
-        self.assertEqual(manifest["count"], 11)
+        self.assertEqual(manifest["count"], 12)
+        slugs = [p["slug"] for p in manifest["posts"]]
+        self.assertIn("immortal-4-77b-fleet-qa", slugs)
+        entry_ids = [e.findtext("a:id", default="", namespaces=ns) for e in entries]
+        self.assertIn(
+            "https://kuasha420.github.io/agyis-harness/blog/immortal-4-77b-fleet-qa/",
+            entry_ids,
+        )
         dates = [p["date"] for p in manifest["posts"]]
         self.assertEqual(dates, sorted(dates, reverse=True))
         self.assertTrue(all(d for d in dates))
@@ -292,6 +299,13 @@ Body text here.
         self.assertIn("22.66 ms", xray)
         self.assertIn("9 <code>fleet_*</code> MCP tools", xray)
         self.assertNotIn('data-historical-freeze="true"', xray)
+
+        immortal_post = (cfg.output_dir / "immortal-4-77b-fleet-qa" / "index.html").read_text(encoding="utf-8")
+        self.assertIn("xray-theme-lock", immortal_post)
+        self.assertIn('data-historical-freeze="true"', immortal_post)
+        self.assertIn("4.77B", immortal_post)
+        self.assertIn("immortal-burn-svg", immortal_post)
+        self.assertIn("immortal-prog-svg", immortal_post)
 
 
 if __name__ == "__main__":

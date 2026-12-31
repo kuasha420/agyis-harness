@@ -5,7 +5,21 @@
   <id>https://kuasha420.github.io/agyis-harness/blog/feed.xml</id>
   <link href="https://kuasha420.github.io/agyis-harness/blog/feed.xml" rel="self" />
   <link href="https://kuasha420.github.io/agyis-harness/blog/" />
-  <updated>2026-12-30T00:00:00Z</updated>
+  <updated>2027-01-01T00:00:00Z</updated>
+  <entry>
+    <title>4.77B Tokens After Regent: Fleet Emergence, Agentic QA, and the Cleanroom Gauntlet</title>
+    <id>https://kuasha420.github.io/agyis-harness/blog/immortal-4-77b-fleet-qa/</id>
+    <link href="https://kuasha420.github.io/agyis-harness/blog/immortal-4-77b-fleet-qa/" />
+    <updated>2027-01-01T00:00:00Z</updated>
+    <published>2027-01-01T00:00:00Z</published>
+    <author>
+      <name>Arafat Zahan (@kuasha420)</name>
+    </author>
+    <summary>Eight days after Regent: 4.77B tokens at 96.25% KV hit, 480 commits across 13 flights, a 5-OS cross-machine fleet, and tiered cognitive QA for $4.19 total.</summary>
+    <category term="Field Study" />
+    <category term="Reverse Engineering" />
+    <category term="Architecture" />
+  </entry>
   <entry>
     <title>Agyis Harness v2.2 X-Ray: Flagship /fleet and Zero-Waste Context</title>
     <id>https://kuasha420.github.io/agyis-harness/blog/xray-v2-2-field-note/</id>
