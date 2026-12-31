@@ -1,7 +1,7 @@
 ---
 title: Telemetry Setup, Background Daemon & Fleet Sync Runbook
 description: Human operator runbook for installing agyis-harness globally, optional self-hosted telemetry hub authentication, background sync daemon management, and multi-device SSH/fleet verification.
-version: 2.2.0-rc14
+version: 2.2.0-rc15
 last_updated: 2026-12-29
 target_audience: [developer, operator]
 related_adrs: [ADR-014, ADR-015, ADR-027, ADR-030]

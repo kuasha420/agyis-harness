@@ -17,6 +17,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.2.0-rc15] - 2026-12-31
+
+### Features & Architecture
+- feat(fleet): stale monitor cursor watchdog & silent burn cap (#198)
+- feat(fleet): requested vs. effective model fidelity tracking (#199)
+- feat(fleet): coordinator/board `relay_latency_ms` telemetry & `--fleet`/`--fleet-id` CLI parity (#200)
+
+---
+
 ## [2.2.0-rc14] - 2026-12-31
 
 *No changes.*
@@ -1491,7 +1500,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial release candidate for Agyis Harness for Google Antigravity™.
 - Autonomous agent runtime harness, empirical audit telemetry pipeline, and lifecycle hooks immune system.
 
-[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc14...HEAD
+[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc15...HEAD
+[2.2.0-rc15]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc14...v2.2.0-rc15
 [2.2.0-rc14]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc13...v2.2.0-rc14
 [2.2.0-rc13]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc12...v2.2.0-rc13
 [2.2.0-rc12]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc11...v2.2.0-rc12

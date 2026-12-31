@@ -3,11 +3,11 @@
 <!-- Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL) -->
 <!-- Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework) -->
 
-# Agyis Harness Project Ledger (`v2.2.0-rc14` — Compacted)
+# Agyis Harness Project Ledger (`v2.2.0-rc15` — Compacted)
 
 > **Archive (`0069329`)**: [`project-ledger-rc10-historical.md`](../archive/README.md#ledger) · **Baselines**: [`empirical-baselines.md`](empirical-baselines.md) · **ADRs (`001–036`)**: [`docs/adr/README.md`](../adr/README.md)
 
-## 1. Current Release Baseline (`v2.2.0-rc14` — 2026-12-31)
+## 1. Current Release Baseline (`v2.2.0-rc15` — 2026-12-31)
 - **v2.1.6 Release + `v2.2 "X-Ray"` on `develop`**: Builds atop `v2.1.6` with 3-layer `read_file` compactor (`-83.19%`/`-97.79%`/`-99.52%`), silent `edit_guard`/`subagent_router_hook`, `agyis code` (`22.66ms` warm), Ring 3–4 fleet/cloud + `/xray/` (`6,978` sess), Flagship `/fleet` (`sidecar://agyis-harness/fleet_board/`, `9` `fleet_*` MCP tools, Linux/macOS/Windows 11), Live Soak, Cognitive/Brand Audit & **Phosphor X-Ray** theme (`ADR-036`).
 - **Verification**: **<!-- agyis:fact:live_tests -->4,034<!-- /agyis:fact --> hermetic tests** across `<!-- agyis:fact:live_modules -->314<!-- /agyis:fact -->` recursive `tests/<domain>/test_*.py` modules (`python3 -m harness.cli test`), **4** cleanroom specs (`agyis verify --spec`), `agyis verify --anti-synthetic` (`0` warnings, `0` hard rejections), `agyis audit sync-check --include-site` (`PASS`), `agy plugin validate --strict --json` (`0` findings, `sidecars: 1`, `skills: 31`, `hooks: 5`, `themes: 6`), and `agyis audit aff --strict-no-baseline --tests` (`<!-- agyis:fact:aff_score -->100.0/100<!-- /agyis:fact -->`, `PSL-INV-008`, `399` Py / `24` JS, `0` cycles, `0` baseline entries).
 - **Surface Inventory**: **<!-- agyis:fact:cli_subcommands -->34<!-- /agyis:fact -->** logical CLI commands (`34` CLI subparsers incl. `automation`, `workflow`, `flags`, `upgrade`, `summarize`, `crosstalk`, `project`, unified `release`, `code` & `fleet`), **<!-- agyis:fact:skills_count -->31<!-- /agyis:fact -->** modular skills (`<=130` L, `>100` L ToC, `<24,000` B body cap), `sidecars: 1` (`fleet_board`), **0** shipped custom `.md` agents / **9** built-in role-pinned playbooks, **5** `hooks.json` blocks (**8** Python modules / **9** member checks), `mcpServers: 1` (`agyis gui --mcp`, `14` core + `<!-- agyis:fact:fleet_mcp_tools -->9<!-- /agyis:fact -->` `fleet_*` tools), **26** `agyis re` subcommands, **6** opt-in Desktop themes (`3` paired eras: `Orbital Aegis`, `Crimson Regent`, `Phosphor X-Ray`), **7** official specs, **4** runbooks.

@@ -7,4 +7,4 @@
 Agyis Harness for Google Antigravity™
 """
 
-__version__ = "2.2.0-rc14"
+__version__ = "2.2.0-rc15"
