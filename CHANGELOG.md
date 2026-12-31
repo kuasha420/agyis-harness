@@ -17,6 +17,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.2.0-rc13] - 2026-12-31
+
+### Features & Architecture
+- feat(site): unify Wave 2 live hydration, shared partials, copy cohesion & doc SSOT parity
+- feat(blog): publish 3 v2.2.0 GA companion field studies with paired X-Ray art and inline SVGs
+- feat(blog): add pure-stdlib microblog engine, shared partials, and migrate all 8 Field Notes
+- feat(ssot): add xray exporter, sync_ssot, corpus coherence & historical freeze
+
+### Bug Fixes & Hardening
+- fix(fleet,gui,hooks): harden Fleet Board SSE & /btw fallback (#196), add external browser pop-out (#197), and raise fleet read compactor cap
+- fix(gate2): protect inline code spans, de-overlap SVG footer, externalize SVG styles, and sync tests
+- fix(blog): replace em-dash in Atom feed title with pipe for sync-test compliance
+- fix(blog): match landed incremental extract key (file_size_bytes, source_kind)
+- fix(telemetry): skip unchanged append-only transcripts by size and rank
+- fix(p0-core): address verifier feedback (disjoint false-error buckets, zero SM004 warnings)
+- fix(p0-core): resolve fleet exec quoting, schtasks 72h limit, win python PATH, incremental extract, model sanitizer, truncated errors, and hub v2.2
+
+### Maintenance & Release
+- chore(data): export fresh 6,978-session post-backfill v2.2 corpus, surfaces, and xray.json
+- refactor(microblog): move nav_keys and era_switcher config into blog.toml
+
+---
+
 ## [2.2.0-rc12] - 2026-12-30
 
 ### Bug Fixes & Hardening
@@ -1462,7 +1485,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial release candidate for Agyis Harness for Google Antigravity™.
 - Autonomous agent runtime harness, empirical audit telemetry pipeline, and lifecycle hooks immune system.
 
-[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc12...HEAD
+[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc13...HEAD
+[2.2.0-rc13]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc12...v2.2.0-rc13
 [2.2.0-rc12]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc11...v2.2.0-rc12
 [2.2.0-rc11]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc10...v2.2.0-rc11
 [2.2.0-rc10]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc9...v2.2.0-rc10
