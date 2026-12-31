@@ -1,38 +1,38 @@
 {
-  "generated_at": "2026-12-30T18:19:25Z",
-  "corpus_generated_at": "2026-12-30T18:19:25Z",
+  "generated_at": "2026-12-31T14:08:31Z",
+  "corpus_generated_at": "2026-12-31T14:08:31Z",
   "date_range": {
     "min_utc": "2026-05-24T20:06:25Z",
-    "max_utc": "2026-12-30T18:19:21Z"
+    "max_utc": "2026-12-31T14:09:09Z"
   },
   "client_surfaces": {
     "cli": {
-      "sessions": 742,
-      "steps": 26869,
-      "tool_calls": 12718,
-      "tool_errors": 638,
-      "interventions": 358
+      "sessions": 751,
+      "steps": 28239,
+      "tool_calls": 13425,
+      "tool_errors": 659,
+      "interventions": 408
     },
     "ide": {
-      "sessions": 6236,
-      "steps": 1124086,
-      "tool_calls": 613964,
-      "tool_errors": 19547,
-      "interventions": 8928
+      "sessions": 6340,
+      "steps": 1140199,
+      "tool_calls": 623023,
+      "tool_errors": 19871,
+      "interventions": 8974
     }
   },
   "source_kinds": {
-    "transcript_full": 4224,
+    "transcript_full": 4337,
     "transcript": 847,
     "sqlite_db": 1907
   },
   "developers": {
     "local": {
-      "sessions": 4899,
-      "steps": 693960,
-      "tool_calls": 400387,
-      "tool_errors": 12494,
-      "interventions": 3424
+      "sessions": 5004,
+      "steps": 710328,
+      "tool_calls": 409557,
+      "tool_errors": 12819,
+      "interventions": 3470
     },
     "contributor-b7b2be88": {
       "sessions": 446,
@@ -42,26 +42,26 @@
       "interventions": 2614
     },
     "kuasha420": {
-      "sessions": 1633,
-      "steps": 349811,
-      "tool_calls": 177929,
-      "tool_errors": 5644,
-      "interventions": 3248
+      "sessions": 1641,
+      "steps": 350926,
+      "tool_calls": 178525,
+      "tool_errors": 5664,
+      "interventions": 3298
     }
   },
   "machine_count": 5,
   "machines": {
-    "node-69e9e817": 4899,
-    "node-ed8745d6": 333,
-    "node-2ff8ddd6": 313,
-    "node-92cb28a7": 51,
-    "node-253b612b": 26
+    "node-69e9e817": 5004,
+    "node-ed8745d6": 335,
+    "node-2ff8ddd6": 315,
+    "node-92cb28a7": 52,
+    "node-253b612b": 29
   },
   "workspaces": {
     "local_workspace_count": 59,
     "redacted_remote_summary": {
       "workspace_entries": 12,
-      "session_count": 871,
+      "session_count": 878,
       "developers": [
         "contributor-b7b2be88",
         "kuasha420"
@@ -71,21 +71,21 @@
     "top_local_repositories": [
       {
         "repo_name": "agyis-harness",
-        "sessions": 1462,
-        "avg_steps": 134.5,
-        "error_rate_pct": 2.98,
-        "interventions_per_session": 0.61,
-        "autonomous_pct": 49.4,
+        "sessions": 1525,
+        "avg_steps": 132.4,
+        "error_rate_pct": 3.0,
+        "interventions_per_session": 0.6,
+        "autonomous_pct": 48.4,
         "rule_file_count": 2,
-        "skill_count": 63
+        "skill_count": 65
       },
       {
         "repo_name": "workspace-07d2c3",
-        "sessions": 709,
-        "avg_steps": 197.2,
+        "sessions": 745,
+        "avg_steps": 201.3,
         "error_rate_pct": 3.35,
-        "interventions_per_session": 0.77,
-        "autonomous_pct": 37.1,
+        "interventions_per_session": 0.76,
+        "autonomous_pct": 36.6,
         "rule_file_count": 1,
         "skill_count": 4
       },
@@ -121,11 +121,11 @@
       },
       {
         "repo_name": "workspace-e46b5b",
-        "sessions": 115,
-        "avg_steps": 222.0,
-        "error_rate_pct": 2.81,
-        "interventions_per_session": 1.93,
-        "autonomous_pct": 47.0,
+        "sessions": 120,
+        "avg_steps": 217.8,
+        "error_rate_pct": 2.86,
+        "interventions_per_session": 1.91,
+        "autonomous_pct": 45.8,
         "rule_file_count": 2,
         "skill_count": 0
       },
@@ -191,11 +191,11 @@
       },
       {
         "repo_name": "workspace-9075bb",
-        "sessions": 38,
-        "avg_steps": 186.3,
-        "error_rate_pct": 4.23,
-        "interventions_per_session": 1.58,
-        "autonomous_pct": 39.5,
+        "sessions": 39,
+        "avg_steps": 192.0,
+        "error_rate_pct": 4.03,
+        "interventions_per_session": 1.54,
+        "autonomous_pct": 38.5,
         "rule_file_count": 6,
         "skill_count": 0
       },
