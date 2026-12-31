@@ -597,7 +597,7 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
         for key in ("skills", "agents", "hooks", "aff"):
             self.assertIn(key, inv)
         self.assertEqual(inv["skills"]["count"], 32)
-        self.assertEqual(inv["aff"]["scanned_files"], 403)
+        self.assertEqual(inv["aff"]["scanned_files"], 416)
         self.assertEqual(inv["aff"]["scanned_assets"], 24)
         sidecar_manifests = sorted((REPO_ROOT / "sidecars").glob("*/sidecar.json"))
         self.assertEqual(len(sidecar_manifests), 1)

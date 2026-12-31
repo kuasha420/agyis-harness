@@ -159,7 +159,10 @@ class TestMCPAppServer(unittest.TestCase):
             ws_dir.mkdir(parents=True, exist_ok=True)
             with _IsolatedMCPFeatureEnv(
                 tmp_path / "state",
-                {"AGYIS_FEATURE_INTERACTIVE_COCKPIT_MCP": "1"},
+                {
+                    "AGYIS_FEATURE_INTERACTIVE_COCKPIT_MCP": "1",
+                    "AGYIS_FEATURE_REGENT_GOVERNOR": "0",
+                },
             ):
                 server = MCPAppServer(brain_dir=tmp_path, workspace_root=ws_dir)
                 list_resp = server.handle_message({"jsonrpc": "2.0", "id": 10, "method": "resources/list"})
@@ -213,7 +216,10 @@ class TestMCPAppServer(unittest.TestCase):
             custom_html.write_text("<html><body>dev-override</body></html>", encoding="utf-8")
             with _IsolatedMCPFeatureEnv(
                 tmp_path / "state",
-                {"AGYIS_FEATURE_INTERACTIVE_COCKPIT_MCP": "1"},
+                {
+                    "AGYIS_FEATURE_INTERACTIVE_COCKPIT_MCP": "1",
+                    "AGYIS_FEATURE_REGENT_GOVERNOR": "0",
+                },
             ):
                 server = MCPAppServer(brain_dir=tmp_path, dev_html_path=custom_html, workspace_root=ws_dir)
                 resp = server.handle_message({
@@ -233,7 +239,10 @@ class TestMCPAppServer(unittest.TestCase):
             brain_dir = _write_sample_brain(tmp_path, "convo-alpha-1111", step_count=7)
             with _IsolatedMCPFeatureEnv(
                 tmp_path / "state",
-                {"AGYIS_FEATURE_INTERACTIVE_COCKPIT_MCP": "1"},
+                {
+                    "AGYIS_FEATURE_INTERACTIVE_COCKPIT_MCP": "1",
+                    "AGYIS_FEATURE_REGENT_GOVERNOR": "0",
+                },
             ):
                 server = MCPAppServer(brain_dir=brain_dir, workspace_root=ws_dir)
 

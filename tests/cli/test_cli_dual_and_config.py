@@ -156,7 +156,7 @@ class TestCliDualExecutionMatrix(unittest.TestCase):
         pyproject_version = tomllib.loads((repo_root / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
         plugin_version = json.loads((repo_root / "plugin.json").read_text(encoding="utf-8"))["version"]
 
-        self.assertRegex(__version__, r"^\d+\.\d+\.\d+(?:-rc\d+)?$")
+        self.assertRegex(__version__, r"^\d+\.\d+\.\d+(?:-(?:rc|dev)\d+)?$")
         self.assertEqual(__version__, pyproject_version)
         self.assertEqual(__version__, plugin_version)
 

@@ -104,7 +104,7 @@
     "aff": {
       "status": "PASS",
       "score": 100.0,
-      "scanned_files": 403,
+      "scanned_files": 416,
       "scanned_assets": 24,
       "defects_count": 0
     }

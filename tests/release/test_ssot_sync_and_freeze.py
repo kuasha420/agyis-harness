@@ -52,8 +52,20 @@ class TestSSOTSyncAndFreeze(unittest.TestCase):
             live_modules=309,
             aff_score=100.0,
         )
-        self.assertEqual(payload["release"]["codename"], "X-Ray")
+        self.assertEqual(payload["release"]["version"], "2.3.0-dev0")
+        self.assertIsInstance(payload["release"]["codename"], str)
         self.assertEqual(payload["tests"], {"live_tests": 4012, "live_modules": 309})
+
+        # Verify minor-series codename fallback still maps 2.2.0 -> X-Ray
+        _write(self.root, "pyproject.toml", '[project]\nname = "agyis-harness"\nversion = "2.2.0"\n')
+        v22_payload = build_website_surfaces_payload(
+            self.root,
+            live_tests=4012,
+            live_modules=309,
+            aff_score=100.0,
+        )
+        self.assertEqual(v22_payload["release"]["version"], "2.2.0")
+        self.assertEqual(v22_payload["release"]["codename"], "X-Ray")
 
         inv = payload["inventory"]
         self.assertEqual(inv["fleet_mcp_tools"], len(FLEET_MCP_TOOL_NAMES))

@@ -2,7 +2,7 @@
   "schema_version": "1.2.0",
   "generated_at": "2026-12-31T14:08:31Z",
   "corpus_generated_at": "2026-12-31T14:08:31Z",
-  "surfaces_generated_at": "2026-12-31T21:22:10Z",
+  "surfaces_generated_at": "2026-12-31T21:52:59Z",
   "source_db": "telemetry.db",
   "bundles": {
     "deep_metrics.json": {
@@ -23,7 +23,7 @@
     },
     "overview.json": {
       "bytes": 2591,
-      "sha256": "64c1b1f1081bc8b73b6e00c25f77dc7d896f501aed81bbdd843f6a3c94c498b2"
+      "sha256": "50b7df5a3a78b937b61e2b28a58c1ba041496ba18cb74c18a2ac87285513c29b"
     },
     "regent.json": {
       "bytes": 13508,
@@ -31,11 +31,11 @@
     },
     "surfaces.json": {
       "bytes": 42030,
-      "sha256": "6ef5899e6a3c137a228699f30ff47feef231e7a58df4a8bbfa2871a2a342105b"
+      "sha256": "53efd1f521025547faddff9c4e7d53e850cc4d2f1777398b3a6ce46fdb03ff79"
     },
     "xray.json": {
-      "bytes": 12977,
-      "sha256": "e51ed15f8b98a6c0bbaec401fb12ff044d4493f8a2d1b67ed7d948a5fa32d3f4"
+      "bytes": 12982,
+      "sha256": "9157a5fa76d5178f380b84aee1d578923f238dc5dc84c624bf305d7a8f7384eb"
     }
   },
   "privacy_audit": {

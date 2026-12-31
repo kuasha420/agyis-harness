@@ -194,12 +194,12 @@ class TestReleaseWorkflowAndLockHygiene(unittest.TestCase):
     def test_uv_lock_matches_pyproject_version(self) -> None:
         """uv.lock package version must stay synchronized with pyproject.toml so `uv lock --check` passes in CI."""
         pyproject_data = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-        proj_ver = str(pyproject_data["project"]["version"]).strip().replace("-rc", "rc")
+        proj_ver = str(pyproject_data["project"]["version"]).strip().replace("-rc", "rc").replace("-dev", ".dev")
         lock_data = tomllib.loads((REPO_ROOT / "uv.lock").read_text(encoding="utf-8"))
         pkgs = [p for p in lock_data.get("package", []) if p.get("name") == "agyis-harness"]
         self.assertEqual(len(pkgs), 1, "Expected exactly one agyis-harness package entry in uv.lock")
         self.assertEqual(
-            str(pkgs[0].get("version", "")).strip().replace("-rc", "rc"),
+            str(pkgs[0].get("version", "")).strip().replace("-rc", "rc").replace("-dev", ".dev"),
             proj_ver,
             "uv.lock is out of sync with pyproject.toml; run `uv lock`.",
         )
@@ -535,7 +535,7 @@ class TestWheelInstallModesAndManifest(unittest.TestCase):
         plugin_data = json.loads((REPO_ROOT / "plugin.json").read_text(encoding="utf-8"))
         self.assertEqual(pyproject_data["project"]["version"], __version__)
         self.assertEqual(plugin_data["version"], __version__)
-        self.assertRegex(__version__, r"^\d+\.\d+\.\d+(?:-rc\d+)?$")
+        self.assertRegex(__version__, r"^\d+\.\d+\.\d+(?:-(?:rc|dev)\d+)?$")
 
         sdist_only_include = pyproject_data["tool"]["hatch"]["build"]["targets"]["sdist"]["only-include"]
         for expected in (

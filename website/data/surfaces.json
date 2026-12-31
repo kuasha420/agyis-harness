@@ -965,8 +965,8 @@
     }
   ],
   "release": {
-    "version": "2.2.0",
-    "codename": "X-Ray"
+    "version": "2.3.0-dev0",
+    "codename": ""
   },
   "tests": {
     "live_tests": 4127,
