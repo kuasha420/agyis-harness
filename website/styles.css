@@ -11264,3 +11264,676 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* ==========================================================================
+   Real UI + Tactile Builder Studio Design System (v2.2.0 X-Ray)
+   Dual-polarity architectural surfaces, zero neon glow, zero nested cages,
+   zero decorative eyebrow pills, compositor-only opt-in motion.
+   ========================================================================== */
+
+:root {
+  --studio-font-sans: var(--font-sans);
+  --studio-font-mono: var(--font-mono);
+
+  /* 3 clean body size steps below hero (>= 13px everywhere above fold) */
+  --studio-text-lg: clamp(1.0625rem, 1.25vw, 1.1875rem);
+  --studio-text-base: 0.9375rem;
+  --studio-text-sm: 0.8125rem;
+
+  /* Architectural spacing & radii */
+  --studio-radius-frame: 14px;
+  --studio-radius-card: 10px;
+  --studio-radius-control: 7px;
+  --studio-hairline: var(--border);
+  --studio-hairline-strong: var(--border-strong);
+  --studio-measure: 65ch;
+
+  /* Neutral tactile studio surfaces (Light default) */
+  --studio-bg: #f6f8f7;
+  --studio-surface: #eef2f1;
+  --studio-card: #fcfdfd;
+  --studio-frame-bar: #e7eceb;
+  --studio-ink: #0f1c1d;
+  --studio-ink-muted: #4b6163;
+  --studio-scrim: linear-gradient(180deg, rgba(246, 248, 247, 0.78) 0%, rgba(246, 248, 247, 0.92) 55%, var(--studio-bg) 100%);
+  --studio-frame-shadow: 0 2px 6px rgba(10, 20, 22, 0.05), 0 22px 48px -28px rgba(10, 20, 22, 0.22);
+  --studio-dot-close: #d96b63;
+  --studio-dot-min: #d6a449;
+  --studio-dot-max: #58a675;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]):not(:has(> head > meta[name="color-scheme"][content="light"])) {
+    --studio-bg: #080d0e;
+    --studio-surface: #0e1618;
+    --studio-card: #111b1d;
+    --studio-frame-bar: #162326;
+    --studio-ink: #eaf1f1;
+    --studio-ink-muted: #93abad;
+    --studio-scrim: linear-gradient(180deg, rgba(8, 13, 14, 0.62) 0%, rgba(8, 13, 14, 0.86) 58%, var(--studio-bg) 100%);
+    --studio-frame-shadow: 0 2px 8px rgba(0, 0, 0, 0.45), 0 28px 60px -30px rgba(0, 0, 0, 0.78);
+  }
+}
+
+:root[data-theme="dark"],
+:root:has(> head > meta[name="color-scheme"][content="dark"]) {
+  --studio-bg: #080d0e;
+  --studio-surface: #0e1618;
+  --studio-card: #111b1d;
+  --studio-frame-bar: #162326;
+  --studio-ink: #eaf1f1;
+  --studio-ink-muted: #93abad;
+  --studio-scrim: linear-gradient(180deg, rgba(8, 13, 14, 0.62) 0%, rgba(8, 13, 14, 0.86) 58%, var(--studio-bg) 100%);
+  --studio-frame-shadow: 0 2px 8px rgba(0, 0, 0, 0.45), 0 28px 60px -30px rgba(0, 0, 0, 0.78);
+}
+
+/* Keep sticky header crisp, single-row, and compact (< 12% viewport height) */
+.site-header {
+  padding-block: 0.6rem;
+}
+
+.site-header.is-scrolled {
+  padding-block: 0.55rem;
+  background-color: var(--surface-glass);
+  border-block-end: 1px solid var(--studio-hairline-strong);
+  box-shadow: 0 1px 0 var(--studio-hairline);
+}
+
+.nav-link--ext {
+  gap: 0.25rem;
+}
+
+/* Polarity image/video swap helpers */
+.polarity-dark {
+  display: none;
+}
+
+.polarity-light {
+  display: block;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]):not(:has(> head > meta[name="color-scheme"][content="light"])) .polarity-dark {
+    display: block;
+  }
+
+  :root:not([data-theme="light"]):not(:has(> head > meta[name="color-scheme"][content="light"])) .polarity-light {
+    display: none;
+  }
+}
+
+:root[data-theme="dark"] .polarity-dark,
+:root:has(> head > meta[name="color-scheme"][content="dark"]) .polarity-dark {
+  display: block;
+}
+
+:root[data-theme="dark"] .polarity-light,
+:root:has(> head > meta[name="color-scheme"][content="dark"]) .polarity-light {
+  display: none;
+}
+
+/* Remove decorative pill chrome from legacy eyebrow labels */
+.regent-eyebrow {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--ink-muted);
+  font-family: var(--studio-font-mono);
+  font-size: var(--studio-text-sm);
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  text-transform: none;
+}
+
+/* Full-bleed Architectural Builder Studio Hero */
+.hero-studio {
+  position: relative;
+  overflow: clip;
+  background-color: var(--studio-bg);
+  color: var(--studio-ink);
+  padding-block-start: clamp(5.5rem, 9vw, 7.25rem);
+  padding-block-end: clamp(3rem, 5vw, 4.5rem);
+  border-block-end: 1px solid var(--studio-hairline);
+}
+
+.hero-studio .studio-video-frame {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  background-color: var(--studio-bg);
+  pointer-events: none;
+}
+
+.hero-studio .studio-video-frame::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--studio-scrim);
+  pointer-events: none;
+}
+
+.hero-studio-inner {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  gap: clamp(1.75rem, 3vw, 2.5rem);
+}
+
+.hero-studio-copy {
+  display: grid;
+  gap: 1.05rem;
+  max-inline-size: min(46rem, 100%);
+  margin-inline: auto;
+  text-align: center;
+  justify-items: center;
+}
+
+.hero-studio-title {
+  font-family: var(--studio-font-sans);
+  font-size: clamp(2.35rem, 4.8vw, 4rem);
+  font-weight: 700;
+  line-height: 1.04;
+  letter-spacing: -0.035em;
+  color: var(--studio-ink);
+  text-wrap: balance;
+}
+
+.hero-studio-lead {
+  max-inline-size: min(60ch, var(--studio-measure));
+  font-size: var(--studio-text-lg);
+  line-height: 1.55;
+  color: var(--studio-ink-muted);
+}
+
+.hero-studio-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  margin-block-start: 0.25rem;
+}
+
+.hero-studio-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem 1.25rem;
+  font-family: var(--studio-font-mono);
+  font-size: var(--studio-text-sm);
+  color: var(--studio-ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Studio Video Frame & Controls */
+.studio-video-frame {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--studio-radius-card);
+  border: 1px solid var(--studio-hairline-strong);
+  background-color: var(--studio-surface);
+}
+
+.studio-video {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+}
+
+.video-toggle-btn {
+  position: relative;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  min-block-size: 2rem;
+  padding: 0.3rem 0.7rem;
+  border-radius: var(--studio-radius-control);
+  border: 1px solid var(--studio-hairline-strong);
+  background-color: var(--surface-glass);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: var(--studio-ink);
+  font-family: var(--studio-font-mono);
+  font-size: var(--studio-text-sm);
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  transition-property: background-color, border-color, color, opacity;
+  transition-duration: 150ms;
+  transition-timing-function: var(--ease-out);
+}
+
+.video-toggle-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.video-toggle-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.hero-studio > .video-toggle-btn,
+.studio-video-frame > .video-toggle-btn,
+.media-video-card > .video-toggle-btn {
+  position: absolute;
+  inset-block-end: 0.85rem;
+  inset-inline-end: 0.85rem;
+}
+
+/* Wide Real-UI Application Showcase Window */
+.ui-showcase {
+  display: grid;
+  inline-size: 100%;
+  max-inline-size: 74rem;
+  margin-inline: auto;
+  border-radius: var(--studio-radius-frame);
+  border: 1px solid var(--studio-hairline-strong);
+  background-color: var(--studio-card);
+  box-shadow: var(--studio-frame-shadow);
+  overflow: hidden;
+}
+
+.ui-showcase-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem 1rem;
+  padding: 0.6rem 0.9rem;
+  border-block-end: 1px solid var(--studio-hairline);
+  background-color: var(--studio-frame-bar);
+}
+
+.ui-window-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.42rem;
+  flex: none;
+}
+
+.ui-window-dots > span,
+.ui-window-dot {
+  display: inline-block;
+  inline-size: 0.68rem;
+  block-size: 0.68rem;
+  border-radius: 999px;
+  background-color: var(--studio-hairline-strong);
+}
+
+.ui-window-dots > span:nth-child(1) {
+  background-color: var(--studio-dot-close);
+}
+
+.ui-window-dots > span:nth-child(2) {
+  background-color: var(--studio-dot-min);
+}
+
+.ui-window-dots > span:nth-child(3) {
+  background-color: var(--studio-dot-max);
+}
+
+.ui-showcase-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.2rem;
+  border-radius: calc(var(--studio-radius-control) + 2px);
+  background-color: var(--studio-surface);
+  border: 1px solid var(--studio-hairline);
+}
+
+.ui-tab {
+  appearance: none;
+  border: 0;
+  background-color: transparent;
+  color: var(--studio-ink-muted);
+  font-family: var(--studio-font-sans);
+  font-size: var(--studio-text-sm);
+  font-weight: 500;
+  line-height: 1;
+  padding: 0.45rem 0.78rem;
+  border-radius: var(--studio-radius-control);
+  cursor: pointer;
+  white-space: nowrap;
+  transition-property: background-color, color;
+  transition-duration: 140ms;
+  transition-timing-function: var(--ease-out);
+}
+
+.ui-tab:hover {
+  color: var(--studio-ink);
+}
+
+.ui-tab.is-active,
+.ui-tab[aria-selected="true"] {
+  background-color: var(--studio-card);
+  color: var(--studio-ink);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+.ui-tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.ui-showcase-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-family: var(--studio-font-mono);
+  font-size: var(--studio-text-sm);
+  color: var(--studio-ink-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ui-showcase-viewport {
+  position: relative;
+  background-color: var(--studio-surface);
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+}
+
+.ui-pane {
+  position: relative;
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+.ui-pane[hidden] {
+  display: none;
+}
+
+.ui-pane > picture,
+.ui-pane > img,
+.ui-pane > video,
+.ui-pane img,
+.ui-pane video {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+  object-position: top center;
+}
+
+/* Architectural Story Grid (single-layer hairline cards, zero nested cages) */
+.story-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(1rem, 2vw, 1.5rem);
+}
+
+.story-card {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  align-content: start;
+  border-radius: var(--studio-radius-card);
+  border: 1px solid var(--studio-hairline);
+  background-color: var(--studio-card);
+  overflow: hidden;
+  transition-property: border-color, transform;
+  transition-duration: 180ms;
+  transition-timing-function: var(--ease-out);
+}
+
+.story-card:hover {
+  border-color: var(--studio-hairline-strong);
+}
+
+.story-card-media {
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  background-color: var(--studio-surface);
+  border-block-end: 1px solid var(--studio-hairline);
+}
+
+.story-card-media img,
+.story-card-media video {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+}
+
+.story-card-body {
+  display: grid;
+  gap: 0.55rem;
+  align-content: start;
+  padding: 1.15rem 1.2rem 1.25rem;
+}
+
+.story-card-title {
+  font-size: var(--studio-text-lg);
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.015em;
+  color: var(--studio-ink);
+}
+
+.story-card-copy {
+  max-inline-size: var(--studio-measure);
+  font-size: var(--studio-text-base);
+  line-height: 1.55;
+  color: var(--studio-ink-muted);
+}
+
+.story-card-link {
+  margin-block-start: 0.35rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: var(--studio-text-sm);
+  font-weight: 600;
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.story-card-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.25rem;
+}
+
+/* Builder Split (2-column media + concise prose) */
+.builder-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+  gap: clamp(1.75rem, 3.5vw, 3rem);
+  align-items: center;
+}
+
+.builder-split--reverse > :first-child {
+  order: 2;
+}
+
+.builder-split-copy {
+  display: grid;
+  gap: 0.95rem;
+  max-inline-size: var(--studio-measure);
+}
+
+.builder-split-copy h2 {
+  font-size: clamp(1.6rem, 2.8vw, 2.25rem);
+  font-weight: 700;
+  line-height: 1.12;
+  letter-spacing: -0.025em;
+  color: var(--studio-ink);
+}
+
+.builder-split-copy p {
+  font-size: var(--studio-text-base);
+  line-height: 1.6;
+  color: var(--studio-ink-muted);
+}
+
+/* Clean Architectural Ecosystem Grid (replaces orbital prism constellation) */
+.ecosystem-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+  gap: 1rem;
+}
+
+.ecosystem-grid > article,
+.ecosystem-grid > a,
+.ecosystem-grid > div {
+  display: grid;
+  gap: 0.45rem;
+  align-content: start;
+  padding: 1.15rem 1.2rem;
+  border-radius: var(--studio-radius-card);
+  border: 1px solid var(--studio-hairline);
+  background-color: var(--studio-card);
+  color: var(--studio-ink);
+  text-decoration: none;
+  transition-property: border-color, transform;
+  transition-duration: 160ms;
+  transition-timing-function: var(--ease-out);
+}
+
+.ecosystem-grid > a:hover,
+.ecosystem-grid > article:hover {
+  border-color: var(--studio-hairline-strong);
+}
+
+/* Media Video Card & Studio Figure */
+.media-video-card {
+  position: relative;
+  display: grid;
+  margin: 0;
+  border-radius: var(--studio-radius-frame);
+  border: 1px solid var(--studio-hairline-strong);
+  background-color: var(--studio-card);
+  box-shadow: var(--studio-frame-shadow);
+  overflow: hidden;
+}
+
+.media-video-card video {
+  display: block;
+  inline-size: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  background-color: var(--studio-surface);
+}
+
+.media-video-card figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  padding: 0.7rem 1rem;
+  border-block-start: 1px solid var(--studio-hairline);
+  background-color: var(--studio-card);
+  font-family: var(--studio-font-mono);
+  font-size: var(--studio-text-sm);
+  color: var(--studio-ink-muted);
+}
+
+.studio-figure {
+  margin: 0;
+  display: grid;
+  border-radius: var(--studio-radius-card);
+  border: 1px solid var(--studio-hairline-strong);
+  background-color: var(--studio-card);
+  overflow: hidden;
+}
+
+.studio-figure img,
+.studio-figure picture {
+  inline-size: 100%;
+  block-size: auto;
+  display: block;
+}
+
+.studio-figure figcaption {
+  padding: 0.65rem 0.95rem;
+  border-block-start: 1px solid var(--studio-hairline);
+  font-family: var(--studio-font-mono);
+  font-size: var(--studio-text-sm);
+  color: var(--studio-ink-muted);
+}
+
+/* Responsive adjustments */
+@media (max-width: 960px) {
+  .story-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .builder-split,
+  .builder-split--reverse {
+    grid-template-columns: 1fr;
+  }
+
+  .builder-split--reverse > :first-child {
+    order: 0;
+  }
+
+  .ui-showcase-meta {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .story-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .ui-showcase-bar {
+    padding: 0.55rem 0.7rem;
+  }
+
+  .ui-showcase-tabs {
+    inline-size: 100%;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+  }
+
+  .ui-showcase-viewport {
+    aspect-ratio: 16 / 11;
+  }
+}
+
+/* Opt-in compositor-only motion */
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes studio-pane-in {
+    from {
+      opacity: 0;
+      transform: translate3d(0, 6px, 0);
+    }
+    to {
+      opacity: 1;
+      transform: translate3d(0, 0, 0);
+    }
+  }
+
+  .ui-pane:not([hidden]).is-active {
+    animation: studio-pane-in 220ms var(--ease-out) both;
+  }
+
+  .story-card:hover,
+  .ecosystem-grid > a:hover {
+    transform: translate3d(0, -2px, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-pane:not([hidden]).is-active {
+    animation: none;
+  }
+
+  .story-card,
+  .ecosystem-grid > a,
+  .ui-tab,
+  .video-toggle-btn {
+    transition: none;
+  }
+}

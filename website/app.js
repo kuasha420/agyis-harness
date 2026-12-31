@@ -3185,6 +3185,233 @@ function initImmortalRelic() {
   });
 }
 
+function loadLazyVideoSources(video) {
+  if (!video || video.dataset.lazyLoaded === "1") return;
+  let changed = false;
+  if (video.dataset.src && !video.getAttribute("src")) {
+    video.setAttribute("src", video.dataset.src);
+    changed = true;
+  }
+  const sources = video.querySelectorAll ? video.querySelectorAll("source[data-src]") : [];
+  sources.forEach((source) => {
+    const nextSrc = source.getAttribute("data-src");
+    if (nextSrc && !source.getAttribute("src")) {
+      source.setAttribute("src", nextSrc);
+      changed = true;
+    }
+  });
+  if (changed && typeof video.load === "function") {
+    video.load();
+  }
+  video.dataset.lazyLoaded = "1";
+}
+
+function setVideoToggleLabel(btn, isPlaying) {
+  if (!btn) return;
+  const label = isPlaying ? "Pause" : "Play";
+  const labelEl = btn.querySelector ? btn.querySelector("[data-video-toggle-label]") : null;
+  if (labelEl) {
+    labelEl.textContent = label;
+  } else {
+    btn.textContent = label;
+  }
+  btn.setAttribute("aria-label", isPlaying ? "Pause video" : "Play video");
+}
+
+function resolveToggleVideo(btn) {
+  if (!btn) return null;
+  const targetId = btn.getAttribute("aria-controls") || btn.getAttribute("data-video-toggle");
+  if (targetId && typeof document.getElementById === "function") {
+    const byId = document.getElementById(targetId);
+    if (byId) return byId;
+  }
+  if (typeof btn.closest === "function") {
+    const container = btn.closest(".hero-studio, .studio-video-frame, .media-video-card, .ui-pane, [data-ui-showcase]");
+    if (container && typeof container.querySelector === "function") {
+      return container.querySelector("[data-studio-video]");
+    }
+  }
+  return null;
+}
+
+function initStudioVideos(root = document) {
+  const videos = Array.from(root.querySelectorAll ? root.querySelectorAll("[data-studio-video]") : []);
+  const toggles = Array.from(root.querySelectorAll ? root.querySelectorAll("[data-video-toggle]") : []);
+  if (!videos.length && !toggles.length) return;
+
+  const reduced = prefersReducedMotion();
+  const hasNativeLazy = typeof HTMLMediaElement !== "undefined"
+    && typeof Object.hasOwn === "function"
+    && Object.hasOwn(HTMLMediaElement.prototype, "loading");
+
+  const videoState = new Map();
+
+  videos.forEach((video) => {
+    const state = { manuallyPaused: reduced, inView: true };
+    videoState.set(video, state);
+
+    if (reduced) {
+      video.removeAttribute("autoplay");
+      if (typeof video.pause === "function") {
+        try {
+          video.pause();
+        } catch {
+          // Ignore pause errors on unmounted/stub media elements.
+        }
+      }
+    }
+
+    if (!hasNativeLazy) {
+      if (typeof IntersectionObserver !== "function") {
+        loadLazyVideoSources(video);
+      }
+    } else if (video.dataset.lazyLoaded !== "1" && !video.getAttribute("loading")) {
+      loadLazyVideoSources(video);
+    }
+  });
+
+  toggles.forEach((btn) => {
+    if (btn.dataset.videoToggleBound === "1") return;
+    btn.dataset.videoToggleBound = "1";
+    const video = resolveToggleVideo(btn);
+    if (!video) return;
+
+    const initialPlaying = !reduced && !video.paused;
+    setVideoToggleLabel(btn, initialPlaying);
+
+    if (typeof video.addEventListener === "function") {
+      video.addEventListener("play", () => setVideoToggleLabel(btn, true));
+      video.addEventListener("pause", () => setVideoToggleLabel(btn, false));
+    }
+
+    btn.addEventListener("click", () => {
+      const state = videoState.get(video) || { manuallyPaused: false, inView: true };
+      videoState.set(video, state);
+      loadLazyVideoSources(video);
+      if (video.paused) {
+        state.manuallyPaused = false;
+        const result = typeof video.play === "function" ? video.play() : null;
+        if (result && typeof result.catch === "function") {
+          result.catch(() => setVideoToggleLabel(btn, false));
+        }
+        setVideoToggleLabel(btn, true);
+      } else {
+        state.manuallyPaused = true;
+        if (typeof video.pause === "function") video.pause();
+        setVideoToggleLabel(btn, false);
+      }
+    });
+  });
+
+  if (typeof IntersectionObserver === "function" && videos.length) {
+    const observer = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        const video = entry.target;
+        const state = videoState.get(video);
+        if (!state) return;
+        state.inView = entry.isIntersecting;
+
+        if (entry.isIntersecting) {
+          if (!hasNativeLazy) {
+            loadLazyVideoSources(video);
+          }
+          const inHiddenPane = typeof video.closest === "function" && Boolean(video.closest("[hidden]"));
+          if (!reduced && !state.manuallyPaused && !inHiddenPane && typeof video.play === "function") {
+            const playResult = video.play();
+            if (playResult && typeof playResult.catch === "function") {
+              playResult.catch(() => {});
+            }
+          }
+        } else if (typeof video.pause === "function" && !video.paused) {
+          video.pause();
+        }
+      });
+    }, { threshold: 0.15 });
+
+    videos.forEach((video) => observer.observe(video));
+  }
+}
+
+function initUiShowcase(root = document) {
+  const showcases = Array.from(root.querySelectorAll ? root.querySelectorAll("[data-ui-showcase]") : []);
+  if (!showcases.length) return;
+
+  const reduced = prefersReducedMotion();
+
+  showcases.forEach((showcase) => {
+    if (showcase.dataset.uiShowcaseBound === "1") return;
+    showcase.dataset.uiShowcaseBound = "1";
+
+    const tabs = Array.from(showcase.querySelectorAll("[data-ui-tab]"));
+    const panes = Array.from(showcase.querySelectorAll("[data-ui-pane]"));
+    if (!tabs.length || !panes.length) return;
+
+    function resolvePane(tab) {
+      const key = tab.getAttribute("data-ui-tab");
+      const controlsId = tab.getAttribute("aria-controls");
+      return panes.find((pane) => {
+        if (controlsId && pane.id === controlsId) return true;
+        return key && pane.getAttribute("data-ui-pane") === key;
+      }) || null;
+    }
+
+    function activateTab(nextTab, { focus = false } = {}) {
+      const activePane = resolvePane(nextTab);
+      tabs.forEach((tab) => {
+        const isSelected = tab === nextTab;
+        tab.setAttribute("aria-selected", String(isSelected));
+        tab.setAttribute("tabindex", isSelected ? "0" : "-1");
+        tab.classList.toggle("is-active", isSelected);
+      });
+
+      panes.forEach((pane) => {
+        const isMatch = pane === activePane;
+        pane.hidden = !isMatch;
+        pane.classList.toggle("is-active", isMatch);
+
+        const paneVideos = pane.querySelectorAll ? Array.from(pane.querySelectorAll("video")) : [];
+        paneVideos.forEach((video) => {
+          if (!isMatch) {
+            if (typeof video.pause === "function" && !video.paused) {
+              video.pause();
+            }
+          } else {
+            loadLazyVideoSources(video);
+            if (!reduced && video.hasAttribute("data-studio-video") && typeof video.play === "function") {
+              const res = video.play();
+              if (res && typeof res.catch === "function") {
+                res.catch(() => {});
+              }
+            }
+          }
+        });
+      });
+
+      if (focus && typeof nextTab.focus === "function") {
+        nextTab.focus();
+      }
+    }
+
+    const initialTab = tabs.find((t) => t.getAttribute("aria-selected") === "true" || t.classList.contains("is-active")) || tabs[0];
+    activateTab(initialTab, { focus: false });
+
+    tabs.forEach((tab, index) => {
+      tab.addEventListener("click", () => activateTab(tab, { focus: false }));
+      tab.addEventListener("keydown", (event) => {
+        let nextIndex = -1;
+        if (event.key === "ArrowRight") nextIndex = (index + 1) % tabs.length;
+        else if (event.key === "ArrowLeft") nextIndex = (index - 1 + tabs.length) % tabs.length;
+        else if (event.key === "Home") nextIndex = 0;
+        else if (event.key === "End") nextIndex = tabs.length - 1;
+        if (nextIndex >= 0) {
+          event.preventDefault();
+          activateTab(tabs[nextIndex], { focus: true });
+        }
+      });
+    });
+  });
+}
+
 function bootSharedShell() {
   if (QA_REDUCED_MOTION) {
     document.documentElement.classList.add("is-reduced-motion");
@@ -3193,6 +3420,8 @@ function bootSharedShell() {
   initEraSwitcher();
   initImmortalRelic();
   document.querySelectorAll("[data-tabs]").forEach((el) => initTabs(el));
+  initUiShowcase(document);
+  initStudioVideos(document);
   initSegmented(document);
   initPopovers(document);
   bindCopyButtons(document);
@@ -3223,6 +3452,8 @@ window.AgyisSite = Object.freeze({
   escapeHtml,
   bindCopyButtons,
   initTabs,
+  initUiShowcase,
+  initStudioVideos,
   initSegmented,
   setCrossfadePane,
   initPopovers,
