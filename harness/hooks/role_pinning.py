@@ -25,14 +25,9 @@ from harness.hooks.role_prompts import (
     build_compaction_advisory,
     build_post_compaction_persona_prompt,
     build_role_persona_prompt,
-    build_role_reanchor_advisory,
 )
 from harness.hooks.role_state_store import (
-    CODING_KEYWORDS,
-    DEFAULT_ROLE_PINNING_CADENCE,
     NATIVE_SYSTEM_SLASH_COMMANDS,
-    ORCHESTRATOR_KEYWORDS,
-    REVIEWER_AUDITOR_KEYWORDS,
     TEST_RUNNER_KEYWORDS,
     _CANONICAL_ROLE_BUCKETS,
     _CHILD_INDICATOR_KEYS,
@@ -47,10 +42,10 @@ from harness.hooks.role_state_store import (
     _has_child_indicator_in_payload,
     _iter_payload_prompt_snippets,
     _read_role_json_file,
-    _score_pillar_1_combined,
     extract_crosstalk_role_hint,
-    get_role_pinning_cadence,
+    has_child_message_marker,
     has_delegation_tool_calls,
+    is_hook_injection_text,
     is_native_slash_command,
     load_sticky_role_state,
     migrate_sticky_role_state,
@@ -67,7 +62,6 @@ from harness.trajectory import (
     ROLE_FORENSIC_AUDITOR,
     ROLE_SWARM_ORCHESTRATOR,
     TrajectoryMetrics,
-    extract_role_from_text,
     find_transcript_path,
     load_transcript_steps,
     normalize_cid,
@@ -76,7 +70,6 @@ from harness.trajectory import (
     read_db_trajectory_state,
 )
 from harness.trajectory.sqlite_step_parser import (
-    _is_sdk_injection_text,
     has_native_compaction_summary,
     strip_compaction_summary_text,
 )
@@ -192,6 +185,8 @@ def has_parent_conversation(
 
     if _has_child_indicator_in_payload(eff_payload):
         return True
+    if has_child_message_marker(_iter_payload_prompt_snippets(eff_payload)):
+        return True
     norm_cid = normalize_cid(eff_conv_id)
     has_payload_root = extract_payload_root_conversation_id(eff_payload) is not None
     root_child = is_child_from_root_conversation_id(
@@ -266,6 +261,8 @@ def check_pillar_3_explicit_role(
     except Exception as exc:
         sys.stderr.write(f"[AGYIS ROLE PINNING] Failed inspecting active plan role: {exc}\n")
 
+    if is_child:
+        return None
     env_role = os.environ.get("AGYIS_ROLE") or os.environ.get("ANTIGRAVITY_AGENT_ROLE")
     return normalize_role_str(env_role) if env_role else None
 
@@ -351,14 +348,6 @@ def extract_crosstalk_role_from_payload(
     return _find_transcript_crosstalk_role(t_path)
 
 
-def _has_child_message_marker(snippets: List[str]) -> bool:
-    """Returns True when prompt snippets carry parent-to-child delegation message markers."""
-    for s in snippets:
-        if "Message from Parent Agent:" in s or ("[Message]" in s and "sender=" in s):
-            return True
-    return False
-
-
 def check_pillar_1_intent(
     payload: Dict[str, Any],
     conversation_id: str = "",
@@ -368,7 +357,8 @@ def check_pillar_1_intent(
     *,
     is_child: Optional[bool] = None,
 ) -> Optional[str]:
-    """Pillar 1: Early-turn intent classification using prompt + SSOT Turn-0 SQLite/transcript."""
+    """Pillar 1: Explicit Turn-0 [AGYIS-ROLE: <role>] / [CROSSTALK-ROLE: <role>] marker extraction (zero keyword sniffing)."""
+    _ = is_child
     snippets = _iter_payload_prompt_snippets(payload)
 
     eff_cid, art_brain = resolve_conv_and_brain(payload, conversation_id)
@@ -380,11 +370,11 @@ def check_pillar_1_intent(
     if metrics is None and eff_cid and eff_cid != "default":
         metrics = read_db_trajectory_state(eff_cid, db_dir=db_dir, timeout=timeout)
     if metrics is not None:
-        if metrics.turn0_prompt and not _is_sdk_injection_text(metrics.turn0_prompt):
+        if metrics.turn0_prompt and not is_hook_injection_text(metrics.turn0_prompt):
             cleaned_t0 = strip_compaction_summary_text(metrics.turn0_prompt).strip()
             if cleaned_t0:
                 snippets.append(cleaned_t0)
-        if metrics.latest_user_prompt and not snippets and not _is_sdk_injection_text(metrics.latest_user_prompt):
+        if metrics.latest_user_prompt and not snippets and not is_hook_injection_text(metrics.latest_user_prompt):
             cleaned_lu = strip_compaction_summary_text(metrics.latest_user_prompt).strip()
             if cleaned_lu:
                 snippets.append(cleaned_lu)
@@ -396,42 +386,11 @@ def check_pillar_1_intent(
 
     if not snippets and eff_cid and eff_cid != "default":
         t_path, _ = find_transcript_path(eff_cid, brain_dir=eff_brain_dir)
-        if t_path is not None:
-            t_steps, _, _ = load_transcript_steps(t_path)
-            for ts in t_steps[:5]:
-                if not isinstance(ts, dict) or str(ts.get("source") or "").strip().upper() == "SYSTEM_SDK":
-                    continue
-                content = ts.get("content") or ts.get("userInput") or ""
-                if isinstance(content, str) and content.strip():
-                    if _is_sdk_injection_text(content):
-                        continue
-                    cleaned = strip_compaction_summary_text(content).strip()
-                    if not cleaned:
-                        continue
-                    snippets.append(cleaned)
-                    if raw_xt := extract_crosstalk_role_hint(cleaned):
-                        if matched_xt := normalize_role_str(raw_xt):
-                            return matched_xt
-                    role_hint = extract_role_from_text(cleaned)
-                    if role_hint:
-                        matched = normalize_role_str(role_hint)
-                        if matched:
-                            return matched
+        matched_t, _ = _find_transcript_crosstalk_role(t_path)
+        if matched_t:
+            return matched_t
 
-    scored = _score_pillar_1_combined(snippets)
-    if scored == ROLE_FORENSIC_AUDITOR:
-        eff_child = (
-            is_child
-            if is_child is not None
-            else (
-                has_parent_conversation(payload, eff_cid, brain_dir=eff_brain_dir, db_dir=db_dir)
-                or _has_child_message_marker(snippets)
-            )
-        )
-        if not eff_child:
-            combined = " ".join(snippets).lower()
-            return ROLE_DEEP_EXECUTION if any(kw in combined for kw in CODING_KEYWORDS) else None
-    return scored
+    return None
 
 
 def check_pillar_2_behavior(
@@ -660,21 +619,6 @@ def _classify_by_fallback_tiers(
                 pid=(parent_cid or sticky.get("parent_conversation_id")), xt=xt_saved, origin=st_origin,
             )
 
-    if p1 := check_pillar_1_intent(
-        payload, conversation_id=eff_cid, db_dir=db_dir, timeout=timeout, db_metrics=db_metrics, is_child=is_child,
-    ):
-        return _mk(p1, "pillar_1")
-
-    if p2 := check_pillar_2_behavior(
-        payload, conversation_id=eff_cid, tokens=tokens, db_dir=db_dir,
-        timeout=timeout, db_metrics=db_metrics, is_post_compaction=is_post_compaction,
-    ):
-        return _mk(p2, "pillar_2")
-
-    for root in _collect_search_paths(payload, workspace_dir, include_cwd=False):
-        if (matched := normalize_role_str(str(root))) and not (is_child and matched == ROLE_FLIGHT_DIRECTOR):
-            return _mk(matched, "workspace")
-
     if is_child:
         return _mk(ROLE_DEEP_EXECUTION, "child_fallback", fb=True, child=True, delegated=False)
     return _mk(ROLE_FLIGHT_DIRECTOR, "root_fallback", fb=True)
@@ -773,13 +717,12 @@ def classify_agent_role(
 
 
 __all__ = [
-    "CODING_KEYWORDS", "DEFAULT_ROLE_PINNING_CADENCE", "NATIVE_SYSTEM_SLASH_COMMANDS",
-    "ORCHESTRATOR_KEYWORDS", "REVIEWER_AUDITOR_KEYWORDS", "ROLE_PERSONA_PROMPTS",
-    "TEST_RUNNER_KEYWORDS", "build_compaction_advisory", "build_post_compaction_persona_prompt",
-    "build_role_persona_prompt", "build_role_reanchor_advisory", "check_pillar_1_intent",
+    "NATIVE_SYSTEM_SLASH_COMMANDS", "ROLE_PERSONA_PROMPTS", "TEST_RUNNER_KEYWORDS",
+    "build_compaction_advisory", "build_post_compaction_persona_prompt",
+    "build_role_persona_prompt", "check_pillar_1_intent",
     "check_pillar_2_behavior", "check_pillar_3_explicit_role", "classify_agent_role",
     "classify_agent_role_details", "extract_crosstalk_role_from_payload", "extract_crosstalk_role_hint",
-    "get_role_pinning_cadence", "has_delegation_tool_calls", "has_native_compaction_summary",
+    "has_delegation_tool_calls", "has_native_compaction_summary",
     "has_parent_conversation", "is_native_slash_command", "load_sticky_role_state",
     "migrate_sticky_role_state", "normalize_sticky_role_state", "resolve_cid_state_dir",
     "resolve_conv_and_brain", "save_sticky_role_state", "strip_compaction_summary_text",

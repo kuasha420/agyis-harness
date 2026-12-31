@@ -410,8 +410,10 @@ What happens if the harness mechanically truncates or summarizes tool output pay
 
 
 def main(argv: Optional[List[str]] = None) -> None:
+    from harness.telemetry.config import resolve_db_path
+
     parser = argparse.ArgumentParser(description="Analyze context cliff and token dynamics.")
-    parser.add_argument("--db", default="data/telemetry.db", help="Path to SQLite database")
+    parser.add_argument("--db", default=str(resolve_db_path(must_exist=False)), help="Path to SQLite database")
     parser.add_argument("--output", "-o", default="data/reports/context-cliff-dynamics.md", help="Path to markdown output")
     parser.add_argument("--json-out", default="data/context_dynamics_summary.json", help="Path to JSON output")
     args = parser.parse_args(argv)

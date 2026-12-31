@@ -14,6 +14,7 @@ import re
 import subprocess
 from typing import Any, Dict, List, Optional, Tuple, Union
 
+from harness.release.release_git import _read_tag_metadata
 from harness.release.release_notes import (
     CATEGORY_BREAKING,
     CATEGORY_DOCS,
@@ -402,18 +403,37 @@ def backfill_changelog(
         parse_changelog_document(existing_content) if existing_content else ("", {}, {})
     )
 
-    tags = list_release_tags(repo_path, semver_only=True) or list_release_tags(repo_path, semver_only=False)
+    tag_meta = _read_tag_metadata(repo_path)
+    tag_dates = {name: date_str for name, _, date_str, _ in tag_meta if date_str}
+    tag_commits = {name: sha for name, _, _, sha in tag_meta if sha}
+    keyed_all: List[Tuple[Tuple[Any, ...], str]] = []
+    for name, creator_ts, _, _ in tag_meta:
+        sv = parse_semver_tag(name)
+        keyed_all.append(((1, sv, creator_ts, name) if sv is not None else (0, creator_ts, name), name))
+    keyed_all.sort(key=lambda item: item[0])
+    all_ordered_tags = [name for _, name in keyed_all]
+    semver_tags = [name for name in all_ordered_tags if parse_semver_tag(name) is not None]
+    tags = semver_tags or all_ordered_tags
     section_updates: Dict[str, str] = {}
     link_updates: Dict[str, str] = {}
     updated_versions: List[str] = []
 
     for tag in tags:
         ver = normalize_changelog_version(tag)
-        prev_tag = find_previous_tag(repo_path, tag)
+        need_link = ver not in existing_links or repo_url is not None or overwrite_existing
+        need_section = ver not in existing_sections or overwrite_existing
+        if not need_link and not need_section:
+            continue
+        prev_tag = find_previous_tag(
+            repo_path,
+            tag,
+            ordered_tags=all_ordered_tags,
+            tag_commits=tag_commits,
+        )
         compare_url = build_compare_url(resolved_repo_url, prev_tag, tag)
-        if ver not in existing_links or repo_url is not None or overwrite_existing:
+        if need_link:
             link_updates[ver] = compare_url
-        if ver in existing_sections and not overwrite_existing:
+        if not need_section:
             continue
 
         notes = collect_release_notes(
@@ -422,7 +442,7 @@ def backfill_changelog(
             target_ref=tag,
             repo_url=resolved_repo_url,
         )
-        tag_date = get_tag_date(repo_path, tag) or datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        tag_date = tag_dates.get(tag) or get_tag_date(repo_path, tag) or datetime.now(timezone.utc).strftime("%Y-%m-%d")
         section_updates[ver] = format_changelog_section(
             categories=notes.categories,
             version=ver,

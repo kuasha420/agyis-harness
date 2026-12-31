@@ -5,7 +5,7 @@
 
 /**
  * playback_boot.js — Standalone HTTP :40624 Trajectory Playback Shell Controller.
- * Mounts modular Orbital Aegis HUD components directly over /api/conversations & /api/trajectory.
+ * Mounts modular Crimson Regent HUD components directly over /api/conversations & /api/trajectory.
  */
 
 (function(global) {

@@ -37,7 +37,7 @@ Full visual topology and decision matrix: [Workflow Routing Table](references/wo
 ### The 6-Stage Pipeline
 1. **Stage 1 — Planning (`coordinator`/`planner`)**: Synthesize `implementation_plan.md` and lock operator approval.
 2. **Stage 2 — Surgical Execution (`builder`/`architect`, `Workspace: "share"`)**: Contiguous `edit_file` edits + sub-second component tests.
-3. **Stage 3 — Code Review (`reviewer`, The Hammer)**: Diff audit vs `PSL-INV-001`–`008` (`drift_guards.py` blocks edits); emits PASS or Defect Ledger.
+3. **Stage 3 — Code Review (`reviewer`, Adversarial Reviewer)**: Diff audit vs `PSL-INV-001`–`008` (`drift_guards.py` blocks edits); emits PASS or Defect Ledger.
 4. **Stage 4 — Macro Audit & Commit Gate (`custodian`)**: 4-Pillar Gate (DRY, `agyis audit aff`, asset decoupling, git porcelain); commits plan targets on `HEAD`.
 5. **Stage 5 — Hermetic QA (`auditor`)**: Certifies committed `HEAD` via native test suite (`agyis test`) + `<1.0s` benchmarks.
 6. **Stage 6 — Phase Archival (`cockpit-director`/`coordinator`)**: Archive phase report, update `project_ledger.md`, retire delegates.
@@ -51,18 +51,23 @@ Full visual topology and decision matrix: [Workflow Routing Table](references/wo
 
 ## 3. State Machine Invariants and Swarm PR Ingestion
 
-- **Anti-Bypass Invariant**: `Auditor FAIL -> Builder (Remedy) -> Reviewer (Hammer) -> Custodian (Commit Gate) -> Auditor (QA)` — remedies NEVER bypass Hammer or Custodian; Custodian rejections likewise re-traverse Builder -> Hammer -> Custodian.
+- **Anti-Bypass Invariant**: `Auditor FAIL -> Builder (Remedy) -> Reviewer (Adversarial) -> Custodian (Commit Gate) -> Auditor (QA)` — remedies NEVER bypass Reviewer or Custodian; Custodian rejections likewise re-traverse Builder -> Reviewer -> Custodian.
 - **Zero Coordinator Remediation**: `[AGYIS-ROLE: coordinator]` and `[AGYIS-ROLE: custodian]` never mutate product code (`drift_guards.py` blocks direct writes).
-- **Multi-Node Swarm PR Ingestion Protocol**: Discover, inspect (`gh pr list`, `gh pr diff`), isolate, audit, and merge distributed branch PRs without dirty-tree mutations via [Swarm PR Ingestion](references/swarm-pr-ingestion.md).
-- **Cache-TTL, 4-Way Routing & `v2.40.0` Swarm Alignment**: Reuse warm reviewers `<4 min` idle, spawn delta-only reviewers if `>150k` & `>=4 min` idle, switch `waiting` models via `swarm{action:"model"}`, and see [Invariants & Modes Reference](references/invariants-and-modes.md).
+- **Swarm PR vs Multi-Host Fleet Landing**: For Ring 1 `/swarm` / contributor branch PRs (`gh pr list`, `gh pr diff`), use [Swarm PR Ingestion](references/swarm-pr-ingestion.md). For Ring 3 multi-host `/fleet` or Ring 4 cloud outputs, use `fleet_land` / `agyis fleet harvest` (local Gate 2 + GPG merge on the coordinator host).
+- **Cache-TTL, Routing Boundary & `v2.43+` Swarm Alignment**: Reuse warm reviewers `<4 min` idle, spawn delta-only reviewers if `>150k` & `>=4 min` idle, switch `waiting` models via `swarm{action:"model"}`, and see [Invariants & Modes Reference](references/invariants-and-modes.md).
+- **Gemini-First Quota Discipline**: Gemini provides **12x–48x** more quota than 3P/Claude (`$0` vs `$2.50–$5/M` cache writes). Keep default routing on Gemini (`Helium` workers, `Neon` verifiers); reserve Claude/3P strictly for explicit operator requests or surgical single-agent tasks when 3P headroom `>=35%` (never bulk fan-outs or monitors).
 
 ## 4. CLI Routing, Liveness, and Tiered Native UX
 
 ```bash
-agyis cockpit route <letter|alias>      # Canonical workflow route (A-L or alias)
-agyis cockpit status                    # Flight deck overview & active subagents
-agyis subagents --liveness [--json]     # Deterministic delegate heartbeat audit (never poll in loops!)
+agyis cockpit route <letter|alias>                              # Canonical workflow route (A-L or alias)
+agyis cockpit status                                            # Flight deck overview & active subagents
+agyis subagents --liveness [--json]                             # Deterministic delegate heartbeat audit (never poll in loops!)
+agyis fleet route --workflow <A-L> [--offload] [--json]         # Plan A-L across online Ring 3 nodes (Author != Verifier, local coordinator custodian)
+agyis fleet offload <task-type> --prompt "<text>" [--execute]   # Hardware-aware remote offload (safe dry-run default)
 ```
+
+- **Multi-Host `/fleet` Pairing**: `agyis fleet route --workflow <A-L> --json` emits ready `fleet_plan_payload` and `fleet_add_templates` with `Author != Verifier` cross-node isolation and local coordinator-pinned GPG custody; spawn smart-placed workers via `fleet_add(node="auto", task_type=..., exclude_nodes=...)`.
 
 | Surface | Primary View | Deep-Link Pills / CLI Hints | Canonical Command |
 | :--- | :--- | :--- | :--- |

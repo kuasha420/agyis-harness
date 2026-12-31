@@ -26,16 +26,13 @@ import time
 import unittest
 
 from harness.hooks.pre_invocation_hook import (
-    DEFAULT_ROLE_PINNING_CADENCE,
     ROLE_DEEP_EXECUTION,
     ROLE_FLIGHT_DIRECTOR,
     ROLE_FORENSIC_AUDITOR,
     ROLE_SWARM_ORCHESTRATOR,
     build_role_persona_prompt,
-    build_role_reanchor_advisory,
     check_pillar_3_explicit_role,
     evaluate_pre_invocation,
-    get_role_pinning_cadence,
 )
 from harness.subagents.stage_role import (
     STAGE_NAME_MAP,
@@ -45,6 +42,7 @@ from harness.subagents.stage_role import (
     read_stage_role,
     validate_stage_role_schema,
 )
+from tests._ci_timing import ci_budget
 
 
 class TestStageRoleMapping(unittest.TestCase):
@@ -83,7 +81,7 @@ class TestStageRoleMaterializationAndSchema(unittest.TestCase):
 
     def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
-        self.workspace_dir = Path(self.temp_dir.name)
+        self.workspace_dir = Path(self.temp_dir.name).resolve()
 
     def tearDown(self) -> None:
         self.temp_dir.cleanup()
@@ -227,7 +225,7 @@ class TestPillar3ExplicitRoleResolution(unittest.TestCase):
 
     def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
-        self.workspace_dir = Path(self.temp_dir.name)
+        self.workspace_dir = Path(self.temp_dir.name).resolve()
 
     def tearDown(self) -> None:
         self.temp_dir.cleanup()
@@ -265,7 +263,7 @@ class TestRolePinningDualAnchorAndReAnchor(unittest.TestCase):
 
     def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
-        self.workspace_dir = Path(self.temp_dir.name)
+        self.workspace_dir = Path(self.temp_dir.name).resolve()
         os.environ.pop("AGYIS_ROLE_PINNING_CADENCE", None)
 
     def tearDown(self) -> None:
@@ -285,10 +283,11 @@ class TestRolePinningDualAnchorAndReAnchor(unittest.TestCase):
         self.assertIsInstance(envelope, dict)
         self.assertIn("metadata", envelope)
         system_msg = envelope["systemMessage"]
-        self.assertIn("[AGYIS ROLE PINNING: DEEP EXECUTION / EXECUTIONER]", system_msg)
-        self.assertIn("WORK PRESERVATION CONTRACT", system_msg)
-        self.assertIn("SURGICAL CONTIGUOUS EDITS INVARIANT", system_msg)
-        self.assertIn("ZERO SCOPE CREEP", system_msg)
+        self.assertLessEqual(len(system_msg.splitlines()), 2)
+        self.assertIn("[AGYIS:ROLE role=deep_execution stage=execution]", system_msg)
+        self.assertIn("edits=surgical_contiguous", system_msg)
+        self.assertIn("scope=plan_only", system_msg)
+        self.assertIn("git_destructive=banned", system_msg)
 
     def test_turn_zero_materialized_stage_role(self) -> None:
         """Materialized stage role in workspace triggers Turn 0 stage entry systemMessage."""
@@ -304,34 +303,36 @@ class TestRolePinningDualAnchorAndReAnchor(unittest.TestCase):
         inject_steps = res.get("injectSteps", [])
         self.assertEqual(len(inject_steps), 1)
         self.assertIn("systemMessage", inject_steps[0])
-        self.assertIn("DEEP EXECUTION", inject_steps[0]["systemMessage"]["systemMessage"])
+        self.assertIn("[AGYIS:ROLE role=deep_execution", inject_steps[0]["systemMessage"]["systemMessage"])
 
     def test_turn_zero_coordinator_stage(self) -> None:
-        """Stage 0 (flight_director) injects coordinator-specific invariants."""
+        """Stage 0 (flight_director) injects compact coordinator invariants."""
         payload = {"step_count": 0, "role": "flight_director"}
         res = evaluate_pre_invocation(payload, workspace_dir=self.workspace_dir)
 
         inject_steps = res.get("injectSteps", [])
         self.assertEqual(len(inject_steps), 1)
         system_msg = inject_steps[0]["systemMessage"]["systemMessage"]
-        self.assertIn("[AGYIS ROLE PINNING: FLIGHT DIRECTOR / COORDINATOR]", system_msg)
-        self.assertIn("ANTI-CHATBOT SEDUCTION & COGNITIVE STATE FLUSH", system_msg)
-        self.assertIn("ZERO COORDINATOR REMEDIATION", system_msg)
+        self.assertLessEqual(len(system_msg.splitlines()), 2)
+        self.assertIn("[AGYIS:ROLE role=flight_director stage=coordination]", system_msg)
+        self.assertIn("direct_edits=forbidden", system_msg)
+        self.assertIn("delegate=role_pinned_subagents", system_msg)
 
     def test_turn_zero_auditor_stage(self) -> None:
-        """Stage 2/4 (forensic_auditor) injects auditor-specific invariants."""
+        """Stage 2/4 (forensic_auditor) injects compact auditor invariants."""
         payload = {"step_count": 0, "role": "forensic_auditor"}
         res = evaluate_pre_invocation(payload, workspace_dir=self.workspace_dir)
 
         inject_steps = res.get("injectSteps", [])
         self.assertEqual(len(inject_steps), 1)
         system_msg = inject_steps[0]["systemMessage"]["systemMessage"]
-        self.assertIn("[AGYIS ROLE PINNING: FORENSIC AUDITOR / THE HAMMER]", system_msg)
-        self.assertIn("ANTI-FIXING & ZERO ERROR SWALLOWING", system_msg)
-        self.assertIn("DUAL-AUDITOR GATE & CLEAN REVISION INVARIANT", system_msg)
+        self.assertLessEqual(len(system_msg.splitlines()), 2)
+        self.assertIn("[AGYIS:ROLE role=forensic_auditor stage=audit]", system_msg)
+        self.assertIn("direct_fixes=forbidden", system_msg)
+        self.assertIn("cleanroom=strict", system_msg)
 
     def test_post_compaction_reanchor_dual_anchor(self) -> None:
-        """Turn 0 post-compaction ('# Resuming from a compaction...') injects nested systemMessage."""
+        """Turn 0 post-compaction ('# Resuming from a compaction...') injects compact single restore systemMessage."""
         prompts = [
             "# Resuming from a compaction...\nPrevious context summarized.",
             "# Resuming from a compaction\nContinuing work.",
@@ -349,53 +350,37 @@ class TestRolePinningDualAnchorAndReAnchor(unittest.TestCase):
                 self.assertEqual(len(inject_steps), 1)
                 self.assertIn("systemMessage", inject_steps[0])
                 self.assertIsInstance(inject_steps[0]["systemMessage"], dict)
-                self.assertIn("DEEP EXECUTION", inject_steps[0]["systemMessage"]["systemMessage"])
+                self.assertIn("[AGYIS:RESTORE role=deep_execution", inject_steps[0]["systemMessage"]["systemMessage"])
 
-    def test_intra_checkpoint_periodic_reanchors(self) -> None:
-        """Turns 20, 40, 60, 80 inject intra-checkpoint systemMessage re-anchor advisories."""
-        self.assertEqual(DEFAULT_ROLE_PINNING_CADENCE, 20)
-        for step in (20, 40, 60, 80):
-            with self.subTest(step=step):
-                payload = {"step_count": step, "role": "deep_execution"}
-                res = evaluate_pre_invocation(payload, workspace_dir=self.workspace_dir)
-
-                inject_steps = res.get("injectSteps", [])
-                self.assertEqual(len(inject_steps), 1)
-                self.assertIn("systemMessage", inject_steps[0])
-                self.assertNotIn("ephemeralMessage", inject_steps[0])
-
-                msg = inject_steps[0]["systemMessage"]["systemMessage"]
-                self.assertIn(f"[AGYIS ROLE RE-ANCHOR: DEEP_EXECUTION (STEP {step} | CADENCE 20)]", msg)
-                self.assertIn("PERIODIC COGNITIVE ATTENTION AUDIT", msg)
-                self.assertIn("Work Preservation", msg)
-
-    def test_off_cadence_turns_emit_no_reanchor(self) -> None:
-        """Non-cadence turns (1, 5, 10, 15, 23) do not trigger re-anchors."""
-        for step in (1, 2, 5, 9, 10, 11, 15, 23):
+    def test_intra_checkpoint_periodic_reanchors_deleted(self) -> None:
+        """Wave 0: Periodic 20-step role re-anchors are deleted; steps 20/40/60 are silent and step 80 emits HORIZON."""
+        for step in (20, 40, 60):
             with self.subTest(step=step):
                 payload = {"step_count": step, "role": "deep_execution"}
                 res = evaluate_pre_invocation(payload, workspace_dir=self.workspace_dir)
                 self.assertEqual(res, {"injectSteps": []})
 
-    def test_cadence_override_via_env_var(self) -> None:
-        """AGYIS_ROLE_PINNING_CADENCE environment variable modifies re-anchor cadence."""
+        res_80 = evaluate_pre_invocation({"step_count": 80, "role": "deep_execution"}, workspace_dir=self.workspace_dir)
+        self.assertEqual(len(res_80.get("injectSteps", [])), 1)
+        self.assertIn("[AGYIS:HORIZON step=80/80 action=verify_diff_and_checkpoint]", res_80["injectSteps"][0]["systemMessage"]["systemMessage"])
+
+    def test_off_cadence_turns_emit_no_reanchor(self) -> None:
+        """Nominal turns (1..79) emit zero injectSteps."""
+        for step in (1, 2, 5, 9, 10, 11, 15, 23, 40, 60):
+            with self.subTest(step=step):
+                payload = {"step_count": step, "role": "deep_execution"}
+                res = evaluate_pre_invocation(payload, workspace_dir=self.workspace_dir)
+                self.assertEqual(res, {"injectSteps": []})
+
+    def test_legacy_cadence_env_var_ignored(self) -> None:
+        """Legacy AGYIS_ROLE_PINNING_CADENCE env var does not re-enable deleted periodic re-anchors."""
         os.environ["AGYIS_ROLE_PINNING_CADENCE"] = "15"
-        self.assertEqual(get_role_pinning_cadence(), 15)
-
-        # Step 10 is no longer a re-anchor turn under cadence 15
-        res_10 = evaluate_pre_invocation(
-            {"step_count": 10, "role": "deep_execution"},
-            workspace_dir=self.workspace_dir,
-        )
-        self.assertEqual(res_10, {"injectSteps": []})
-
-        # Step 15 triggers the re-anchor
-        res_15 = evaluate_pre_invocation(
-            {"step_count": 15, "role": "deep_execution"},
-            workspace_dir=self.workspace_dir,
-        )
-        self.assertEqual(len(res_15.get("injectSteps", [])), 1)
-        self.assertIn("CADENCE 15", res_15["injectSteps"][0]["systemMessage"]["systemMessage"])
+        for step in (10, 15, 20, 30):
+            res = evaluate_pre_invocation(
+                {"step_count": step, "role": "deep_execution"},
+                workspace_dir=self.workspace_dir,
+            )
+            self.assertEqual(res, {"injectSteps": []})
 
 
 class TestNativeSlashCommandsBypass(unittest.TestCase):
@@ -462,16 +447,23 @@ class TestNativeSlashCommandsBypass(unittest.TestCase):
         self.assertIsInstance(res_0["injectSteps"][0]["systemMessage"], dict)
         self.assertIn("systemMessage", res_0["injectSteps"][0]["systemMessage"])
 
-        # Turn 20 with modular skill prompt receives cadence re-anchor systemMessage
+        # Turn 20 is silent (no cadence re-anchor); Turn 80 with modular skill emits horizon advisory
         payload_20 = {
             "step_count": 20,
             "prompt": "/audio-ops status",
             "role": "deep_execution",
         }
-        res_20 = evaluate_pre_invocation(payload_20)
-        self.assertEqual(len(res_20.get("injectSteps", [])), 1)
-        self.assertIn("systemMessage", res_20["injectSteps"][0])
-        self.assertNotIn("ephemeralMessage", res_20["injectSteps"][0])
+        self.assertEqual(evaluate_pre_invocation(payload_20), {"injectSteps": []})
+
+        payload_80 = {
+            "step_count": 80,
+            "prompt": "/audio-ops status",
+            "role": "deep_execution",
+        }
+        res_80 = evaluate_pre_invocation(payload_80)
+        self.assertEqual(len(res_80.get("injectSteps", [])), 1)
+        self.assertIn("systemMessage", res_80["injectSteps"][0])
+        self.assertIn("[AGYIS:HORIZON step=80/80", res_80["injectSteps"][0]["systemMessage"]["systemMessage"])
 
 
 class TestSubSecondExecutionBenchmark(unittest.TestCase):
@@ -488,7 +480,7 @@ class TestSubSecondExecutionBenchmark(unittest.TestCase):
 
         self.assertLess(
             elapsed,
-            0.20,
+            ci_budget(0.20),
             f"50 evaluate_pre_invocation iterations took {elapsed:.4f}s (SLA: <0.20s)",
         )
 

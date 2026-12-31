@@ -22,6 +22,8 @@ from harness.hooks.anti_loop_classifiers import (  # noqa: F401 - re-exported fo
     COORDINATION_BASENAMES,
     COORDINATION_DIRS,
     EXPLORATORY_SWEEP_TOOLS,
+    MCP_READONLY_EXACT_TOOLS,
+    MCP_READONLY_PREFIXES,
     PATH_KEYS,
     SPEC_DIR_PREFIXES,
     SWARM_OBSERVATION_TOOLS,
@@ -34,6 +36,8 @@ from harness.hooks.anti_loop_classifiers import (  # noqa: F401 - re-exported fo
     _compact_history_args,
     _extract_crosstalk_poll_key,
     _extract_preserved_classification_markers,
+    _extract_task_log_id,
+    _format_tool_label,
     _is_background_poll,
     _is_code_edit,
     _is_crosstalk_poll,
@@ -41,14 +45,16 @@ from harness.hooks.anti_loop_classifiers import (  # noqa: F401 - re-exported fo
     _is_exploratory_sweep,
     _is_idempotent_status_command,
     _is_manage_task_status,
+    _is_mcp_readonly_observation,
     _is_peer_heartbeat,
+    _is_readonly_observation_item,
     _is_spec_file,
     _is_swarm_readonly_observation,
     _is_task_log_inspection,
     _is_test_verification_command,
+    _mcp_signature_key,
     _signatures_match,
 )
-from harness.hooks.role_lineage import resolve_hook_role_and_agent
 from harness.hooks.wire_compat import (
     PRE_TOOL_WIRE_KEYS,
     emit_stderr_diagnostic,
@@ -56,19 +62,11 @@ from harness.hooks.wire_compat import (
     strip_wire_keys,
 )
 from harness.trajectory.health import (
-    CONTEXT_WINDOW_TOKENS,
     ROLE_DEEP_EXECUTION,
     ROLE_FLIGHT_DIRECTOR,
     ROLE_FORENSIC_AUDITOR,
     SOFT_CHECKPOINT_STEP_ADVISORY,
-    extract_payload_context_window,
-    get_scaled_step_horizon,
     normalize_role_str,
-)
-from harness.trajectory.sqlite_reader import (
-    read_db_trajectory_state,
-    resolve_checkpoint_invocation_count,
-    resolve_checkpoint_step_count,
 )
 from harness.utils.state import get_state_dir, load_history, save_history
 
@@ -85,6 +83,7 @@ MAX_CUA_OBSERVATION_FREQUENCY_REPEATS = 12
 MAX_SWARM_OBSERVATION_FREQUENCY_REPEATS = 10
 SPEC_WINDOW_MAX_CALLS = 8
 CYCLE_PERIODS = (2, 3, 4, 5)
+OBSERVATION_CYCLE_MIN_REPEATS = 4
 MAX_TASK_INSPECTION_CONSECUTIVE = 2
 MAX_TASK_INSPECTION_WINDOW_FREQUENCY = 3
 TASK_INSPECTION_WINDOW = 10
@@ -97,34 +96,6 @@ def _persist_history(conv_id: str, history: list[dict], sig: dict, target_dir: P
         save_history(conv_id, updated, target_dir=target_dir)
     except OSError as exc:
         sys.stderr.write(f"[AGYIS ANTI-LOOP] Warning: Failed saving history: {exc}\n")
-
-
-def _maybe_emit_horizon_sweep_advisory(
-    tool_name: str,
-    tool_args: dict,
-    norm_role: str,
-    effective_step: int | None,
-    payload: dict | None,
-    conv_id: str,
-    target_dir: Path,
-) -> None:
-    """Emits a soft checkpoint horizon advisory for deep-execution exploratory sweeps."""
-    if not _is_exploratory_sweep(tool_name, tool_args):
-        return
-    if norm_role != ROLE_DEEP_EXECUTION or effective_step is None or effective_step < 40:
-        return
-    max_ctx = extract_payload_context_window(payload)
-    if max_ctx is None and conv_id and conv_id != "default":
-        db_metrics = read_db_trajectory_state(conv_id)
-        max_ctx = db_metrics.max_context_tokens if db_metrics else CONTEXT_WINDOW_TOKENS
-    horizon = get_scaled_step_horizon(max_ctx)
-    if effective_step >= horizon:
-        advisory_msg = (
-            f"[CHECKPOINT HORIZON: {effective_step}/{horizon} STEPS] "
-            "Extended checkpoint window reached — prefer targeted symbol lookups over broad sweeps."
-        )
-        emit_stderr_diagnostic(advisory_msg)
-        enqueue_pending_advisory(conv_id, advisory_msg, state_dir=target_dir)
 
 
 def _evaluate_crosstalk_poll(
@@ -151,15 +122,14 @@ def _evaluate_crosstalk_poll(
             else "GetConversation/ListConversations"
         )
         adv = (
-            f"[AGYIS ANTI-LOOP] Advisory: Cross-thread status polling ({sub_label}) "
-            f"appeared {prior_same + 1} times within the recent window with unchanged arguments. "
-            "Avoid tight polling loops; use bounded 'schedule' timers or single-shot 'agyis crosstalk status'."
+            f"[AGYIS:LOOP kind=crosstalk_poll target={sub_label} count={prior_same + 1} "
+            "action=use_schedule_or_single_shot]"
         )
-        emit_stderr_diagnostic(adv)
+        emit_stderr_diagnostic(f"[AGYIS ANTI-LOOP] {adv}")
         enqueue_pending_advisory(
             conv_id,
             adv,
-            user_markdown=f"> **Agyis Anti-Loop Notice**: Repeated `{sub_label}` polling detected; prefer bounded `schedule` timers or single-shot `agyis crosstalk status`.",
+            user_markdown=f"> **Agyis Anti-Loop Notice**: Repeated `{sub_label}` polling; prefer `schedule` or single-shot `agyis crosstalk status`.",
             state_dir=target_dir,
         )
         return {"decision": "allow", "reason": adv}
@@ -173,32 +143,47 @@ def _evaluate_background_poll(
     conv_id: str,
     target_dir: Path,
 ) -> dict | None:
-    """Enforces strict rate limiting on background task log and status polling."""
+    """Enforces strict rate limiting on background task log and status polling (scoped per task_id when extractable)."""
     if not (_is_task_log_inspection(raw_sig) or _is_manage_task_status(raw_sig)):
         return None
+    cur_task_id = _extract_task_log_id(raw_sig)
+
+    def _matches_task_scope(item: dict) -> bool:
+        if not (_is_task_log_inspection(item) or _is_manage_task_status(item)):
+            return False
+        if cur_task_id is None:
+            return True
+        prev_id = _extract_task_log_id(item)
+        # Directory-level unscoped polls (prev_id is None) still count against inspections.
+        if prev_id is None:
+            return True
+        return prev_id == cur_task_id
+
     consecutive_inspections = 0
     for prev in reversed(history):
-        if _is_task_log_inspection(prev) or _is_manage_task_status(prev):
+        if _matches_task_scope(prev):
             consecutive_inspections += 1
         else:
             break
     if consecutive_inspections >= MAX_TASK_INSPECTION_CONSECUTIVE:
+        scope_note = f" on '{cur_task_id}'" if cur_task_id else ""
         return {
             "decision": "deny",
             "reason": (
-                f"[AGYIS ANTI-LOOP] Intercepted {consecutive_inspections + 1} consecutive background task inspections. "
+                f"[AGYIS ANTI-LOOP] Intercepted {consecutive_inspections + 1} consecutive background task inspections{scope_note}. "
                 "Never poll background task logs ('tail', 'cat', 'view_file' on .system_generated/tasks/ or .system_generated/logs/ or manage_task 'status') "
                 "for progress updates. Stop calling tools and await reactive wakeup."
             ),
         }
 
     window_tasks = (history + [sig])[-TASK_INSPECTION_WINDOW:]
-    freq_tasks = sum(1 for item in window_tasks if (_is_task_log_inspection(item) or _is_manage_task_status(item)))
+    freq_tasks = sum(1 for item in window_tasks if _matches_task_scope(item))
     if freq_tasks >= MAX_TASK_INSPECTION_WINDOW_FREQUENCY:
+        scope_note = f" for '{cur_task_id}'" if cur_task_id else ""
         return {
             "decision": "deny",
             "reason": (
-                f"[AGYIS ANTI-LOOP] Background task inspection appeared {freq_tasks} times "
+                f"[AGYIS ANTI-LOOP] Background task inspection{scope_note} appeared {freq_tasks} times "
                 f"within sliding window of {len(window_tasks)} calls. "
                 "Never poll background task logs or status. Stop calling tools and await reactive wakeup."
             ),
@@ -213,9 +198,10 @@ def _evaluate_background_poll(
     return None
 
 
-def _build_repeat_denial_reason(tool_name: str, repeats: int) -> str:
+def _build_repeat_denial_reason(tool_name: str, repeats: int, tool_args: dict | None = None) -> str:
     """Builds a tool-specific recovery guidance message for consecutive exact-repeat denials."""
     norm = (tool_name or "").strip().lower()
+    label = _format_tool_label(tool_name, tool_args)
     if norm == "edit_file":
         guidance = (
             "Re-read the target lines first, verify exact whitespace and indentation in Target, "
@@ -240,7 +226,7 @@ def _build_repeat_denial_reason(tool_name: str, repeats: int) -> str:
         guidance = "Refine arguments, inspect prior outputs, or pursue an alternative strategy."
     return (
         f"[AGYIS ANTI-LOOP] Intercepted {repeats + 1} identical consecutive executions "
-        f"of '{tool_name}'. {guidance}"
+        f"of '{label}'. {guidance}"
     )
 
 
@@ -273,20 +259,21 @@ def _evaluate_repeat_and_frequency(
     if repeats >= effective_max_repeats:
         return {
             "decision": "deny",
-            "reason": _build_repeat_denial_reason(tool_name, repeats),
+            "reason": _build_repeat_denial_reason(tool_name, repeats, tool_args=tool_args),
         }
 
     window_seq = (history + [sig])[-FREQUENCY_WINDOW:]
     freq_count = sum(1 for item in window_seq if _signatures_match(item, sig))
     is_cua_obs = _is_cua_readonly_observation(tool_name, tool_args)
     is_swarm_obs = _is_swarm_readonly_observation(tool_name, tool_args)
+    is_mcp_obs = _is_mcp_readonly_observation(tool_name, tool_args)
     if is_idempotent:
         max_freq = MAX_IDEMPOTENT_FREQUENCY_REPEATS
         frequency_exceeded = freq_count > max_freq
     elif is_cua_obs:
         max_freq = MAX_CUA_OBSERVATION_FREQUENCY_REPEATS
         frequency_exceeded = freq_count > max_freq
-    elif is_swarm_obs:
+    elif is_swarm_obs or is_mcp_obs:
         max_freq = MAX_SWARM_OBSERVATION_FREQUENCY_REPEATS
         frequency_exceeded = freq_count > max_freq
     elif is_spec:
@@ -297,10 +284,11 @@ def _evaluate_repeat_and_frequency(
         frequency_exceeded = freq_count >= max_freq
 
     if frequency_exceeded:
+        label = _format_tool_label(tool_name, tool_args)
         return {
             "decision": "deny",
             "reason": (
-                f"[AGYIS ANTI-LOOP] Tool signature '{tool_name}' appeared {freq_count} times "
+                f"[AGYIS ANTI-LOOP] Tool signature '{label}' appeared {freq_count} times "
                 f"within a sliding window of {len(window_seq)} calls (threshold is {max_freq}). "
                 "Denying execution to prevent thrashing loop. Refine arguments or pursue an alternative strategy."
             ),
@@ -314,19 +302,37 @@ def _evaluate_cyclic_pattern(sig: dict, history: list[dict]) -> dict | None:
     for p in CYCLE_PERIODS:
         if len(full_seq) < 2 * p:
             continue
-        cycle1 = full_seq[-2 * p : -p]
-        cycle2 = full_seq[-p :]
-        if all(_signatures_match(cycle2[0], item) for item in cycle2):
+        cycle_tail = full_seq[-p:]
+        if all(_signatures_match(cycle_tail[0], item) for item in cycle_tail):
             continue
-        if all(_is_idempotent_status_command(item) for item in cycle2):
+        if all(_is_idempotent_status_command(item) for item in cycle_tail):
             continue
-        if all(_signatures_match(cycle1[i], cycle2[i]) for i in range(p)):
-            cycle_names = " -> ".join(item.get("name", "unknown") for item in cycle2)
+        # Exempt canonical swarm wakeup loop (swarm_wait <-> read_board);
+        # consecutive identical read_board(since=N) remains strictly denied.
+        if p == 2:
+            cycle_pair = {str(item.get("name") or "").strip().lower() for item in cycle_tail}
+            if cycle_pair == {"swarm_wait", "read_board"}:
+                continue
+        min_cycles = (
+            OBSERVATION_CYCLE_MIN_REPEATS
+            if all(_is_readonly_observation_item(item) for item in cycle_tail)
+            else 2
+        )
+        if len(full_seq) < min_cycles * p:
+            continue
+        if all(
+            all(_signatures_match(full_seq[-c * p + i], cycle_tail[i]) for i in range(p))
+            for c in range(2, min_cycles + 1)
+        ):
+            cycle_names = " -> ".join(
+                _format_tool_label(str(item.get("name") or "unknown"), item.get("args"))
+                for item in cycle_tail
+            )
             return {
                 "decision": "deny",
                 "reason": (
                     f"[AGYIS ANTI-LOOP] Intercepted cyclic tool execution pattern of period {p} "
-                    f"({cycle_names}) repeating >= 2 consecutive cycles. "
+                    f"({cycle_names}) repeating >= {min_cycles} consecutive cycles. "
                     "Break the cycle by altering parameters, inspecting past outputs, or changing approach."
                 ),
             }
@@ -349,21 +355,12 @@ def check_anti_loop(
     2. Rolling frequency-window check (denies if identical signature appears >= 4 times within sliding window of 15 calls).
     3. N-gram cyclic pattern check (denies if repeating sequences of length P in [2, 5] repeat >= 2 consecutive cycles).
     """
-    effective_step = resolve_checkpoint_invocation_count(payload, conv_id=conv_id, explicit_step=step_count)
+    _ = (step_count, role, payload)
     target_dir = state_dir or get_state_dir()
     try:
         target_dir.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
         sys.stderr.write(f"[AGYIS ANTI-LOOP] Warning: Failed creating state dir '{target_dir}': {exc}\n")
-
-    resolved_role, exact_agent = resolve_hook_role_and_agent(
-        payload,
-        role=role,
-        conv_id=conv_id,
-        state_dir=state_dir,
-    )
-    norm_role = _normalize_role_str(resolved_role or exact_agent)
-    _maybe_emit_horizon_sweep_advisory(tool_name, tool_args, norm_role, effective_step, payload, conv_id, target_dir)
 
     history = load_history(conv_id, target_dir=target_dir)
     raw_sig = {"name": tool_name, "args": tool_args}

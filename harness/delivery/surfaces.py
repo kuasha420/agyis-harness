@@ -19,6 +19,19 @@ from harness.delivery.constants import (
     DEFAULT_SURFACE_NAMES,
     SYNC_SURFACE_ITEMS,
 )
+from harness.delivery.skill_dedup import (
+    LEGACY_RENAMED_SKILL_MAP,
+    enforce_single_source_skills,
+    get_global_shadowed_skill_keys,
+    get_plugin_provided_skills,
+)
+from harness.delivery.surface_merge import migrate_surface_regular_file
+from harness.utils.fs_links import (
+    create_platform_link,
+    is_link_or_junction,
+    same_link_target,
+    unlink_link_or_junction,
+)
 
 
 def find_workspace_root(start_dir: Optional[Path] = None) -> Path:
@@ -143,7 +156,12 @@ def enforce_single_source_agents_impl(
                 removed.append(str(dup_file))
 
     # Clean stale custom agent artifacts inside installed plugin targets (COPY/WHEEL)
-    target_is_source = target.is_symlink() and target.resolve() == resolved_source
+    target_is_source = False
+    if is_link_or_junction(target):
+        try:
+            target_is_source = target.resolve() == resolved_source
+        except OSError:
+            target_is_source = False
     if not target_is_source:
         try:
             if target.exists() and target.resolve() == resolved_source:
@@ -198,148 +216,9 @@ def enforce_single_source_agents_impl(
     return removed
 
 
-LEGACY_RENAMED_SKILL_MAP: Dict[str, str] = {
-    "psl-audit-toolkit": "agyis-audit-toolkit",
-    "psl-harmonize": "agyis-harmonize",
-    "psl-stack-backend": "agyis-stack-backend",
-    "psl-stack-python": "agyis-stack-python",
-    "psl-stack-shell": "agyis-stack-shell",
-    "psl-stack-systems": "agyis-stack-systems",
-    "psl-stack-typescript": "agyis-stack-typescript",
-    "psl-test-cargo": "agyis-test-cargo",
-    "psl-test-go": "agyis-test-go",
-    "psl-test-harmonize": "agyis-test-harmonize",
-    "psl-test-node": "agyis-test-node",
-    "psl-test-python": "agyis-test-python",
-}
-
-
-def get_plugin_provided_skills(
-    config_dir: Path | str,
-    plugin_skills_dir: Optional[Path | str] = None,
-) -> Set[str]:
-    """Returns directory names of skills already provided by installed global plugins."""
-    cfg = Path(config_dir).resolve()
-    plugin_skill_names: Set[str] = set()
-    if plugin_skills_dir:
-        p_dir = Path(plugin_skills_dir).resolve()
-        if p_dir.is_dir():
-            for item in p_dir.iterdir():
-                if item.is_dir() and not item.name.startswith("."):
-                    if (item / "SKILL.md").is_file() or any(item.glob("*.md")):
-                        plugin_skill_names.add(item.name)
-
-    if not plugin_skill_names:
-        plugins_root = cfg / "plugins"
-        if plugins_root.is_dir():
-            for plugin_dir in plugins_root.iterdir():
-                if plugin_dir.is_dir() and not plugin_dir.name.startswith("."):
-                    skills_sub = plugin_dir / "skills"
-                    if skills_sub.is_dir():
-                        for item in skills_sub.iterdir():
-                            if item.is_dir() and not item.name.startswith("."):
-                                if (item / "SKILL.md").is_file() or any(item.glob("*.md")):
-                                    plugin_skill_names.add(item.name)
-    return plugin_skill_names
-
-
-def enforce_single_source_skills(
-    config_dir: Path | str,
-    workspace_dir: Optional[Path | str] = None,
-    dry_run: bool = False,
-    plugin_skills_dir: Optional[Path | str] = None,
-    target: Optional[Path] = None,
-    source_dir: Optional[Path] = None,
-) -> List[str]:
-    """
-    Enforces single-source skill delivery (Issue #52).
-    Removes standalone duplicate skill directories in ~/.gemini/config/skills/
-    if already supplied by the plugin bundle. Also prunes redundant workspace
-    duplicate skills from <workspace>/.agents/skills/ when workspace_dir is provided.
-    """
-    cfg = Path(config_dir).resolve()
-    removed: List[str] = []
-
-    plugin_skill_names = get_plugin_provided_skills(cfg, plugin_skills_dir=plugin_skills_dir)
-    legacy_prunable: Set[str] = {
-        old_name
-        for old_name, new_name in LEGACY_RENAMED_SKILL_MAP.items()
-        if new_name in plugin_skill_names
-    }
-
-    standalone_skills_dir = cfg / "skills"
-    standalone_skill_names: Set[str] = set()
-    if standalone_skills_dir.is_dir():
-        for item in standalone_skills_dir.iterdir():
-            if item.is_dir() and not item.name.startswith("."):
-                if (item / "SKILL.md").is_file() or any(item.glob("*.md")):
-                    standalone_skill_names.add(item.name)
-
-    if not plugin_skill_names and not standalone_skill_names:
-        return []
-
-    candidate_dirs = [cfg / "skills"]
-    if target is not None and target.parent.name == "plugins":
-        candidate_dirs.append(target.parent.parent / "skills")
-
-    seen_dirs: Set[Path] = set()
-    for cand_dir in candidate_dirs:
-        resolved_cand = cand_dir.resolve()
-        if resolved_cand in seen_dirs:
-            continue
-        seen_dirs.add(resolved_cand)
-
-        if not cand_dir.exists() or not cand_dir.is_dir():
-            continue
-
-        if source_dir is not None:
-            try:
-                if resolved_cand.is_relative_to(Path(source_dir).resolve()):
-                    continue
-            except (ValueError, OSError):
-                pass
-
-        for sname in sorted(plugin_skill_names | legacy_prunable):
-            dup_dir = cand_dir / sname
-            if dup_dir.exists() or dup_dir.is_symlink():
-                if not dry_run:
-                    try:
-                        if dup_dir.is_symlink():
-                            dup_dir.unlink()
-                        elif dup_dir.is_dir():
-                            shutil.rmtree(dup_dir)
-                    except OSError:
-                        continue
-                removed.append(str(dup_dir))
-
-    if workspace_dir is not None:
-        ws_root = Path(workspace_dir).resolve()
-        from harness.utils.workspace import is_harness_workspace
-        if not is_harness_workspace(ws_root):
-            ws_skills = ws_root / ".agents" / "skills"
-            if ws_skills.is_dir():
-                global_skill_names = plugin_skill_names | standalone_skill_names | legacy_prunable
-                for sname in sorted(global_skill_names):
-                    dup_ws_dir = ws_skills / sname
-                    if dup_ws_dir.exists() or dup_ws_dir.is_symlink():
-                        if not dup_ws_dir.is_symlink() and sname not in legacy_prunable:
-                            standalone_cand = standalone_skills_dir / sname
-                            try:
-                                if standalone_cand.is_symlink() and standalone_cand.resolve() == dup_ws_dir.resolve():
-                                    continue
-                            except OSError:
-                                pass
-                        if not dry_run:
-                            try:
-                                if dup_ws_dir.is_symlink():
-                                    dup_ws_dir.unlink()
-                                elif dup_ws_dir.is_dir():
-                                    shutil.rmtree(dup_ws_dir)
-                            except OSError:
-                                continue
-                        removed.append(str(dup_ws_dir))
-
-    return removed
+# Skill deduplication helpers (LEGACY_RENAMED_SKILL_MAP, get_plugin_provided_skills,
+# get_global_shadowed_skill_keys, enforce_single_source_skills) are implemented in
+# harness.delivery.skill_dedup and re-exported above for backward compatibility.
 
 
 def sync_surfaces_impl(
@@ -411,20 +290,21 @@ def sync_surfaces_impl(
             if surface_resolved == cfg_root:
                 continue
 
-            if surface_link.is_symlink():
-                try:
-                    if surface_link.resolve() == canonical_item.resolve():
-                        results.append({
-                            "surface": str(surface_resolved),
-                            "item": item,
-                            "status": "already_linked",
-                            "target": str(canonical_item),
-                        })
-                        continue
-                except OSError:
-                    pass
+            merged = False
+            backup_path: Optional[str] = None
+            skipped_reason: Optional[str] = None
+
+            if is_link_or_junction(surface_link) or same_link_target(surface_link, canonical_item):
+                if same_link_target(surface_link, canonical_item):
+                    results.append({
+                        "surface": str(surface_resolved),
+                        "item": item,
+                        "status": "already_linked",
+                        "target": str(canonical_item),
+                    })
+                    continue
                 if not dry_run:
-                    surface_link.unlink()
+                    unlink_link_or_junction(surface_link)
             elif surface_link.exists():
                 if surface_link.is_dir():
                     # Migrate files from surface dir to canonical before linking
@@ -435,18 +315,47 @@ def sync_surfaces_impl(
                                 shutil.move(str(child), str(dest))
                         shutil.rmtree(surface_link)
                 else:
-                    if not dry_run:
-                        surface_link.unlink()
+                    mig = migrate_surface_regular_file(
+                        surface_link,
+                        canonical_item,
+                        item,
+                        dry_run=dry_run,
+                    )
+                    merged = bool(mig.get("merged"))
+                    backup_path = mig.get("backup")
+                    skipped_reason = mig.get("skipped_reason")
+                    if not mig.get("should_link"):
+                        entry: Dict[str, Any] = {
+                            "surface": str(surface_resolved),
+                            "item": item,
+                            "status": "skipped_parse_error",
+                            "target": str(canonical_item),
+                            "merged": False,
+                        }
+                        if backup_path:
+                            entry["backup"] = backup_path
+                        if skipped_reason:
+                            entry["skipped_reason"] = skipped_reason
+                        results.append(entry)
+                        continue
 
+            link_kind: Optional[str] = None
             if not dry_run:
-                surface_link.symlink_to(canonical_item)
+                link_kind = create_platform_link(surface_link, canonical_item)
 
-            results.append({
+            link_entry: Dict[str, Any] = {
                 "surface": str(surface_resolved),
                 "item": item,
                 "status": "linked",
                 "target": str(canonical_item),
-            })
+            }
+            if link_kind and link_kind != "symlink":
+                link_entry["link_kind"] = link_kind
+            if merged:
+                link_entry["merged"] = True
+            if backup_path:
+                link_entry["backup"] = backup_path
+            results.append(link_entry)
 
     return results
 

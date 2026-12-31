@@ -3,20 +3,20 @@
 <!-- Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL) -->
 <!-- Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework) -->
 
-# Official Specification: Consolidated 32-Command CLI Palette
+# Official Specification: Consolidated 34-Command CLI Palette
 
 **Document**: Canonical CLI Subcommand Palette & Reference Guide  
 **Project**: Agyis Harness for Google Antigravity™ (`agyis-harness`)  
 **Publisher**: Purrfect Software Limited (PSL)  
 **License**: Apache-2.0  
 **Binary Entrypoint**: `agyis` / `python3 -m harness.cli`  
-**Last Updated**: 2026-12-25 (`v2.1.6`)  
+**Last Updated**: 2027-01-01 (`v2.2.0`)  
 
 ---
 
 ## 1. Executive Overview
 
-The unified developer CLI (`agyis` or `python3 -m harness.cli`) registers **32 logical top-level subcommands** (`32` CLI subparsers) across `harness/commands/`, `harness/delivery/`, `harness/release/`, `harness/crosstalk/`, `harness/harmonize/`, `harness/subagents/`, `harness/remote/`, `harness/trajectory/`, `harness/test_smells/`, and `harness/telemetry/`. Per ADR-014 (Product vs. Project Bifurcation), core product CLI commands execute hermetically with zero mandatory third-party Python dependencies.
+The unified developer CLI (`agyis` or `python3 -m harness.cli`) registers **34 logical top-level subcommands** (`34` CLI subparsers) across `harness/commands/`, `harness/delivery/`, `harness/release/`, `harness/crosstalk/`, `harness/harmonize/`, `harness/subagents/`, `harness/remote/`, `harness/trajectory/`, `harness/test_smells/`, and `harness/telemetry/`. Per ADR-014 (Product vs. Project Bifurcation), core product CLI commands execute hermetically with zero mandatory third-party Python dependencies.
 
 > [!NOTE]
 > **CLI Nomenclature**: `agyis` is the canonical executable (`psl` was retired in `v2.0.0-rc0`). Run `agyis doctor --heal` to detect and clean up legacy `~/.local/bin/psl` shims or migrate `~/.config/psl` configuration.
@@ -28,7 +28,7 @@ agyis [-h] [-v]
   ├── test          Run hermetic test suites with diff-aware filtering & benchmark timing
   ├── audit         Run portable harness audit stages (aff, certify, sync-check, extract, fleet-tokens)
   ├── rules         Audit, deduplicate, and harmonize global & workspace agent rule files
-  ├── skills        List, inspect, synchronize, and deduplicate modular product skills (34)
+  ├── skills        List, inspect, synchronize, and deduplicate modular product skills (31)
   ├── agents        Catalog 0 custom .md agents, render 9 built-in role prompts, validate legacy specs
   ├── subagents     List active subagents, liveness status, and live context health gauges
   ├── status        Print harness health, active hooks (5 blocks / 9 checks), horizon & telemetry
@@ -54,6 +54,8 @@ agyis [-h] [-v]
   ├── re            Cleanroom reverse engineering toolsuite & Ghidra acceleration (ADR-028, ADR-034)
   ├── automation    Manage disabled-by-default Antigravity sidecar.json cron automations
   ├── workflow      Render and validate run_workflow .py.tmpl orchestration templates (#91)
+  ├── code          Fast indexed codebase symbol search & structural query engine
+  ├── fleet         Multi-host Ring 3/4 Fleet Board orchestration & cross-host steering (/fleet)
   └── ext           Extensible workspace CLI command runner & scaffolding suite (ADR-034)
 ```
 
@@ -62,16 +64,18 @@ agyis [-h] [-v]
 ## 2. Detailed Subcommand Reference
 
 ### 1. `doctor`
-* **Syntax**: `agyis doctor [--matrix <path>] [-w|--workspace <path>] [--heal] [--json] [--rea] [--re] [--cua] [--computer-use] [--anti-synthetic] [--test-path <path>]`
-* **Purpose**: Audits the host environment against the 3-tier runtime compatibility matrix ([matrix.json](../../harness/runtime/matrix.json)), `package.json` `engines`/`packageManager` constraints, and active `hooks.json` registration (`7` hook blocks / `8` verified hook runner checks):
-  - **Tier 1 (Languages/Packaging)**: Python >= 3.12 (`3.14` recommended via `uv`, PEP 701 f-strings; shim warnings downgrade to `[INFO]` when hermetic `uv` Python satisfies `min_version`), Node >= 20, `uv`, `pnpm`.
-  - **Tier 2 (Core SWE CLI)**: `git >= 2.38`, `gh >= 2.30`, `ripgrep >= 13.0`, `fd >= 8.7`.
-  - **Tier 3 (Remote Host)**: `ssh >= 8.9`.
+* **Syntax**: `agyis doctor [--matrix <path>] [-w|--workspace <path>] [--config-dir <path>] [--cache] [--heal] [--json] [--rea] [--re] [--cua] [--computer-use] [--anti-synthetic] [--test-path <path>]`
+* **Purpose**: Audits the host environment against the 3-tier runtime compatibility matrix ([matrix.json](../../harness/runtime/matrix.json)), `package.json` `engines`/`packageManager` constraints, and active `hooks.json` registration (`5` hook blocks / `9` verified hook member checks). **Core required**: Python >= 3.12 (system or hermetic `uv`-managed), `uv`, `git`. **Optional `matrix.json` tools**: `node`, `pnpm`, `gh`, `rg`, `fd`, `ssh`:
+  - **Tier 1 (Languages/Packaging)**: Python >= 3.12 (`3.14` recommended via `uv`, PEP 701 f-strings; shim warnings downgrade to `[INFO]` when hermetic `uv` Python satisfies `min_version`), `uv` (core required), Node >= 20, `pnpm` (optional).
+  - **Tier 2 (Core SWE CLI)**: `git >= 2.38` (core required); `gh >= 2.30`, `ripgrep >= 13.0`, `fd >= 8.7` (optional).
+  - **Tier 3 (Remote Host)**: `ssh >= 8.9` (optional).
   - **Port Collision Probing**: Probes TCP port 5432 to identify foreign container collisions and recommends dynamic port re-binding.
 * **Flags**:
   - `--matrix <path>`: Custom path to runtime matrix configuration (defaults to `harness/runtime/matrix.json`).
   - `-w`, `--workspace <path>`: Target workspace path to inspect for config/RE activation and `engines`/`packageManager` checks.
-  - `--heal`: Executes safe zero-sudo user-space auto-healing via `uv` (provisions certified CPython `3.14`, minimum `>= 3.12`).
+  - `--config-dir <path>`: Target configuration directory override (default: `~/.gemini/config` / `AGYIS_GEMINI_CONFIG_DIR`).
+  - `--cache`: Run Turn-0 prefix & KV-cache hygiene audit (delegates to `prefix_audit`).
+  - `--heal`: Executes safe zero-sudo user-space auto-healing via `uv` (provisions certified CPython `3.14`, minimum `>= 3.12`); keeps `agyis-sync.service` opt-in.
   - `--rea`: Audits Reverse Engineer Anything (`REA 6.9.0`, `255` MCP tools), MCP server registration, dynamic JDK 21+ discovery ladder, Ghidra 11.0+/12.2+ headless analyzer, and Hopper display socket contracts.
   - `--re`: Audits reverse engineering & dirtyroom forensic toolchain (`ghidra`, `objdump`, `tshark`, `ydotool`) and activates unified REA diagnostics.
   - `--cua` (alias: `--computer-use`): Audits optional Cua Driver (`cua-driver >= 0.35.2`) desktop QA integration, OS display/accessibility prerequisites (Wayland/X11/macOS/Windows), and 4-surface `mcp_config.json` registration (`--heal` registers missing surfaces).
@@ -95,7 +99,7 @@ agyis [-h] [-v]
 
 ### 3. `test`
 * **Syntax**: `agyis test [-v] [-s <dir>] [--diff] [--branch <ref>] [--affected] [--pkg <name>] [--full] [--harmonize] [--dry-run] [--mutation] [--staged] [--working-tree] [--files <path>] [--max-mutants <N>] [--sample {stratified,none}] [--strict-cap] [--timeout <sec>] [--no-buffer] [--allow-no-tests] [--json]`
-* **Purpose**: Executes diff-aware or full project test suites (`--full` macro sweep across **209** `tests/<domain>/test_*.py` + **9** `tests/e2e/test_*.py` modules = `218` total, **3,313** tests, while targeted component modules satisfy the `<1.0s` sub-second benchmark invariant), consults `.agyis/test_manifest.json` before `packageManager`/lockfile runner detection, rejects non-Python repos lacking executable runners (`no_executable_runner`, exit `1`) unless `--allow-no-tests` is passed, and clears verification fence flags on success.
+* **Purpose**: Executes diff-aware or full project test suites (`--full` macro sweep across **<!-- agyis:fact:live_modules -->317<!-- /agyis:fact -->** recursive `tests/<domain>/test_*.py` modules, **<!-- agyis:fact:live_tests -->4,060<!-- /agyis:fact -->** tests, while targeted component modules satisfy the `<1.0s` sub-second benchmark invariant), consults `.agyis/test_manifest.json` before `packageManager`/lockfile runner detection, rejects non-Python repos lacking executable runners (`no_executable_runner`, exit `1`) unless `--allow-no-tests` is passed, and clears verification fence flags on success.
 * **Flags**:
   - `-v`, `--verbose`: Enables detailed individual test case reporting.
   - `-s`, `--start-dir <path>`: Directory containing test suites (defaults to `tests/`).
@@ -120,24 +124,27 @@ agyis [-h] [-v]
 * **Side Effects**: Upon zero exit code, sweeps `$AGYIS_HARNESS_STATE_DIR/verification_state_*.json` (or lower-priority `$PLUGIN_DATA/state`), setting `code_dirty = False` and `block_count = 0` to unlock agent completion.
 
 ### 4. `audit`
-* **Syntax**: `agyis audit [stage] [--include-site] [--tests] [--strict-no-baseline] [--update-baseline] [--db <path>] [--backfill] [--limit <N>] [--reset] [--days <N>] [--dry-run] [--repair] [--task-id <id>] [--verdict <verdict>] [--skip-tests] [-w|--workspace <path>] [--cid|--conversation-id <id>] [--db-dir <path>] [--app-data-dir <path>] [--json]`
-* **Purpose**: Runs the **10** portable harness audit, verification, and local telemetry stages with zero coupling to `pipeline/` (`ADR-014`).
-* **Stages (`10`)**:
+* **Syntax**: `agyis audit [stage] [--include-site] [--tests] [--strict-no-baseline] [--update-baseline] [--db <path>] [--backfill] [--limit <N>] [--reset] [--days <N>] [--dry-run] [--repair] [--task-id <id>] [--verdict <verdict>] [--skip-tests] [-w|--workspace <path>] [--config-dir <path>] [--cid|--conversation-id <id>] [--db-dir <path>] [--app-data-dir <path>] [--target <path|cid>] [--backend {auto,litert,local_openai,gemini_api,heuristic}] [--model <model>] [--url <url>] [--heuristic-only] [--require-llm] [--json]`
+* **Purpose**: Runs the **11** portable harness audit, verification, and local telemetry stages with zero coupling to `pipeline/` (`ADR-014`).
+* **Stages (`11`)**:
   - `aff` *(default)* / `macro` / `fitness`: Evaluates automated architectural fitness, layer boundaries, externalized assets, and DAG acyclicity (`PSL-INV-008`; `--tests` adds AST/JS Mock Density Index & anti-synthetic metrics; `--strict-no-baseline` fails on all violations without grandfathering; `--update-baseline` initializes or shrink-ratchets `.agyis/aff_baseline.json`).
   - `certify` / `verdict`: Runs full suite + doctor audit to issue or inspect commit-bound out-of-band `audit_verdict.json` (Gate 2; supports `--task-id`, `--verdict`, `--skip-tests`, `-w|--workspace`).
   - `prune`: Prunes older telemetry arguments/records beyond `--days` (default `90`; `--dry-run` supported).
   - `db-integrity`: Audits SQLite telemetry DB integrity (`--db`, `--repair` supported).
+  - `deduplicate`: Deduplicates redundant telemetry rows in SQLite (`--db`, `--dry-run`).
   - `sync-check`: Audits manifest versions, live discovered test/module counts, tool registry parity, surface inventory, and Gate 0 empirical baselines (`--include-site` also checks static `website/**/*.html` and `website/data/*` bundles).
   - `extract`: Ingests local `transcript.jsonl` transcripts into SQLite (`--db`, `--backfill`, `--limit <N>`, `--reset`).
   - `fleet-tokens`: Audits Fleet Token-ROI and prompt-cache efficiency across a conversation lineage tree (`--cid|--conversation-id <id>`, `--db-dir <path>`, `--app-data-dir <path>`).
   - `inventory`: Offline Turn-0 customization token inventory estimator (symlink-deduped `SKILL.md` frontmatter, `AGENTS.md` rules, and `mcp_config.json` servers & eager warnings) in human-readable or `--json` form (`v2.0.3+`).
-* **Key Flags**: `--include-site`, `--tests`, `--strict-no-baseline`, `--update-baseline`, `--db <path>`, `--backfill`, `--limit <N>`, `--reset`, `--json`, `--days <N>`, `--dry-run`, `--repair`, `--task-id <id>`, `--verdict <verdict>`, `--skip-tests`, `-w|--workspace <path>`, `--cid|--conversation-id <id>`, `--db-dir <path>`, `--app-data-dir <path>`.
+  - `prefix`: Audits Turn-0 prefix & KV-cache hygiene (`--config-dir`, `--workspace`).
+  - `score`: Scores a transcript JSONL or conversation ID via local/hosted Gemma or offline heuristic (`--target`, `--backend`, `--model`, `--url`, `--heuristic-only`, `--require-llm`).
+* **Key Flags**: `--include-site`, `--tests`, `--strict-no-baseline`, `--update-baseline`, `--db <path>`, `--backfill`, `--limit <N>`, `--reset`, `--json`, `--days <N>`, `--dry-run`, `--repair`, `--task-id <id>`, `--verdict <verdict>`, `--skip-tests`, `-w|--workspace <path>`, `--config-dir <path>`, `--cid|--conversation-id <id>`, `--db-dir <path>`, `--app-data-dir <path>`, `--target`, `--backend`, `--model`, `--url`, `--heuristic-only`, `--require-llm`.
 
 ### 5. `skills`
 * **Syntax**: `agyis skills [name] [--sync] [-g|--group <grp>] [-s|--stack <stk>] [--skills <list>] [--override] [-w|--workspace [path]] [--no-dedup] [--prune-duplicates] [--dry-run] [--config-dir <path>] [--json]`
 * **Purpose**: Discovers, inspects, synchronizes, and deduplicates modular product skills globally or tailored to a project workspace.
 * **Flags & Options**:
-  - `name`: Specific skill identifier to inspect or synchronize (e.g. `agyis-stack-python`, `media-ops`, `subagent-router`).
+  - `name`: Specific skill identifier to inspect or synchronize (e.g. `agyis-stack-standards`, `media-ops`, `subagent-router`).
   - `--sync`: Synchronizes skills from `harness/skills/` to target `.agents/skills/`.
   - `-w`, `--workspace [path]`: Syncs to workspace (`.agents/skills`) instead of global/repo.
   - `--prune-duplicates`: Prunes redundant workspace skills that shadow global plugin skills (saving ~4,500 tokens/turn).
@@ -172,7 +179,7 @@ agyis [-h] [-v]
   - Repository & working tree status.
   - Active lifecycle hooks in `hooks.json` (including `SessionStart` descriptions).
   - Cognitive Attention Horizon Gauge & active plan boundaries.
-  - Modular skills catalog count (`34`) & mirror synchronization status.
+  - Modular skills catalog count (`31`) & mirror synchronization status.
   - Specialist role playbooks (`specialist-roles`, `0` custom `.md` agents) & live active subagents health table.
 
 ### 9. `remote`
@@ -194,15 +201,17 @@ agyis [-h] [-v]
 
 ### 11. `sync`
 * **Syntax**: `agyis sync [options]`
-* **Purpose**: Synchronizes local telemetry database with central gateway.
+* **Purpose**: Runs in **local-only mode out of the box** (no remote Hub required) and optionally synchronizes local telemetry database with a configured central gateway.
 * **Modes & Flags**:
-  - Default: Bi-directional synchronization (pulls remote updates, pushes local un-synced sessions).
+  - Default: Local-only harvest/sync (or bi-directional remote sync when a Hub endpoint is configured).
   - `--push`: Pushes local un-synced sessions in client-side batches (10 sessions / 2,500 steps) to prevent HTTP 413.
+  - `--backfill`: Re-pushes all eligible local sessions regardless of `local_dirty`/`remote_synced_at` to heal hub metadata.
   - `--pull`: Pulls remote deltas; enforces anti-echo filtering (`origin_developer != requesting_user`).
   - `-r`, `--remote <url>`: Central telemetry hub endpoint URL; `--db <path>`: SQLite telemetry database path.
-  - `--watch [--interval 5.0]`: Runs continuous background synchronization loop.
+  - `--watch [--interval 5.0]`: Runs continuous background synchronization loop (`--interval` default `5.0`s).
+  - `--pull-self` / `--pull-interval <sec>` (default `60.0`) / `--no-pull`: Controls periodic cross-device self-pull in watch mode and generated units.
   - `--systemd`: Emits systemd user service unit definition.
-  - `--service {install,status,start,stop,restart,uninstall}`: Manages native background synchronization systemd user service.
+  - `--service {install,status,start,stop,restart,uninstall}`: Manages background sync daemon (Linux systemd `agyis-sync.service` or **macOS LaunchAgent `com.agyis.sync`** with headless `user/<uid>` fallback); `install` enables **and starts** immediately.
   - `-i|--interactive`, `--review`, `-l|--limit <N>`, `-s|--session-id <id>`, `--dry-run`, `--json`, `--all-developers|--all`, `--include-self`, `--developer <name>`, `--machine <id>`, `--batch-limit <N>`, `--since <timestamp>`.
 
 ### 12. `init`
@@ -248,27 +257,29 @@ agyis [-h] [-v]
   - `--allow-dirty`: Proceed on a dirty tree by automatically exporting `.agents/artifacts/pre_onboard_safety.patch` (and `wip-safety-pre-onboard.patch` backward-compat alias).
   - `--purge-caches` / `--no-cache-purge`: Purge untracked build caches (`.next`, `.turbo`) while protecting `git ls-files`-tracked paths before verification (default: True).
   - `--prune-legacy` / `--no-prune`: Safely archive legacy `.agent/` to tar.gz and prune (default: True).
-  - `--config-dir`: Optional custom configuration directory (overrides `AGYIS_CONFIG_DIR` / `~/.gemini/config`).
+  - `--config-dir`: Optional custom configuration directory (overrides `AGYIS_GEMINI_CONFIG_DIR` / legacy `AGYIS_CONFIG_DIR` / `~/.gemini/config`).
   - `--ensure-project` / `--update-project`: Ensure/upgrade workspace registration in `<config_dir>/projects/*.json` (`gitFolder` + `defaultBranch`) for Antigravity desktop discovery.
   - `--diagnose` / `--report` / `--mre` / `--submit-issue` / `--widget` / `--refresh` / `--last-failure-trace` / `--visibility`: Collect onboarding diagnostics, build privacy-shielded reports (fail-closed `--visibility private|oss` scrubbing & `.dirtyroom/` hard block), refresh existing `.agents/` (`--refresh`), inspect `--last-failure-trace`, synthesize an MRE, file via `permissioned-github`, or render `onboard_preflight.html`.
   - `--pr`, `--open-pr`, `--create-pr`: Open GitHub Pull Request via `gh pr create` upon verified test pass.
-  - `--verify` / `--no-verify`: Run strict native test verification before commit/PR (automatically active with `--pr` unless `--no-verify` is specified).
+  - `--verify` / `--no-verify`: Default `agyis onboard .` is non-rollback; pass `--verify` for strict clean-HEAD rollback on verification failure (automatically active with `--pr` unless `--no-verify` is specified).
   - `--commit`: Create an atomic git commit for onboarded files (automatically active with `--pr`).
   - `--dry-run`: Preview all onboarding operations without filesystem or git mutations (preserves true `current_branch` and exposes `planned_branch`).
   - `--json`: Output machine-readable structured JSON report.
   - `--rea`: Provision Reverse Engineer Anything config, ledgers, and `re-ops` skill.
+  - `--remote-agent`: Configure repository for Ring 4 Antigravity Cloud Remote Agents (`.agents/environment.json` + cleanroom gate).
+  - `--emit-4b-hooks`: With `--remote-agent`, also emit Surface 4B snake_case `.agents/hooks.json` for managed cloud sandboxes.
 * **Exit Codes**: `0` on success; `1` on dirty tree without `--allow-dirty`, invalid git repository, verification failure, or missing path.
 
 ### 15. `install`
 * **Syntax**: `agyis install [-g|--global] [--bin-dir <path>] [--copy|--symlink] [--source-dir <path>] [--wheel] [--no-restart] [--dry-run] [--all-surfaces] [--target <path>] [-w|--workspace [path]] [-s|--stack <stk>] [-r|--role <role>] [--subproject <path>] [--skills <list>] [--agents [list]] [--override] [--no-dedup] [--json] [--rea]`
-* **Purpose**: Installs `agyis-harness` globally into Antigravity extension surfaces (`~/.gemini/config/plugins/agyis-harness/`) and deploys standalone executable (`~/.local/bin/agyis`), OR initializes a project workspace when `-w`/`--workspace` is provided.
+* **Purpose**: Installs `agyis-harness` globally into Antigravity extension surfaces (`~/.gemini/config/plugins/agyis-harness/`) using non-destructive merges with `.pre-agyis.<ts>.bak` backups (preserving `0600` on `mcp_config.json`) and deploys standalone executable (`~/.local/bin/agyis`), OR initializes a project workspace when `-w`/`--workspace` is provided.
 * **Flags**:
   - `-g`, `--global`: Installs standalone launcher script into user binary path (`~/.local/bin/agyis`, `0o755`).
   - `--bin-dir`: Custom binary directory for standalone CLI executable.
   - `--symlink`: Installs plugin via symlink (default in source checkouts; tracks development changes).
   - `--source-dir <path>`: Explicit `agyis-harness` source checkout path (used with `--symlink` when running from a packaged wheel).
   - `--copy`: Installs plugin via hermetic file copy, enforcing ADR-014 packaging filters.
-  - `--wheel`: Builds and installs frozen release wheel via `uv build`.
+  - `--wheel`: Builds and installs frozen release wheel via `uv build` (source checkout only; automatically falls back to `--copy` from packaged wheel installs).
   - `--no-restart`: Skips restarting the background GUI/sync service after installation.
   - `--dry-run`: Validates path safety guards and prints planned actions without mutating disk.
   - `--all-surfaces`: Synchronizes all auxiliary Antigravity surface configurations.
@@ -284,7 +295,7 @@ agyis [-h] [-v]
 
 ### 17. `upgrade`
 * **Syntax**: `agyis upgrade [--check] [--channel {auto,stable,rc,dev}] [--version <ver>] [--plugins] [--dry-run] [--no-restart] [--auto] [--rollback] [--service {install,status,start,stop,restart,uninstall}] [--json]`
-* **Purpose**: Channel-aware self-upgrade from verified GitHub releases (`SHA256SUMS.txt` mandatory checksum verification, frozen wheel/tool upgrade) or clean editable dev checkout guard (`git pull --ff-only`), with instant prior-version `--rollback`, non-interactive `--auto` mode, optional cloned plugin audit/fast-forward (`--plugins`), and daily background upgrade systemd user timer (`--service`).
+* **Purpose**: Channel-aware self-upgrade from verified GitHub releases (`SHA256SUMS.txt` mandatory checksum verification, frozen wheel/tool upgrade) or clean editable dev checkout guard (`git pull --ff-only`; warns on branch/channel mismatch), with instant prior-version `--rollback` from persistent `~/.local/share/agyis/upgrade_history.json`, non-interactive `--auto` mode, optional cloned plugin audit/fast-forward (`--plugins`), daily background upgrade timer (`--service`: Linux systemd or macOS LaunchAgent `com.agyis.upgrade`), and Desktop reload reminder.
 * **Flags**:
   - `--check`: Checks for available updates without installing wheels or pulling git repositories.
   - `--channel {auto,stable,rc,dev}`: Selects release channel (`auto` tracks pre-release vs GA from installed SemVer; default: `auto`).
@@ -293,8 +304,8 @@ agyis [-h] [-v]
   - `--dry-run`: Previews planned upgrade actions without mutating disk.
   - `--no-restart`: Skips restarting `agyis-sync.service` after upgrading.
   - `--auto`: Non-interactive auto-upgrade mode (safely skips if an active session was touched `< 600s` ago or on a dirty dev checkout).
-  - `--rollback`: Rolls back to the most recent prior known-good version or git ref recorded in `upgrade_history.json`.
-  - `--service {install,status,start,stop,restart,uninstall}`: Manages the opt-in daily background upgrade systemd user timer (`agyis-upgrade.timer`).
+  - `--rollback`: Rolls back to the most recent prior known-good version or git ref recorded in `~/.local/share/agyis/upgrade_history.json`.
+  - `--service {install,status,start,stop,restart,uninstall}`: Manages the opt-in daily background upgrade timer (Linux systemd `agyis-upgrade.timer` or macOS LaunchAgent `com.agyis.upgrade`).
   - `--json`: Outputs upgrade result in structured JSON format.
 * **Exit Codes**: `0` on up-to-date, check pass, or verified upgrade; `1` on dirty dev checkout, checksum verification failure, or download/install error.
 
@@ -421,11 +432,49 @@ agyis [-h] [-v]
 
 ### 30. `flags`
 * **Syntax**: `agyis flags [--json] [-w|--workspace <path>] [--channel {auto,stable,rc,dev}] {list,status,enable,disable,reset} [args]`
-* **Purpose**: Runtime feature flag registry and scope-isolated override controller (`harness/commands/flags.py`, `harness/runtime/feature_flags.py`) enforcing deterministic precedence (`AGYIS_FEATURE_<UPPER_NAME>` > `AGYIS_FEATURES` > workspace `.agyis/config.json` > global `~/.config/agyis/config.json` > channel default `stable`/`rc`/`dev`) across post-2.0 RC/experimental tracks (`watchtower_v2`, `interactive_cockpit_mcp`, `swarm_task_graphs`, `cron_policy_automation`).
+* **Purpose**: Runtime feature flag registry and scope-isolated override controller (`harness/commands/flags.py`, `harness/runtime/feature_flags.py`) enforcing deterministic precedence (`AGYIS_FEATURE_<UPPER_NAME>` > `AGYIS_FEATURES` > workspace `.agyis/config.json` > global `~/.config/agyis/config.json` > channel default `stable`/`rc`/`dev`) across the **5** GA feature flags (`watchtower_v2`, `interactive_cockpit_mcp`, `swarm_task_graphs`, `cron_policy_automation`, `fleet_board_v1`).
 * **Subcommands**:
   - `list`: Lists all registered feature flags, effective state, precedence source, stage, channel default, and owner issue (also default action when omitted).
   - `status [flag]`: Displays effective evaluation for a single flag or all flags plus doctor audit warnings (`unknown_flags` / `invalid_values`).
   - `enable <flag> [--scope {global,workspace}]` / `disable <flag> [--scope {global,workspace}]` / `reset <flag> [--scope {global,workspace}]`: Atomically persists or removes a single-scope override in `config.json["features"]` while preserving all unrelated keys without cross-scope merging.
+
+### 31. `automation`
+* **Syntax**: `agyis automation {list,scaffold,validate}`
+* **Purpose**: Manages disabled-by-default Antigravity `sidecar.json` cron automations.
+* **Subcommands**:
+  - `list`: Lists built-in automation templates.
+  - `scaffold`: Scaffolds `sidecar.json` **DISABLED** (never auto-enables).
+  - `validate`: Validates `sidecar.json` schema and permission grants.
+
+### 32. `workflow`
+* **Syntax**: `agyis workflow {list,render,status,validate-manifest}`
+* **Purpose**: Renders and validates `run_workflow` `.py.tmpl` orchestration templates and `.agents/teamwork/manifest.json` barrier DAGs.
+* **Subcommands**:
+  - `list`: Lists built-in workflow templates.
+  - `render`: Renders a `.py.tmpl` workflow script.
+  - `status`: Inspects `.agents/teamwork/manifest.json` barrier status.
+  - `validate-manifest`: Validates task DAG and disjoint ownership in `manifest.json`.
+
+### 33. `code`
+* **Syntax**: `agyis code [-w|--workspace <path>] [--db <path>] [--json] {outline,symbol,slice,patch,refs,impacted,lsp-diag,rebuild}`
+* **Purpose**: Fast indexed codebase intelligence backed by lazy `.agyis/code_index.db`.
+* **Subcommands**:
+  - `outline`: Prints hierarchical symbol outline with `[Lstart-Lend]` spans.
+  - `symbol`: Searches symbols via ranked exact/prefix/FTS5 lookup.
+  - `slice`: Reads compact line-numbered slice with optional 4-char `--hashes`.
+  - `patch`: Applies hash-anchored atomic edit via temp-file + `os.replace()`.
+  - `refs`: Searches symbol references via `rg --json` with pure-Python fallback.
+  - `impacted`: Maps changed files through imports + `test_map` to affected modules & tests.
+  - `lsp-diag`: Opportunistic stdlib JSON-RPC stdio LSP diagnostic probe.
+  - `rebuild`: Rebuilds lazy `.agyis/code_index.db` from scratch.
+
+### 34. `fleet`
+* **Syntax**: `agyis fleet {init,status,exec,dispatch,fanout,wait,handoff,send,threads,swarms,quota,sync-git,keepawake,recover,route,offload,harvest,sidecar,cloud-status,start,add,post,read,board-status,plan,land,kill,close,model,suspend,revive,wait-event,onboard,node} [args]`
+* **Purpose**: Standalone local ControlMaster SSH Fleet Engine, multi-host Fleet Board (`board.db`), and dual-surface Ring 4 Cloud Remote Agent orchestrator (Linux, macOS Apple Silicon, and Windows 11, **zero `knot-mesh` dependency**).
+* **Key Subcommands**:
+  - **Node Onboarding & Management**: `onboard` (auto-probes local anchor, discovers SSH/Tailscale peers, fail-open LAN mDNS/Bonjour + SSH diagnostics), `node {discover,add,list,remove,enable,disable,refresh}`, `init` (scaffolds `0600` `~/.config/agyis/fleet.json`).
+  - **Fleet Board & Lifecycle**: `start`, `add`, `post`, `read`, `board-status`, `plan`, `land`, `kill`, `close`, `model`, `suspend`, `revive`, `wait-event`.
+  - **Execution & Cross-Host Steering**: `status`, `exec`, `dispatch`, `fanout`, `wait`, `handoff`, `send`, `threads`, `swarms`, `quota`, `sync-git`, `keepawake`, `recover`, `route`, `offload`, `harvest`, `sidecar`, `cloud-status`.
 
 ---
 
@@ -433,12 +482,12 @@ agyis [-h] [-v]
 To verify the CLI palette programmatically:
 
 ```bash
-# Verify all 32 logical subcommands (32 CLI subparsers) are registered:
+# Verify all 34 logical subcommands (34 CLI subparsers) are registered:
 agyis --help
 # or: python3 -m harness.cli --help
 
 # Verify individual subcommand help dispatch:
-for cmd in doctor hook test audit rules skills agents subagents status remote auth sync flags init harmonize onboard install uninstall upgrade verify gui release checkpoint cockpit clean project crosstalk summarize re ext; do
+for cmd in doctor hook test audit rules skills agents subagents status remote auth sync flags init harmonize onboard install uninstall upgrade verify gui release checkpoint cockpit clean project crosstalk summarize automation workflow re ext code fleet; do
     agyis "$cmd" --help > /dev/null
 done
 ```

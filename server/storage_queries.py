@@ -35,12 +35,14 @@ _ADDITIVE_COLUMNS: Tuple[Tuple[str, str, str], ...] = (
     ("parent_conversation_id", "TEXT", "TEXT"),
     ("is_subagent", "INTEGER DEFAULT 0", "INTEGER DEFAULT 0"),
     ("nesting_depth", "INTEGER DEFAULT 0", "INTEGER DEFAULT 0"),
+    ("workspace_slug", "TEXT", "TEXT"),
+    ("quota_429_count", "INTEGER DEFAULT 0", "INTEGER DEFAULT 0"),
 )
 
 _SESSION_COLS: Tuple[str, ...] = (
     "session_id", "start_time", "end_time", "duration_seconds", "total_steps",
-    "model", "workspace_path", "transcript_path", "file_size_bytes", "has_errors",
-    "tool_call_count", "tool_error_count", "intervention_count",
+    "model", "workspace_path", "workspace_slug", "transcript_path", "file_size_bytes", "has_errors",
+    "tool_call_count", "tool_error_count", "intervention_count", "quota_429_count",
     "origin_developer", "remote_synced_at",
     "origin_machine", "client_surface", "source_kind",
     "model_slug", "model_display_name", "max_context_tokens",
@@ -120,6 +122,7 @@ def ensure_sync_columns(conn: Any, is_postgres: bool = False) -> None:
         cur.execute("CREATE INDEX IF NOT EXISTS idx_sessions_machine ON sessions(origin_machine)")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_sessions_server_seq ON sessions(server_seq)")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_sessions_cursor ON sessions(remote_synced_at, session_id)")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_sessions_parent ON sessions(parent_conversation_id)")
         cur.execute(
             "SELECT session_id FROM sessions WHERE server_seq IS NULL "
             "ORDER BY COALESCE(remote_synced_at, start_time, '') ASC, session_id ASC"
@@ -145,6 +148,7 @@ def ensure_sync_columns(conn: Any, is_postgres: bool = False) -> None:
         cur.execute("CREATE INDEX IF NOT EXISTS idx_sessions_machine ON sessions(origin_machine)")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_sessions_server_seq ON sessions(server_seq)")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_sessions_cursor ON sessions(remote_synced_at, session_id)")
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_sessions_parent ON sessions(parent_conversation_id)")
         cur.execute(
             """
             WITH base AS (
@@ -190,7 +194,14 @@ def _session_fill_nulls_sql(ph: str) -> str:
             source_kind = COALESCE(source_kind, {ph}),
             model_slug = COALESCE(model_slug, {ph}),
             model_display_name = COALESCE(model_display_name, {ph}),
-            max_context_tokens = COALESCE(max_context_tokens, {ph})
+            max_context_tokens = COALESCE(max_context_tokens, {ph}),
+            parent_conversation_id = COALESCE(NULLIF(TRIM(parent_conversation_id), ''), {ph}),
+            is_subagent = CASE
+                WHEN {ph} IS NOT NULL AND (is_subagent IS NULL OR {ph} > is_subagent)
+                THEN {ph} ELSE is_subagent END,
+            nesting_depth = CASE
+                WHEN {ph} IS NOT NULL AND (nesting_depth IS NULL OR {ph} > nesting_depth)
+                THEN {ph} ELSE nesting_depth END
         WHERE session_id = {ph}
     """
 
@@ -202,8 +213,9 @@ _SOURCE_KIND_RANK: Dict[str, int] = {
 }
 
 
-def _session_upsert_sql(ph: str) -> str:
+def _session_upsert_sql(ph: str, *, is_postgres: bool) -> str:
     placeholders = ", ".join([ph] * len(_SESSION_COLS))
+    max_fn = "GREATEST" if is_postgres else "MAX"
     return f"""
         INSERT INTO sessions ({', '.join(_SESSION_COLS)}) VALUES ({placeholders})
         ON CONFLICT(session_id) DO UPDATE SET
@@ -217,6 +229,7 @@ def _session_upsert_sql(ph: str) -> str:
                 WHEN excluded.model IS NOT NULL AND excluded.model != 'Unknown'
                 THEN excluded.model ELSE COALESCE(sessions.model, excluded.model) END,
             workspace_path = COALESCE(NULLIF(TRIM(excluded.workspace_path), ''), sessions.workspace_path),
+            workspace_slug = COALESCE(NULLIF(TRIM(excluded.workspace_slug), ''), sessions.workspace_slug),
             transcript_path = COALESCE(excluded.transcript_path, sessions.transcript_path),
             file_size_bytes = CASE
                 WHEN excluded.file_size_bytes IS NOT NULL AND (sessions.file_size_bytes IS NULL OR excluded.file_size_bytes >= sessions.file_size_bytes)
@@ -231,6 +244,7 @@ def _session_upsert_sql(ph: str) -> str:
             intervention_count = CASE
                 WHEN excluded.intervention_count IS NOT NULL AND (sessions.intervention_count IS NULL OR excluded.intervention_count >= sessions.intervention_count)
                 THEN excluded.intervention_count ELSE sessions.intervention_count END,
+            quota_429_count = {max_fn}(COALESCE(sessions.quota_429_count, 0), COALESCE(excluded.quota_429_count, 0)),
             origin_developer = CASE
                 WHEN sessions.origin_developer IS NULL OR sessions.origin_developer IN ('', 'local')
                 THEN excluded.origin_developer ELSE sessions.origin_developer END,
@@ -241,24 +255,47 @@ def _session_upsert_sql(ph: str) -> str:
             model_display_name = COALESCE(excluded.model_display_name, sessions.model_display_name),
             max_context_tokens = COALESCE(excluded.max_context_tokens, sessions.max_context_tokens),
             total_input_tokens = CASE
-                WHEN excluded.total_input_tokens IS NOT NULL
-                     AND (sessions.total_steps IS NULL OR (excluded.total_steps IS NOT NULL AND excluded.total_steps >= sessions.total_steps))
+                WHEN excluded.total_input_tokens IS NOT NULL AND (
+                    sessions.total_input_tokens IS NULL
+                    OR (sessions.total_input_tokens = 0 AND excluded.total_input_tokens > 0)
+                    OR sessions.total_steps IS NULL
+                    OR (excluded.total_steps IS NOT NULL AND excluded.total_steps >= sessions.total_steps)
+                )
                 THEN excluded.total_input_tokens ELSE sessions.total_input_tokens END,
             total_cache_read_tokens = CASE
-                WHEN excluded.total_cache_read_tokens IS NOT NULL
-                     AND (sessions.total_steps IS NULL OR (excluded.total_steps IS NOT NULL AND excluded.total_steps >= sessions.total_steps))
+                WHEN excluded.total_cache_read_tokens IS NOT NULL AND (
+                    sessions.total_cache_read_tokens IS NULL
+                    OR (sessions.total_cache_read_tokens = 0 AND excluded.total_cache_read_tokens > 0)
+                    OR sessions.total_steps IS NULL
+                    OR (excluded.total_steps IS NOT NULL AND excluded.total_steps >= sessions.total_steps)
+                )
                 THEN excluded.total_cache_read_tokens ELSE sessions.total_cache_read_tokens END,
             total_output_tokens = CASE
-                WHEN excluded.total_output_tokens IS NOT NULL
-                     AND (sessions.total_steps IS NULL OR (excluded.total_steps IS NOT NULL AND excluded.total_steps >= sessions.total_steps))
+                WHEN excluded.total_output_tokens IS NOT NULL AND (
+                    sessions.total_output_tokens IS NULL
+                    OR (sessions.total_output_tokens = 0 AND excluded.total_output_tokens > 0)
+                    OR sessions.total_steps IS NULL
+                    OR (excluded.total_steps IS NOT NULL AND excluded.total_steps >= sessions.total_steps)
+                )
                 THEN excluded.total_output_tokens ELSE sessions.total_output_tokens END,
             total_thought_tokens = CASE
-                WHEN excluded.total_thought_tokens IS NOT NULL
-                     AND (sessions.total_steps IS NULL OR (excluded.total_steps IS NOT NULL AND excluded.total_steps >= sessions.total_steps))
+                WHEN excluded.total_thought_tokens IS NOT NULL AND (
+                    sessions.total_thought_tokens IS NULL
+                    OR (sessions.total_thought_tokens = 0 AND excluded.total_thought_tokens > 0)
+                    OR sessions.total_steps IS NULL
+                    OR (excluded.total_steps IS NOT NULL AND excluded.total_steps >= sessions.total_steps)
+                )
                 THEN excluded.total_thought_tokens ELSE sessions.total_thought_tokens END,
             peak_context_tokens = CASE
                 WHEN excluded.peak_context_tokens IS NOT NULL AND (sessions.peak_context_tokens IS NULL OR excluded.peak_context_tokens >= sessions.peak_context_tokens)
                 THEN excluded.peak_context_tokens ELSE sessions.peak_context_tokens END,
+            parent_conversation_id = COALESCE(NULLIF(TRIM(excluded.parent_conversation_id), ''), sessions.parent_conversation_id),
+            is_subagent = CASE
+                WHEN excluded.is_subagent IS NOT NULL AND (sessions.is_subagent IS NULL OR excluded.is_subagent > sessions.is_subagent)
+                THEN excluded.is_subagent ELSE sessions.is_subagent END,
+            nesting_depth = CASE
+                WHEN excluded.nesting_depth IS NOT NULL AND (sessions.nesting_depth IS NULL OR excluded.nesting_depth > sessions.nesting_depth)
+                THEN excluded.nesting_depth ELSE sessions.nesting_depth END,
             remote_synced_at = excluded.remote_synced_at,
             server_seq = excluded.server_seq
     """
@@ -339,7 +376,7 @@ def execute_upsert_batch(
     stale_sids: Set[str] = set()
     replace_sids: List[str] = []
     max_seq_assigned = 0
-    upsert_sql = _session_upsert_sql(ph)
+    upsert_sql = _session_upsert_sql(ph, is_postgres=is_postgres)
     fill_nulls_sql = _session_fill_nulls_sql(ph)
 
     for s in norm_s:
@@ -370,6 +407,9 @@ def execute_upsert_batch(
                     s.get("has_errors"), s.get("origin_developer"),
                     s.get("origin_machine"), s.get("client_surface"), s.get("source_kind"),
                     s.get("model_slug"), s.get("model_display_name"), s.get("max_context_tokens"),
+                    s.get("parent_conversation_id"),
+                    s.get("is_subagent"), s.get("is_subagent"), s.get("is_subagent"),
+                    s.get("nesting_depth"), s.get("nesting_depth"), s.get("nesting_depth"),
                     s_id,
                 ),
             )

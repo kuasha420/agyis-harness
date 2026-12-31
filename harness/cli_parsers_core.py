@@ -56,6 +56,17 @@ def _register_doctor_parser(subparsers: argparse._SubParsersAction) -> None:
         default=None,
         help="Target workspace path to inspect for config/RE activation",
     )
+    p_doc.add_argument(
+        "--config-dir",
+        type=Path,
+        default=None,
+        help="Target configuration directory override (default: ~/.gemini/config)",
+    )
+    p_doc.add_argument(
+        "--cache",
+        action="store_true",
+        help="Run Turn-0 prefix & KV-cache hygiene audit (delegates to prefix_audit)",
+    )
     register_rea_flags(
         p_doc,
         help_text="Enable Reverse Engineer Anything (REA) diagnostics and provider audit",
@@ -100,6 +111,11 @@ def _register_test_parser(subparsers: argparse._SubParsersAction) -> None:
         "--diff",
         action="store_true",
         help="Run immediate related tests for uncommitted working tree changes (Tier 1A micro-scope)",
+    )
+    p_test.add_argument(
+        "--use-index",
+        action="store_true",
+        help="Use lazy .agyis/code_index.db (`agyis code impacted`) for diff/affected test mapping",
     )
     p_test.add_argument(
         "--branch",
@@ -169,7 +185,7 @@ def _register_audit_parser(subparsers: argparse._SubParsersAction) -> None:
         choices=[
             "aff", "macro", "fitness",
             "certify", "verdict", "prune", "db-integrity", "deduplicate", "sync-check", "extract",
-            "fleet-tokens", "inventory", "score",
+            "fleet-tokens", "inventory", "prefix", "score",
         ],
         help="Portable audit stage to run (default: aff)",
     )
@@ -197,6 +213,7 @@ def _register_audit_parser(subparsers: argparse._SubParsersAction) -> None:
     p_audit.add_argument("--backfill", action="store_true", help="Force volume backfill from JSONL transcripts")
     p_audit.add_argument("--limit", type=int, default=None, help="Limit number of transcripts processed during extract")
     p_audit.add_argument("--reset", action="store_true", help="Reset/rebuild telemetry database during extract")
+    p_audit.add_argument("--force", action="store_true", help="Force re-extraction of all transcripts even if unchanged")
     p_audit.add_argument("--json", action="store_true", help="Output audit report in JSON format")
     p_audit.add_argument("--days", type=int, default=90, help="Days threshold for historical argument pruning (default: 90)")
     p_audit.add_argument("--dry-run", action="store_true", help="Simulate mutation without modifying database")
@@ -205,6 +222,7 @@ def _register_audit_parser(subparsers: argparse._SubParsersAction) -> None:
     p_audit.add_argument("--verdict", type=str, default="VICTORY CONFIRMED", help="Auditor verdict (VICTORY CONFIRMED, PASS, REJECTED)")
     p_audit.add_argument("--skip-tests", action="store_true", help="Skip test suite execution during audit certification")
     p_audit.add_argument("--workspace", "-w", type=Path, default=None, help="Target workspace path for audit certification")
+    p_audit.add_argument("--config-dir", type=Path, default=None, help="Target config directory override for prefix/inventory audits")
     p_audit.add_argument("--cid", "--conversation-id", dest="cid", type=str, default=None, help="Root conversation ID for fleet-tokens audit")
     p_audit.add_argument("--db-dir", type=Path, default=None, help="Optional conversations DB directory override for fleet-tokens")
     p_audit.add_argument("--app-data-dir", type=Path, default=None, help="Optional Antigravity appDataDir override for fleet-tokens")
@@ -267,10 +285,42 @@ def _register_agents_parser(subparsers: argparse._SubParsersAction) -> None:
 def _register_subagents_parser(subparsers: argparse._SubParsersAction) -> None:
     """Register the 'subagents' subparser."""
     p_subagents = subparsers.add_parser(
-        "subagents", help="List active subagents and context health gauge"
+        "subagents", help="List active subagents, context health gauge, or run coalescing barrier"
+    )
+    p_subagents.add_argument(
+        "action",
+        nargs="?",
+        choices=["list", "barrier"],
+        default="list",
+        help="Subagents action: 'list' (default) or 'barrier' (coalescing quiet-window wait)",
     )
     p_subagents.add_argument(
         "--json", action="store_true", help="Output subagents in JSON format"
+    )
+    p_subagents.add_argument(
+        "--cids",
+        nargs="+",
+        action="extend",
+        default=None,
+        help="Target subagent conversation IDs for 'barrier' (comma- or space-separated)",
+    )
+    p_subagents.add_argument(
+        "--quiet-window",
+        type=str,
+        default="15",
+        help="Required quiet duration after all CIDs reach terminal/waiting state (e.g. 15 or 15s; default: 15)",
+    )
+    p_subagents.add_argument(
+        "--timeout",
+        type=str,
+        default="300",
+        help="Maximum barrier wait duration before timeout (e.g. 300 or 5m; default: 300)",
+    )
+    p_subagents.add_argument(
+        "--poll-interval",
+        type=str,
+        default="1.0",
+        help="Barrier polling interval in seconds (default: 1.0)",
     )
     p_subagents.add_argument(
         "--liveness", action="store_true", help="Switch output to subagent liveness and heartbeat table"
@@ -411,6 +461,7 @@ def _register_sync_parser(subparsers: argparse._SubParsersAction) -> None:
     """Register the 'sync' subparser."""
     p_sync = subparsers.add_parser("sync", help="Synchronize telemetry with the central hub (bi-directional default)")
     p_sync.add_argument("--push", action="store_true", help="Push local unsynced telemetry to remote hub")
+    p_sync.add_argument("--backfill", action="store_true", help="Re-push all eligible local sessions regardless of local_dirty/remote_synced_at to heal hub metadata")
     p_sync.add_argument("--pull", action="store_true", help="Pull remote telemetry deltas into local database")
     p_sync.add_argument("--remote", "-r", type=str, default=None, help="Central telemetry hub endpoint URL")
     p_sync.add_argument("--db", type=str, default=None, help="Path to SQLite telemetry database")
@@ -418,6 +469,9 @@ def _register_sync_parser(subparsers: argparse._SubParsersAction) -> None:
     p_sync.add_argument("--review", action="store_true", help="Interactively review and select candidate sessions to push")
     p_sync.add_argument("--watch", action="store_true", help="Continuously watch and sync telemetry in the background")
     p_sync.add_argument("--interval", type=float, default=5.0, help="Poll interval in seconds for watch mode (default: 5.0)")
+    p_sync.add_argument("--pull-self", action="store_true", help="Enable periodic cross-device self-pull in watch mode (shorthand for --pull --include-self)")
+    p_sync.add_argument("--pull-interval", type=float, default=60.0, help="Cross-device pull cadence in seconds for watch mode (default: 60.0)")
+    p_sync.add_argument("--no-pull", action="store_true", help="Disable periodic cross-device pull in watch mode and generated systemd units")
     p_sync.add_argument("--systemd", action="store_true", help="Output systemd user service unit definition")
     p_sync.add_argument(
         "--service",

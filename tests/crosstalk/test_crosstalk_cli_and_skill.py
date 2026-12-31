@@ -355,7 +355,7 @@ class TestCrosstalkCliAndSkill(unittest.TestCase):
 
         sym = REPO_ROOT / ".agents" / "skills" / "crosstalk"
         self.assertTrue(sym.is_symlink())
-        self.assertEqual(os.readlink(sym), "../../harness/skills/crosstalk")
+        self.assertEqual(os.readlink(sym).replace("\\", "/"), "../../harness/skills/crosstalk")
 
         self.assertIn("crosstalk", GROUP_PRESETS["workflow"])
         self.assertIn("crosstalk", GROUP_PRESETS["continuity"])

@@ -30,10 +30,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Set up Python 3.12
+      - name: Set up Python 3.14
         uses: actions/setup-python@v7
         with:
-          python-version: "3.12"
+          python-version: "3.14"
 
       - name: Verify required static routes, data bundles, and site SSOT
         run: |
@@ -42,6 +42,7 @@ jobs:
           test -f website/cognitive/index.html
           test -f website/hud-re/index.html
           test -f website/regent/index.html
+          test -f website/xray/index.html
           test -f website/blog/index.html
           test -f website/blog/agyis-v2-0-ga/index.html
           test -f website/blog/self-rehab-v1-to-v2/index.html

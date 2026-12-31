@@ -44,7 +44,7 @@ class TestStateInfrastructure(unittest.TestCase):
             os.environ.pop("AGYIS_HARNESS_STATE_DIR", None)
             state_dir = get_state_dir()
             uid = os.getuid() if hasattr(os, "getuid") else 0
-            expected = Path(f"/tmp/agyis_harness_state_{uid}")
+            expected = Path(tempfile.gettempdir()) / f"agyis_harness_state_{uid}" if os.name == "nt" else Path(f"/tmp/agyis_harness_state_{uid}")
             self.assertEqual(state_dir, expected)
 
     def test_env_var_overrides(self):

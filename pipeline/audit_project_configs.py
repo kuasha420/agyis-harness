@@ -332,8 +332,10 @@ Workspaces with consolidated root `AGENTS.md` files, explicit command dictionari
 
 
 def main(argv: Optional[List[str]] = None) -> None:
+    from harness.telemetry.config import resolve_db_path
+
     parser = argparse.ArgumentParser(description="Audit project rules and skills across repositories.")
-    parser.add_argument("--db", default="data/telemetry.db", help="Path to SQLite database")
+    parser.add_argument("--db", default=str(resolve_db_path(must_exist=False)), help="Path to SQLite database")
     parser.add_argument("--output", "-o", default="data/reports/project-rules-skills-audit.md", help="Path to output markdown report")
     parser.add_argument("--json-out", default="data/project_configs_audit.json", help="Path to output structured JSON")
     parser.add_argument("--limit", type=int, default=100, help="Maximum number of workspaces to query from telemetry DB")

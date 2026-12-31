@@ -15,11 +15,8 @@ restore workspace/plan state and preserve live subagents with zero `/pause`.
 from __future__ import annotations
 
 from contextlib import contextmanager
-try:
-    import fcntl
-except ImportError:  # pragma: no cover - Windows fallback
-    fcntl = None  # type: ignore[assignment]
 import json
+import os
 from pathlib import Path
 import sys
 import time
@@ -31,6 +28,7 @@ from harness.subagents.liveness import (
     resolve_active_root_conversation_id,
 )
 from harness.trajectory import compaction_checkpoint as _cc
+from harness.utils.file_lock import acquire_file_lock, release_file_lock
 from harness.utils.state import (
     atomic_write_json,
     get_state_dir,
@@ -59,24 +57,31 @@ def _get_wakeup_lock_path(conv_id: str, state_dir: Optional[Path] = None) -> Pat
 
 @contextmanager
 def _wakeup_lock(lock_path: Path) -> Iterator[None]:
-    """Acquires an exclusive flock on `lock_path` when available, failing open on OSError."""
+    """Acquires an exclusive cross-platform advisory lock on `lock_path`, failing open on OSError."""
     lf = None
     locked = False
     try:
         lock_path.parent.mkdir(parents=True, exist_ok=True)
         lf = lock_path.open("a+", encoding="utf-8")
-        if fcntl is not None:
-            fcntl.flock(lf.fileno(), fcntl.LOCK_EX)
-            locked = True
+        deadline = time.monotonic() + 2.0
+        while True:
+            try:
+                acquire_file_lock(lf.fileno(), nonblocking=True)
+                locked = True
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    break
+                time.sleep(0.005)
     except OSError:
         pass
     try:
         yield
     finally:
         if lf is not None:
-            if locked and fcntl is not None:
+            if locked:
                 try:
-                    fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
+                    release_file_lock(lf.fileno())
                 except OSError:
                     pass
             try:
@@ -194,6 +199,65 @@ def _merge_live_subagents(
     return merged
 
 
+def _dirtyroom_has_indexed_artifacts(dr_root: Path) -> bool:
+    """Returns True when a dirtyroom contains real Ghidra projects or indexed SQLite RE records."""
+    import sqlite3
+    from harness.re.scaffold import discover_dirtyroom_dbs
+    from harness.utils.sqlite import open_readonly_sqlite
+
+    try:
+        ghidra_dir = dr_root / "ghidra"
+        if ghidra_dir.is_dir():
+            with os.scandir(ghidra_dir) as it:
+                if any(e.name.endswith(".gpr") and e.is_file() for e in it):
+                    return True
+    except OSError:
+        pass
+
+    for db_path in discover_dirtyroom_dbs(dr_root):
+        conn = None
+        try:
+            if db_path.stat().st_size < 512:
+                continue
+            with db_path.open("rb") as fh:
+                if fh.read(16) != b"SQLite format 3\x00":
+                    continue
+            conn = open_readonly_sqlite(db_path, timeout=0.2, row_factory=False)
+            tables = {str(r[0]) for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+            for tbl in ("functions", "strings", "rtti_classes", "annotations", "structs", "working_set", "packets"):
+                if tbl in tables and conn.execute(f"SELECT 1 FROM {tbl} LIMIT 1").fetchone() is not None:
+                    return True
+            if "unknowns" in tables and conn.execute(
+                "SELECT 1 FROM unknowns WHERE status != 'resolved' LIMIT 1"
+            ).fetchone() is not None:
+                return True
+        except (sqlite3.Error, OSError):
+            continue
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except sqlite3.Error:
+                    pass
+    return False
+
+
+def _is_workspace_scoped_dirtyroom(ws: Path, dr_root: Path) -> bool:
+    """Ensures dirtyroom belongs to `ws` (direct `.dirtyroom`, `dirtyroom` symlink, or inside `ws`)."""
+    try:
+        ws_res = ws.resolve()
+        dr_res = Path(dr_root).resolve()
+        if dr_res == ws_res or dr_res.is_relative_to(ws_res):
+            return True
+        for child_name in (".dirtyroom", "dirtyroom"):
+            cand = ws_res / child_name
+            if cand.is_dir() and cand.resolve() == dr_res:
+                return True
+    except OSError:
+        return False
+    return False
+
+
 def _collect_re_working_set(
     ws: Path,
     eff_cid: str,
@@ -207,7 +271,7 @@ def _collect_re_working_set(
     except Exception as exc:
         sys.stderr.write(f"[AGYIS WAKEUP] Failed resolving dirtyroom root: {exc}\n")
         return None
-    if dr_root is None:
+    if dr_root is None or not _is_workspace_scoped_dirtyroom(ws, Path(dr_root)):
         return None
 
     try:
@@ -221,7 +285,7 @@ def _collect_re_working_set(
 
         sess = load_rea_session_state(conv_id=eff_cid, state_dir=state_dir)
         raw_open = sess.get("last_open_binary") if isinstance(sess, dict) else None
-        if isinstance(raw_open, str) and raw_open.strip():
+        if isinstance(raw_open, str) and raw_open.strip() and Path(raw_open.strip()).is_file():
             last_open_binary = raw_open.strip()
     except Exception as exc:
         sys.stderr.write(f"[AGYIS WAKEUP] Failed loading REA session state: {exc}\n")
@@ -258,20 +322,32 @@ def _collect_re_working_set(
             has_cache = bool(entry[3]) if len(entry) > 3 else False
             norm_items.append([va_hex, sym, short_sum, has_cache])
 
+    analyzed_total = max(int(manifest.get("analyzed_total") or 0), len(norm_items))
+    structs_count = int(manifest.get("structs_count") or 0)
+    open_unknowns_count = int(manifest.get("open_unknowns_count") or 0)
+    has_meaningful_overlay = bool(
+        analyzed_total > 0
+        or structs_count > 0
+        or open_unknowns_count > 0
+        or norm_items
+        or last_open_binary is not None
+    )
+    if not has_meaningful_overlay and not _dirtyroom_has_indexed_artifacts(Path(dr_root)):
+        return None
+
     binary_name = str(manifest.get("binary") or "").strip()
     if not binary_name and last_open_binary:
         binary_name = Path(last_open_binary).name
     if not binary_name:
         binary_name = "unknown"
 
-    analyzed_total = max(int(manifest.get("analyzed_total") or 0), len(norm_items))
     return {
         "binary": binary_name,
         "last_open_binary": last_open_binary,
         "dirtyroom_root": dr_rel,
         "analyzed_total": analyzed_total,
-        "structs_count": int(manifest.get("structs_count") or 0),
-        "open_unknowns_count": int(manifest.get("open_unknowns_count") or 0),
+        "structs_count": structs_count,
+        "open_unknowns_count": open_unknowns_count,
         "items": norm_items,
     }
 
@@ -282,10 +358,15 @@ def _format_re_working_set_block(re_ws: Dict[str, Any]) -> str:
         return ""
 
     binary = str(re_ws.get("binary") or "unknown").strip() or "unknown"
-    open_handle = str(re_ws.get("last_open_binary") or "none").strip() or "none"
+    raw_open = re_ws.get("last_open_binary")
+    open_handle = str(raw_open or "none").strip() or "none"
     analyzed_total = int(re_ws.get("analyzed_total") or 0)
     structs_count = int(re_ws.get("structs_count") or 0)
     open_unknowns = int(re_ws.get("open_unknowns_count") or 0)
+    raw_items = re_ws.get("items")
+    has_open = bool(raw_open and str(raw_open).strip() and str(raw_open).strip().lower() != "none")
+    if analyzed_total <= 0 and structs_count <= 0 and open_unknowns <= 0 and not raw_items and not has_open:
+        return ""
 
     header_lines: List[str] = [
         "[REGENT RE WORKING SET]",
@@ -293,7 +374,6 @@ def _format_re_working_set_block(re_ws: Dict[str, Any]) -> str:
         f"Structs: {structs_count} | Open Unknowns: {open_unknowns}",
     ]
 
-    raw_items = re_ws.get("items")
     item_lines: List[str] = []
     if isinstance(raw_items, list):
         for entry in raw_items:

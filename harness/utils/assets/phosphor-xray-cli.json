@@ -1,0 +1,15 @@
+{
+  "name": "Phosphor X-Ray",
+  "type": "custom",
+  "Background": "#050b0c",
+  "Foreground": "#eaf6f6",
+  "LightBlue": "#67e8f9",
+  "AccentBlue": "#0e7c74",
+  "AccentPurple": "#38bdf8",
+  "AccentCyan": "#2dd4bf",
+  "AccentGreen": "#2ad089",
+  "AccentYellow": "#f5b74f",
+  "AccentRed": "#ff6b6b",
+  "Comment": "#7faeb3",
+  "Gray": "#4a6b70"
+}

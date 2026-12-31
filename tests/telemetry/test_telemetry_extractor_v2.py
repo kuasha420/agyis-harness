@@ -536,5 +536,122 @@ class TestTurnFailurePreservationV2(unittest.TestCase):
         self.assertEqual(interv_rows[3]["intervention_type"], "CONFIRMATION")
 
 
+class TestTelemetrySlugAndQuotaCapture(unittest.TestCase):
+    """Verifies sanitized workspace_slug persistence and 429/QUOTA_RECOVERY capture."""
+
+    def test_workspace_slug_persisted_and_preserved_across_redaction(self) -> None:
+        from harness.telemetry.db import get_db_connection
+        from harness.telemetry.extractor import ensure_telemetry_schema, upsert_session_telemetry
+        from harness.telemetry.models import derive_workspace_slug
+        from harness.telemetry.sync.push import _sanitize_batch_sessions
+
+        self.assertEqual(derive_workspace_slug("/home/alice/Dev/demo-repo"), "demo-repo")
+        self.assertEqual(derive_workspace_slug("/home/alice/Dev/agyis-harness/"), "agyis-harness")
+        self.assertIsNone(derive_workspace_slug("[WORKSPACE_ROOT]"))
+        self.assertIsNone(derive_workspace_slug("/home/alice"))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            t_file = _write_transcript(
+                root,
+                "sess-slug-1",
+                [
+                    {"step_index": 0, "type": "USER_INPUT", "content": "Active Workspaces:\n- /home/dev/private-rust-repo\n"},
+                    {"step_index": 1, "type": "PLANNER_RESPONSE", "status": "DONE", "content": "Done."},
+                ],
+            )
+            res = extract_session(t_file)
+            self.assertIsNotNone(res)
+            s_row, st_rows, tc_rows, ui_rows = res
+            self.assertEqual(s_row["workspace_slug"], "private-rust-repo")
+
+            db_path = root / "telemetry.db"
+            conn = get_db_connection(db_path, row_factory=False)
+            ensure_telemetry_schema(conn)
+            upsert_session_telemetry(conn, s_row, st_rows, tc_rows, ui_rows)
+            slug_db = conn.execute(
+                "SELECT workspace_slug FROM sessions WHERE session_id = 'sess-slug-1'"
+            ).fetchone()[0]
+            self.assertEqual(slug_db, "private-rust-repo")
+
+            # Push sanitization redacts workspace_path to [WORKSPACE_ROOT] while preserving workspace_slug
+            sanitized = _sanitize_batch_sessions(
+                [s_row, {"session_id": "sess-legacy-ws", "workspace_path": "/home/dev/legacy-repo"}],
+                {"sess-slug-1": ("/home/dev/private-rust-repo",), "sess-legacy-ws": ("/home/dev/legacy-repo",)},
+                "/home/dev/private-rust-repo",
+            )
+            self.assertEqual(sanitized[0]["workspace_path"], "[WORKSPACE_ROOT]")
+            self.assertEqual(sanitized[0]["workspace_slug"], "private-rust-repo")
+            self.assertEqual(sanitized[1]["workspace_path"], "[WORKSPACE_ROOT]")
+            self.assertEqual(sanitized[1]["workspace_slug"], "legacy-repo")
+            conn.close()
+
+    def test_429_captured_from_error_field_and_quota_recovery_interventions(self) -> None:
+        from harness.telemetry.db import get_db_connection
+        from harness.telemetry.extractor import ensure_telemetry_schema, upsert_session_telemetry
+        from harness.trajectory.safety_classifier import classify_transcript_errors
+        from pipeline.classify_failures import run_classification_audit
+
+        steps = [
+            {"step_index": 0, "type": "USER_INPUT", "content": "Run QA"},
+            # Turn 1: 429 stored only in error dict (empty content), followed by "continue"
+            {"step_index": 1, "type": "PLANNER_RESPONSE", "status": "ERROR", "content": "", "error": {"message": "RESOURCE_EXHAUSTED: HTTP 429"}},
+            {"step_index": 2, "type": "USER_INPUT", "source": "USER_EXPLICIT", "content": "continue"},
+            # Turn 2: operator surfaces 429 directly via QUOTA_RECOVERY without an error step
+            {"step_index": 3, "type": "PLANNER_RESPONSE", "status": "DONE", "content": "Recovered."},
+            {"step_index": 4, "type": "USER_INPUT", "source": "USER_EXPLICIT", "content": "retry after 429 quota cooldown"},
+        ]
+        err_cls = classify_transcript_errors(steps)
+        self.assertEqual(err_cls.quota_429_errors, 2)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            t_file = _write_transcript(root, "sess-q429", steps)
+            res = extract_session(t_file)
+            self.assertIsNotNone(res)
+            s_row, st_rows, tc_rows, ui_rows = res
+
+            self.assertEqual(s_row["quota_429_count"], 2)
+            self.assertEqual([u["intervention_type"] for u in ui_rows], ["QUOTA_RECOVERY", "QUOTA_RECOVERY"])
+            self.assertIn("HTTP 429", st_rows[1]["content_snippet"])
+
+            db_path = root / "telemetry.db"
+            conn = get_db_connection(db_path, row_factory=False)
+            ensure_telemetry_schema(conn)
+            upsert_session_telemetry(conn, s_row, st_rows, tc_rows, ui_rows)
+            # Add a synthetic session with only QUOTA_RECOVERY intervention (no 429 step snippet)
+            conn.execute(
+                "INSERT INTO sessions (session_id, total_steps, tool_call_count, tool_error_count, intervention_count, model, workspace_path) "
+                "VALUES ('sess-ui-only', 2, 0, 0, 1, 'gemini', '[WORKSPACE_ROOT]')"
+            )
+            conn.execute(
+                "INSERT INTO user_interventions (session_id, step_index, created_at, prompt_text, prompt_length, intervention_type) "
+                "VALUES ('sess-ui-only', 1, '2026-12-01T00:00:00Z', 'continue', 8, 'QUOTA_RECOVERY')"
+            )
+            # Multi-turn paired 429 + QUOTA_RECOVERY session must count 2 (not 3)
+            conn.execute(
+                "INSERT INTO sessions (session_id, total_steps, tool_call_count, tool_error_count, intervention_count, model, workspace_path) "
+                "VALUES ('sess-paired-2', 25, 0, 0, 2, 'gemini', '[WORKSPACE_ROOT]')"
+            )
+            conn.executemany(
+                "INSERT INTO steps (session_id, step_index, step_type, status, content_snippet, tool_count) VALUES (?, ?, ?, ?, ?, 0)",
+                [
+                    ("sess-paired-2", 10, "USER_INPUT", "DONE", "start"),
+                    ("sess-paired-2", 11, "ERROR_MESSAGE", "ERROR", "HTTP 429 quota exceeded"),
+                    ("sess-paired-2", 20, "USER_INPUT", "DONE", "next"),
+                    ("sess-paired-2", 21, "ERROR_MESSAGE", "ERROR", "HTTP 429 quota exceeded"),
+                ],
+            )
+            conn.executemany(
+                "INSERT INTO user_interventions (session_id, step_index, created_at, prompt_text, prompt_length, intervention_type) VALUES (?, ?, '2026-12-01T00:00:00Z', 'continue', 8, 'QUOTA_RECOVERY')",
+                [("sess-paired-2", 12), ("sess-paired-2", 22)],
+            )
+            conn.commit()
+            conn.close()
+
+            audit = run_classification_audit(db_path)
+            self.assertEqual(audit["error_classification"]["quota_429_errors"], 5)
+
+
 if __name__ == "__main__":
     unittest.main()

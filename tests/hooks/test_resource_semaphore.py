@@ -260,7 +260,8 @@ class TestResourceSemaphoreHookIntegration(unittest.TestCase):
                 "state_dir": str(state_dir),
                 "toolCall": {"name": "run_command", "args": {"CommandLine": "npx playwright test"}},
             }
-            with patch("harness.hooks.resource_semaphore.DEFAULT_MEMINFO_PATH", meminfo):
+            with patch("harness.hooks.resource_semaphore.sys.platform", "linux"), \
+                 patch("harness.hooks.resource_semaphore.DEFAULT_MEMINFO_PATH", meminfo):
                 out = _invoke_hook_main(anti_drift_hook, payload)
                 self.assertEqual(out["decision"], "deny")
                 self.assertIn("[PSL Memory Guard]", out["reason"])
@@ -284,7 +285,8 @@ class TestResourceSemaphoreHookIntegration(unittest.TestCase):
                 "workspacePaths": [tmp],
                 "toolCall": {"name": "run_command", "args": {"CommandLine": "npx playwright test"}},
             }
-            with patch("harness.hooks.resource_semaphore.DEFAULT_MEMINFO_PATH", high_mem), patch.dict(
+            with patch("harness.hooks.resource_semaphore.sys.platform", "linux"), \
+                 patch("harness.hooks.resource_semaphore.DEFAULT_MEMINFO_PATH", high_mem), patch.dict(
                 os.environ, {"AGYIS_SEMAPHORE_LOCK_FILE": str(lock_file)},
             ):
                 out = _invoke_hook_main(command_safety_hook, payload)
@@ -294,11 +296,25 @@ class TestResourceSemaphoreHookIntegration(unittest.TestCase):
                 self.assertIn("AGYIS_SEMAPHORE_LOCKED=1", cmd_out)
                 self.assertIn(str(lock_file), cmd_out)
 
-            with patch("harness.hooks.resource_semaphore.DEFAULT_MEMINFO_PATH", low_mem):
+            with patch("harness.hooks.resource_semaphore.sys.platform", "linux"), \
+                 patch("harness.hooks.resource_semaphore.DEFAULT_MEMINFO_PATH", low_mem):
                 denied_out = _invoke_hook_main(command_safety_hook, payload)
                 self.assertEqual(denied_out["decision"], "deny")
                 self.assertIn("[PSL Memory Guard]", denied_out["reason"])
                 self.assertIn("256 MB < 1536 MB", denied_out["reason"])
+
+            from harness.hooks.resource_semaphore import _parse_macos_vm_stat_available_mb
+
+            sample_vm = (
+                "Mach Virtual Memory Statistics: (page size of 16384 bytes)\n"
+                "Pages free:                               10000.\n"
+                "Pages inactive:                           20000.\n"
+                "Pages speculative:                         5000.\n"
+                "Pages purgeable:                           5000.\n"
+            )
+            # Pages free already includes Pages speculative on macOS: (10000+20000+5000)*16384 // 1048576 = 546 MB
+            self.assertEqual(_parse_macos_vm_stat_available_mb(sample_vm), 546)
+            self.assertIsNone(_parse_macos_vm_stat_available_mb(""))
 
 
 if __name__ == "__main__":

@@ -78,13 +78,13 @@ def provision_rea_skill(
             home / ".local" / "share" / "pnpm" / "global" / "5" / "node_modules" / "rea-agents" / "skills" / "reverse-engineer-anything",
             home / ".npm-global" / "lib" / "node_modules" / "rea-agents" / "skills" / "reverse-engineer-anything",
         ]
-        # Check pnpm global store glob if present
-        pnpm_global = home / ".local" / "share" / "pnpm" / "global"
-        if pnpm_global.is_dir():
-            for p in pnpm_global.glob("**/node_modules/rea-agents/skills/reverse-engineer-anything"):
-                if (p / "SKILL.md").is_file():
-                    candidates.append(p)
-                    break
+        # Check pnpm global store glob if present (Linux XDG + macOS ~/Library/pnpm)
+        for pnpm_global in (home / ".local" / "share" / "pnpm" / "global", home / "Library" / "pnpm" / "global"):
+            if pnpm_global.is_dir():
+                for p in pnpm_global.glob("**/node_modules/rea-agents/skills/reverse-engineer-anything"):
+                    if (p / "SKILL.md").is_file():
+                        candidates.append(p)
+                        break
 
         for cand in candidates:
             if (cand / "SKILL.md").is_file() and cand.resolve() != dest_dir.resolve():
@@ -286,7 +286,7 @@ def heal_rea_tooling(audit: Dict[str, Any]) -> List[str]:
     discovered_jdk = find_jdk21_path()
     ghidra_dir = os.environ.get("GHIDRA_INSTALL_DIR")
     if not ghidra_dir:
-        for cand in [Path("/opt/ghidra"), Path("/usr/local/opt/ghidra"), Path.home() / "ghidra"]:
+        for cand in [Path("/opt/ghidra"), Path("/opt/homebrew/opt/ghidra"), Path("/usr/local/opt/ghidra"), Path.home() / "ghidra"]:
             if cand.is_dir():
                 ghidra_dir = str(cand)
                 break
@@ -523,6 +523,10 @@ def _heal_tier_tools(audit: Dict[str, Any]) -> List[str]:
                             actions.append(f"Failed to install Python 3.14 via uv: {proc.stderr.strip()}")
                     except subprocess.TimeoutExpired:
                         actions.append(f"Timed out installing Python 3.14 via uv ({DEFAULT_PKG_MANAGER_TIMEOUT:.0f}s limit).")
+            elif st == "MISSING" and heal_strat.get("type") == "script":
+                install_cmd = heal_strat.get("install_command")
+                if install_cmd:
+                    actions.append(f"Manual install required for '{name}':\n    {install_cmd}")
             elif st == "MISSING" and heal_strat.get("type") == "distro_package":
                 pkg_map = heal_strat.get("package_names", {})
                 pkg_name = pkg_map.get(os_family) or pkg_map.get("debian")
@@ -581,6 +585,7 @@ def _heal_cli_and_shims(audit: Dict[str, Any]) -> List[str]:
 def _heal_duplicates_hooks_and_db(
     audit: Dict[str, Any],
     workspace_dir: Optional[Path],
+    config_dir: Optional[Path] = None,
 ) -> List[str]:
     """Prune duplicate agents/skills, sync hooks surfaces, and rebind DB port conflicts."""
     actions: List[str] = []
@@ -603,14 +608,19 @@ def _heal_duplicates_hooks_and_db(
     dup_skills = audit.get("duplicate_skills", {})
     if dup_skills.get("status") == "WARNING":
         try:
-            from harness.delivery.surfaces import enforce_single_source_skills
-            from harness.utils.context import get_config_dir
+            from harness.delivery.surfaces import (
+                enforce_single_source_skills,
+                resolve_canonical_config_dir,
+            )
 
+            eff_cfg = resolve_canonical_config_dir(config_dir)
             removed_skills = enforce_single_source_skills(
-                config_dir=get_config_dir(), workspace_dir=workspace_dir, dry_run=False,
+                config_dir=eff_cfg, workspace_dir=workspace_dir, dry_run=False,
             )
             if removed_skills:
-                actions.append(f"Pruned {len(removed_skills)} duplicate skill(s).")
+                names = [Path(p).name for p in removed_skills]
+                preview = ", ".join(names[:5]) + ("..." if len(names) > 5 else "")
+                actions.append(f"Pruned {len(removed_skills)} duplicate skill(s): {preview}.")
             elif dup_skills.get("remediation"):
                 actions.append(f"Duplicate Skills Remediation:\n    {dup_skills['remediation']}")
         except Exception as exc:
@@ -651,13 +661,25 @@ def _heal_duplicates_hooks_and_db(
     return actions
 
 
-def _heal_telemetry_daemon(audit: Dict[str, Any]) -> List[str]:
-    """Auto-heal agyis-sync.service on version_drift, inactive, or failed states."""
+def _heal_telemetry_daemon(audit: Dict[str, Any], *, with_sync: bool = False) -> List[str]:
+    """Auto-heal agyis-sync.service (Linux) or com.agyis.sync LaunchAgent (macOS) on drift/inactive/failed states."""
     telem = audit.get("telemetry_daemon") or {}
     if not isinstance(telem, dict) or telem.get("status") != "WARNING":
         return []
     state = str(telem.get("state") or "").strip().lower()
     if not shutil.which("systemctl"):
+        from harness.utils.launchd import is_launchd_available
+        if telem.get("backend") == "launchd" and is_launchd_available():
+            from harness.utils.launchd_services import manage_sync_launchd_service, try_restart_sync_launchd_service
+            if state == "version_drift":
+                res = try_restart_sync_launchd_service()
+                if res.get("restarted"):
+                    return ["Restarted com.agyis.sync LaunchAgent to resolve daemon version drift."]
+            elif state in ("inactive", "failed", "loaded", "unknown"):
+                act = "restart" if state == "failed" else "start"
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                    if manage_sync_launchd_service(act, json_output=True) == 0:
+                        return [f"{act.title()}ed com.agyis.sync LaunchAgent."]
         return [f"Telemetry Daemon Remediation:\n    {telem['remediation']}"] if telem.get("remediation") else []
 
     from harness.telemetry.sync import systemd as sync_systemd
@@ -672,6 +694,11 @@ def _heal_telemetry_daemon(audit: Dict[str, Any]) -> List[str]:
         unit_path = sync_systemd.get_service_unit_path()
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             if not unit_path.exists():
+                if not with_sync:
+                    return [
+                        "agyis-sync.service is not installed (optional). "
+                        "Run 'agyis sync --service install' to enable background telemetry harvest."
+                    ]
                 rc_inst = sync_systemd.install_service(json_output=True)
                 rc_start = sync_systemd.start_service(json_output=True) if rc_inst == 0 else 1
                 if rc_inst == 0 and rc_start == 0:
@@ -698,15 +725,17 @@ def heal_environment(
     workspace_dir: Optional[Path] = None,
     rea: bool = False,
     cua: bool = False,
+    config_dir: Optional[Path] = None,
+    with_sync: bool = False,
 ) -> List[str]:
     """Execute non-destructive user-space repairs and return manual instructions."""
     actions_taken: List[str] = []
     actions_taken.extend(_heal_tier_tools(audit))
     actions_taken.extend(_heal_cli_and_shims(audit))
-    actions_taken.extend(_heal_duplicates_hooks_and_db(audit, workspace_dir))
+    actions_taken.extend(_heal_duplicates_hooks_and_db(audit, workspace_dir, config_dir=config_dir))
     actions_taken.extend(_migrate_legacy_psl_telemetry_config())
     actions_taken.extend(_check_stale_psl_ssh_cache())
-    actions_taken.extend(_heal_telemetry_daemon(audit))
+    actions_taken.extend(_heal_telemetry_daemon(audit, with_sync=with_sync))
 
     if rea or audit.get("rea"):
         actions_taken.extend(heal_rea_tooling(audit))

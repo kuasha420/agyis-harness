@@ -45,7 +45,7 @@ Generate any ready-to-paste Turn-0 prompt block on demand:
 ```bash
 agyis agents                   # List all 9 built-in role playbooks (0 custom .md agents)
 agyis agents prompt <role>     # Print [AGYIS-ROLE: <role>] Turn-0 prompt block
-agyis agents prompt reviewer   # Example: print read-only Hammer review header + invariants
+agyis agents prompt reviewer   # Example: print read-only Adversarial Reviewer header + invariants
 ```
 
 ---
@@ -64,6 +64,7 @@ Built-in `self` inherits full parent tools on the platform surface, so **determi
    - All child subagents report deliverables explicitly via `send_message(Recipient="<parent_cid>")`; orchestrators stop calling tools after dispatch and never poll `manage_task` status or `.system_generated/tasks/*.log` in loops.
    - **Cache-TTL Delta Re-Review**: Reuse warm `[AGYIS-ROLE: reviewer]` when idle `< 4 min` (or mid-sweep recovery); when prior reviewer context `> 150k` and idle `>= 4–5 min`, dispatch a fresh delta-only `reviewer` (`~55k`) seeded with the defect checklist + `git diff -U3`, and avoid mid-session model toggles.
    - **Pre-Orchestration Slimming (`> 120k`)**: Dispatch upfront `builder` while root `< 65k` or `/compact` / `/crosstalk` before orchestrating above `120k`; audit fleet ROI with `agyis audit fleet-tokens`.
+   - **Gemini-First Quota Discipline**: Default all specialist roles to Gemini (`Helium`/`Neon`/`Hydrogen`/`Carbon`, **12x–48x** larger pool, `$0` vs `$2.50–$5/M` cache writes); reserve Claude/3P strictly for explicit operator request or narrow surgical single-agent tasks with 3P headroom `>=35%`.
 
 ---
 
@@ -81,7 +82,7 @@ Load only the specific reference file required for the active workflow stage:
 | `investigator` | `forensic_auditor` | Read-only on code; `scratch/*` & RCA only | [`references/investigator.md`](references/investigator.md) |
 | `planner` | `flight_director` | Artifacts/plans only | [`references/planner.md`](references/planner.md) |
 | `reviewer` | `forensic_auditor` | Strictly read-only (`git diff -U3`) | [`references/reviewer.md`](references/reviewer.md) |
-| `swarm_orchestrator` | `swarm_orchestrator` | Anchor conductor (multi-node SSH + PR merges) | [`references/swarm-orchestrator.md`](references/swarm-orchestrator.md) |
+| `swarm_orchestrator` | `swarm_orchestrator` | Local coordinator host (multi-node SSH + local Gate 2; delegates to `/fleet` & `fleet-ops`) | [`references/swarm-orchestrator.md`](references/swarm-orchestrator.md) |
 
 ---
 

@@ -21,7 +21,7 @@ import sqlite3
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 from harness.telemetry import config
-from harness.telemetry.models import normalize_utc_iso, parse_iso_ts
+from harness.telemetry.models import derive_workspace_slug, normalize_utc_iso, parse_iso_ts
 from harness.utils.sqlite import get_db_connection
 
 _DEFAULT_MAX_HOPS = 16
@@ -111,6 +111,8 @@ def propagate_workspace_to_descendants(
     if "parent_conversation_id" not in cols or "workspace_path" not in cols:
         return 0
     has_dirty = "local_dirty" in cols
+    has_slug = "workspace_slug" in cols
+    ws_slug = derive_workspace_slug(ws) if has_slug else None
     visited: set[str] = {root_session_id}
     frontier: List[str] = [root_session_id]
     updated = 0
@@ -138,9 +140,14 @@ def propagate_workspace_to_descendants(
                 u_chunk = to_update[j : j + 500]
                 u_ph = ",".join(["?"] * len(u_chunk))
                 dirty_sql = ", local_dirty = 1" if has_dirty else ""
+                slug_sql = ", workspace_slug = COALESCE(NULLIF(TRIM(workspace_slug), ''), ?)" if has_slug else ""
+                params: List[Any] = [ws]
+                if has_slug:
+                    params.append(ws_slug)
+                params.extend(u_chunk)
                 cur.execute(
-                    f"UPDATE sessions SET workspace_path = ?{dirty_sql} WHERE session_id IN ({u_ph})",
-                    [ws] + u_chunk,
+                    f"UPDATE sessions SET workspace_path = ?{slug_sql}{dirty_sql} WHERE session_id IN ({u_ph})",
+                    params,
                 )
                 updated += len(u_chunk)
         frontier = next_frontier

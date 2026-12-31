@@ -28,6 +28,7 @@ from harness.utils.systemd import (
 )
 
 SERVICE_NAME = "agyis-sync.service"
+DEFAULT_PULL_INTERVAL_SEC = 60.0
 
 
 def get_default_service_path() -> Path:
@@ -65,29 +66,35 @@ def generate_systemd_service(
     interval_sec: float = 5.0,
     working_dir: Optional[Union[str, Path]] = None,
     agyis_bin: Optional[str] = None,
+    pull_self: bool = True,
+    pull_interval_sec: float = DEFAULT_PULL_INTERVAL_SEC,
 ) -> str:
     """Generates the systemd user service unit definition for agyis-sync.service."""
+    pull_flags = (
+        f" --pull-self --pull-interval {pull_interval_sec}"
+        if pull_self
+        else " --no-pull"
+    )
     using_agyis_bin = False
     if python_bin:
-        exec_cmd = f"{_quote_systemd_token(python_bin)} -m harness.cli sync --watch --interval {interval_sec}"
+        exec_cmd = f"{_quote_systemd_token(python_bin)} -m harness.cli sync --watch --interval {interval_sec}{pull_flags}"
     elif agyis_bin:
         using_agyis_bin = True
-        exec_cmd = f"{_quote_systemd_token(agyis_bin)} sync --watch --interval {interval_sec}"
+        exec_cmd = f"{_quote_systemd_token(agyis_bin)} sync --watch --interval {interval_sec}{pull_flags}"
     else:
         discovered_agyis = shutil.which("agyis")
         if discovered_agyis:
             using_agyis_bin = True
-            exec_cmd = f"{_quote_systemd_token(discovered_agyis)} sync --watch --interval {interval_sec}"
+            exec_cmd = f"{_quote_systemd_token(discovered_agyis)} sync --watch --interval {interval_sec}{pull_flags}"
         else:
             py_path = sys.executable or "/usr/bin/python3"
-            exec_cmd = f"{_quote_systemd_token(py_path)} -m harness.cli sync --watch --interval {interval_sec}"
+            exec_cmd = f"{_quote_systemd_token(py_path)} -m harness.cli sync --watch --interval {interval_sec}{pull_flags}"
 
     resolved_work_dir: Path
     if working_dir:
         resolved_work_dir = Path(working_dir).resolve()
     elif using_agyis_bin:
-        # Global agyis launcher probes CWD via _detect_cwd_checkout() and diverts
-        # resolve_db_path() into <repo>/data/telemetry.db; keep WorkingDirectory at HOME.
+        # Keep WorkingDirectory at HOME so background sync is decoupled from any repo checkout.
         resolved_work_dir = Path.home()
     else:
         # Detect stable repo root without pinning to transient worktrees, plugin dirs, or site-packages
@@ -107,6 +114,10 @@ def generate_systemd_service(
     work_dir = _quote_systemd_token(str(resolved_work_dir))
 
     env_lines = ["Environment=PYTHONUNBUFFERED=1"]
+    if not using_agyis_bin:
+        harness_root = Path(__file__).resolve().parents[3]
+        if (harness_root / "harness").is_dir():
+            env_lines.append(_format_systemd_env("PYTHONPATH", str(harness_root)))
     if not working_dir:
         db_path = _resolve_daemon_telemetry_db_path()
         env_lines.append(_format_systemd_env("AGYIS_TELEMETRY_DB", str(db_path)))
@@ -202,8 +213,11 @@ def install_service(
     unit_path: Optional[Union[str, Path]] = None,
     json_output: bool = False,
     service_path: Optional[Union[str, Path]] = None,
+    pull_self: bool = True,
+    pull_interval: float = DEFAULT_PULL_INTERVAL_SEC,
+    start_now: bool = True,
 ) -> int:
-    """Installs and enables the systemd user service."""
+    """Installs, enables, and (by default) starts the systemd user service."""
     if not shutil.which("systemctl"):
         sys.stderr.write(
             theme.badge("FAIL", "systemctl command not found.", stream=sys.stderr) + "\n"
@@ -214,18 +228,25 @@ def install_service(
         return 1
 
     target = get_service_unit_path(unit_path or service_path)
+    started = False
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
-        content = generate_systemd_service(interval_sec=interval)
+        content = generate_systemd_service(
+            interval_sec=interval,
+            pull_self=pull_self,
+            pull_interval_sec=pull_interval,
+        )
         target.write_text(content, encoding="utf-8")
         res_reload = _run_systemctl(["daemon-reload"])
         if res_reload.returncode != 0:
             _handle_systemctl_error(res_reload.stderr)
             return 1
-        res = _run_systemctl(["enable", SERVICE_NAME])
+        enable_args = ["enable", "--now", SERVICE_NAME] if start_now else ["enable", SERVICE_NAME]
+        res = _run_systemctl(enable_args)
         if res.returncode != 0:
             _handle_systemctl_error(res.stderr)
             return 1
+        started = bool(start_now)
     except subprocess.TimeoutExpired:
         sys.stderr.write(theme.badge("FAIL", "Timed out: operation timed out communicating with systemd daemon (15s limit).", stream=sys.stderr) + "\n")
         return 1
@@ -234,12 +255,15 @@ def install_service(
         return 1
 
     if json_output:
-        print(json.dumps({"service": SERVICE_NAME, "action": "install", "installed": True, "path": str(target)}, indent=2))
+        print(json.dumps({"service": SERVICE_NAME, "action": "install", "installed": True, "started": started, "path": str(target)}, indent=2))
     else:
         print(theme.badge("PASS", f"Installed systemd user service unit: {target}"))
         print(theme.badge("PASS", "Executed systemctl --user daemon-reload"))
-        print(theme.badge("PASS", f"Enabled {SERVICE_NAME}"))
-        print("  • To start the service: agyis sync --service start")
+        if started:
+            print(theme.badge("PASS", f"Enabled and started {SERVICE_NAME}"))
+        else:
+            print(theme.badge("PASS", f"Enabled {SERVICE_NAME}"))
+            print("  • To start the service: agyis sync --service start")
         print("  • To check status: agyis sync --service status")
     return 0
 
@@ -391,8 +415,17 @@ def restart_service(
 
 
 def try_restart_service(timeout: float = 5.0) -> Dict[str, Any]:
-    """Safely runs systemctl --user try-restart agyis-sync.service without failing on bus-less hosts."""
+    """Safely runs systemctl --user try-restart agyis-sync.service (or macOS launchd / Windows schtasks)."""
     if not shutil.which("systemctl"):
+        if sys.platform == "win32":
+            from harness.utils.schtasks import is_schtasks_available
+            if is_schtasks_available():
+                from harness.utils.schtasks_services import try_restart_sync_schtasks_service
+                return try_restart_sync_schtasks_service()
+        from harness.utils.launchd import is_launchd_available
+        if is_launchd_available():
+            from harness.utils.launchd_services import try_restart_sync_launchd_service
+            return try_restart_sync_launchd_service()
         return {"service": SERVICE_NAME, "attempted": False, "restarted": False, "reason": "systemctl_not_found"}
     try:
         if ensure_unit_pins_telemetry_db():
@@ -447,11 +480,41 @@ def manage_service(
     unit_path: Optional[Union[str, Path]] = None,
     json_output: bool = False,
     service_path: Optional[Union[str, Path]] = None,
+    pull_self: bool = True,
+    pull_interval: float = DEFAULT_PULL_INTERVAL_SEC,
 ) -> int:
-    """Central dispatcher for systemd user service management."""
+    """Central dispatcher for systemd (Linux), LaunchAgent (macOS), or Task Scheduler (Windows) management."""
     target_path = unit_path or service_path
+    if target_path is None and not shutil.which("systemctl"):
+        if sys.platform == "win32":
+            from harness.utils.schtasks import is_schtasks_available
+            if is_schtasks_available():
+                from harness.utils.schtasks_services import manage_sync_schtasks_service
+                return manage_sync_schtasks_service(
+                    action,
+                    interval=interval,
+                    pull_self=pull_self,
+                    pull_interval=pull_interval,
+                    json_output=json_output,
+                )
+        from harness.utils.launchd import is_launchd_available
+        if is_launchd_available():
+            from harness.utils.launchd_services import manage_sync_launchd_service
+            return manage_sync_launchd_service(
+                action,
+                interval=interval,
+                pull_self=pull_self,
+                pull_interval=pull_interval,
+                json_output=json_output,
+            )
     dispatch = {
-        "install": lambda: install_service(interval=interval, unit_path=target_path, json_output=json_output),
+        "install": lambda: install_service(
+            interval=interval,
+            unit_path=target_path,
+            json_output=json_output,
+            pull_self=pull_self,
+            pull_interval=pull_interval,
+        ),
         "status": lambda: service_status(unit_path=target_path, json_output=json_output),
         "start": lambda: start_service(unit_path=target_path, json_output=json_output),
         "stop": lambda: stop_service(unit_path=target_path, json_output=json_output),

@@ -22,16 +22,13 @@ import sys
 import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
-import urllib.error
 
 from harness.telemetry import config
 from harness.telemetry.db import (
-    clear_ignored_empty_transcript,
     compute_telemetry_lag,
     get_db_connection,
     iter_brain_transcripts,
     load_ignored_empty_transcripts,
-    record_ignored_empty_transcript,
     record_ignored_empty_transcripts_batch,
 )
 from harness.telemetry.extractor import ensure_telemetry_schema, extract_session, upsert_session_telemetry
@@ -39,9 +36,12 @@ from harness.telemetry.sync.pull import pull_remote_sessions as _pull_remote_ses
 from harness.telemetry.sync.push import push_local_sessions as _push_local_sessions
 from harness.utils.state import get_state_dir
 
+_ORIG_GET_STATE_DIR = get_state_dir
+_SYNC_STATUS_FILENAME = "telemetry_sync_status.json"
 _MAX_MTIME_CACHE = 10_000
 _MAX_RECENT_ERRORS = 5
 _MAX_SESSION_ERRORS = 20
+DEFAULT_PULL_INTERVAL_SEC = 60.0
 
 
 def _utc_now_iso() -> str:
@@ -101,19 +101,97 @@ def _seed_mtime_cache(
                     mtime_cache.pop(next(iter(mtime_cache)), None)
 
 
-def get_sync_status_path(state_dir: Optional[Path] = None) -> Path:
-    """Returns path to the atomic daemon health status JSON file."""
-    return (Path(state_dir) if state_dir is not None else get_state_dir()) / "telemetry_sync_status.json"
+def _default_fallback_state_dir() -> Path:
+    """Returns the canonical /tmp state directory used when PLUGIN_DATA is unset."""
+    uid = os.getuid() if hasattr(os, "getuid") else 0
+    return Path(f"/tmp/agyis_harness_state_{uid}")
 
 
-def read_sync_status(state_dir: Optional[Path] = None) -> Dict[str, Any]:
-    """Reads latest daemon health status JSON, returning empty dict if unavailable."""
-    path = get_sync_status_path(state_dir=state_dir)
+def _candidate_sync_status_dirs(state_dir: Optional[Union[str, Path]] = None) -> List[Path]:
+    """Returns deduplicated state dirs to probe for telemetry_sync_status.json.
+
+    When an explicit ``state_dir`` is passed, ``AGYIS_HARNESS_STATE_DIR`` is set,
+    or ``get_state_dir`` is monkeypatched, only that single directory is returned
+    to preserve strict hermetic test isolation. Otherwise (including when
+    ``PLUGIN_DATA`` is set), both ``get_state_dir()`` and the fallback
+    ``/tmp/agyis_harness_state_<uid>`` directory are probed.
+    """
+    if state_dir is not None:
+        return [Path(state_dir)]
+    if (os.environ.get("AGYIS_HARNESS_STATE_DIR") or "").strip():
+        return [Path(get_state_dir())]
+    if get_state_dir is not _ORIG_GET_STATE_DIR:
+        return [Path(get_state_dir())]
+
+    candidates = [Path(get_state_dir()), _default_fallback_state_dir()]
+    deduped: List[Path] = []
+    seen: set[Path] = set()
+    for cand in candidates:
+        try:
+            key = cand.resolve()
+        except OSError:
+            key = Path(os.path.abspath(str(cand)))
+        if key not in seen:
+            seen.add(key)
+            deduped.append(cand)
+    return deduped
+
+
+def _parse_status_timestamp(data: Dict[str, Any]) -> Optional[float]:
+    """Extracts the primary UTC epoch timestamp from a sync status payload, if present."""
+    for key in ("updated_at", "last_harvest_at", "last_success_at", "started_at"):
+        raw = data.get(key)
+        if not isinstance(raw, str):
+            continue
+        text = raw.strip()
+        if not text:
+            continue
+        if text.endswith("Z"):
+            text = f"{text[:-1]}+00:00"
+        try:
+            dt = datetime.fromisoformat(text)
+        except ValueError:
+            continue
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.timestamp()
+    return None
+
+
+def _read_status_file(path: Path) -> Optional[Tuple[Tuple[float, int, float], Dict[str, Any]]]:
+    """Reads and scores a single sync status JSON file, returning None if missing or invalid."""
     try:
-        data = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
-        return data if isinstance(data, dict) else {}
+        if not path.is_file():
+            return None
+        mtime = path.stat().st_mtime
+        data = json.loads(path.read_text(encoding="utf-8"))
     except (json.JSONDecodeError, OSError):
-        return {}
+        return None
+    if not isinstance(data, dict) or not data:
+        return None
+    parsed_ts = _parse_status_timestamp(data)
+    score = (parsed_ts, 1, mtime) if parsed_ts is not None else (mtime, 0, mtime)
+    return score, data
+
+
+def get_sync_status_path(state_dir: Optional[Union[str, Path]] = None) -> Path:
+    """Returns path to the atomic daemon health status JSON file."""
+    return (Path(state_dir) if state_dir is not None else get_state_dir()) / _SYNC_STATUS_FILENAME
+
+
+def read_sync_status(state_dir: Optional[Union[str, Path]] = None) -> Dict[str, Any]:
+    """Reads latest daemon health status JSON, returning empty dict if unavailable."""
+    best_score: Optional[Tuple[float, int, float]] = None
+    best_data: Dict[str, Any] = {}
+    for candidate_dir in _candidate_sync_status_dirs(state_dir=state_dir):
+        loaded = _read_status_file(candidate_dir / _SYNC_STATUS_FILENAME)
+        if loaded is None:
+            continue
+        score, data = loaded
+        if best_score is None or score > best_score:
+            best_score = score
+            best_data = data
+    return best_data
 
 
 def _write_sync_status(payload: Dict[str, Any], state_dir: Optional[Path] = None) -> None:
@@ -244,6 +322,15 @@ def _resolve_iteration_config(
     return iter_pull, iter_endpoint, iter_token
 
 
+def _compute_pull_every_n(interval_sec: float, pull_interval_sec: float) -> int:
+    """Computes watch tick cadence between periodic pulls (at least 1)."""
+    base_iv = max(0.0, float(interval_sec))
+    pull_iv = max(0.0, float(pull_interval_sec))
+    if base_iv <= 0.0 or pull_iv <= 0.0:
+        return 1
+    return max(1, round(pull_iv / base_iv))
+
+
 def watch_and_sync(
     interval_sec: float = 5.0, db_path: Optional[Union[str, Path]] = None,
     endpoint: Optional[str] = None, token: Optional[str] = None,
@@ -253,9 +340,12 @@ def watch_and_sync(
     brain_dir: Optional[Path] = None, max_backoff_sec: float = 300.0, state_dir: Optional[Path] = None,
     pull_in_watch: bool = False, include_self: bool = False,
     developer: Optional[str] = None, machine: Optional[str] = None,
+    pull_interval_sec: float = DEFAULT_PULL_INTERVAL_SEC,
 ) -> Dict[str, Any]:
     """Continuously harvests local transcripts and pushes (and optionally pulls) deltas with backoff."""
     target_db = config.resolve_db_path(db_path, must_exist=False)
+    pull_every_n = _compute_pull_every_n(interval_sec, pull_interval_sec)
+    last_pull_iteration: Optional[int] = None
 
     mtime_cache: Dict[str, Tuple[float, int]] = {}
     errors: List[str] = []
@@ -306,7 +396,12 @@ def watch_and_sync(
                 sys.stderr.write(f"[agyis-sync] {msg}\n")
                 iter_errors.append(msg)
 
-            if effective_pull:
+            should_pull = effective_pull and (
+                last_pull_iteration is None
+                or (iterations - last_pull_iteration) >= pull_every_n
+            )
+            if should_pull:
+                last_pull_iteration = iterations
                 try:
                     sync_pkg = sys.modules.get("harness.telemetry.sync")
                     pull_fn = getattr(sync_pkg, "pull_remote_sessions", _pull_remote_sessions)

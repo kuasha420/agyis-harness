@@ -110,7 +110,7 @@ class TestSyncTelemetry(unittest.TestCase):
             "remote_synced_at": "2026-11-10T11:06:00Z",
         }
 
-        def fake_urlopen(req, timeout=10.0):
+        def fake_urlopen(req, timeout=10.0, **_kwargs):
             url = req.full_url if hasattr(req, "full_url") else str(req)
             called_urls.append(url)
             if "/api/v1/auth/verify" in url:
@@ -314,7 +314,7 @@ class TestWatchAndSync(unittest.TestCase):
     def test_watch_and_sync_max_iterations(self):
         calls = 0
 
-        def real_urlopen(req, timeout=10.0):
+        def real_urlopen(req, timeout=10.0, **_kwargs):
             nonlocal calls
             calls += 1
             return _JsonHttpResponse({"status": "accepted"})
@@ -467,11 +467,19 @@ class TestWatchAndSync(unittest.TestCase):
         t_file = t_dir / "transcript.jsonl"
         t_file.write_text(json.dumps({"step_index": 0, "type": "USER_INPUT", "content": "ok"}) + "\n", encoding="utf-8")
         try:
-            os.chdir(ephemeral_cwd)
-            ephemeral_cwd.rmdir()
-            self.assertIsNone(config.find_workspace_root())
-            extracted = extract_session(t_file)
-            self.assertIsNotNone(extracted)
+            if os.name == "nt":
+                # Windows forbids rmdir() on the process's own CWD; simulate POSIX deleted-CWD.
+                with patch("os.getcwd", side_effect=FileNotFoundError(2, "deleted cwd")), \
+                     patch("pathlib.Path.cwd", side_effect=FileNotFoundError(2, "deleted cwd")):
+                    self.assertIsNone(config.find_workspace_root())
+                    extracted = extract_session(t_file)
+                    self.assertIsNotNone(extracted)
+            else:
+                os.chdir(ephemeral_cwd)
+                ephemeral_cwd.rmdir()
+                self.assertIsNone(config.find_workspace_root())
+                extracted = extract_session(t_file)
+                self.assertIsNotNone(extracted)
         finally:
             os.chdir(orig_cwd)
 
@@ -618,12 +626,14 @@ class TestSystemdServiceGenerator(unittest.TestCase):
     """Verifies systemd unit definition generator (Issue #1)."""
 
     def test_generate_systemd_service_content(self):
+        from harness.utils.systemd import quote_systemd_token
+
         unit = sync.generate_systemd_service(python_bin="/usr/bin/python3", interval_sec=10.0, working_dir="/opt/work")
         self.assertIn("[Unit]", unit)
         self.assertIn("[Service]", unit)
         self.assertIn("[Install]", unit)
         self.assertIn("ExecStart=/usr/bin/python3 -m harness.cli sync --watch --interval 10.0", unit)
-        self.assertIn("WorkingDirectory=/opt/work", unit)
+        self.assertIn(f"WorkingDirectory={quote_systemd_token(str(Path('/opt/work').resolve()))}", unit)
         self.assertIn("Restart=on-failure", unit)
 
 

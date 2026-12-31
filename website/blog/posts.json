@@ -1,0 +1,505 @@
+{
+  "schema_version": "1.0.0",
+  "title": "Field Notes",
+  "count": 11,
+  "posts": [
+    {
+      "slug": "xray-v2-2-field-note",
+      "title": "Agyis Harness v2.2 X-Ray: Flagship /fleet and Zero-Waste Context",
+      "date": "2026-12-30",
+      "author": "Arafat Zahan (@kuasha420)",
+      "badge": "Release",
+      "tags": [
+        "Release",
+        "Architecture"
+      ],
+      "read_time": "5 min read",
+      "featured": true,
+      "era_lock": "xray",
+      "immortal_relic": false,
+      "historical_freeze": false,
+      "url": "/blog/xray-v2-2-field-note/",
+      "excerpt": "One /fleet control plane across Linux, macOS Apple Silicon, and Windows 11. Real Fleet Board UI, 95.69% KV cache hit, and -32.1% edit errors across 7,080 sessions.",
+      "cover": {
+        "dark": "assets/studio/fleet-workstation-dark.webp",
+        "light": "assets/studio/fleet-workstation-light.webp",
+        "xray_native": true
+      },
+      "stats": [
+        {
+          "figure": "7,080",
+          "label": "Exported sessions",
+          "sub": "1.17M steps · 636K calls"
+        },
+        {
+          "figure": "95.69%",
+          "label": "Soak KV cache hit",
+          "sub": "999 sessions · 5 machines"
+        },
+        {
+          "figure": "-32.1%",
+          "label": "Edit error rate",
+          "sub": "22.66 ms code index"
+        },
+        {
+          "figure": "/fleet",
+          "label": "9 MCP tools + CLI",
+          "sub": "40 ms wake · $0 idle"
+        }
+      ]
+    },
+    {
+      "slug": "steering-1164-agent-hours",
+      "title": "How Humans Actually Steer 1,164 Agent-Hours (Hint: Not in the Subagents)",
+      "date": "2026-12-30",
+      "author": "Arafat Zahan (@kuasha420)",
+      "badge": "Field Study",
+      "tags": [
+        "Field Study",
+        "Architecture"
+      ],
+      "read_time": "6 min read",
+      "featured": false,
+      "era_lock": "xray",
+      "immortal_relic": false,
+      "historical_freeze": true,
+      "url": "/blog/steering-1164-agent-hours/",
+      "excerpt": "587 real human interventions mapped across 173 roots and 826 subagents: 230.69 steps/nudge, why run_command still pulls you back, and a 60x prompt-length gap.",
+      "cover": {
+        "dark": "assets/studio/cover-human-steering.webp",
+        "light": "",
+        "xray_native": true
+      },
+      "stats": [
+        {
+          "figure": "230.69",
+          "label": "Steps / intervention",
+          "sub": "+33.8% vs Regent"
+        },
+        {
+          "figure": "82.7%",
+          "label": "Subagent share",
+          "sub": "826 sub · 173 roots"
+        },
+        {
+          "figure": "75%",
+          "label": "run_command trigger",
+          "sub": "151 / 201 post-fail"
+        },
+        {
+          "figure": "60x",
+          "label": "Prompt length gap",
+          "sub": "2,667 vs 44 chars"
+        }
+      ]
+    },
+    {
+      "slug": "guardrails-said-no-274-times",
+      "title": "The 274 Times Our Own Guardrails Said No (Including the 17 Times They Were Wrong)",
+      "date": "2026-12-30",
+      "author": "Arafat Zahan (@kuasha420)",
+      "badge": "Field Study",
+      "tags": [
+        "Field Study",
+        "Architecture"
+      ],
+      "read_time": "6 min read",
+      "featured": false,
+      "era_lock": "xray",
+      "immortal_relic": false,
+      "historical_freeze": true,
+      "url": "/blog/guardrails-said-no-274-times/",
+      "excerpt": "Every single one of the 274 pre-tool hook denials across 81,464 calls: commit gates, anti-loop breakers, fleet_land saves, and 17 bugs we fixed mid-soak.",
+      "cover": {
+        "dark": "assets/studio/cover-guardrails-274.webp",
+        "light": "",
+        "xray_native": true
+      },
+      "stats": [
+        {
+          "figure": "274",
+          "label": "Total hook denials",
+          "sub": "0.34% of 81,464 calls"
+        },
+        {
+          "figure": "114",
+          "label": "Commit gate checks",
+          "sub": "41.6% of all blocks"
+        },
+        {
+          "figure": "4",
+          "label": "fleet_land kill saves",
+          "sub": "+2 zero-kill parking"
+        },
+        {
+          "figure": "17 -> 0",
+          "label": "False hint denials",
+          "sub": "Fixed Dec 26 mid-soak"
+        }
+      ]
+    },
+    {
+      "slug": "fleet-five-days-five-machines",
+      "title": "5 Machines, 999 Sessions, 9 Rate Limits: Five Days Inside a Self-Hosted Fleet",
+      "date": "2026-12-30",
+      "author": "Arafat Zahan (@kuasha420)",
+      "badge": "Field Study",
+      "tags": [
+        "Field Study",
+        "Architecture"
+      ],
+      "read_time": "7 min read",
+      "featured": false,
+      "era_lock": "xray",
+      "immortal_relic": false,
+      "historical_freeze": true,
+      "url": "/blog/fleet-five-days-five-machines/",
+      "excerpt": "Five real machines across Linux, macOS Apple Silicon, and Windows 11: 999 sessions, 95.69% KV cache hit, 0 rate limits on all 4 remotes, and the exact cross-OS bugs we fixed.",
+      "cover": {
+        "dark": "assets/studio/fleet-workstation-dark.webp",
+        "light": "assets/studio/fleet-workstation-light.webp",
+        "xray_native": true
+      },
+      "stats": [
+        {
+          "figure": "999",
+          "label": "Soak sessions (5d)",
+          "sub": "5 machines · 3 OS classes"
+        },
+        {
+          "figure": "95.69%",
+          "label": "Fleet KV cache hit",
+          "sub": ">95.1% on every node"
+        },
+        {
+          "figure": "9",
+          "label": "Total quota 429s",
+          "sub": "0 on all 4 remotes"
+        },
+        {
+          "figure": "165/205",
+          "label": "Remote slugs recovered",
+          "sub": "Hub v2.2.0 backfill"
+        }
+      ]
+    },
+    {
+      "slug": "antigravity-quota-telemetry-benchmark",
+      "title": "Antigravity Quota & Caching Decoded: Full 5-Tier Empirical Baseline",
+      "date": "2026-12-24",
+      "author": "Arafat Zahan (@kuasha420)",
+      "badge": "Field Study",
+      "tags": [
+        "Field Study",
+        "Architecture",
+        "Release"
+      ],
+      "read_time": "11 min read",
+      "featured": false,
+      "era_lock": "none",
+      "immortal_relic": false,
+      "historical_freeze": true,
+      "url": "/blog/antigravity-quota-telemetry-benchmark/",
+      "excerpt": "We stopped guessing at rounded percentage bars: exact dollar caps for Pro Trial, Paid Pro, and Ultra 20x, the 3x Carbon surcharge, and 75,544 steps of cache proof.",
+      "cover": {
+        "dark": "assets/studio/pilot-desk-dark.webp",
+        "light": "assets/studio/pilot-desk-light.webp",
+        "xray_native": false
+      },
+      "stats": [
+        {
+          "figure": "$600 / $2,400",
+          "label": "Ultra 20x Gemini cap",
+          "sub": "5h / wk · 20.0x Paid Pro"
+        },
+        {
+          "figure": "$25 / $50",
+          "label": "Ultra 20x 3P Claude cap",
+          "sub": "5h / wk · 10.0x Paid Pro"
+        },
+        {
+          "figure": "95.56%",
+          "label": "Desktop KV hit (<60s)",
+          "sub": "75,544 transitions audited"
+        },
+        {
+          "figure": "3.0x",
+          "label": "Carbon quota surcharge",
+          "sub": "$12 / $0.60 / $60 effective"
+        }
+      ]
+    },
+    {
+      "slug": "regent-990m-field-study",
+      "title": "990.4M Tokens in 24 Hours: Agyis Regent in Action",
+      "date": "2026-12-23",
+      "author": "Arafat Zahan (@kuasha420)",
+      "badge": "Field Study",
+      "tags": [
+        "Field Study",
+        "Release",
+        "Reverse Engineering",
+        "Architecture"
+      ],
+      "read_time": "10 min read",
+      "featured": false,
+      "era_lock": "regent",
+      "immortal_relic": true,
+      "historical_freeze": true,
+      "url": "/blog/regent-990m-field-study/",
+      "excerpt": "76 hours pushing Agyis Regent to the redline: 1.341B sprint tokens at 92.27% KV hit, 36 cleanroom commits in 24h 15m, and 6 live bugs fixed in v2.1.3.",
+      "cover": {
+        "dark": "assets/studio/regent-endurance-dark.webp",
+        "light": "assets/studio/regent-endurance-light.webp",
+        "xray_native": false
+      },
+      "stats": [
+        {
+          "figure": "1.341B",
+          "label": "Combined Regent sprint",
+          "sub": "207 sessions · 92.27% KV hit"
+        },
+        {
+          "figure": "990.4M",
+          "label": "Call-level 24h near-hit",
+          "sub": "1.001B session-bucketed peak"
+        },
+        {
+          "figure": "36",
+          "label": "Commits in 24h 15m",
+          "sub": "198 files · +31,881 / -3,209 LOC"
+        },
+        {
+          "figure": "0.00%",
+          "label": "RE MCP error rate",
+          "sub": "-27x share · 0 spills"
+        }
+      ]
+    },
+    {
+      "slug": "regent-v2-1-field-note",
+      "title": "Agyis Harness v2.1.0 Regent: What We Fixed After 2,437 Real RE Calls",
+      "date": "2026-12-21",
+      "author": "Arafat Zahan (@kuasha420)",
+      "badge": "Release",
+      "tags": [
+        "Release",
+        "Reverse Engineering",
+        "Architecture"
+      ],
+      "read_time": "6 min read",
+      "featured": false,
+      "era_lock": "regent",
+      "immortal_relic": true,
+      "historical_freeze": true,
+      "url": "/blog/regent-v2-1-field-note/",
+      "excerpt": "We trimmed 60.2% of MCP bloat without losing a single caveat, deleted 4,157 lines of brittle CDP injection, and killed the compaction amnesia loop.",
+      "cover": {
+        "dark": "assets/studio/regent-forge-dark.webp",
+        "light": "assets/studio/regent-forge-light.webp",
+        "xray_native": false
+      },
+      "stats": [
+        {
+          "figure": "60.2%",
+          "label": "MCP bytes cut",
+          "sub": "80.1% inline reduction"
+        },
+        {
+          "figure": "104 / 278",
+          "label": "Spill loops gone",
+          "sub": "under 10 KiB ceiling"
+        },
+        {
+          "figure": "2,335 / 2,335",
+          "label": "Assertions kept",
+          "sub": "zero caveats dropped"
+        },
+        {
+          "figure": "-4,157",
+          "label": "CDP lines deleted",
+          "sub": "MCP App + Watchtower v2"
+        }
+      ]
+    },
+    {
+      "slug": "agyis-v2-0-ga",
+      "title": "Agyis Harness v2.0.0 GA: Build at the speed of thought",
+      "date": "2026-12-17",
+      "author": "Arafat Zahan (@kuasha420)",
+      "badge": "Release",
+      "tags": [
+        "Release",
+        "Architecture"
+      ],
+      "read_time": "2 min read",
+      "featured": false,
+      "era_lock": "none",
+      "immortal_relic": false,
+      "historical_freeze": true,
+      "url": "/blog/agyis-v2-0-ga/",
+      "excerpt": "Why polite markdown rules break under pressure, and how runtime hooks + separate verifiers held up across 4,815 real coding sessions.",
+      "cover": {
+        "dark": "assets/studio/hero-desk-dark.webp",
+        "light": "assets/studio/hero-desk-light.webp",
+        "xray_native": false
+      },
+      "stats": [
+        {
+          "figure": "4,815",
+          "label": "audited sessions",
+          "sub": ""
+        },
+        {
+          "figure": "92.11%",
+          "label": "cache hit",
+          "sub": ""
+        },
+        {
+          "figure": "3,069",
+          "label": "hermetic tests",
+          "sub": ""
+        },
+        {
+          "figure": "100.0",
+          "label": "AFF fitness",
+          "sub": ""
+        }
+      ]
+    },
+    {
+      "slug": "self-rehab-v1-to-v2",
+      "title": "Agyis Self-Rehab: v1 to v2 in 7.5 Days",
+      "date": "2026-12-16",
+      "author": "Arafat Zahan (@kuasha420)",
+      "badge": "Rehabilitation",
+      "tags": [
+        "Rehabilitation",
+        "Architecture"
+      ],
+      "read_time": "5 min read",
+      "featured": false,
+      "era_lock": "none",
+      "immortal_relic": false,
+      "historical_freeze": true,
+      "url": "/blog/self-rehab-v1-to-v2/",
+      "excerpt": "Eating our own cooking in public: 86 god-functions and 93 synthetic warnings burned down to zero across 47 commits while cache hit climbed to 94.57%.",
+      "cover": {
+        "dark": "assets/studio/rehab-after.webp",
+        "light": "",
+        "xray_native": false
+      },
+      "stats": [
+        {
+          "figure": "86 to 0",
+          "label": "God-functions",
+          "sub": ""
+        },
+        {
+          "figure": "93 to 0",
+          "label": "Synthetic warnings",
+          "sub": ""
+        },
+        {
+          "figure": "94.57%",
+          "label": "Gen 5 cache hit",
+          "sub": ""
+        },
+        {
+          "figure": "47",
+          "label": "Commits in 7.5d",
+          "sub": ""
+        }
+      ]
+    },
+    {
+      "slug": "nextjs-production-rescue",
+      "title": "35-Hour Next.js + Prisma Production Rescue",
+      "date": "2026-12-16",
+      "author": "Arafat Zahan (@kuasha420)",
+      "badge": "Rehabilitation",
+      "tags": [
+        "Rehabilitation"
+      ],
+      "read_time": "5 min read",
+      "featured": false,
+      "era_lock": "none",
+      "immortal_relic": false,
+      "historical_freeze": true,
+      "url": "/blog/nextjs-production-rescue/",
+      "excerpt": "From zero tests and broken payment callbacks to 284 Vitest, 91 Playwright checks, and 17 pre-commit bug catches in 35 hours flat.",
+      "cover": {
+        "dark": "assets/studio/rescue-after.webp",
+        "light": "",
+        "xray_native": false
+      },
+      "stats": [
+        {
+          "figure": "43.0%",
+          "label": "Test-to-code ratio",
+          "sub": ""
+        },
+        {
+          "figure": "375",
+          "label": "Vitest + E2E checks",
+          "sub": ""
+        },
+        {
+          "figure": "17",
+          "label": "Pre-commit catches",
+          "sub": ""
+        },
+        {
+          "figure": "35h",
+          "label": "34 atomic commits",
+          "sub": ""
+        }
+      ]
+    },
+    {
+      "slug": "project-immortal-cleanroom-re",
+      "title": "Project Immortal: Cleanroom Reverse Engineering at Scale",
+      "date": "2026-12-15",
+      "author": "Arafat Zahan (@kuasha420)",
+      "badge": "Reverse Engineering",
+      "tags": [
+        "Reverse Engineering",
+        "Architecture"
+      ],
+      "read_time": "6 min read",
+      "featured": false,
+      "era_lock": "none",
+      "immortal_relic": true,
+      "historical_freeze": true,
+      "url": "/blog/project-immortal-cleanroom-re/",
+      "excerpt": "Hard physical quarantine for a 66.9 MB binary: sub-5 ms SQLite lookups, 31 typed obligations, and 14,122/14,131 decoded oracle packets across 355 sessions.",
+      "cover": {
+        "dark": "assets/studio/regent-forge-dark.webp",
+        "light": "assets/studio/regent-forge-light.webp",
+        "xray_native": false
+      },
+      "stats": [
+        {
+          "figure": "355",
+          "label": "Agyis sessions",
+          "sub": "91,481 steps · 3.22% error rate"
+        },
+        {
+          "figure": "2.74B",
+          "label": "Metered tokens",
+          "sub": "91.50% cache hit across 171 runs"
+        },
+        {
+          "figure": "<5 ms",
+          "label": "Tier 1 SQLite query",
+          "sub": "1,986 rea MCP · 0 leaks"
+        },
+        {
+          "figure": "249",
+          "label": "Rust tests on HEAD",
+          "sub": "181 commits · clippy -D warnings"
+        }
+      ]
+    }
+  ]
+}

@@ -360,10 +360,39 @@ def clean_error_snippet(raw: Optional[str], max_chars: int = 200) -> str:
     return cleaned[:max_chars]
 
 
+_HOME_BARE_RE = re.compile(r"^(?:[A-Za-z]:)?/(?:home|Users)/[^/]+/?$")
+
+
+def derive_workspace_slug(workspace_path: Optional[str]) -> Optional[str]:
+    """Derives a sanitized, path-free repository slug from a workspace path.
+
+    Returns None for redacted placeholders ([WORKSPACE_ROOT], [USER_HOME]),
+    bare home directories, or empty/unparseable paths.
+    """
+    if not workspace_path or not isinstance(workspace_path, str):
+        return None
+    val = workspace_path.strip()
+    if val.startswith("file://"):
+        val = val[len("file://"):]
+    norm = val.replace("\\", "/").strip().rstrip("/")
+    if not norm or norm in ("[WORKSPACE_ROOT]", "[USER_HOME]"):
+        return None
+    if norm.endswith("[WORKSPACE_ROOT]") or norm.endswith("[USER_HOME]"):
+        return None
+    if _HOME_BARE_RE.match(norm):
+        return None
+    leaf = norm.rsplit("/", 1)[-1].strip()
+    if not leaf or leaf in (".", "..", "[WORKSPACE_ROOT]", "[USER_HOME]"):
+        return None
+    slug = re.sub(r"[^a-z0-9._-]+", "-", leaf.lower()).strip("-.")
+    return slug[:64] or None
+
+
 __all__ = [
     "CanonicalModelInfo",
     "calculate_duration",
     "clean_error_snippet",
+    "derive_workspace_slug",
     "normalize_child_rows",
     "normalize_model",
     "normalize_session_row_timestamps",

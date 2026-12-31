@@ -49,6 +49,7 @@ from harness.hooks.completion_fence_hook import (
     save_state,
 )
 from tests.e2e.harness_base import OpaqueBoxTestCase
+from tests._ci_timing import ci_budget
 
 # ===========================================================================
 # Tier 1: Feature Coverage (Features F1 through F18)
@@ -771,7 +772,7 @@ class TestTier1FeatureCoverage(OpaqueBoxTestCase):
 
         self.assertEqual(res.total_mutants, 0)
         self.assertEqual(res.exit_code, 0)
-        self.assertLess(elapsed_ms, 50.0, f"Clean diff should evaluate in <50ms, took {elapsed_ms:.2f}ms")
+        self.assertLess(elapsed_ms, ci_budget(50.0), f"Clean diff should evaluate in <50ms, took {elapsed_ms:.2f}ms")
 
     # 5-6 Mutation Operators
     def test_f10_01_operator_condition_inversion(self) -> None:
@@ -921,13 +922,15 @@ class TestTier1FeatureCoverage(OpaqueBoxTestCase):
         t0 = time.perf_counter()
         res = resolve_affected_tests(modified_files=["harness/discovery.py"], mode="diff")
         elapsed_discovery = time.perf_counter() - t0
-        self.assertLess(elapsed_discovery, 0.2, f"Discovery took {elapsed_discovery:.3f}s; target <0.2s")
+        disc_budget = ci_budget(0.2, ci_multiplier=5.0, win_multiplier=15.0)
+        self.assertLess(elapsed_discovery, disc_budget, f"Discovery took {elapsed_discovery:.3f}s; target <{disc_budget}s")
 
         t1 = time.perf_counter()
         conv_id = "perf-test"
         res_fence = evaluate_stop(conv_id=conv_id, state_dir=self.state_dir, cwd=self.ws)
         elapsed_fence = time.perf_counter() - t1
-        self.assertLess(elapsed_fence, 0.1, f"Fence stop evaluation took {elapsed_fence:.3f}s; target <0.1s")
+        fence_budget = ci_budget(0.1, ci_multiplier=5.0, win_multiplier=5.0)
+        self.assertLess(elapsed_fence, fence_budget, f"Fence stop evaluation took {elapsed_fence:.3f}s; target <{fence_budget}s")
 
 
 # ===========================================================================

@@ -60,7 +60,7 @@ class TestPluginDelivery(unittest.TestCase):
 
     def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
-        self.isolated_base = Path(self.temp_dir.name)
+        self.isolated_base = Path(self.temp_dir.name).resolve()
         # Always install strictly to a subfolder inside temp
         self.target_dir = self.isolated_base / "installed_plugin"
         self.bin_dir = self.isolated_base / "bin"
@@ -354,6 +354,41 @@ class TestPluginDelivery(unittest.TestCase):
         with self.assertRaises(ValueError):
             installer.uninstall(target_dir=REPO_ROOT)
 
+        # build_frozen_wheel falls back to pip wheel on pyenv shim error, skips fallback on uv success
+        import subprocess
+        from harness.delivery.copy_install import build_frozen_wheel
+
+        with tempfile.TemporaryDirectory() as td:
+            src_d = Path(td) / "src"
+            out_d = Path(td) / "out"
+            src_d.mkdir()
+            out_d.mkdir()
+            (src_d / "pyproject.toml").write_text('[project]\nname = "demo"\n', encoding="utf-8")
+            (out_d / "demo-1.0.0-py3-none-any.whl").write_bytes(b"whl")
+            with (
+                patch("harness.delivery.copy_install.find_uv_binary", return_value="/fake/uv"),
+                patch(
+                    "harness.delivery.copy_install.subprocess.run",
+                    side_effect=[
+                        subprocess.CompletedProcess([], 1, stdout="", stderr="pyenv: uv: command not found"),
+                        subprocess.CompletedProcess([], 0, stdout="", stderr=""),
+                    ],
+                ) as mock_sub,
+            ):
+                build_frozen_wheel(src_d, out_d)
+                self.assertEqual(mock_sub.call_count, 2)
+                self.assertEqual(mock_sub.call_args_list[1].args[0][1:3], ["-m", "pip"])
+
+            with (
+                patch("harness.delivery.copy_install.find_uv_binary", return_value="/fake/uv"),
+                patch(
+                    "harness.delivery.copy_install.subprocess.run",
+                    return_value=subprocess.CompletedProcess([], 0, stdout="", stderr=""),
+                ) as mock_sub_ok,
+            ):
+                build_frozen_wheel(src_d, out_d)
+                self.assertEqual(mock_sub_ok.call_count, 1)
+
     def test_product_vs_project_exclusions(self) -> None:
         """Project files (pipeline/, tests/, data/, docs/) are strictly excluded from package."""
         installer = PluginInstaller(
@@ -500,15 +535,16 @@ class TestPluginDelivery(unittest.TestCase):
         self.assertEqual(installer._install_bin(self.target_dir), agyis_bin)
         self.assertTrue(agyis_bin.is_file())
         self.assertFalse(psl_bin.exists())
-        file_mode_agyis = stat.S_IMODE(agyis_bin.stat().st_mode)
-        self.assertEqual(file_mode_agyis & 0o755, 0o755)
+        if os.name != "nt":
+            file_mode_agyis = stat.S_IMODE(agyis_bin.stat().st_mode)
+            self.assertEqual(file_mode_agyis & 0o755, 0o755)
 
         agyis_content = agyis_bin.read_text(encoding="utf-8")
         self.assertIn("from harness.cli import main", agyis_content)
         self.assertIn("sys.exit(main())", agyis_content)
 
-        # Uninstall removes agyis launcher and any stale psl shim
-        psl_bin.write_text("#!/bin/sh\n# stale psl shim\n", encoding="utf-8")
+        # Uninstall removes agyis launcher and any genuine legacy Agyis psl shim
+        psl_bin.write_text("#!/usr/bin/env python3\n# legacy agyis-harness psl launcher\nfrom harness.cli import main\n", encoding="utf-8")
         res_un = installer.uninstall()
         self.assertTrue(res_un.success)
         self.assertFalse(agyis_bin.exists())
@@ -609,12 +645,16 @@ class TestPluginDelivery(unittest.TestCase):
         # Verify canonical mcp_config.json created with 0o600, tightened from 0o644, and untouched on dry_run
         canonical_mcp = self.config_dir / "mcp_config.json"
         self.assertTrue(canonical_mcp.is_file())
-        self.assertEqual(stat.S_IMODE(os.stat(canonical_mcp).st_mode), 0o600)
-        os.chmod(canonical_mcp, 0o644)
-        sync_surfaces_impl(self.surfaces, self.config_dir, dry_run=True)
-        self.assertEqual(stat.S_IMODE(os.stat(canonical_mcp).st_mode), 0o644)
-        sync_surfaces_impl(self.surfaces, self.config_dir, dry_run=False)
-        self.assertEqual(stat.S_IMODE(os.stat(canonical_mcp).st_mode), 0o600)
+        if os.name != "nt":
+            self.assertEqual(stat.S_IMODE(os.stat(canonical_mcp).st_mode), 0o600)
+            os.chmod(canonical_mcp, 0o644)
+            sync_surfaces_impl(self.surfaces, self.config_dir, dry_run=True)
+            self.assertEqual(stat.S_IMODE(os.stat(canonical_mcp).st_mode), 0o644)
+            sync_surfaces_impl(self.surfaces, self.config_dir, dry_run=False)
+            self.assertEqual(stat.S_IMODE(os.stat(canonical_mcp).st_mode), 0o600)
+        else:
+            sync_surfaces_impl(self.surfaces, self.config_dir, dry_run=True)
+            sync_surfaces_impl(self.surfaces, self.config_dir, dry_run=False)
 
         # Verify copy_distributable_tree handles missing mcp_config.json cleanly
         from harness.delivery.copy_install import copy_distributable_tree

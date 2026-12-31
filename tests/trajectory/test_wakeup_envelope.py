@@ -194,7 +194,7 @@ def _seed_brain_subagents(brain_dir: Path, root_cid: str) -> None:
 class TestWakeupEnvelope(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
-        self.root = Path(self.tmp.name)
+        self.root = Path(self.tmp.name).resolve()
         self.ws = self.root / "ws"
         self.ws.mkdir(parents=True, exist_ok=True)
         self.state_dir = self.root / "state"

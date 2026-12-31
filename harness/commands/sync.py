@@ -22,14 +22,25 @@ def _sync_watch(args: argparse.Namespace, db_path: Any) -> int:
     from harness.telemetry.sync import watch_and_sync
 
     interval = getattr(args, "interval", 5.0) or 5.0
+    raw_pull_iv = getattr(args, "pull_interval", None)
+    pull_interval = 60.0 if raw_pull_iv is None else float(raw_pull_iv)
+    no_pull = bool(getattr(args, "no_pull", False))
     endpoint = getattr(args, "remote", None)
     if not getattr(args, "json", False):
-        print(theme.badge("BRAND", f"Starting background telemetry watch & sync daemon (interval={interval}s)..."))
+        pull_desc = "disabled" if no_pull else f"every {pull_interval}s"
+        print(
+            theme.badge(
+                "BRAND",
+                f"Starting background telemetry watch & sync daemon (interval={interval}s, cross-device pull={pull_desc})...",
+            )
+        )
     watch_kwargs: Dict[str, Any] = {"interval_sec": interval, "db_path": db_path, "endpoint": endpoint}
-    if getattr(args, "pull", False):
+    if not no_pull:
         watch_kwargs["pull_in_watch"] = True
-    if getattr(args, "include_self", False):
-        watch_kwargs["include_self"] = True
+        watch_kwargs["pull_interval_sec"] = pull_interval
+        explicit_self = bool(getattr(args, "include_self", False) or getattr(args, "pull_self", False))
+        if explicit_self or not getattr(args, "developer", None):
+            watch_kwargs["include_self"] = True
     if getattr(args, "developer", None):
         watch_kwargs["developer"] = args.developer
     if getattr(args, "machine", None):
@@ -140,7 +151,14 @@ def cmd_sync(args: argparse.Namespace) -> int:
     if getattr(args, "systemd", False):
         from harness.telemetry.sync import generate_systemd_service
         interval = getattr(args, "interval", 5.0) or 5.0
-        unit = generate_systemd_service(interval_sec=interval)
+        raw_pull_iv = getattr(args, "pull_interval", None)
+        pull_interval = 60.0 if raw_pull_iv is None else float(raw_pull_iv)
+        pull_self = not bool(getattr(args, "no_pull", False))
+        unit = generate_systemd_service(
+            interval_sec=interval,
+            pull_self=pull_self,
+            pull_interval_sec=pull_interval,
+        )
         print(unit)
         return 0
 
@@ -149,11 +167,17 @@ def cmd_sync(args: argparse.Namespace) -> int:
         from harness.telemetry.sync.systemd import manage_service
         interval = getattr(args, "interval", 5.0) or 5.0
         json_output = getattr(args, "json", False)
-        return manage_service(
-            action=service_action,
-            interval=interval,
-            json_output=json_output,
-        )
+        service_kwargs: Dict[str, Any] = {
+            "action": service_action,
+            "interval": interval,
+            "json_output": json_output,
+        }
+        if getattr(args, "no_pull", False):
+            service_kwargs["pull_self"] = False
+        raw_pull_iv = getattr(args, "pull_interval", None)
+        if raw_pull_iv is not None and float(raw_pull_iv) != 60.0:
+            service_kwargs["pull_interval"] = float(raw_pull_iv)
+        return manage_service(**service_kwargs)
 
     if getattr(args, "watch", False):
         return _sync_watch(args, db_path)
@@ -171,6 +195,39 @@ def cmd_sync(args: argparse.Namespace) -> int:
         direction = "both"
 
     endpoint = getattr(args, "remote", None)
+    from harness.telemetry import config as telem_config
+    resolved_endpoint = telem_config.get_sync_endpoint(endpoint=endpoint)
+    if not resolved_endpoint:
+        resolved_db = telem_config.resolve_db_path(db_path)
+        db_exists = resolved_db.is_file()
+        harvest_ran = False
+        if not getattr(args, "dry_run", False) and not getattr(args, "pull", False):
+            try:
+                from harness.telemetry.extract_runner import run_jsonl_extract
+                run_jsonl_extract(resolved_db, quiet=True)
+                harvest_ran = True
+            except (ImportError, OSError, RuntimeError, TypeError, ValueError):
+                harvest_ran = False
+        db_exists = resolved_db.is_file()
+        if getattr(args, "json", False):
+            print(json.dumps({
+                "status": "local_only",
+                "mode": "local_only",
+                "endpoint": "",
+                "db_path": str(resolved_db),
+                "db_exists": db_exists,
+                "local_harvest_ran": harvest_ran,
+                "hint": "Run 'agyis auth login --endpoint https://<your-hub>' to enable remote Hub sync.",
+            }, indent=2))
+        else:
+            print(theme.badge("INFO", "Local-only mode: no Telemetry Hub endpoint configured."))
+            db_state = f"present ({resolved_db})" if db_exists else f"not initialized yet ({resolved_db})"
+            print(f"  • Local DB: {db_state}")
+            if harvest_ran:
+                print("  • Local transcript harvest completed.")
+            print("  • To enable remote Hub sync: agyis auth login --endpoint https://<your-hub>")
+        return 0
+
     interactive = getattr(args, "interactive", False)
     review = getattr(args, "review", False)
     limit = getattr(args, "limit", None)
@@ -201,6 +258,24 @@ def cmd_sync(args: argparse.Namespace) -> int:
         sync_kwargs["batch_limit"] = args.batch_limit
     if review:
         sync_kwargs["review"] = review
+    if getattr(args, "backfill", False):
+        sync_kwargs["backfill"] = True
+
+    from harness.telemetry.sync.client import probe_hub_capabilities
+    probe = probe_hub_capabilities(endpoint=endpoint)
+    if probe.get("reachable") and not probe.get("adr030_ready"):
+        ver = probe.get("version") or "unknown"
+        sv = probe.get("schema_version")
+        sys.stderr.write(
+            theme.badge(
+                "WARN",
+                f"Remote telemetry hub ({probe.get('endpoint')}) is outdated "
+                f"(version={ver}, schema_version={sv}; expected schema_version>=2 with server_seq_cursor).",
+                stream=sys.stderr,
+            ) + "\n"
+            "  • Pulled rows may lack ADR-030 metadata (origin_machine, tokens, subagent lineage) and trigger full re-pulls.\n"
+            "  • Action: Upgrade/redeploy the telemetry hub, then run 'agyis sync --push --backfill'.\n"
+        )
 
     try:
         res = sync_telemetry(**sync_kwargs)

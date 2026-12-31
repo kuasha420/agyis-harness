@@ -190,7 +190,7 @@ async with Agent(config) as agent:
 
 ---
 
-## 3. Why Custom Agents Are a Game-Changer for Our Product
+## 3. Why Built-In Role-Pinned Specialists Replace Custom Agents
 
 ### Problem: The Monolithic Context Degradation Cliff
 
@@ -237,8 +237,8 @@ harness/skills/specialist-roles/
     ├── custodian.md               # DRY deduplication & atomic git HEAD custody ([AGYIS-ROLE: custodian])
     ├── investigator.md            # Forensic RCA & scratch reproducer ([AGYIS-ROLE: investigator])
     ├── planner.md                 # Dependency topology & implementation_plan.md ([AGYIS-ROLE: planner])
-    ├── reviewer.md                # Rule, security & invariant Hammer audit ([AGYIS-ROLE: reviewer])
-    └── swarm-orchestrator.md      # Multi-node SSH fleet conductor ([AGYIS-ROLE: swarm_orchestrator])
+    ├── reviewer.md                # Rule, security & invariant independent delta audit ([AGYIS-ROLE: reviewer])
+    └── swarm-orchestrator.md      # Multi-host Fleet coordinator ([AGYIS-ROLE: swarm_orchestrator], /fleet + fleet-ops)
 ```
 
 ### Canonical Role Playbook Profiles
@@ -280,13 +280,13 @@ harness/skills/specialist-roles/
 ### Supported CLI Palette
 
 ```bash
-# 🧩 Role Playbooks & Legacy Discovery (0 custom .md agents shipped; 9 playbooks)
+# Role Playbooks & Legacy Discovery (0 custom .md agents shipped; 9 playbooks)
 python3 -m harness.cli agents                  # Report 0 shipped custom .md agents & list workspace agents
 python3 -m harness.cli agents --json           # JSON inventory report (9 built-in role playbooks; 0 custom .md agents)
 python3 -m harness.cli agents prompt <role>    # Render role-pinned [AGYIS-ROLE: <role>] prompt & playbook card
 python3 -m harness.cli agents --wipe           # Remove stale custom .md artifacts across tiers
 
-# 🩺 Legacy Workspace Agent Validation & Rehydration (for pre-existing workspace .md files)
+# Legacy Workspace Agent Validation & Rehydration (for pre-existing workspace .md files)
 python3 -m harness.cli agents validate [target_name]  # Audits frontmatter schema & tool ceiling
 python3 -m harness.cli agents rehydrate [target_name] --id <conv_id>
 ```
@@ -356,7 +356,7 @@ Every role playbook (`[AGYIS-ROLE: <role>]` / `specialist-roles/references/*.md`
 | `[AGYIS-ROLE: custodian]` (`custodian.md`) | Git Custodian (`self`) | `verifier` | DRY staging audit, AC5 scratch filtering, atomic HEAD commits; never edits product features. |
 | `[AGYIS-ROLE: auditor]` (`auditor.md`) | Gate 2 Victory (`self`) | `verifier` | Strictly verification-only (`check_auditor_write_block`); execute native suites and certify HEAD. |
 | `[AGYIS-ROLE: architect]` (`architect.md`) | Systems Hybrid (`self`) | `full` | Cross-module architecture overhaul, boundary refactoring, and subagent worktree synthesis. |
-| `[AGYIS-ROLE: swarm_orchestrator]` (`swarm-orchestrator.md`) | Multi-Node Swarm Conductor (`self`) | `orchestrator` | Conductor Invariant, D2D/A2A separation, homogeneous cluster dispatch, and 10-min PR review fence. |
+| `[AGYIS-ROLE: swarm_orchestrator]` (`swarm-orchestrator.md`) | Multi-Host Fleet Coordinator (`self`) | `orchestrator` | Multi-host `/fleet` + `fleet-ops` Conductor Invariant, D2D/A2A separation, homogeneous cluster dispatch, and 10-min PR review fence. |
 
 ---
 

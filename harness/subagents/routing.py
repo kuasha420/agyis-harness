@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 import json
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any, Dict, List, Optional, Tuple
 
 
 class WorkflowMode(str, Enum):
@@ -67,7 +67,7 @@ CANONICAL_ROUTES: Tuple[WorkflowRoute, ...] = (
         mode=WorkflowMode.LADDER,
         critical_invariants="Strict Read-Only on Code: Author scratch/reproduce_*.py before writing any fix.",
         primary_deliverable="rca_report.md + reproduce_bug.py",
-        empirical_precedent="Live debugging of /compact interceptor bug (Steps 3580–3634)",
+        empirical_precedent="Root-cause reproduction before patching silent regressions",
         stage_sequence=("INVESTIGATION", "PLANNING", "EXECUTION", "CODE_REVIEW", "GIT_CUSTODY", "QA_AUDIT", "PROMOTION"),
         default_artifacts={
             "plan_path": "implementation_plan.md",
@@ -85,7 +85,7 @@ CANONICAL_ROUTES: Tuple[WorkflowRoute, ...] = (
         mode=WorkflowMode.LADDER,
         critical_invariants="Zero Speculative Code: Evaluates contracts and imports without touching source code.",
         primary_deliverable="implementation_plan.md",
-        empirical_precedent="Epic #51 Phase 3.1 & Phase 3.3 planning",
+        empirical_precedent="Contract and boundary evaluation prior to multi-file execution",
         stage_sequence=("PLANNING", "EXECUTION", "CODE_REVIEW", "GIT_CUSTODY", "QA_AUDIT", "PROMOTION"),
         default_artifacts={
             "plan_path": "implementation_plan.md",
@@ -101,9 +101,9 @@ CANONICAL_ROUTES: Tuple[WorkflowRoute, ...] = (
         starting_specialist="builder",
         pipeline_route="Builder -> Reviewer -> Custodian -> Auditor",
         mode=WorkflowMode.LADDER,
-        critical_invariants="Laser Executioner: Single contiguous replacements (edit_file). Zero scope creep.",
+        critical_invariants="Implementation Builder: Single contiguous replacements (edit_file). Zero scope creep.",
         primary_deliverable="In-flight diff + local test pass",
-        empirical_precedent="Native slash command bypass patch (f13e63f)",
+        empirical_precedent="Focused single-phase edit with contiguous diff and local test pass",
         stage_sequence=("EXECUTION", "CODE_REVIEW", "GIT_CUSTODY", "QA_AUDIT", "PROMOTION"),
         default_artifacts={
             "plan_path": None,
@@ -121,7 +121,7 @@ CANONICAL_ROUTES: Tuple[WorkflowRoute, ...] = (
         mode=WorkflowMode.LADDER,
         critical_invariants="Deep Hybrid Orchestration: Combines implementation with delegation to prevent context bloating past 50k tokens.",
         primary_deliverable="Clean multi-module pull request / diff",
-        empirical_precedent="Issue #87 Subagent Ladder domain decoupling (a71c104)",
+        empirical_precedent="Cross-module refactor decomposed into bounded delegate slices",
         stage_sequence=("PLANNING", "EXECUTION", "CODE_REVIEW", "GIT_CUSTODY", "QA_AUDIT", "PROMOTION"),
         default_artifacts={
             "plan_path": "implementation_plan.md",
@@ -175,7 +175,7 @@ CANONICAL_ROUTES: Tuple[WorkflowRoute, ...] = (
         mode=WorkflowMode.PARALLEL_FANOUT,
         critical_invariants="Context Preservation (ADR-025): Independent research tracks run in parallel contexts without cross-contamination.",
         primary_deliverable="research_synthesis.md / track_*.md",
-        empirical_precedent="Epic Research Kickoff (Steps 5–17: 4 parallel research tracks)",
+        empirical_precedent="Parallel independent exploration tracks synthesized by coordinator",
         stage_sequence=("PLANNING", "INVESTIGATION", "PROMOTION"),
         default_artifacts={
             "plan_path": None,
@@ -193,7 +193,7 @@ CANONICAL_ROUTES: Tuple[WorkflowRoute, ...] = (
         mode=WorkflowMode.LADDER,
         critical_invariants="Zero Production Mutation: Evaluates baseline line-by-line against formal ACs. Documents gaps in COMPLETION_LEDGER.md.",
         primary_deliverable="COMPLETION_LEDGER.md",
-        empirical_precedent="Issue #83 Route C Baseline Audit (Step 2488)",
+        empirical_precedent="Line-by-line baseline specification audit into COMPLETION_LEDGER.md",
         stage_sequence=("INVESTIGATION", "PLANNING", "PROMOTION"),
         default_artifacts={
             "plan_path": None,
@@ -211,7 +211,7 @@ CANONICAL_ROUTES: Tuple[WorkflowRoute, ...] = (
         mode=WorkflowMode.LADDER,
         critical_invariants="Hermetic Worktree Isolation: Reconciles divergent branches in dedicated worktree. Runs cross-test matrix.",
         primary_deliverable="Golden commit on unified feature branch",
-        empirical_precedent="Epic #51 Phase 3.1 Route A vs Route B Golden Merge (Steps 1505 & 1603)",
+        empirical_precedent="Hermetic worktree reconciliation across divergent implementation branches",
         stage_sequence=("EXECUTION", "CODE_REVIEW", "GIT_CUSTODY", "QA_AUDIT", "PROMOTION"),
         default_artifacts={
             "plan_path": "merge_plan.md",
@@ -229,7 +229,7 @@ CANONICAL_ROUTES: Tuple[WorkflowRoute, ...] = (
         mode=WorkflowMode.LADDER,
         critical_invariants="Dual-Auditor Gate: Never trust in-band self-certification. Independent auditors evaluate clean committed revision on HEAD.",
         primary_deliverable="victory_audit_report.md",
-        empirical_precedent="Route A, B, and C Victory Audits (Steps 993, 2106, 3634, 3781)",
+        empirical_precedent="Dual-auditor Gate 2 sign-off on clean committed HEAD revision",
         stage_sequence=("CODE_REVIEW", "QA_AUDIT", "PROMOTION"),
         default_artifacts={
             "plan_path": None,
@@ -247,7 +247,7 @@ CANONICAL_ROUTES: Tuple[WorkflowRoute, ...] = (
         mode=WorkflowMode.LADDER,
         critical_invariants="Zero Repository Document Pollution (AC5): Strictly zero scratch notes in git tree; deterministic CLI execution via gh.",
         primary_deliverable="GitHub Issues + Parent Epic Tracking Comment",
-        empirical_precedent="Phase 3.3 GitHub Issue Harmonizer (Step 2095: Created #83, #84, #85 and synced Epic #51)",
+        empirical_precedent="Structured issue formulation and epic checklist synchronization via gh CLI",
         stage_sequence=("PLANNING", "PROMOTION"),
         default_artifacts={
             "plan_path": None,
@@ -265,7 +265,7 @@ CANONICAL_ROUTES: Tuple[WorkflowRoute, ...] = (
         mode=WorkflowMode.LADDER,
         critical_invariants="Zero Error Swallowing & Sub-Second SLA: Concurrency lock timeout <=0.5s, schema corruption tests must fail-open cleanly.",
         primary_deliverable="tests/test_*_adversarial.py",
-        empirical_precedent="Route C Carrier-Grade Hardening (Step 2990: 4 adversarial hardening vectors)",
+        empirical_precedent="Adversarial fault-injection and concurrency stress hardening",
         stage_sequence=("INVESTIGATION", "EXECUTION", "CODE_REVIEW", "GIT_CUSTODY", "QA_AUDIT", "PROMOTION"),
         default_artifacts={
             "plan_path": None,
@@ -289,6 +289,26 @@ def get_route(query: str) -> Optional[WorkflowRoute]:
     return None
 
 
+def resolve_route_verification_command(workspace: Optional[Path] = None) -> str:
+    """Resolve a workspace-generic verification command for route transition templates."""
+    if workspace is not None:
+        try:
+            from harness.discovery import detect_project_test_runner
+            from harness.discovery_manifest import resolve_manifest_full_command
+
+            ws = Path(workspace).resolve()
+            is_agyis_repo = False
+            pyproj = ws / "pyproject.toml"
+            if (ws / "harness" / "cli.py").is_file() and pyproj.is_file():
+                txt = pyproj.read_text(encoding="utf-8", errors="replace")
+                is_agyis_repo = '"agyis-harness"' in txt or "'agyis-harness'" in txt or "psl-agy-harness" in txt
+            if not is_agyis_repo:
+                return resolve_manifest_full_command(ws) or detect_project_test_runner(ws) or "agyis test"
+        except (ImportError, OSError, ValueError):
+            pass
+    return "agyis test"
+
+
 def build_stage_transition_payload(
     task_id: str,
     phase: str,
@@ -301,7 +321,7 @@ def build_stage_transition_payload(
     added_lines: int = 0,
     deleted_lines: int = 0,
     contiguous_chunks_count: int = 0,
-    command: str = "./agyis test",
+    command: Optional[str] = None,
     exit_code: int = 0,
     total_tests: int = 0,
     passed_tests: int = 0,
@@ -311,6 +331,7 @@ def build_stage_transition_payload(
     reproduction_script: Optional[str] = None,
     report_path: Optional[str] = None,
     defect_ledger: Optional[List[Dict[str, Any]]] = None,
+    workspace: Optional[Path] = None,
 ) -> Dict[str, Any]:
     """
     Constructs a valid agyis_stage_transition_payload.json dictionary compliant with
@@ -318,6 +339,7 @@ def build_stage_transition_payload(
     """
     stage_upper = stage.upper().strip()
     next_stage = (next_recommended_stage or stage_upper).upper().strip()
+    eff_command = command if (command is not None and str(command).strip()) else resolve_route_verification_command(workspace)
 
     return {
         "protocol_version": "2026.1",
@@ -335,7 +357,7 @@ def build_stage_transition_payload(
             "contiguous_chunks_count": max(0, int(contiguous_chunks_count)),
         },
         "verification": {
-            "command": command,
+            "command": eff_command,
             "exit_code": int(exit_code),
             "total_tests": max(0, int(total_tests)),
             "passed_tests": max(0, int(passed_tests)),
@@ -399,7 +421,11 @@ def validate_stage_transition_payload(payload: Any) -> Tuple[bool, List[str]]:
     return len(errors) == 0, errors
 
 
-def format_route_briefing(route: WorkflowRoute, task_id: str = "TASK-001") -> str:
+def format_route_briefing(
+    route: WorkflowRoute,
+    task_id: str = "TASK-001",
+    workspace: Optional[Path] = None,
+) -> str:
     """Formats a clean terminal/markdown dispatch briefing for the specified route."""
     from harness.subagents.prompt_templates import (
         get_role_playbook,
@@ -420,6 +446,7 @@ def format_route_briefing(route: WorkflowRoute, task_id: str = "TASK-001") -> st
         plan_path=route.default_artifacts.get("plan_path"),
         reproduction_script=route.default_artifacts.get("reproduction_script"),
         report_path=route.default_artifacts.get("report_path"),
+        workspace=workspace,
     )
 
     aliases_str = ", ".join(route.mnemonic_aliases)

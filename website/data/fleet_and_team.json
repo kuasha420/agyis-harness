@@ -1,62 +1,67 @@
 {
-  "generated_at": "2026-12-16T09:52:59Z",
+  "generated_at": "2026-12-31T14:08:31Z",
+  "corpus_generated_at": "2026-12-31T14:08:31Z",
   "date_range": {
     "min_utc": "2026-05-24T20:06:25Z",
-    "max_utc": "2026-12-15T14:29:07Z"
+    "max_utc": "2026-12-31T14:09:09Z"
   },
   "client_surfaces": {
-    "ide": {
-      "sessions": 4509,
-      "steps": 859536,
-      "tool_calls": 460354,
-      "tool_errors": 14713,
-      "interventions": 7711
-    },
     "cli": {
-      "sessions": 306,
-      "steps": 6263,
-      "tool_calls": 2636,
-      "tool_errors": 119,
-      "interventions": 66
+      "sessions": 751,
+      "steps": 28239,
+      "tool_calls": 13425,
+      "tool_errors": 659,
+      "interventions": 408
+    },
+    "ide": {
+      "sessions": 6340,
+      "steps": 1140199,
+      "tool_calls": 623023,
+      "tool_errors": 19871,
+      "interventions": 8974
     }
   },
   "source_kinds": {
-    "transcript": 879,
-    "sqlite_db": 2088,
-    "transcript_full": 1848
+    "transcript_full": 4337,
+    "transcript": 847,
+    "sqlite_db": 1907
   },
   "developers": {
-    "kuasha420": {
-      "sessions": 1280,
-      "steps": 332419,
-      "tool_calls": 168066,
-      "tool_errors": 4957,
-      "interventions": 3150
-    },
     "local": {
-      "sessions": 3139,
-      "steps": 435140,
-      "tool_calls": 252318,
-      "tool_errors": 8076,
-      "interventions": 2138
+      "sessions": 5004,
+      "steps": 710328,
+      "tool_calls": 409557,
+      "tool_errors": 12819,
+      "interventions": 3470
     },
     "contributor-b7b2be88": {
-      "sessions": 396,
-      "steps": 98240,
-      "tool_calls": 42606,
-      "tool_errors": 1799,
-      "interventions": 2489
+      "sessions": 446,
+      "steps": 107184,
+      "tool_calls": 48366,
+      "tool_errors": 2047,
+      "interventions": 2614
+    },
+    "kuasha420": {
+      "sessions": 1641,
+      "steps": 350926,
+      "tool_calls": 178525,
+      "tool_errors": 5664,
+      "interventions": 3298
     }
   },
-  "machine_count": 1,
+  "machine_count": 5,
   "machines": {
-    "node-69e9e817": 3220
+    "node-69e9e817": 5004,
+    "node-ed8745d6": 335,
+    "node-2ff8ddd6": 315,
+    "node-92cb28a7": 52,
+    "node-253b612b": 29
   },
   "workspaces": {
-    "local_workspace_count": 57,
+    "local_workspace_count": 59,
     "redacted_remote_summary": {
-      "workspace_entries": 16,
-      "session_count": 676,
+      "workspace_entries": 12,
+      "session_count": 878,
       "developers": [
         "contributor-b7b2be88",
         "kuasha420"
@@ -66,13 +71,33 @@
     "top_local_repositories": [
       {
         "repo_name": "agyis-harness",
-        "sessions": 773,
-        "avg_steps": 142.3,
-        "error_rate_pct": 3.17,
-        "interventions_per_session": 0.67,
-        "autonomous_pct": 53.2,
+        "sessions": 1525,
+        "avg_steps": 132.4,
+        "error_rate_pct": 3.0,
+        "interventions_per_session": 0.6,
+        "autonomous_pct": 48.4,
         "rule_file_count": 2,
-        "skill_count": 68
+        "skill_count": 65
+      },
+      {
+        "repo_name": "workspace-07d2c3",
+        "sessions": 745,
+        "avg_steps": 201.3,
+        "error_rate_pct": 3.35,
+        "interventions_per_session": 0.76,
+        "autonomous_pct": 36.6,
+        "rule_file_count": 1,
+        "skill_count": 4
+      },
+      {
+        "repo_name": "workspace-e3840a",
+        "sessions": 266,
+        "avg_steps": 86.9,
+        "error_rate_pct": 2.46,
+        "interventions_per_session": 0.27,
+        "autonomous_pct": 57.5,
+        "rule_file_count": 2,
+        "skill_count": 0
       },
       {
         "repo_name": "workspace-3a2ce6",
@@ -85,22 +110,22 @@
         "skill_count": 0
       },
       {
-        "repo_name": "workspace-07d2c3",
-        "sessions": 171,
-        "avg_steps": 284.4,
-        "error_rate_pct": 3.23,
-        "interventions_per_session": 1.74,
-        "autonomous_pct": 36.8,
+        "repo_name": "workspace-dd767a",
+        "sessions": 132,
+        "avg_steps": 161.2,
+        "error_rate_pct": 3.07,
+        "interventions_per_session": 1.39,
+        "autonomous_pct": 54.5,
         "rule_file_count": 1,
-        "skill_count": 1
+        "skill_count": 0
       },
       {
-        "repo_name": "workspace-e3840a",
-        "sessions": 125,
-        "avg_steps": 91.3,
-        "error_rate_pct": 2.64,
-        "interventions_per_session": 0.23,
-        "autonomous_pct": 62.4,
+        "repo_name": "workspace-e46b5b",
+        "sessions": 120,
+        "avg_steps": 217.8,
+        "error_rate_pct": 2.86,
+        "interventions_per_session": 1.91,
+        "autonomous_pct": 45.8,
         "rule_file_count": 2,
         "skill_count": 0
       },
@@ -116,73 +141,83 @@
       },
       {
         "repo_name": "workspace-ae99b0",
-        "sessions": 50,
-        "avg_steps": 177.2,
-        "error_rate_pct": 2.89,
-        "interventions_per_session": 1.34,
-        "autonomous_pct": 40.0,
-        "rule_file_count": 2,
+        "sessions": 78,
+        "avg_steps": 144.3,
+        "error_rate_pct": 2.99,
+        "interventions_per_session": 1.28,
+        "autonomous_pct": 34.6,
+        "rule_file_count": 3,
         "skill_count": 0
       },
       {
-        "repo_name": "workspace-dd767a",
-        "sessions": 47,
-        "avg_steps": 260.7,
-        "error_rate_pct": 3.59,
-        "interventions_per_session": 2.94,
-        "autonomous_pct": 61.7,
+        "repo_name": "workspace-58f328",
+        "sessions": 61,
+        "avg_steps": 124.6,
+        "error_rate_pct": 2.85,
+        "interventions_per_session": 0.75,
+        "autonomous_pct": 54.1,
         "rule_file_count": 1,
-        "skill_count": 7
+        "skill_count": 1
       },
       {
-        "repo_name": "workspace-094829",
-        "sessions": 41,
-        "avg_steps": 241.9,
-        "error_rate_pct": 3.62,
-        "interventions_per_session": 2.76,
-        "autonomous_pct": 61.0,
-        "rule_file_count": 1,
+        "repo_name": "workspace-ae62d9",
+        "sessions": 55,
+        "avg_steps": 203.1,
+        "error_rate_pct": 2.29,
+        "interventions_per_session": 0.64,
+        "autonomous_pct": 52.7,
+        "rule_file_count": 9,
         "skill_count": 0
       },
       {
         "repo_name": "workspace-88c1fd",
-        "sessions": 39,
-        "avg_steps": 200.5,
-        "error_rate_pct": 3.01,
-        "interventions_per_session": 1.62,
-        "autonomous_pct": 51.3,
+        "sessions": 45,
+        "avg_steps": 185.6,
+        "error_rate_pct": 3.14,
+        "interventions_per_session": 1.4,
+        "autonomous_pct": 53.3,
         "rule_file_count": 1,
         "skill_count": 3
       },
       {
-        "repo_name": "workspace-e46b5b",
-        "sessions": 33,
-        "avg_steps": 144.7,
-        "error_rate_pct": 3.99,
-        "interventions_per_session": 1.52,
-        "autonomous_pct": 51.5,
-        "rule_file_count": 2,
+        "repo_name": "workspace-094829",
+        "sessions": 43,
+        "avg_steps": 250.2,
+        "error_rate_pct": 4.42,
+        "interventions_per_session": 2.91,
+        "autonomous_pct": 65.1,
+        "rule_file_count": 1,
         "skill_count": 0
       },
       {
-        "repo_name": "workspace-9495fe",
-        "sessions": 24,
-        "avg_steps": 194.0,
-        "error_rate_pct": 4.36,
-        "interventions_per_session": 0.0,
-        "autonomous_pct": 33.3,
-        "rule_file_count": 12,
+        "repo_name": "workspace-9075bb",
+        "sessions": 39,
+        "avg_steps": 192.0,
+        "error_rate_pct": 4.03,
+        "interventions_per_session": 1.54,
+        "autonomous_pct": 38.5,
+        "rule_file_count": 6,
         "skill_count": 0
       },
       {
         "repo_name": "workspace-dffb4a",
-        "sessions": 24,
-        "avg_steps": 221.2,
-        "error_rate_pct": 4.2,
-        "interventions_per_session": 0.96,
-        "autonomous_pct": 37.5,
+        "sessions": 36,
+        "avg_steps": 206.1,
+        "error_rate_pct": 3.99,
+        "interventions_per_session": 0.94,
+        "autonomous_pct": 47.2,
         "rule_file_count": 2,
         "skill_count": 2
+      },
+      {
+        "repo_name": "workspace-9495fe",
+        "sessions": 25,
+        "avg_steps": 189.6,
+        "error_rate_pct": 4.27,
+        "interventions_per_session": 0.0,
+        "autonomous_pct": 36.0,
+        "rule_file_count": 12,
+        "skill_count": 0
       },
       {
         "repo_name": "workspace-f4f07c",
@@ -196,12 +231,42 @@
       },
       {
         "repo_name": "workspace-23def8",
-        "sessions": 17,
-        "avg_steps": 129.1,
-        "error_rate_pct": 5.16,
+        "sessions": 16,
+        "avg_steps": 124.5,
+        "error_rate_pct": 5.0,
         "interventions_per_session": 0.06,
-        "autonomous_pct": 35.3,
+        "autonomous_pct": 37.5,
         "rule_file_count": 0,
+        "skill_count": 0
+      },
+      {
+        "repo_name": "workspace-dd789f",
+        "sessions": 16,
+        "avg_steps": 162.6,
+        "error_rate_pct": 2.61,
+        "interventions_per_session": 1.81,
+        "autonomous_pct": 43.8,
+        "rule_file_count": 6,
+        "skill_count": 12
+      },
+      {
+        "repo_name": "workspace-a1dc94",
+        "sessions": 13,
+        "avg_steps": 143.0,
+        "error_rate_pct": 1.88,
+        "interventions_per_session": 0.0,
+        "autonomous_pct": 69.2,
+        "rule_file_count": 1,
+        "skill_count": 0
+      },
+      {
+        "repo_name": "workspace-d1b638",
+        "sessions": 8,
+        "avg_steps": 158.0,
+        "error_rate_pct": 8.26,
+        "interventions_per_session": 3.13,
+        "autonomous_pct": 12.5,
+        "rule_file_count": 1,
         "skill_count": 0
       },
       {
@@ -215,32 +280,22 @@
         "skill_count": 0
       },
       {
-        "repo_name": "workspace-d1b638",
+        "repo_name": "workspace-1f811f",
         "sessions": 6,
-        "avg_steps": 100.5,
-        "error_rate_pct": 7.96,
-        "interventions_per_session": 0.33,
-        "autonomous_pct": 16.7,
-        "rule_file_count": 1,
-        "skill_count": 0
-      },
-      {
-        "repo_name": "workspace-9075bb",
-        "sessions": 5,
-        "avg_steps": 140.2,
-        "error_rate_pct": 7.26,
-        "interventions_per_session": 0.2,
-        "autonomous_pct": 20.0,
-        "rule_file_count": 6,
+        "avg_steps": 74.0,
+        "error_rate_pct": 1.09,
+        "interventions_per_session": 0.0,
+        "autonomous_pct": 83.3,
+        "rule_file_count": 0,
         "skill_count": 0
       },
       {
         "repo_name": "workspace-c72266",
-        "sessions": 4,
-        "avg_steps": 90.0,
-        "error_rate_pct": 1.25,
-        "interventions_per_session": 0.5,
-        "autonomous_pct": 75.0,
+        "sessions": 6,
+        "avg_steps": 78.0,
+        "error_rate_pct": 2.38,
+        "interventions_per_session": 0.33,
+        "autonomous_pct": 66.7,
         "rule_file_count": 1,
         "skill_count": 3
       },
@@ -255,40 +310,10 @@
         "skill_count": 0
       },
       {
-        "repo_name": "workspace-dd789f",
-        "sessions": 3,
-        "avg_steps": 104.3,
-        "error_rate_pct": 3.68,
-        "interventions_per_session": 1.0,
-        "autonomous_pct": 0.0,
-        "rule_file_count": 8,
-        "skill_count": 17
-      },
-      {
         "repo_name": "workspace-344aa9",
         "sessions": 3,
-        "avg_steps": 74.0,
+        "avg_steps": 73.7,
         "error_rate_pct": 5.61,
-        "interventions_per_session": 0.0,
-        "autonomous_pct": 33.3,
-        "rule_file_count": 1,
-        "skill_count": 0
-      },
-      {
-        "repo_name": "workspace-beae13",
-        "sessions": 3,
-        "avg_steps": 36.7,
-        "error_rate_pct": 2.17,
-        "interventions_per_session": 1.67,
-        "autonomous_pct": 33.3,
-        "rule_file_count": 0,
-        "skill_count": 0
-      },
-      {
-        "repo_name": "workspace-ceff09",
-        "sessions": 3,
-        "avg_steps": 56.3,
-        "error_rate_pct": 2.38,
         "interventions_per_session": 0.0,
         "autonomous_pct": 33.3,
         "rule_file_count": 1,

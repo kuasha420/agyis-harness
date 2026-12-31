@@ -228,13 +228,16 @@ class TestPipelineAuditSmoke(unittest.TestCase):
             "classify_failures.py",
             "extract_cognitive_traces.py",
         }
+        # sync_ssot.py is the intentional SSOT doc-marker synchronizer targeting docs/taxonomy/.
+        ssot_sync_exempt = {"sync_ssot.py"}
         for py_file in sorted(pipeline_dir.glob("*.py")):
             text = py_file.read_text(encoding="utf-8")
-            self.assertNotIn(
-                "docs/taxonomy/",
-                text,
-                f"{py_file.name} still references active docs/taxonomy/ instead of data/reports/",
-            )
+            if py_file.name not in ssot_sync_exempt:
+                self.assertNotIn(
+                    "docs/taxonomy/",
+                    text,
+                    f"{py_file.name} still references active docs/taxonomy/ instead of data/reports/",
+                )
             self.assertNotIn(
                 "docs/archive/",
                 text,

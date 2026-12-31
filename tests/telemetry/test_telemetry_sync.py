@@ -327,7 +327,7 @@ class TestConfigManagement(_IsolatedSyncTestCase):
 
     def test_config_load_defaults_and_save(self):
         cfg = config.load_config()
-        self.assertEqual(cfg["endpoint"], "http://localhost:8000")
+        self.assertEqual(cfg["endpoint"], "")
         self.assertEqual(cfg["denylist"], [])
         self.assertEqual(cfg["mode"], "opt-in")
 
@@ -350,10 +350,11 @@ class TestConfigManagement(_IsolatedSyncTestCase):
         saved_path = config.save_credentials(creds)
         self.assertTrue(saved_path.is_file())
 
-        # Check file permissions (0o600: read/write by owner only)
-        file_stat = os.stat(saved_path)
-        mode = stat.S_IMODE(file_stat.st_mode)
-        self.assertEqual(mode, 0o600)
+        # Check file permissions (0o600: read/write by owner only) — POSIX mode bits do not apply on NTFS
+        if os.name != "nt":
+            file_stat = os.stat(saved_path)
+            mode = stat.S_IMODE(file_stat.st_mode)
+            self.assertEqual(mode, 0o600)
 
         loaded_creds = config.load_credentials()
         self.assertEqual(loaded_creds["token"], "gho_testsecret1234567890abcdef")
@@ -383,8 +384,8 @@ class TestConfigManagement(_IsolatedSyncTestCase):
             self.assertEqual(config.get_auth_token(), "env-token-456")
 
     def test_get_sync_endpoint_precedence(self):
-        # 1. Default endpoint
-        self.assertEqual(config.get_sync_endpoint(), "http://localhost:8000")
+        # 1. Default endpoint (local-only mode)
+        self.assertEqual(config.get_sync_endpoint(), "")
 
         # 2. Configured endpoint
         config.save_config({"endpoint": "https://custom.telemetry.org"})
@@ -629,7 +630,7 @@ class TestSyncPush(_IsolatedSyncTestCase):
     def test_push_dry_run_mode(self):
         """Dry run authenticates token, returns summary without pushing to /api/v1/sync/push or updating SQLite."""
         called_urls = []
-        def fake_urlopen(req, timeout=10.0):
+        def fake_urlopen(req, timeout=10.0, **_kwargs):
             url = req.full_url if hasattr(req, "full_url") else str(req)
             called_urls.append(url)
             if "/api/v1/auth/verify" in url:
@@ -1005,7 +1006,7 @@ class TestSyncPush(_IsolatedSyncTestCase):
         mock_resp.read.return_value = b'{"status": "accepted"}'
         mock_resp.__enter__.return_value = mock_resp
 
-        def fake_urlopen(req, timeout=30.0):
+        def fake_urlopen(req, timeout=30.0, **_kwargs):
             payload = json.loads(req.data.decode("utf-8"))
             req_sess_ids = [s["session_id"] for s in payload["sessions"]]
             events.append(("urlopen", req_sess_ids))
@@ -1060,7 +1061,7 @@ class TestSyncPush(_IsolatedSyncTestCase):
 
         urlopen_invocations = 0
 
-        def checking_urlopen(req, timeout=30.0):
+        def checking_urlopen(req, timeout=30.0, **_kwargs):
             nonlocal urlopen_invocations
             urlopen_invocations += 1
 
@@ -1528,7 +1529,7 @@ class TestSyncPull(_IsolatedSyncTestCase):
     def test_pull_dry_run_mode(self):
         """Verifies pull dry-run authenticates, queries limit=1, extracts total_matching, and leaves DB unmutated."""
         called_urls = []
-        def fake_urlopen(req, timeout=30.0):
+        def fake_urlopen(req, timeout=30.0, **_kwargs):
             url = req.full_url if hasattr(req, "full_url") else str(req)
             called_urls.append(url)
             if "/api/v1/auth/verify" in url:
@@ -1622,7 +1623,7 @@ class TestSyncPull(_IsolatedSyncTestCase):
         conn.close()
 
         captured_requests = []
-        def fake_urlopen(req, timeout=30.0):
+        def fake_urlopen(req, timeout=30.0, **_kwargs):
             url = req.full_url if hasattr(req, "full_url") else str(req)
             captured_requests.append(url)
             mock_resp = MagicMock()

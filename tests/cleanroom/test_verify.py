@@ -26,7 +26,7 @@ from harness.commands.verify import cmd_verify
 class TestVerifyCommand(unittest.TestCase):
     def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
-        self.workspace = Path(self.temp_dir.name)
+        self.workspace = Path(self.temp_dir.name).resolve()
 
     def tearDown(self) -> None:
         self.temp_dir.cleanup()

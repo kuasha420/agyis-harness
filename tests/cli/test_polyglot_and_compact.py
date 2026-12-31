@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import sys
 import subprocess
 import tempfile
 import time
@@ -50,7 +51,6 @@ from harness.hooks.role_pinning import (
 )
 from harness.hooks.role_prompts import (
     build_post_compaction_persona_prompt,
-    build_role_reanchor_advisory,
 )
 from harness.mutation.micro_probe import MutationConfig, run_micro_mutation
 from harness.mutation.probe_safety import is_test_file as probe_is_test_file
@@ -65,8 +65,9 @@ class TestPolyglotPythonDiscoveryV1212(unittest.TestCase):
             root = Path(tmp)
             self.assertEqual(read_pyproject_pytest_testpaths(root), [])
 
+            abs_sample = "C:/abs/path" if os.name == "nt" else "/abs/path"
             (root / "pyproject.toml").write_text(
-                '[tool.pytest.ini_options]\ntestpaths = ["./tests/", ".agents\\\\commands\\\\tests", "", "../escape", "/abs/path", "tests"]\n',
+                f'[tool.pytest.ini_options]\ntestpaths = ["./tests/", ".agents\\\\commands\\\\tests", "", "../escape", "{abs_sample}", "tests"]\n',
                 encoding="utf-8",
             )
             self.assertEqual(
@@ -518,8 +519,7 @@ class TestCompactRefreshAndFreshnessV1212(unittest.TestCase):
 
     def test_post_compaction_checkpoint_freshness_warning_and_role_prompt_text(self) -> None:
         self.assertEqual(DEFAULT_CHECKPOINT_MAX_AGE_MINS, 30)
-        self.assertIn("role-pinned subagents", build_post_compaction_persona_prompt(ROLE_FLIGHT_DIRECTOR))
-        self.assertIn("role-pinned subagents", build_role_reanchor_advisory(ROLE_FLIGHT_DIRECTOR, 10, 10))
+        self.assertIn("delegate=role_pinned_subagents", build_post_compaction_persona_prompt(ROLE_FLIGHT_DIRECTOR))
         self.assertNotIn("1x ", build_post_compaction_persona_prompt(ROLE_FLIGHT_DIRECTOR))
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -550,26 +550,26 @@ class TestCompactRefreshAndFreshnessV1212(unittest.TestCase):
             comp_prompt = "<CONTEXT_SUMMARY>\nRESUMING MY OWN TASK\n</CONTEXT_SUMMARY>"
             with patch.dict(os.environ, {"AGYIS_BRAIN_DIR": str(brain)}, clear=False):
                 res_miss = evaluate_pre_invocation(
-                    {"conversationId": cid_miss, "prompt": comp_prompt, "isPostCompaction": True, "workspacePath": str(ws)},
+                    {"conversationId": cid_miss, "role": ROLE_FLIGHT_DIRECTOR, "prompt": comp_prompt, "isPostCompaction": True, "workspacePath": str(ws)},
                     workspace_dir=ws,
                 )
                 msg_miss = res_miss["injectSteps"][0]["systemMessage"]["systemMessage"]
-                self.assertIn("[STALE OR MISSING CHECKPOINT WARNING]", msg_miss)
+                self.assertIn("[AGYIS:CHECKPOINT status=stale_or_missing", msg_miss)
                 self.assertIn("<CONTEXT_SUMMARY>", msg_miss)
 
                 res_stale = evaluate_pre_invocation(
-                    {"conversationId": cid_stale, "prompt": comp_prompt, "isPostCompaction": True, "workspacePath": str(ws)},
+                    {"conversationId": cid_stale, "role": ROLE_FLIGHT_DIRECTOR, "prompt": comp_prompt, "isPostCompaction": True, "workspacePath": str(ws)},
                     workspace_dir=ws,
                 )
                 msg_stale = res_stale["injectSteps"][0]["systemMessage"]["systemMessage"]
-                self.assertIn("[STALE OR MISSING CHECKPOINT WARNING]", msg_stale)
+                self.assertIn("[AGYIS:CHECKPOINT status=stale_or_missing", msg_stale)
 
                 res_fresh = evaluate_pre_invocation(
-                    {"conversationId": cid_fresh, "prompt": comp_prompt, "isPostCompaction": True, "workspacePath": str(ws)},
+                    {"conversationId": cid_fresh, "role": ROLE_FLIGHT_DIRECTOR, "prompt": comp_prompt, "isPostCompaction": True, "workspacePath": str(ws)},
                     workspace_dir=ws,
                 )
                 msg_fresh = res_fresh["injectSteps"][0]["systemMessage"]["systemMessage"]
-                self.assertNotIn("[STALE", msg_fresh)
+                self.assertNotIn("[AGYIS:CHECKPOINT", msg_fresh)
 
 
 if __name__ == "__main__":

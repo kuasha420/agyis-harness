@@ -16,8 +16,97 @@
     "use strict";
 
     const _u = () => global.__agyis_utils || {};
-    const escapeHtml = (val) => (_u().escapeHtml ? _u().escapeHtml(val) : String(val ?? ""));
+    const _fallbackEscapeHtml = (val) => String(val ?? "").replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+    const escapeHtml = (val) => (_u().escapeHtml ? _u().escapeHtml(val) : _fallbackEscapeHtml(val));
     const cssEscape = (val) => (_u().cssEscape ? _u().cssEscape(val) : String(val ?? ""));
+    const THIRD_PARTY_CACHE_TTL_S = 300;
+    const THIRD_PARTY_CACHE_WARN_S = 60;
+    const _CLAUDE_MODEL_RE = /(?:claude|anthropic|sonnet|opus|haiku)/i;
+
+    function _resolveModelPricing(modelId) {
+        const norm = String(modelId || "").trim().toLowerCase().replace(/[_ ]+/g, "-");
+        if (norm.includes("carbon")) return { family: "gemini-4-carbon", pool: "gemini", inPerM: 12.0, readPerM: 0.60, writePerM: 0.0, writeFrac: 0.0 };
+        if (norm.includes("opus")) return { family: "claude-opus-5-5", pool: "3p", inPerM: 4.0, readPerM: 0.20, writePerM: 5.0, writeFrac: 0.91 };
+        if (norm.includes("sonnet") || _CLAUDE_MODEL_RE.test(norm)) return { family: "claude-sonnet-5-5", pool: "3p", inPerM: 2.0, readPerM: 0.10, writePerM: 2.5, writeFrac: 0.91 };
+        if (norm.includes("neon")) return { family: "gemini-4-neon", pool: "gemini", inPerM: 3.0, readPerM: 0.15, writePerM: 0.0, writeFrac: 0.0 };
+        if (norm.includes("helium")) return { family: "gemini-helium", pool: "gemini", inPerM: 1.5, readPerM: 0.075, writePerM: 0.0, writeFrac: 0.0 };
+        return { family: "gemini-4-hydrogen", pool: "gemini", inPerM: 1.5, readPerM: 0.075, writePerM: 0.0, writeFrac: 0.0 };
+    }
+
+    function compute3pCacheTtl(modelId, lastStepEpoch, nowEpoch, contextTokens) {
+        if (!_CLAUDE_MODEL_RE.test(String(modelId || ""))) return null;
+        const rawLast = Number(lastStepEpoch);
+        if (!Number.isFinite(rawLast) || rawLast <= 0) return null;
+        const lastSec = rawLast > 1e11 ? rawLast / 1000 : rawLast;
+        const rawNow = nowEpoch === undefined || nowEpoch === null ? (Date.now() / 1000) : Number(nowEpoch);
+        const nowSec = Number.isFinite(rawNow) ? (rawNow > 1e11 ? rawNow / 1000 : rawNow) : (Date.now() / 1000);
+        const pricing = _resolveModelPricing(modelId);
+        const writePerM = pricing.writePerM > 0 ? pricing.writePerM : pricing.inPerM * 1.25;
+        const readPerM = pricing.readPerM > 0 ? pricing.readPerM : pricing.inPerM * 0.10;
+        const elapsedS = Math.max(0, nowSec - lastSec);
+        const remainingS = Math.max(0, THIRD_PARTY_CACHE_TTL_S - elapsedS);
+        const tokens = Math.max(0, Math.round(Number(contextTokens) || 0));
+        const rewriteDeltaUsd = Number(((tokens * Math.max(0, writePerM - readPerM)) / 1e6).toFixed(4));
+        const isCold = remainingS <= 0;
+        const remInt = isCold ? 0 : Math.ceil(remainingS);
+        const mm = String(Math.floor(remInt / 60)).padStart(2, "0");
+        const ss = String(remInt % 60).padStart(2, "0");
+        const state = isCold ? "cold" : (remainingS <= THIRD_PARTY_CACHE_WARN_S ? "warning" : "warm");
+        const label = isCold ? `COLD (+$${rewriteDeltaUsd.toFixed(2)} rewrite)` : `3P CACHE ${mm}:${ss}`;
+        return {
+            active: true, model: pricing.family, pool: "3p", ttlSeconds: THIRD_PARTY_CACHE_TTL_S,
+            elapsedSeconds: Number(elapsedS.toFixed(1)), remainingSeconds: Number(remainingS.toFixed(1)),
+            countdown: `${mm}:${ss}`, isCold, state, contextTokens: tokens, rewriteDeltaUsd,
+            lastStepEpochS: lastSec, lastStepMs: lastSec * 1000, label,
+        };
+    }
+
+    function estimateForkColdPrefill(modelId, contextTokens) {
+        const pricing = _resolveModelPricing(modelId);
+        const tokens = Math.max(0, Math.round(Number(contextTokens) || 0));
+        const coldCostUsd = Number((
+            pricing.writeFrac > 0 && pricing.writePerM > 0
+                ? ((tokens * pricing.writeFrac * pricing.writePerM) + (tokens * (1 - pricing.writeFrac) * pricing.inPerM)) / 1e6
+                : (tokens * pricing.inPerM) / 1e6
+        ).toFixed(4));
+        const warmCostUsd = Number(((tokens * pricing.readPerM) / 1e6).toFixed(4));
+        const extraCostUsd = Number(Math.max(0, coldCostUsd - warmCostUsd).toFixed(4));
+        return {
+            model: pricing.family, pool: pricing.pool, contextTokens: tokens,
+            inheritedCachePct: 0, coldPrefillTokens: tokens, coldCostUsd, warmCostUsd, extraCostUsd,
+            label: tokens > 0 ? `Fork: +$${extraCostUsd.toFixed(2)}` : "Fork: $0.00",
+            tooltip: tokens > 0
+                ? `Fork inherits 0% KV cache: ${tokens.toLocaleString()} tok cold re-prefill (~$${coldCostUsd.toFixed(4)}, +$${extraCostUsd.toFixed(4)} vs warm)`
+                : "No active context tokens to re-prefill on fork",
+        };
+    }
+
+    function _extractLatestStepEpochS(cur, steps) {
+        if (cur && Number.isFinite(Number(cur.last_step_epoch_s)) && Number(cur.last_step_epoch_s) > 0) {
+            const v = Number(cur.last_step_epoch_s);
+            return v > 1e11 ? v / 1000 : v;
+        }
+        const list = Array.isArray(steps) ? steps : [];
+        for (let i = list.length - 1; i >= 0; i--) {
+            const st = list[i];
+            if (!st || typeof st !== "object") continue;
+            const ms = Number(st.timestamp_ms || 0);
+            if (Number.isFinite(ms) && ms > 0) return ms > 1e11 ? ms / 1000 : ms;
+            const iso = st.completed_at || st.created_at || st.timestamp;
+            if (typeof iso === "string" && iso.trim()) {
+                const parsed = Date.parse(iso);
+                if (Number.isFinite(parsed) && parsed > 0) return parsed / 1000;
+            }
+        }
+        return null;
+    }
+
+    function stopTtlTimer() {
+        if (global.__agyis_3p_ttl_timer) {
+            try { clearInterval(global.__agyis_3p_ttl_timer); } catch (_) {}
+            global.__agyis_3p_ttl_timer = null;
+        }
+    }
 
     /**
      * Clamped segment width function (xtc).
@@ -138,7 +227,7 @@
     }
 
     /**
-     * Canonical palette lookup delegated to Orbital Aegis SSOT (hud_theme.js).
+     * Canonical palette lookup delegated to Crimson Regent SSOT (hud_theme.js).
      */
     const getPromptPalette = () => (global.__agyis_theme && global.__agyis_theme.PROMPT_PALETTE) || {};
 
@@ -394,6 +483,22 @@
         const burnRate = (cur && cur.burn_rate_tokens_per_min) || 0;
         const burnBadge = burnRate > 0 ? ` <span class="agyis-hud-pill agyis-hud-pill-teal">${burnRate.toFixed(0)} tok/m</span>` : "";
         const cacheHitBadge = effCacheTokens > 0 ? ` <span class="agyis-hud-pill agyis-hud-pill-green">Cache: ${(effCacheTokens / 1000).toFixed(1)}k</span>` : "";
+        const activeModel = (cur && (cur.model || cur.response_model)) || (state && state.sessionModel) || "";
+        const lastStepSec = _extractLatestStepEpochS(cur, steps);
+        const nowEpochS = (cur && typeof cur._now_epoch_s === "number")
+            ? cur._now_epoch_s
+            : (cur && typeof cur._now_ms === "number"
+                ? cur._now_ms / 1000
+                : (state && typeof state._now_epoch_s === "number" ? state._now_epoch_s : (Date.now() / 1000)));
+        const ttl3p = compute3pCacheTtl(activeModel, lastStepSec, nowEpochS, n);
+        const ttl3pClass = ttl3p ? (ttl3p.isCold ? "agyis-hud-pill-red" : (ttl3p.state === "warning" ? "agyis-hud-pill-amber" : "agyis-hud-pill-green")) : "";
+        const ttl3pBadge = ttl3p
+            ? ` <span id="agyis-3p-cache-ttl-pill" class="agyis-hud-pill ${ttl3pClass}" data-ttl-state="${escapeHtml(ttl3p.state)}" data-model="${escapeHtml(activeModel)}" data-last-step-s="${ttl3p.lastStepEpochS}" data-context-tokens="${n}" aria-live="polite" title="3P Claude 300s KV-cache TTL (cold rewrite +$${ttl3p.rewriteDeltaUsd.toFixed(4)} vs warm read)">${escapeHtml(ttl3p.label)}</span>`
+            : "";
+        const forkEst = n > 0 ? estimateForkColdPrefill(activeModel, n) : null;
+        const forkBadge = forkEst
+            ? ` <span id="agyis-fork-cost-pill" class="agyis-hud-pill agyis-hud-pill-zinc" data-cold-usd="${forkEst.coldCostUsd}" data-extra-usd="${forkEst.extraCostUsd}" title="${escapeHtml(forkEst.tooltip)}">${escapeHtml(forkEst.label)}</span>`
+            : "";
 
         const activeCpIdx = state.activeCheckpointIndex >= 0 ? state.activeCheckpointIndex : 0;
         const activeCp = checkpoints[activeCpIdx] || activeCheckpoint || { start_index: 0, end_index: steps.length - 1 };
@@ -407,8 +512,8 @@
                 const isUnused = seg === null;
                 const isSelected = !isUnused && seg.stepIndex !== undefined && seg.stepIndex === state.selectedIndex;
                 const isHovered = !isUnused && seg.itemKey && state.hoveredItemKey === seg.itemKey;
-                const colorStyle = isUnused ? "background: #21131A;" : `background: ${seg.color};`;
-                const borderRight = isUnused ? "" : "border-right: 1px solid rgba(0, 0, 0, 0.35);";
+                const colorStyle = isUnused ? "" : `background: ${seg.color};`;
+                const borderRight = isUnused ? "" : "border-right: 1px solid var(--agyis-seg-divider, rgba(0, 0, 0, 0.35));";
                 const leftPct = (cell.startFraction * 100).toFixed(4);
                 const widthPct = (cell.widthFraction * 100).toFixed(4);
                 const stepIdxAttr = (!isUnused && seg.stepIndex !== undefined) ? `data-step-index="${seg.stepIndex}"` : "";
@@ -431,9 +536,9 @@
             }).join("");
 
             rowsHtml += `
-                <div class="agyis-context-row-wrap" style="display: flex; align-items: center; gap: 8px;">
-                    <span class="agyis-context-row-label" style="font-family: var(--agyis-font-mono, monospace); font-size: 10px; color: #B59AA4; width: 34px; text-align: right; flex-shrink: 0; user-select: none;">${Math.round((rIdx * ROW_CAPACITY) / 1000)}k</span>
-                    <div class="agyis-context-row-track" style="flex: 1; height: ${trackHeight}px; position: relative; background: #120A0E; border-radius: 4px; overflow: hidden; border: 1px solid #331B26;">
+                <div class="agyis-context-row-wrap">
+                    <span class="agyis-context-row-label">${Math.round((rIdx * ROW_CAPACITY) / 1000)}k</span>
+                    <div class="agyis-context-row-track" style="height: ${trackHeight}px;">
                         ${cellsHtml}
                     </div>
                 </div>
@@ -442,17 +547,17 @@
 
         return `
             <div class="agyis-context-bar-wrap">
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; flex-wrap: wrap; gap: 8px;">
-                    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; min-width: 0;">
-                        <span style="font-size: 11px; font-weight: 700; color: #FB7185; white-space: nowrap;">Context Window (${rowCount} row${rowCount > 1 ? "s" : ""})</span>
+                <div class="agyis-context-header">
+                    <div class="agyis-context-title-group">
+                        <span class="agyis-context-title">Context Window (${rowCount} row${rowCount > 1 ? "s" : ""})</span>
                         <div class="agyis-checkpoint-ctrl">
-                            <button id="agyis-checkpoint-prev" class="agyis-hud-btn" ${activeCpIdx <= 0 ? 'disabled style="opacity:0.4; cursor:default; font-size: 10px; padding: 2px 6px; white-space: nowrap;"' : 'style="font-size: 10px; padding: 2px 6px; white-space: nowrap;"'} title="Previous checkpoint">◀ Prev Checkpoint</button>
-                            <span style="font-size: 10px; font-family: var(--agyis-font-mono, monospace); color: #F6EEF0; padding: 0 4px; white-space: nowrap;">Checkpoint ${activeCpIdx + 1} of ${Math.max(1, checkpoints.length)} (Steps #${activeCp.start_index}-#${activeCp.end_index})</span>
-                            <button id="agyis-checkpoint-next" class="agyis-hud-btn" ${activeCpIdx >= checkpoints.length - 1 ? 'disabled style="opacity:0.4; cursor:default; font-size: 10px; padding: 2px 6px; white-space: nowrap;"' : 'style="font-size: 10px; padding: 2px 6px; white-space: nowrap;"'} title="Next checkpoint">Next Checkpoint ▶</button>
+                            <button id="agyis-checkpoint-prev" class="agyis-hud-btn" ${activeCpIdx <= 0 ? 'disabled style="opacity:0.4; cursor:default;"' : ""} title="Previous checkpoint">◀ Prev Checkpoint</button>
+                            <span class="agyis-checkpoint-label">Checkpoint ${activeCpIdx + 1} of ${Math.max(1, checkpoints.length)} (Steps #${activeCp.start_index}-#${activeCp.end_index})</span>
+                            <button id="agyis-checkpoint-next" class="agyis-hud-btn" ${activeCpIdx >= checkpoints.length - 1 ? 'disabled style="opacity:0.4; cursor:default;"' : ""} title="Next checkpoint">Next Checkpoint ▶</button>
                         </div>
                     </div>
-                    <div style="font-family: var(--agyis-font-mono, monospace); font-size: 11px; color: #B59AA4; display: flex; align-items: center; gap: 6px; white-space: nowrap;">
-                        <span>Active Context: <b style="color: #FDA4AF;">${n.toLocaleString()}</b> / ${p.toLocaleString()} max (${clampedFillPct}%${rawFillPct > 100.05 ? " over" : ""})</span>${estBadge}${cacheHitBadge}${burnBadge}
+                    <div class="agyis-context-stats">
+                        <span class="agyis-context-active-summary">Active Context: <b class="agyis-context-active-count">${n.toLocaleString()}</b> / ${p.toLocaleString()} max (${clampedFillPct}%${rawFillPct > 100.05 ? " over" : ""})</span>${estBadge}${cacheHitBadge}${burnBadge}${ttl3pBadge}${forkBadge}
                     </div>
                 </div>
                 <div class="agyis-context-track" style="display: flex; flex-direction: column; gap: 3px; background: transparent; border: none;">
@@ -460,7 +565,7 @@
                 </div>
                 <div id="agyis-hover-tooltip" class="agyis-context-tooltip" style="display: none;"></div>
                 <div class="agyis-context-legend">
-                    <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+                    <div class="agyis-context-legend-items">
                         <span class="agyis-legend-item"><span class="agyis-legend-dot" style="background: #A78BFA;"></span> System Prompt</span>
                         <span class="agyis-legend-item"><span class="agyis-legend-dot" style="background: #2DD4BF;"></span> Tool Defs</span>
                         <span class="agyis-legend-item"><span class="agyis-legend-dot" style="background: #2AD089;"></span> Checkpoint</span>
@@ -468,7 +573,7 @@
                         <span class="agyis-legend-item"><span class="agyis-legend-dot" style="background: #F5B74F;"></span> Model</span>
                         <span class="agyis-legend-item"><span class="agyis-legend-dot" style="background: #2DD4BF;"></span> Tool</span>
                         <span class="agyis-legend-item"><span class="agyis-legend-dot" style="background: #C084FC;"></span> System</span>
-                        <span class="agyis-legend-item"><span class="agyis-legend-dot" style="background: #3A2933;"></span> Unused</span>
+                        <span class="agyis-legend-item"><span class="agyis-legend-dot agyis-legend-dot-unused"></span> Unused</span>
                     </div>
                 </div>
             </div>
@@ -479,7 +584,42 @@
      * Binds mouse and click events for the context bar, including bidirectional hover syncing.
      */
     function bindContextBarEvents(hudEl, state, cur, checkpoints, renderCallback, selectStepCallback) {
+        stopTtlTimer();
         if (!hudEl) return;
+
+        // Live 1s zero-token 3P 300s-TTL countdown ticker (PSL-INV-007 singleton cleanup)
+        const ttlPill = hudEl.querySelector("#agyis-3p-cache-ttl-pill");
+        if (ttlPill && typeof setInterval === "function") {
+            const pModel = ttlPill.getAttribute("data-model") || "";
+            const pLastS = Number(ttlPill.getAttribute("data-last-step-s") || ttlPill.getAttribute("data-last-step-ms") || "0");
+            const pTokens = Number(ttlPill.getAttribute("data-context-tokens") || "0");
+            const initTtl = compute3pCacheTtl(pModel, pLastS, Date.now() / 1000, pTokens);
+            if (initTtl && !initTtl.isCold) {
+                global.__agyis_3p_ttl_timer = setInterval(() => {
+                    const livePill = hudEl && hudEl.querySelector ? hudEl.querySelector("#agyis-3p-cache-ttl-pill") : null;
+                    const isHidden = Boolean(hudEl && hudEl.style && hudEl.style.display === "none");
+                    const isDisconnected = !livePill || (
+                        typeof livePill.isConnected === "boolean"
+                            ? !livePill.isConnected
+                            : (typeof document !== "undefined" && document.body && typeof document.body.contains === "function" && !document.body.contains(livePill))
+                    );
+                    if (isHidden || isDisconnected) {
+                        stopTtlTimer();
+                        return;
+                    }
+                    const nextTtl = compute3pCacheTtl(pModel, pLastS, Date.now() / 1000, pTokens);
+                    if (!nextTtl) {
+                        stopTtlTimer();
+                        return;
+                    }
+                    livePill.textContent = nextTtl.label;
+                    const cls = nextTtl.isCold ? "agyis-hud-pill-red" : (nextTtl.state === "warning" ? "agyis-hud-pill-amber" : "agyis-hud-pill-green");
+                    livePill.className = `agyis-hud-pill ${cls}`;
+                    if (typeof livePill.setAttribute === "function") livePill.setAttribute("data-ttl-state", nextTtl.state);
+                    if (nextTtl.isCold) stopTtlTimer();
+                }, 1000);
+            }
+        }
 
         // Checkpoint navigation
         hudEl.querySelector("#agyis-checkpoint-prev")?.addEventListener("click", () => {
@@ -524,7 +664,32 @@
 
                 if (tooltipEl) {
                     tooltipEl.style.display = "block";
-                    tooltipEl.innerHTML = `<b style="color: #FB7185;">${escapeHtml(sName)}</b><br>Tokens: ${sTok.toLocaleString()} (${escapeHtml(sPct)}%)${sTip ? `<br><span style="color: #B59AA4; font-style: italic;">${escapeHtml(sTip)}</span>` : ""}`;
+                    tooltipEl.textContent = "";
+                    const doc = tooltipEl.ownerDocument || (typeof document !== "undefined" ? document : null);
+                    if (doc && typeof doc.createElement === "function" && typeof tooltipEl.appendChild === "function") {
+                        const titleEl = doc.createElement("strong");
+                        titleEl.className = "agyis-tooltip-title";
+                        titleEl.textContent = String(sName || "");
+                        tooltipEl.appendChild(titleEl);
+                        tooltipEl.appendChild(doc.createElement("br"));
+                        const metaText = `Tokens: ${sTok.toLocaleString()} (${String(sPct || "0.0")}%)`;
+                        if (typeof doc.createTextNode === "function") {
+                            tooltipEl.appendChild(doc.createTextNode(metaText));
+                        } else {
+                            const metaEl = doc.createElement("span");
+                            metaEl.textContent = metaText;
+                            tooltipEl.appendChild(metaEl);
+                        }
+                        if (sTip) {
+                            tooltipEl.appendChild(doc.createElement("br"));
+                            const tipEl = doc.createElement("span");
+                            tipEl.className = "agyis-tooltip-detail";
+                            tipEl.textContent = String(sTip);
+                            tooltipEl.appendChild(tipEl);
+                        }
+                    } else {
+                        tooltipEl.textContent = `${String(sName || "")}\nTokens: ${sTok.toLocaleString()} (${String(sPct || "0.0")}%)${sTip ? `\n${String(sTip)}` : ""}`;
+                    }
                 }
             });
 
@@ -536,7 +701,10 @@
                         matchedEl.classList.remove("context-cell-hovered");
                     });
                 }
-                if (tooltipEl) tooltipEl.style.display = "none";
+                if (tooltipEl) {
+                    tooltipEl.style.display = "none";
+                    tooltipEl.textContent = "";
+                }
             });
 
             el.addEventListener("click", () => {
@@ -554,7 +722,10 @@
     // Export cleanroom sizing helpers strictly under the __agyis_context_bar namespace
     // to prevent colliding with Closure-minified globals (e.g. Antigravity 2.35.2's
     // WebSocket ConnectRPC transport functions xtc/ytc/ztc/Atc).
-    global.__agyis_context_bar = { xtc, ytc, ztc, Atc };
+    global.__agyis_context_bar = {
+        xtc, ytc, ztc, Atc,
+        compute3pCacheTtl, estimateForkColdPrefill, stopTtlTimer,
+    };
     global.extractGranularSegments = extractGranularSegments;
     global.renderContextBar = renderContextBar;
     global.bindContextBarEvents = bindContextBarEvents;

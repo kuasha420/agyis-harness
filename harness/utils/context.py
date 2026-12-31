@@ -11,8 +11,6 @@ and active workspace across all CLI commands and subagents.
 
 from __future__ import annotations
 
-import errno
-import fcntl
 import json
 import os
 from pathlib import Path
@@ -20,15 +18,29 @@ import subprocess
 import tempfile
 from typing import Any, Dict, List, Mapping, Optional, Tuple, Union
 
+from harness.utils.file_lock import is_lock_file_held
+
 
 def get_config_dir(
     config_dir: Optional[Union[Path, str]] = None,
     *,
     respect_plugins_env: bool = False,
 ) -> Path:
-    """Resolves canonical config directory (~/.gemini/config) with env overrides."""
+    """Resolves canonical Antigravity config directory (~/.gemini/config) with env overrides.
+
+    Precedence:
+    1. Explicit ``config_dir`` argument
+    2. ``AGYIS_GEMINI_CONFIG_DIR`` (preferred non-colliding override for ``~/.gemini/config``)
+    3. ``AGYIS_CONFIG_DIR`` (legacy backward-compatible fallback; note ``harness.telemetry.config``
+       also reads ``AGYIS_CONFIG_DIR`` for ``~/.config/agyis``)
+    4. ``AGYIS_PLUGINS_DIR`` parent derivation when ``respect_plugins_env=True``
+    5. ``Path.home() / ".gemini" / "config"``
+    """
     if config_dir is not None and str(config_dir).strip():
         return Path(str(config_dir).strip()).expanduser().resolve()
+    env_gemini_cfg = os.environ.get("AGYIS_GEMINI_CONFIG_DIR")
+    if env_gemini_cfg and env_gemini_cfg.strip():
+        return Path(env_gemini_cfg.strip()).expanduser().resolve()
     env_cfg = os.environ.get("AGYIS_CONFIG_DIR")
     if env_cfg and env_cfg.strip():
         return Path(env_cfg.strip()).expanduser().resolve()
@@ -109,33 +121,12 @@ def detect_presence_conversation_id(
             cid = lock_file.stem.strip()
             if not cid:
                 continue
-            fd = -1
-            try:
-                fd = os.open(str(lock_file), os.O_RDONLY)
+            if is_lock_file_held(lock_file):
                 try:
-                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    fcntl.flock(fd, fcntl.LOCK_UN)
-                except BlockingIOError:
-                    try:
-                        mtime = lock_file.stat().st_mtime
-                    except OSError:
-                        mtime = 0.0
-                    locked.append((mtime, cid))
-                except OSError as exc:
-                    if exc.errno in (errno.EAGAIN, errno.EWOULDBLOCK, errno.EACCES):
-                        try:
-                            mtime = lock_file.stat().st_mtime
-                        except OSError:
-                            mtime = 0.0
-                        locked.append((mtime, cid))
-            except OSError:
-                continue
-            finally:
-                if fd >= 0:
-                    try:
-                        os.close(fd)
-                    except OSError:
-                        pass
+                    mtime = lock_file.stat().st_mtime
+                except OSError:
+                    mtime = 0.0
+                locked.append((mtime, cid))
 
     if not locked:
         return None

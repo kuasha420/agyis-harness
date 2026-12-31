@@ -629,8 +629,8 @@ function hydrateKpisAndProvenance(manifest, overview, fleet, eras, deep) {
   if (Number.isFinite(Number(comp["2kb_savings_pct"]))) {
     setText("kpi-compaction", formatPct(comp["2kb_savings_pct"], 2));
   }
-  if (Number.isFinite(Number(totals.overall_tool_error_rate_pct))) {
-    setText("kpi-error-rate", formatPct(totals.overall_tool_error_rate_pct, 2));
+  if (Number.isFinite(Number(totals.adjusted_fail_rate_pct))) {
+    setText("kpi-error-rate", formatPct(totals.adjusted_fail_rate_pct, 2));
   }
 
   const devs = fleet?.developers || {};
@@ -1686,7 +1686,7 @@ function initTitanAndSaturation(deepData, tooltip) {
       : null;
 
     if (summaryCopy && errMult) {
-      const peakK = Math.round(Number(pb.max_peak_context_tokens || 625118) / 1000);
+      const peakK = Math.round(Number(pb.max_peak_context_tokens || 714646) / 1000);
       const intClause = intMult ? ` and interventions jump ${intMult}x` : "";
       summaryCopy.textContent = `Errors climb ${errMult}x${intClause} once context passes 200k tokens (peaking at ${formatInt(peakK)}k).`;
     }

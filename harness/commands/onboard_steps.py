@@ -36,7 +36,11 @@ def prepare_onboard_git_context(
     try:
         topology = onboard_mod.GitTopologyProbe.probe(ws, upstream_remote=upstream_remote, dry_run=dry_run)
     except Exception as exc:
-        return onboard_mod._emit_onboard_error(str(exc), ws, json_output)
+        msg = str(exc)
+        low = msg.lower()
+        if "not a git repository" in low or "no git repository" in low:
+            msg = f"{msg} Run 'git init' first, or pass the root of a git repository."
+        return onboard_mod._emit_onboard_error(msg, ws, json_output)
 
     resolved_base_ref: Optional[str] = None
     if base_branch:
@@ -66,7 +70,7 @@ def prepare_onboard_git_context(
     if topology.is_dirty:
         if not allow_dirty:
             return onboard_mod._emit_onboard_error(
-                "Working tree has uncommitted changes. Stash/commit your changes or use --allow-dirty.",
+                "Working tree has uncommitted changes. Commit/stash first, or run: agyis onboard . --allow-dirty (or --create-branch).",
                 ws,
                 json_output,
                 is_dirty=True,
@@ -217,7 +221,8 @@ def install_and_harmonize_workspace(
     onboard_mod: Any,
 ) -> Union[int, Dict[str, Any]]:
     """Harmonize workspace, provision skills, deduplicate, persist config, and collect readiness warnings."""
-    from harness.utils.context import get_config_dir
+    from harness.delivery.skill_dedup import canonical_skill_key, normalize_skill_name
+    from harness.delivery.surfaces import resolve_canonical_config_dir
 
     subproject_path = runtime_ctx["subproject_path"]
     dry_run = opts["dry_run"]
@@ -227,7 +232,8 @@ def install_and_harmonize_workspace(
     override_role = runtime_ctx["override_role"]
     role_suppressed = runtime_ctx["role_suppressed"]
 
-    config_dir_path = get_config_dir(opts["config_dir"])
+    raw_cfg = opts["config_dir"]
+    config_dir_path = resolve_canonical_config_dir(Path(raw_cfg) if raw_cfg else None)
 
     harm_res = onboard_mod.harmonize_workspace(
         workspace_dir=subproject_path,
@@ -262,10 +268,16 @@ def install_and_harmonize_workspace(
 
         db_check = check_database_port_conflicts(workspace_root=subproject_path)
 
-    plugin_shadowed = onboard_mod.collect_global_shadowed_skills(config_dir_path)
+    plugin_shadowed = onboard_mod.collect_global_shadowed_skills(
+        config_dir_path,
+        workspace_root=subproject_path,
+    )
     global_skill_count = len(plugin_shadowed)
     skills_to_install = [
-        s for s in skills_list if s.strip().lower().replace("_", "-") not in plugin_shadowed
+        s
+        for s in skills_list
+        if normalize_skill_name(s) not in plugin_shadowed
+        and canonical_skill_key(s) not in plugin_shadowed
     ]
 
     install_res = None

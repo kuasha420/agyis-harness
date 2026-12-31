@@ -88,6 +88,7 @@ class TestTier2BoundaryCases(BaseBugBashTestCase):
         tarballs = list((self.ws / ".agents" / "archive").glob("*.tar.gz"))
         self.assertTrue(len(tarballs) >= 1)
 
+    @unittest.skipIf(os.name == "nt", "POSIX chmod(0o555) directory write restriction is not enforced for owner on NTFS")
     def test_t2_f02_02_archive_path_read_only(self) -> None:
         """F2.B2: Returns structured error if target archive directory is unwriteable."""
         self.create_legacy_agent_dir()
@@ -119,7 +120,8 @@ class TestTier2BoundaryCases(BaseBugBashTestCase):
         manifests = list((self.ws / ".agents" / "archive").glob("*-manifest.json"))
         data = json.loads(manifests[0].read_text(encoding="utf-8"))
         empty_sha = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-        self.assertEqual(data.get("digests", {}).get("rules/empty.md"), empty_sha)
+        digests = data.get("digests", {})
+        self.assertEqual(digests.get("rules/empty.md"), empty_sha)
 
     def test_t2_f02_05_corrupted_existing_tarball(self) -> None:
         """F2.B5: Existing corrupt files in archive dir do not block new backups."""

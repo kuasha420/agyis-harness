@@ -47,6 +47,7 @@ from harness.runtime.aff import (
     _discover_aff_test_files,
 )
 from harness.runtime.doctor import check_architectural_fitness, run_doctor
+from tests._ci_timing import ci_budget
 
 
 class TestArchitecturalFitnessEngine(unittest.TestCase):
@@ -77,7 +78,7 @@ class TestArchitecturalFitnessEngine(unittest.TestCase):
         self.assertEqual(len(report.cycle_defects), 0)
         self.assertEqual(len(report.smell_defects), 0)
         self.assertGreater(report.scanned_files_count, 0)
-        self.assertLess(report.benchmark_latency_s, 0.25)
+        self.assertLess(report.benchmark_latency_s, ci_budget(0.25))
 
     def test_boundary_defect_caught_with_exact_metadata(self) -> None:
         """Illegal import across defined boundary rule raises BoundaryDefect with line and rule."""
@@ -329,8 +330,8 @@ class TestArchitecturalFitnessEngine(unittest.TestCase):
         report = audit_architectural_fitness(workspace_root=self.workspace, target_pkg="bench_pkg")
         elapsed = time.perf_counter() - start
 
-        self.assertLess(report.benchmark_latency_s, 0.25)
-        self.assertLess(elapsed, 0.25)
+        self.assertLess(report.benchmark_latency_s, ci_budget(0.25))
+        self.assertLess(elapsed, ci_budget(0.25))
         self.assertEqual(report.status, "PASS")
         self.assertEqual(report.score, 100.0)
 
@@ -340,7 +341,7 @@ class TestCliAndDoctorAffIntegration(unittest.TestCase):
 
     def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
-        self.workspace = Path(self.temp_dir.name)
+        self.workspace = Path(self.temp_dir.name).resolve()
 
         # Scaffolding clean project
         app_dir = self.workspace / "harness"
@@ -627,6 +628,31 @@ class TestCliAndDoctorAffIntegration(unittest.TestCase):
         (repo / "pkg" / ".gitignore").write_text("tests/test_real.py\n", encoding="utf-8")
         kept_after = filter_gitignored_paths(sub, [real_test])
         self.assertEqual(kept_after, [])
+
+    def test_aff_test_discovery_scans_dot_agents_commands_tests(self) -> None:
+        """_discover_aff_test_files and audit_test_fitness scan .agents/commands/tests/ while skipping .agents/artifacts/."""
+        repo = self.workspace / "dot_agents_repo"
+        cmd_tests = repo / ".agents" / "commands" / "tests"
+        cmd_tests.mkdir(parents=True)
+        (repo / ".agents" / "commands" / "runner.py").write_text("print('not a test')\n", encoding="utf-8")
+        (repo / ".agents" / "artifacts").mkdir(parents=True)
+        (repo / ".agents" / "artifacts" / "test_ignored.py").write_text("def test_x(): assert True\n", encoding="utf-8")
+
+        t1 = cmd_tests / "test_cmd_suite.py"
+        t1.write_text("def test_one():\n    assert 1 + 1 == 2\n", encoding="utf-8")
+        t2 = cmd_tests / "helpers_suite.py"
+        t2.write_text("def test_two():\n    assert 2 + 2 == 4\n", encoding="utf-8")
+
+        found = _discover_aff_test_files(repo)
+        rels = {p.relative_to(repo).as_posix() for p in found}
+        self.assertIn(".agents/commands/tests/test_cmd_suite.py", rels)
+        self.assertIn(".agents/commands/tests/helpers_suite.py", rels)
+        self.assertNotIn(".agents/commands/runner.py", rels)
+        self.assertNotIn(".agents/artifacts/test_ignored.py", rels)
+
+        rep = audit_test_fitness(repo)
+        self.assertEqual(rep["scanned_files"], 2)
+        self.assertEqual(rep["scanned_tests"], 2)
 
 
 if __name__ == "__main__":

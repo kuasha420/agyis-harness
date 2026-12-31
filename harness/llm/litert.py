@@ -27,7 +27,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import time
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 from harness.llm.client import DEFAULT_LLM_MODEL, LocalLlmClient, resolve_llm_config
 from harness.llm.gemini_api import (
@@ -38,6 +38,17 @@ from harness.llm.gemini_api import (
     run_gemini_api_cli_json,
 )
 
+from harness.llm.litert_opt_in import (
+    DEFAULT_OPT_IN_SUMMARY_TIMEOUT_S,
+    MAX_OPT_IN_INPUT_CHARS,
+    anonymize_home_path as _anonymize_home_path,
+    build_checkpoint_synthesis_request,
+    build_diff_summary_request,
+    build_spill_summary_request,
+    is_local_llm_opt_in_enabled as _is_local_llm_opt_in_enabled,
+    run_opt_in_summary,
+)
+
 LITERT_SETUP_HINT = (
     "pip install google-antigravity litert-lm && "
     "litert-lm import --from-huggingface-repo=litert-community/gemma-4-26B-A4B-it-litert-lm "
@@ -46,6 +57,7 @@ LITERT_SETUP_HINT = (
 DEFAULT_LITERT_MODEL_PATHS: Tuple[str, ...] = ("~/.litert-lm/models/gemma4-26b/model.litertlm",)
 DEFAULT_LITERT_TIMEOUT_S = 25.0
 MAX_LITERT_OUTPUT_BYTES = 256 * 1024
+MAX_LITERT_PROMPT_BYTES = 64 * 1024
 VALID_LOCAL_BACKENDS = frozenset({"auto", "litert", "local_openai", "gemini_api", "heuristic"})
 VALID_MEDIA_BACKENDS = frozenset({"cpu", "gpu", "npu"})
 
@@ -68,20 +80,12 @@ class LocalGemmaResult:
     runtime_status: Dict[str, Any] = field(default_factory=dict)
 
 
-def _anonymize_home_path(raw_path: str, home_dir: Optional[Path] = None) -> str:
-    """Replace the active home directory prefix with ~/ for display hygiene."""
-    if not raw_path:
-        return ""
-    home = Path(home_dir).expanduser() if home_dir is not None else Path.home()
-    prefixes = {str(home).rstrip("/")}
-    try:
-        prefixes.add(str(home.resolve()).rstrip("/"))
-    except OSError:
-        pass
-    for pfx in sorted(prefixes, key=len, reverse=True):
-        if pfx and (raw_path == pfx or raw_path.startswith(pfx + "/")):
-            return "~" if raw_path == pfx else "~/" + raw_path[len(pfx) + 1 :]
-    return raw_path
+def _truncate_utf8_bytes(text: str, max_bytes: int) -> str:
+    """Truncate text cleanly without splitting multi-byte UTF-8 sequences."""
+    raw = str(text or "").encode("utf-8")
+    if len(raw) <= max_bytes:
+        return str(text or "")
+    return raw[: max(0, max_bytes)].decode("utf-8", errors="ignore")
 
 
 def _expand_with_home(raw: str, home_dir: Optional[Path] = None) -> Path:
@@ -156,7 +160,7 @@ def _infer_litert_model_name(model_path: Optional[Path]) -> str:
 
 
 def parse_json_object(raw_text: str) -> Optional[Dict[str, Any]]:
-    """Parse a JSON object from raw model output, stripping optional code fences."""
+    """Parse a JSON object from raw model output, stripping optional code fences or CLI banners."""
     text = str(raw_text or "").strip()
     if not text:
         return None
@@ -168,14 +172,45 @@ def parse_json_object(raw_text: str) -> Optional[Dict[str, Any]]:
         parsed = json.loads(text)
         return parsed if isinstance(parsed, dict) else None
     except (json.JSONDecodeError, ValueError):
-        start, end = text.find("{"), text.rfind("}")
-        if start >= 0 and end > start:
-            try:
-                parsed = json.loads(text[start : end + 1])
-                return parsed if isinstance(parsed, dict) else None
-            except (json.JSONDecodeError, ValueError):
-                return None
-        return None
+        pass
+    # Handle fenced block preceded by CLI banner lines (e.g. `litert-lm` config echo).
+    fence_start = text.find("```")
+    if fence_start >= 0:
+        fence_lines = text[fence_start:].splitlines()
+        if len(fence_lines) >= 3:
+            for end_idx in range(len(fence_lines) - 1, 0, -1):
+                if fence_lines[end_idx].strip() == "```":
+                    inner = "\n".join(fence_lines[1:end_idx]).strip()
+                    try:
+                        parsed = json.loads(inner)
+                        if isinstance(parsed, dict):
+                            return parsed
+                    except (json.JSONDecodeError, ValueError):
+                        pass
+                    break
+    start, end = text.find("{"), text.rfind("}")
+    if start >= 0 and end > start:
+        try:
+            parsed = json.loads(text[start : end + 1])
+            return parsed if isinstance(parsed, dict) else None
+        except (json.JSONDecodeError, ValueError):
+            decoder = json.JSONDecoder()
+            last_dict: Optional[Dict[str, Any]] = None
+            pos = 0
+            while pos < len(text):
+                brace = text.find("{", pos)
+                if brace < 0:
+                    break
+                try:
+                    parsed, end_pos = decoder.raw_decode(text, brace)
+                except (json.JSONDecodeError, ValueError):
+                    pos = brace + 1
+                    continue
+                if isinstance(parsed, dict):
+                    last_dict = parsed
+                pos = max(end_pos, brace + 1)
+            return last_dict
+    return None
 
 
 def detect_local_gemma_runtime(
@@ -281,8 +316,9 @@ def _run_litert_cli_subprocess(
     attachments: Optional[Sequence[Union[str, Path]]] = None,
     vision_backend: Optional[str] = None,
     audio_backend: Optional[str] = None,
+    backend: Optional[str] = None,
 ) -> Tuple[Optional[Dict[str, Any]], str, float, str]:
-    """Execute bounded `litert-lm run <model>` over stdin with optional multimodal flags and parse JSON."""
+    """Execute bounded `litert-lm run <model> --thinking=false --prompt=...` and parse JSON."""
     att_paths, norm_vision, norm_audio, media_err = _validate_litert_media_args(
         attachments=attachments,
         vision_backend=vision_backend,
@@ -290,31 +326,45 @@ def _run_litert_cli_subprocess(
     )
     if media_err:
         return None, "", 0.0, media_err
+    norm_backend: Optional[str] = None
+    if backend is not None and str(backend).strip():
+        norm_backend = str(backend).strip().lower()
+        if norm_backend not in VALID_MEDIA_BACKENDS:
+            raise ValueError(
+                f"Invalid backend: {backend!r} (expected one of {sorted(VALID_MEDIA_BACKENDS)})"
+            )
     cli_bin = shutil.which("litert-lm")
     if not cli_bin:
         return None, "", 0.0, "litert-lm CLI not found"
-    cmd = [cli_bin, "run", model_ref]
+    clean_prompt = str(prompt_text or "").replace("\x00", "")
+    safe_prompt = _truncate_utf8_bytes(clean_prompt, MAX_LITERT_PROMPT_BYTES)
+    cmd = [cli_bin, "run", model_ref, "--thinking=false"]
+    if norm_backend is not None:
+        cmd.extend(["--backend", norm_backend])
     if norm_vision is not None:
         cmd.extend(["--vision-backend", norm_vision])
     if norm_audio is not None:
         cmd.extend(["--audio-backend", norm_audio])
     for att_path in att_paths:
         cmd.extend(["--attachment", att_path])
+    # Use `--prompt=<text>` so prompts beginning with `-` are never parsed as Click options,
+    # and attach DEVNULL stdin so `litert-lm run` cannot block in interactive REPL mode.
+    cmd.append(f"--prompt={safe_prompt}")
     t0 = time.monotonic()
     try:
         proc = subprocess.run(
             cmd,
-            input=prompt_text,
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
-            timeout=max(1.0, float(timeout_s)),
+            timeout=max(0.2, float(timeout_s)),
             check=False,
         )
-    except (subprocess.SubprocessError, OSError) as exc:
+    except (subprocess.SubprocessError, OSError, ValueError) as exc:
         return None, "", round((time.monotonic() - t0) * 1000.0, 2), str(exc)
 
     latency_ms = round((time.monotonic() - t0) * 1000.0, 2)
-    raw_out = (proc.stdout or "")[:MAX_LITERT_OUTPUT_BYTES]
+    raw_out = _truncate_utf8_bytes(proc.stdout or "", MAX_LITERT_OUTPUT_BYTES)
     if proc.returncode != 0:
         err_detail = (proc.stderr or proc.stdout or f"exit {proc.returncode}").strip()[:240]
         return None, raw_out, latency_ms, f"litert-lm failed: {err_detail}"
@@ -403,6 +453,7 @@ def _try_openai_backend(
     max_tokens: int,
     temperature: float,
     validator: Optional[JsonValidator],
+    timeout_s: Optional[float] = None,
 ) -> Optional[LocalGemmaResult]:
     client = llm_client
     if client is None:
@@ -410,10 +461,8 @@ def _try_openai_backend(
             return None
         client = LocalLlmClient(
             resolve_llm_config(
-                workspace_root=workspace_root,
-                model=model,
-                max_tokens=max_tokens,
-                temperature=temperature,
+                workspace_root=workspace_root, model=model, timeout=timeout_s,
+                max_tokens=max_tokens, temperature=temperature,
             )
         )
 
@@ -564,14 +613,8 @@ def run_local_gemma_json(
     )
     if warm_openai_first:
         openai_res = _try_openai_backend(
-            messages=messages,
-            runtime_status=runtime_status,
-            llm_client=None,
-            workspace_root=ws_path,
-            model=model,
-            max_tokens=max_tokens,
-            temperature=temperature,
-            validator=validator,
+            messages=messages, runtime_status=runtime_status, llm_client=None, workspace_root=ws_path,
+            model=model, max_tokens=max_tokens, temperature=temperature, validator=validator, timeout_s=timeout_s,
         )
         if openai_res is not None:
             if openai_res.ok:
@@ -609,14 +652,8 @@ def run_local_gemma_json(
 
     if prefer in ("auto", "local_openai") and not warm_openai_first and not has_attachments:
         openai_res = _try_openai_backend(
-            messages=messages,
-            runtime_status=runtime_status,
-            llm_client=llm_client,
-            workspace_root=ws_path,
-            model=model,
-            max_tokens=max_tokens,
-            temperature=temperature,
-            validator=validator,
+            messages=messages, runtime_status=runtime_status, llm_client=llm_client, workspace_root=ws_path,
+            model=model, max_tokens=max_tokens, temperature=temperature, validator=validator, timeout_s=timeout_s,
         )
         if openai_res is not None:
             if openai_res.ok:
@@ -626,27 +663,83 @@ def run_local_gemma_json(
     if last_attempt is not None:
         return last_attempt
     return LocalGemmaResult(
-        ok=False,
-        backend="heuristic",
-        model="heuristic-v2",
-        offline=True,
-        error="No local Gemma LiteRT or OpenAI-compatible runtime available.",
-        runtime_status=runtime_status,
+        ok=False, backend="heuristic", model="heuristic-v2", offline=True,
+        error="No local Gemma LiteRT or OpenAI-compatible runtime available.", runtime_status=runtime_status,
     )
 
 
+def _run_opt_in_summary(
+    task_kind: str,
+    messages: Sequence[Dict[str, str]],
+    heuristic_summary: str,
+    heuristic_bullets: List[str],
+    *,
+    max_chars: int = 1200,
+    extra: Optional[Dict[str, Any]] = None,
+    workspace_root: Optional[Union[str, Path]] = None,
+    policy_enabled: Optional[bool] = None,
+    timeout_s: Optional[float] = None,
+    max_tokens: int = 384,
+    llm_client: Optional[LocalLlmClient] = None,
+    litert_runner: Optional[LiteRTRunner] = None,
+    prefer_backend: str = "auto",
+    home_dir: Optional[Union[str, Path]] = None,
+    probe_http: Optional[bool] = None,
+) -> Dict[str, Any]:
+    """Gate local Gemma LiteRT summaries on `[local_llm].enabled == True` with fail-open fallback."""
+    return run_opt_in_summary(
+        task_kind,
+        messages,
+        heuristic_summary,
+        heuristic_bullets,
+        runner_fn=run_local_gemma_json,
+        max_chars=max_chars,
+        extra=extra,
+        workspace_root=workspace_root,
+        policy_enabled=policy_enabled,
+        timeout_s=timeout_s,
+        max_tokens=max_tokens,
+        llm_client=llm_client,
+        litert_runner=litert_runner,
+        prefer_backend=prefer_backend,
+        home_dir=home_dir,
+        probe_http=probe_http,
+    )
+
+
+def summarize_spill_opt_in(
+    spill_text: str, *, source: str = "", max_chars: int = 1200, **opt_kwargs: Any,
+) -> Dict[str, Any]:
+    """Summarize a large tool-output spill via opt-in $0 Gemma LiteRT or immediate deterministic heuristic."""
+    msgs, heur, bullets, extra = build_spill_summary_request(
+        spill_text, source=source, max_chars=max_chars, home_dir=opt_kwargs.get("home_dir"),
+    )
+    return _run_opt_in_summary("spill_digest", msgs, heur, bullets, max_chars=max_chars, extra=extra, **opt_kwargs)
+
+
+def summarize_diff_opt_in(diff_text: str, *, max_chars: int = 1200, **opt_kwargs: Any) -> Dict[str, Any]:
+    """Summarize a unified diff via opt-in $0 Gemma LiteRT or immediate deterministic heuristic."""
+    msgs, heur, bullets, extra = build_diff_summary_request(
+        diff_text, max_chars=max_chars, home_dir=opt_kwargs.get("home_dir"),
+    )
+    return _run_opt_in_summary("diff_summary", msgs, heur, bullets, max_chars=max_chars, extra=extra, **opt_kwargs)
+
+
+def synthesize_checkpoint_opt_in(
+    steps: Union[Sequence[Mapping[str, Any]], str], *, objective: str = "", max_chars: int = 1600, **opt_kwargs: Any,
+) -> Dict[str, Any]:
+    """Synthesize a `/compact` checkpoint digest via opt-in $0 Gemma LiteRT or immediate deterministic heuristic."""
+    msgs, heur, bullets, extra = build_checkpoint_synthesis_request(
+        steps, objective=objective, max_chars=max_chars, home_dir=opt_kwargs.get("home_dir"),
+    )
+    return _run_opt_in_summary("checkpoint_synthesis", msgs, heur, bullets, max_chars=max_chars, extra=extra, **opt_kwargs)
+
+
 __all__ = [
-    "DEFAULT_GEMINI_API_MODEL",
-    "DEFAULT_LITERT_MODEL_PATHS",
-    "DEFAULT_LITERT_TIMEOUT_S",
-    "GEMINI_API_PRIVACY_NOTICE",
-    "LITERT_SETUP_HINT",
-    "LiteRTRunner",
-    "LocalGemmaResult",
-    "MAX_LITERT_OUTPUT_BYTES",
-    "VALID_LOCAL_BACKENDS",
-    "VALID_MEDIA_BACKENDS",
-    "detect_local_gemma_runtime",
-    "parse_json_object",
-    "run_local_gemma_json",
+    "DEFAULT_GEMINI_API_MODEL", "DEFAULT_LITERT_MODEL_PATHS", "DEFAULT_LITERT_TIMEOUT_S",
+    "DEFAULT_OPT_IN_SUMMARY_TIMEOUT_S", "GEMINI_API_PRIVACY_NOTICE", "LITERT_SETUP_HINT",
+    "LiteRTRunner", "LocalGemmaResult", "MAX_LITERT_OUTPUT_BYTES", "MAX_LITERT_PROMPT_BYTES",
+    "MAX_OPT_IN_INPUT_CHARS", "VALID_LOCAL_BACKENDS", "VALID_MEDIA_BACKENDS",
+    "detect_local_gemma_runtime", "parse_json_object", "run_local_gemma_json",
+    "summarize_diff_opt_in", "summarize_spill_opt_in", "synthesize_checkpoint_opt_in",
 ]

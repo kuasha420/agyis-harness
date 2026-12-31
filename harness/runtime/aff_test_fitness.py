@@ -144,12 +144,12 @@ def _discover_aff_test_entries(
                     except OSError:
                         continue
                     if is_dir:
-                        if name in _EFFECTIVE_TEST_IGNORED_DIRS or name.startswith("."):
+                        if name in _EFFECTIVE_TEST_IGNORED_DIRS or (name.startswith(".") and name != ".agents"):
                             continue
-                        if rel_dir == ".agents" and name == "artifacts":
+                        if rel_dir == ".agents" and name in ("artifacts", "teamwork", "worktrees"):
                             continue
                         child_rel = f"{rel_dir}/{name}" if rel_dir else name
-                        stack.append((de.path, child_rel, in_tests_dir or child_rel == "tests"))
+                        stack.append((de.path, child_rel, in_tests_dir or name == "tests"))
                     else:
                         if name == ".gitignore":
                             if rel_dir:

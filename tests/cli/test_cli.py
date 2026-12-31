@@ -176,19 +176,20 @@ class TestPslCli(unittest.TestCase):
             self.assertIn("no such column", out)
 
     def test_cli_skills_subcommand(self):
-        """Verifies `psl skills` lists skills and inspects details."""
+        """Verifies `agyis skills` lists skills and inspects details."""
         with patch("sys.stdout", new_callable=io.StringIO) as mock_out:
             code = main(["skills"])
             self.assertEqual(code, 0)
             out = mock_out.getvalue()
             self.assertTrue("Agyis Modular Skills" in out or "PSL Modular Skills" in out)
-            self.assertIn("agyis-stack-shell", out)
+            self.assertIn("agyis-stack-standards", out)
+            self.assertIn("fleet-ops", out)
 
         with patch("sys.stdout", new_callable=io.StringIO) as mock_out:
-            code = main(["skills", "agyis-stack-python"])
+            code = main(["skills", "agyis-stack-standards"])
             self.assertEqual(code, 0)
             out = mock_out.getvalue()
-            self.assertIn("Skill: agyis-stack-python", out)
+            self.assertIn("Skill: agyis-stack-standards", out)
 
         with patch("sys.stdout", new_callable=io.StringIO) as mock_out:
             code = main(["skills", "--json"])
@@ -294,9 +295,10 @@ class TestPslCli(unittest.TestCase):
         import harness.cli
         from harness.commands.agents import _audit_stale_agent_files
 
-        base_gemini = Path(self.temp_dir.name) / "gemini_wipe_safety"
+        temp_root = Path(self.temp_dir.name).resolve()
+        base_gemini = temp_root / "gemini_wipe_safety"
         fake_cfg = base_gemini / "config"
-        custom_root = Path(self.temp_dir.name) / "ws_wipe_safety"
+        custom_root = temp_root / "ws_wipe_safety"
 
         third_party_agent = fake_cfg / "plugins" / "firebase" / "agents" / "firestore-rules-author.md"
         third_party_agent.parent.mkdir(parents=True, exist_ok=True)
@@ -383,11 +385,11 @@ class TestPslCli(unittest.TestCase):
                 self.assertNotIn(str(personal_agent), dry_removed)
                 self.assertNotIn(str(ws_custom), dry_removed)
                 self.assertNotIn(str(ws_unrelated_link), dry_removed)
-                self.assertIn(str(legacy_global), dry_removed)
-                self.assertIn(str(agyis_plugin_agent), dry_removed)
-                self.assertIn(str(psl_plugin_agent), dry_removed)
-                self.assertIn(str(ws_legacy), dry_removed)
-                self.assertIn(str(obsolete_surf_link), dry_surf_removed)
+                self.assertIn(str(legacy_global.resolve()), dry_removed)
+                self.assertIn(str(agyis_plugin_agent.resolve()), dry_removed)
+                self.assertIn(str(psl_plugin_agent.resolve()), dry_removed)
+                self.assertIn(str(ws_legacy.resolve()), dry_removed)
+                self.assertIn(str(obsolete_surf_link.resolve()), {str(Path(p).resolve()) for p in dry_surf_removed} | dry_surf_removed)
                 self.assertNotIn(str(third_party_surf_link), dry_surf_removed)
                 self.assertTrue(ws_legacy.is_file())
 
@@ -401,11 +403,11 @@ class TestPslCli(unittest.TestCase):
                 self.assertNotIn(str(personal_agent), removed)
                 self.assertNotIn(str(ws_custom), removed)
                 self.assertNotIn(str(ws_unrelated_link), removed)
-                self.assertIn(str(legacy_global), removed)
-                self.assertIn(str(agyis_plugin_agent), removed)
-                self.assertIn(str(psl_plugin_agent), removed)
-                self.assertIn(str(ws_legacy), removed)
-                self.assertIn(str(obsolete_surf_link), surf_removed)
+                self.assertIn(str(legacy_global.resolve()), removed)
+                self.assertIn(str(agyis_plugin_agent.resolve()), removed)
+                self.assertIn(str(psl_plugin_agent.resolve()), removed)
+                self.assertIn(str(ws_legacy.resolve()), removed)
+                self.assertIn(str(obsolete_surf_link.resolve()), {str(Path(p).resolve()) for p in surf_removed} | surf_removed)
                 self.assertNotIn(str(third_party_surf_link), surf_removed)
 
             with patch("sys.stdout", new_callable=io.StringIO) as mock_out:
@@ -552,7 +554,7 @@ class TestPslCli(unittest.TestCase):
 
     def test_cli_audit_portable_extract_and_rejects_pipeline_stages(self):
         """Verifies `agyis audit extract` dispatches to portable extract_runner and removed pipeline stages fail."""
-        custom_db = Path(self.temp_dir.name) / "portable.db"
+        custom_db = (Path(self.temp_dir.name) / "portable.db").resolve()
         with patch("harness.telemetry.extract_runner.run_jsonl_extract", return_value=0) as mock_extract:
             code = main(["audit", "extract", "--db", str(custom_db), "--limit", "5", "--reset", "--backfill"])
             self.assertEqual(code, 0)
@@ -560,6 +562,7 @@ class TestPslCli(unittest.TestCase):
                 custom_db,
                 limit=5,
                 reset=True,
+                force=False,
                 backfill_volumes=True,
             )
 

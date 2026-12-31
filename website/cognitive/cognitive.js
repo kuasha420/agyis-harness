@@ -354,7 +354,7 @@ const CREW_SCENARIOS = {
   ship: {
     roles: ["coordinator", "architect", "builder", "reviewer", "custodian", "auditor", "swarm_orchestrator"],
     formations: ["native-swarm-fleet"],
-    summary: "Native /swarm Fleet runs specialists across isolated worktrees and verifies every diff through Gate 2.",
+    summary: "Native /swarm runs specialists across isolated worktrees and verifies every diff through Gate 2.",
   },
 };
 
@@ -1202,6 +1202,14 @@ function initSkillsAndPresets(presets, skills) {
   let activeCat = "stack";
   let showAll = false;
   const total = skills.length;
+
+  const searchLabelEl = document.getElementById("skill-search-label");
+  if (searchLabelEl) {
+    searchLabelEl.textContent = `Search all ${total} skills`;
+  }
+  if (searchInput) {
+    searchInput.placeholder = `Search all ${total} skills`;
+  }
 
   function renderSkills() {
     const q = (searchInput?.value || "").trim().toLowerCase();

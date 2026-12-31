@@ -1,46 +1,41 @@
 {
-  "generated_at": "2026-12-23T12:24:09Z",
+  "generated_at": "2026-12-31T14:08:31Z",
+  "corpus_generated_at": "2026-12-31T14:08:31Z",
   "totals": {
-    "total_sessions": 4815,
-    "total_steps": 865799,
-    "total_tool_calls": 462965,
-    "total_tool_errors": 14830,
-    "benign_exit_1_count": 1490,
-    "adjusted_tool_errors": 13340,
-    "adjusted_fail_rate_pct": 2.88,
-    "total_interventions": 7777,
-    "overall_tool_error_rate_pct": 3.2,
-    "overall_session_intervention_rate": 1.62,
-    "titan_sessions": 105,
-    "titan_steps": 263475,
-    "titan_steps_share_pct": 30.4
+    "total_sessions": 7080,
+    "total_steps": 1168351,
+    "total_tool_calls": 636416,
+    "total_tool_errors": 20529,
+    "benign_exit_1_count": 1796,
+    "truncated_output_false_errors": 526,
+    "adjusted_tool_errors": 18207,
+    "adjusted_fail_rate_pct": 2.86,
+    "total_interventions": 9382,
+    "overall_tool_error_rate_pct": 3.23,
+    "overall_session_intervention_rate": 1.33,
+    "titan_sessions": 138,
+    "titan_steps": 322691,
+    "titan_steps_share_pct": 27.6
   },
   "date_range": {
     "min_utc": "2026-05-24T20:06:25Z",
-    "max_utc": "2026-12-15T14:29:07Z"
+    "max_utc": "2026-12-31T14:09:09Z"
   },
   "compaction_highlights": {
-    "2kb_savings_pct": 62.31,
-    "32kb_savings_pct": 6.63,
+    "2kb_savings_pct": 65.68,
+    "32kb_savings_pct": 6.16,
     "failure_preservation_violations": 0
   },
   "workspace_inventory": {
     "skills": {
-      "count": 35,
+      "count": 31,
       "names": [
         "agent-builder",
         "agyis-audit-toolkit",
         "agyis-harmonize",
-        "agyis-stack-backend",
-        "agyis-stack-python",
-        "agyis-stack-shell",
-        "agyis-stack-systems",
-        "agyis-stack-typescript",
-        "agyis-test-cargo",
-        "agyis-test-go",
+        "agyis-stack-standards",
+        "agyis-test-contracts",
         "agyis-test-harmonize",
-        "agyis-test-node",
-        "agyis-test-python",
         "audio-ops",
         "cockpit-director",
         "code-review",
@@ -48,6 +43,9 @@
         "crosstalk",
         "db-ops",
         "display-ops",
+        "fleet",
+        "fleet-monitor",
+        "fleet-ops",
         "git-worktree-ops",
         "media-ops",
         "milestone-handoff",
@@ -105,8 +103,8 @@
     "aff": {
       "status": "PASS",
       "score": 100.0,
-      "scanned_files": 315,
-      "scanned_assets": 18,
+      "scanned_files": 403,
+      "scanned_assets": 24,
       "defects_count": 0
     }
   }

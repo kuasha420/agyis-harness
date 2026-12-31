@@ -10,7 +10,6 @@ across Stream 3 (DRIFT-P1-02..07, DRIFT-P1-14, DRIFT-P2-01, DRIFT-P2-06).
 
 from __future__ import annotations
 
-import fcntl
 import json
 import os
 from pathlib import Path
@@ -38,6 +37,7 @@ from harness.trajectory.transcript_reader import (
     is_transcript_completed,
 )
 from harness.utils.context import detect_presence_conversation_id
+from harness.utils.file_lock import acquire_file_lock, release_file_lock
 from harness.utils.plan_parser import EXCLUDED_WORDS, find_active_plan
 from pipeline.benchmark_reasoning_tiers import classify_session_tier
 from pipeline.harvest_conversations import extract_conversation_db
@@ -85,10 +85,10 @@ class TestTrajectoryV234Compat(unittest.TestCase):
 
         fd = os.open(str(locked), os.O_RDWR)
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            acquire_file_lock(fd, nonblocking=True)
             self.assertEqual(detect_presence_conversation_id(pdir), locked.stem)
         finally:
-            fcntl.flock(fd, fcntl.LOCK_UN)
+            release_file_lock(fd)
             os.close(fd)
 
         self.assertIsNone(detect_presence_conversation_id(pdir))
@@ -278,7 +278,15 @@ class TestTrajectoryV234Compat(unittest.TestCase):
 
     def test_app_data_dir_context_windows_plan_parser_and_env(self) -> None:
         """DRIFT-P1-06, P1-07, P1-14, P2-06: ANTIGRAVITY_APP_DATA_DIR, 512k models, plan_parser, env."""
-        with patch.dict(os.environ, {"ANTIGRAVITY_APP_DATA_DIR": str(self.tmp / "cli-app")}, clear=True):
+        with patch.dict(
+            os.environ,
+            {
+                "ANTIGRAVITY_APP_DATA_DIR": str(self.tmp / "cli-app"),
+                "HOME": str(self.tmp),
+                "USERPROFILE": str(self.tmp),
+            },
+            clear=True,
+        ):
             self.assertEqual(get_conversations_dir(), self.tmp / "cli-app" / "conversations")
 
             plan_dir = self.tmp / "cli-app" / "brain" / "cid-plan-99"

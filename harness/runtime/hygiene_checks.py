@@ -82,106 +82,47 @@ def check_duplicate_skills(
     workspace_root: Optional[Path | str] = None,
     config_dir: Optional[Path | str] = None,
 ) -> Dict[str, Any]:
-    """Audit ~/.gemini/config/skills/, ~/.gemini/config/plugins/*/skills/, and <workspace>/.agents/skills/ for duplicate skills (Issue #52)."""
-    cfg = Path(config_dir).resolve() if config_dir is not None else Path.home() / ".gemini" / "config"
-    ws = Path(workspace_root).resolve() if workspace_root is not None else Path.cwd().resolve()
+    """Audit ~/.gemini/config/skills/, ~/.gemini/config/plugins/*/skills/, and workspace skills for duplicates (Issue #52 / v2.2 D3)."""
+    from harness.delivery.skill_dedup import detect_duplicate_skills
 
-    standalone_skills: Dict[str, Path] = {}
-    standalone_dir = cfg / "skills"
-    if standalone_dir.is_dir():
-        for item in sorted(standalone_dir.iterdir()):
-            if item.is_dir() and not item.name.startswith("."):
-                if (item / "SKILL.md").is_file() or any(item.glob("*.md")):
-                    standalone_skills[item.name] = item
+    return detect_duplicate_skills(workspace_root=workspace_root, config_dir=config_dir)
 
-    plugin_skills: Dict[str, List[Path]] = {}
-    plugins_dir = cfg / "plugins"
-    if plugins_dir.is_dir():
-        from harness.utils.workspace import is_harness_workspace
-        ws_is_harness = is_harness_workspace(ws)
-        ws_plugin_names: Set[str] = set()
-        if ws_is_harness:
-            ws_plugin_names.update(["psl-agy-harness", "agyis-harness"])
-        ws_plugin_json = ws / "plugin.json"
-        if ws_plugin_json.is_file():
-            try:
-                pdata = loads_jsonc(ws_plugin_json.read_text(encoding="utf-8"))
-                if isinstance(pdata, dict) and pdata.get("name"):
-                    ws_plugin_names.add(str(pdata["name"]))
-            except (OSError, json.JSONDecodeError, ValueError):
-                pass
 
-        for plugin in sorted(plugins_dir.iterdir()):
-            if plugin.is_dir() and not plugin.name.startswith("."):
-                # Safety guard: ignore self-symlink or installed copy when workspace is the source repository
-                try:
-                    if plugin.resolve() == ws.resolve():
-                        continue
-                    if plugin.name in ws_plugin_names:
-                        continue
-                except OSError:
-                    pass
-                p_skills = plugin / "skills"
-                if p_skills.is_dir():
-                    for item in sorted(p_skills.iterdir()):
-                        if item.is_dir() and not item.name.startswith("."):
-                            if (item / "SKILL.md").is_file() or any(item.glob("*.md")):
-                                plugin_skills.setdefault(item.name, []).append(item)
+_CJS_PATTERNS: Tuple[Tuple[re.Pattern[str], re.Pattern[str], str], ...] = (
+    (re.compile(r"\brequire\s*\("), re.compile(r"\btypeof\s*\(?\s*require\b"), "require("),
+    (re.compile(r"\bmodule\.exports\b"), re.compile(r"\btypeof\s*\(?\s*module\b"), "module.exports"),
+    (re.compile(r"(?<!\.)\bexports\.[a-zA-Z0-9_$]+"), re.compile(r"\btypeof\s*\(?\s*exports\b"), "exports."),
+)
+_JS_PREFIX_STRIP_RE = re.compile(
+    r"/\*.*?(?:\*/|$)|//.*|\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`"
+)
 
-    workspace_skills: Dict[str, Path] = {}
-    ws_skills_dir = ws / ".agents" / "skills"
-    if ws_skills_dir.is_dir():
-        for item in sorted(ws_skills_dir.iterdir()):
-            if item.is_dir() and not item.name.startswith("."):
-                if (item / "SKILL.md").is_file() or any(item.glob("*.md")):
-                    workspace_skills[item.name] = item
 
-    all_skill_names = sorted(set(standalone_skills.keys()) | set(plugin_skills.keys()) | set(workspace_skills.keys()))
-    duplicate_names: List[str] = []
-    dups_info: List[Dict[str, Any]] = []
+def _strip_js_prefix_comments_and_strings(prefix: str) -> str:
+    """Strip inline JS comments and string literals from a single-line prefix before guard matching."""
+    return _JS_PREFIX_STRIP_RE.sub(" ", prefix)
 
-    for name in all_skill_names:
-        sources: List[Dict[str, str]] = []
-        if name in standalone_skills:
-            sources.append({"type": "standalone", "path": str(standalone_skills[name])})
-        if name in plugin_skills:
-            for p in plugin_skills[name]:
-                sources.append({"type": "plugin", "path": str(p)})
-        if name in workspace_skills:
-            sources.append({"type": "workspace", "path": str(workspace_skills[name])})
 
-        if len(sources) > 1:
-            duplicate_names.append(name)
-            dups_info.append({
-                "skill": name,
-                "sources": sources,
-            })
-
-    if duplicate_names:
-        return {
-            "status": "WARNING",
-            "duplicates": duplicate_names,
-            "details": f"Duplicate skill definitions detected across workspace, plugin, or config: {', '.join(duplicate_names)}",
-            "duplicate_items": dups_info,
-            "remediation": (
-                "Prune redundant workspace skills with 'agyis skills --prune-duplicates' "
-                "or run 'python3 -m harness.cli install' to enforce single-source plugin delivery."
-            ),
-        }
-
-    return {
-        "status": "PASS",
-        "duplicates": [],
-        "details": "No duplicate skill registrations detected across workspace, plugin, or config.",
-        "duplicate_items": [],
-        "remediation": None,
-    }
+def _find_unguarded_cjs_patterns(content: str) -> List[str]:
+    """Return CJS pattern labels found on lines without a preceding typeof runtime guard."""
+    matched: List[str] = []
+    lines = content.splitlines()
+    for regex, guard_re, pat_label in _CJS_PATTERNS:
+        for line in lines:
+            if any(
+                not guard_re.search(_strip_js_prefix_comments_and_strings(line[:m.start()]))
+                for m in regex.finditer(line)
+            ):
+                matched.append(pat_label)
+                break
+    return matched
 
 
 def check_node_script_hygiene(workspace_root: Optional[Path] = None) -> Dict[str, Any]:
     """
-    In packages with 'type': 'module', check .js files for CommonJS syntax (Issue #17).
-    Audits .js files for require(, module.exports, or exports., recommending .cjs or ESM syntax.
+    In packages with 'type': 'module', check .js files for unguarded CommonJS syntax (Issue #17).
+    Audits .js files per line for unguarded require(, module.exports, or exports.,
+    allowing runtime typeof-guarded UMD wrappers while recommending .cjs or ESM for CJS scripts.
     """
     ws = Path(workspace_root).resolve() if workspace_root is not None else Path.cwd().resolve()
     pkg_json = ws / "package.json"
@@ -222,12 +163,6 @@ def check_node_script_hygiene(workspace_root: Optional[Path] = None) -> Dict[str
         ".svelte-kit", ".nuxt",
     }
 
-    cjs_patterns = [
-        (re.compile(r"\brequire\s*\("), "require("),
-        (re.compile(r"\bmodule\.exports\b"), "module.exports"),
-        (re.compile(r"\bexports\.[a-zA-Z0-9_$]+"), "exports."),
-    ]
-
     candidate_js: List[Path] = []
     for root_dir, dirs, files in os.walk(ws):
         dirs[:] = [d for d in dirs if d not in ignored_dir_names]
@@ -248,10 +183,7 @@ def check_node_script_hygiene(workspace_root: Optional[Path] = None) -> Dict[str
         except OSError:
             continue
 
-        matched_patterns = []
-        for regex, pat_label in cjs_patterns:
-            if regex.search(content):
-                matched_patterns.append(pat_label)
+        matched_patterns = _find_unguarded_cjs_patterns(content)
 
         if matched_patterns:
             try:
@@ -300,17 +232,20 @@ def _collect_hooks_targets(hooks_path: Optional[Path]) -> List[Path]:
         REPO_ROOT / "hooks.json",
         REPO_ROOT / "harness" / "hooks" / "hooks.json",
     )
+    from harness.utils.fs_links import resolve_git_symlink_stub
+
     seen: Set[Path] = set()
     targets: List[Path] = []
     for cand in candidates:
         if cand.is_file():
+            eff = resolve_git_symlink_stub(cand, base_dir=cand.parent)
             try:
-                resolved = cand.resolve()
+                resolved = eff.resolve()
             except OSError:
-                resolved = cand
+                resolved = eff
             if resolved not in seen:
                 seen.add(resolved)
-                targets.append(cand)
+                targets.append(eff)
     return targets
 
 
@@ -321,7 +256,7 @@ def _extract_direct_script_token(tokens: List[str]) -> Optional[str]:
     head = Path(tokens[0]).name.lower()
     if head.endswith(".py"):
         return tokens[0]
-    if re.match(r"^python(?:\d+(?:\.\d+)*)?$", head):
+    if re.match(r"^python(?:\d+(?:\.\d+)*)?(?:\.exe)?$", head):
         for tok in tokens[1:]:
             if tok in ("-c", "-m"):
                 return None
@@ -395,16 +330,20 @@ def _classify_hook_command(
     failures: List[str],
 ) -> None:
     """Classify a single hooks.json command into module or script verification maps."""
-    tokens = shlex.split(cmd.strip())
+    posix_split = os.name != "nt"
+    tokens = [
+        t.strip('"') if not posix_split else t
+        for t in shlex.split(cmd.strip(), posix=posix_split)
+    ]
     if not tokens:
         return
 
     hook_name: Optional[str] = None
     for i, tok in enumerate(tokens):
-        if tok in ("harness.hooks.runner", "runner") and i + 1 < len(tokens):
+        if (tok in ("harness.hooks.runner", "runner") or Path(tok).name.lower() == "runner.py") and i + 1 < len(tokens):
             hook_name = tokens[i + 1]
             break
-        if tok == "hook" and i > 0 and ("cli" in tokens[i - 1] or Path(tokens[i - 1]).name in ("agyis", "psl")) and i + 1 < len(tokens):
+        if tok == "hook" and i > 0 and ("cli" in tokens[i - 1] or Path(tokens[i - 1]).stem.lower() in ("agyis", "psl")) and i + 1 < len(tokens):
             hook_name = tokens[i + 1]
             break
 
@@ -482,7 +421,15 @@ def check_hooks_health(hooks_path: Optional[Path] = None) -> Dict[str, Any]:
     """
     legacy_failures: List[str] = []
     legacy_cli_hooks = Path.home() / ".gemini" / "antigravity-cli" / "hooks.json"
-    if hooks_path is None and legacy_cli_hooks.exists() and not legacy_cli_hooks.is_symlink():
+    canonical_hooks = Path.home() / ".gemini" / "config" / "hooks.json"
+    from harness.utils.fs_links import same_link_target
+
+    if (
+        hooks_path is None
+        and legacy_cli_hooks.exists()
+        and not legacy_cli_hooks.is_symlink()
+        and not same_link_target(legacy_cli_hooks, canonical_hooks)
+    ):
         legacy_failures.append(
             f"Legacy non-symlinked {legacy_cli_hooks} conflicts with canonical ~/.gemini/config/hooks.json."
         )
@@ -508,6 +455,20 @@ def check_hooks_health(hooks_path: Optional[Path] = None) -> Dict[str, Any]:
     failures: List[str] = list(legacy_failures)
     hooks_to_verify: Dict[str, str] = {}
     scripts_to_verify: Dict[str, Path] = {}
+    empty_user_config_targets: List[Path] = []
+    user_hooks_cand = Path.home() / ".gemini" / "config" / "hooks.json" if hooks_path is None else None
+    non_user_resolved: Set[Path] = set()
+    if hooks_path is None:
+        for cand in (
+            Path.cwd() / "hooks.json",
+            Path.home() / ".gemini" / "config" / "plugins" / "agyis-harness" / "hooks.json",
+            REPO_ROOT / "hooks.json",
+            REPO_ROOT / "harness" / "hooks" / "hooks.json",
+        ):
+            try:
+                non_user_resolved.add(cand.resolve())
+            except OSError:
+                non_user_resolved.add(cand)
 
     for target_path in targets:
         try:
@@ -518,12 +479,23 @@ def check_hooks_health(hooks_path: Optional[Path] = None) -> Dict[str, Any]:
         file_commands: List[str] = []
         _extract_hook_commands(data, file_commands)
         if not file_commands:
+            if user_hooks_cand is not None and target_path == user_hooks_cand and not target_path.is_symlink():
+                try:
+                    resolved_target = target_path.resolve()
+                except OSError:
+                    resolved_target = target_path
+                if resolved_target not in non_user_resolved:
+                    empty_user_config_targets.append(target_path)
+                    continue
             failures.append(f"No hook commands found in hooks.json at {target_path}.")
             continue
         for cmd in file_commands:
             _classify_hook_command(cmd, target_path, resolve_hook_module, hooks_to_verify, scripts_to_verify, failures)
 
     checked_hooks = _verify_hooks_and_scripts(hooks_to_verify, scripts_to_verify, failures)
+    if empty_user_config_targets and not checked_hooks:
+        for empty_target in empty_user_config_targets:
+            failures.append(f"No hook commands found in hooks.json at {empty_target}.")
     remediation = (
         "Fix hook module entrypoints or definitions in hooks.json:\n  - " + "\n  - ".join(failures)
         if failures
@@ -588,7 +560,7 @@ def check_in_tree_skills_symlinks(
             else:
                 target = os.readlink(agent_skill)
                 expected_relative = f"../../harness/skills/{skill_name}"
-                if target != expected_relative:
+                if target.replace("\\", "/") != expected_relative:
                     violations.append({
                         "skill": skill_name,
                         "path": str(agent_skill),

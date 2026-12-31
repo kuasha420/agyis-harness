@@ -49,6 +49,7 @@ from harness.subagents.tool_registry import (
     ROOT_PLAN_MODE_TOOLS,
 )
 from harness.subagents.validator import validate_agent_spec
+from tests._ci_timing import ci_budget
 
 
 class TestWave12CompatAndGuards(unittest.TestCase):
@@ -98,7 +99,8 @@ class TestWave12CompatAndGuards(unittest.TestCase):
             bin_p.parent.mkdir(parents=True, exist_ok=True)
             bin_p.write_text("#!/bin/sh\n", encoding="utf-8")
             bin_p.chmod(0o755)
-        with patch.object(Path, "home", return_value=self.root):
+        with patch.dict(os.environ, {"UV_PYTHON_INSTALL_DIR": "", "XDG_DATA_HOME": "", "APPDATA": "", "LOCALAPPDATA": ""}), \
+             patch.object(Path, "home", return_value=self.root):
             found = find_hermetic_uv_python()
             found_bin = find_hermetic_uv_python_bin()
         self.assertIsNotNone(found)
@@ -157,7 +159,7 @@ class TestWave12CompatAndGuards(unittest.TestCase):
             self.assertEqual(get_ssh_timeout_options(), SSH_TIMEOUT_OPTIONS)
         with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": str(self.root)}, clear=False):
             opts = get_ssh_timeout_options()
-            self.assertIn(f"-o ControlPath={self.root}/ssh/cm_%C", opts)
+            self.assertIn(f"-o ControlPath={self.root}{os.sep}ssh/cm_%C", opts)
 
     def test_recursive_mutating_shell_and_inline_patterns(self) -> None:
         self.assertTrue(_is_mutating_shell_command("bash -c 'rm -rf build/'"))
@@ -388,7 +390,7 @@ class TestWave12CompatAndGuards(unittest.TestCase):
         sc_site = run_sync_check(workspace_root=self.root, include_site=True)
         self.assertEqual(sc_default["status"], "PASS")
         self.assertEqual(sc_site["status"], "FAIL")
-        self.assertLess(time.perf_counter() - t0, 0.5)
+        self.assertLess(time.perf_counter() - t0, ci_budget(0.5))
 
     def test_anti_loop_live_brain_sticky_lookup_and_fd_guard_cid_parity(self) -> None:
         app_dir = self.root / "app"
@@ -424,6 +426,8 @@ class TestWave12CompatAndGuards(unittest.TestCase):
         )
 
         env = {
+            "HOME": str(self.root),
+            "USERPROFILE": str(self.root),
             "AGYIS_APP_DATA_DIR": str(app_dir),
             "AGYIS_HARNESS_STATE_DIR": str(state_dir),
         }
@@ -436,8 +440,9 @@ class TestWave12CompatAndGuards(unittest.TestCase):
                 state_dir=None,
             )
             self.assertEqual(res_exec["decision"], "allow")
+            # Deduplicated horizon injection path: anti_loop never enqueues duplicate horizon advisories
             exec_advisories = drain_pending_advisories(cid_exec, state_dir=state_dir)
-            self.assertTrue(any("CHECKPOINT HORIZON: 85/80" in m for m in exec_advisories))
+            self.assertEqual(exec_advisories, [])
 
             # Verify legacy "epoch" sticky state is honored in pre_invocation_hook & role_pinning
             res_legacy_pre = evaluate_pre_invocation(
@@ -449,9 +454,9 @@ class TestWave12CompatAndGuards(unittest.TestCase):
                 for s in res_legacy_pre.get("injectSteps", [])
                 if isinstance(s.get("systemMessage"), dict)
             ]
-            self.assertTrue(any("[AGYIS CHECKPOINT HORIZON ADVISORY: Checkpoint step 80/80" in m for m in legacy_msgs))
-            self.assertTrue(any("DEEP_EXECUTION" in m for m in legacy_msgs))
-            self.assertFalse(any("POST-COMPACTION" in m for m in legacy_msgs))
+            self.assertEqual(len(legacy_msgs), 1)
+            self.assertIn("[AGYIS:HORIZON step=80/80 action=verify_diff_and_checkpoint]", legacy_msgs[0])
+            self.assertFalse(any("RESTORE" in m for m in legacy_msgs))
 
             res_fd = check_anti_loop(
                 "grep_search",

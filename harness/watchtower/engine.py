@@ -17,6 +17,11 @@ import time
 from typing import Any, Iterable
 
 from harness.utils.context import get_active_brain_dir
+from harness.watchtower.fleet_cloud import (
+    Ring4ARunner,
+    collect_watchtower_fleet_cloud,
+    probe_ring4a_sessions,
+)
 from harness.watchtower.local_intel import detect_local_gemma_runtime
 from harness.watchtower.metrics import (
     TranscriptMetricsCache,
@@ -140,6 +145,23 @@ def _trim_state_for_cap(state: dict[str, Any], max_bytes: int) -> dict[str, Any]
     if _encoded_size(trimmed) <= max_bytes:
         return trimmed
 
+    fc = trimmed.get("fleet_cloud")
+    if isinstance(fc, dict):
+        if isinstance(fc.get("jobs"), list):
+            while fc["jobs"] and _encoded_size(trimmed) > max_bytes:
+                fc["jobs"].pop()
+        if isinstance(fc.get("nodes"), list) and _encoded_size(trimmed) > max_bytes:
+            for node in fc["nodes"]:
+                if isinstance(node, dict):
+                    node["git_repos"] = []
+        if isinstance(fc.get("ring4a"), dict) and isinstance(fc["ring4a"].get("sessions"), list):
+            while fc["ring4a"]["sessions"] and _encoded_size(trimmed) > max_bytes:
+                fc["ring4a"]["sessions"].pop()
+        if isinstance(fc.get("anchor_ledger"), dict) and isinstance(fc["anchor_ledger"].get("ledgers"), list):
+            fc["anchor_ledger"]["ledgers"] = fc["anchor_ledger"]["ledgers"][:2]
+    if _encoded_size(trimmed) <= max_bytes:
+        return trimmed
+
     dispatches = trimmed.get("dispatches")
     if isinstance(dispatches, dict) and isinstance(dispatches.get("records"), list):
         while dispatches["records"] and _encoded_size(trimmed) > max_bytes:
@@ -197,13 +219,27 @@ class WatchtowerEngine:
         enable_disk_probe: bool = True,
         exclude_cids: Iterable[str] | None = None,
         home_dir: str | Path | None = None,
+        jobs_db: str | Path | None = None,
+        fleet_nodes_path: str | Path | None = None,
+        workspace_root: str | Path | None = None,
+        enable_ring4a_probe: bool = False,
+        ring4a_runner: Ring4ARunner | None = None,
     ) -> None:
+        self._home_dir_explicit = home_dir is not None
+        self._state_dir_explicit = state_dir is not None
         self._home_dir = Path(home_dir).expanduser() if home_dir is not None else Path.home()
         self._brain_dir = _resolve_opt_path(brain_dir, "WATCHTOWER_BRAIN_DIR", get_active_brain_dir())
         self._state_dir = resolve_watchtower_state_dir(state_dir)
         self._telemetry_db = _resolve_opt_path(telemetry_db, "WATCHTOWER_TELEMETRY_DB", self._home_dir / ".local/share/agyis/telemetry.db")
         self._opencode_db = _resolve_opt_path(opencode_db, "WATCHTOWER_OPENCODE_DB", self._home_dir / ".local/share/opencode/opencode.db")
         self._opencode_wal = Path(f"{self._opencode_db}-wal")
+        self._jobs_db = Path(str(jobs_db)).expanduser() if jobs_db is not None and str(jobs_db).strip() else None
+        self._fleet_nodes_path = Path(str(fleet_nodes_path)).expanduser() if fleet_nodes_path is not None and str(fleet_nodes_path).strip() else None
+        self._workspace_root = Path(str(workspace_root)).expanduser() if workspace_root is not None and str(workspace_root).strip() else None
+        self._enable_ring4a_probe = bool(enable_ring4a_probe) or (ring4a_runner is not None)
+        self._ring4a_runner = ring4a_runner
+        self._ring4a_cache: dict[str, Any] | None = None
+        self._ring4a_cache_ts: float = 0.0
         self._explicit_repo_roots = [Path(str(r)).expanduser() for r in repo_roots if r is not None and str(r).strip()] if repo_roots is not None else None
         self._config_dir = Path(config_dir).expanduser() if config_dir is not None else None
         self._slow_scan_interval_s = max(0.0, float(slow_scan_interval_s))
@@ -225,6 +261,15 @@ class WatchtowerEngine:
             self._runtime_status_cache = detect_local_gemma_runtime(home_dir=self._home_dir, probe_http=False)
             self._runtime_status_ts = now_ts
         return dict(self._runtime_status_cache)
+
+    def _get_cached_ring4a(self, now_ts: float, *, force: bool = False) -> dict[str, Any] | None:
+        """Return 60s-TTL cached Ring 4A probe result when live Ring 4A probing is enabled."""
+        if not self._enable_ring4a_probe:
+            return None
+        if force or self._ring4a_cache is None or (now_ts - self._ring4a_cache_ts) >= SLOW_SCAN_INTERVAL_S:
+            self._ring4a_cache = probe_ring4a_sessions(runner=self._ring4a_runner, timeout=2.0)
+            self._ring4a_cache_ts = now_ts
+        return dict(self._ring4a_cache)
 
     def _build_live_strip(self, now_ts: float) -> dict[str, Any]:
         latest_git_ts, latest_git_name = 0.0, ""
@@ -258,11 +303,13 @@ class WatchtowerEngine:
         repo_items, repo_heads, commits_24h = scan_repos(roots, now_ts, home_dir=self._home_dir)
         self._repo_heads = repo_heads
         oc_items = scan_opencode(self._opencode_db, now_ts, self._scan_errors, home_dir=self._home_dir)
+        active_project = roots[0].name if roots else (Path.cwd().name or "workspace")
         health_items, health_info = scan_health(
             now_ts, newest_tx_ts, self._telemetry_db, self._scan_errors,
             enable_systemd_probe=self._enable_systemd_probe,
             enable_disk_probe=self._enable_disk_probe,
             home_dir=self._home_dir,
+            default_target_project=active_project,
         )
 
         all_items = health_items + thread_items + repo_items + oc_items
@@ -404,6 +451,18 @@ class WatchtowerEngine:
             "updated_ts": int(ledger.get("updated_ts", 0)),
             "records": list(records.values())[:10],
         }
+        state["fleet_cloud"] = collect_watchtower_fleet_cloud(
+            watchtower_state_dir=self._state_dir,
+            now_ts=now_ts,
+            parsed_by_cid=self._tx_cache.snapshot_entries(),
+            explicit_fleet_nodes_path=self._fleet_nodes_path,
+            explicit_jobs_db_path=self._jobs_db,
+            workspace_root=self._workspace_root,
+            home_dir=self._home_dir,
+            state_dir_is_explicit=self._state_dir_explicit,
+            home_dir_is_explicit=self._home_dir_explicit,
+            ring4a_probe_result=self._get_cached_ring4a(now_ts),
+        )
         return state
 
     def get_state(self, force_slow: bool = False) -> dict[str, Any]:
@@ -413,6 +472,8 @@ class WatchtowerEngine:
             need_slow = force_slow or not self._cached_state or (now_ts - self._last_slow_ts) >= self._slow_scan_interval_s
             if need_slow:
                 self._cached_state = self._run_slow_scan(now_ts)
+                if force_slow and self._enable_ring4a_probe:
+                    self._get_cached_ring4a(now_ts, force=True)
             return self._attach_sidecars(self._cached_state, now_ts)
 
     def get_pulse(self) -> dict[str, Any]:
@@ -444,6 +505,10 @@ def get_default_engine(
     enable_disk_probe: bool = True,
     exclude_cids: Iterable[str] | None = None,
     home_dir: str | Path | None = None,
+    jobs_db: str | Path | None = None,
+    fleet_nodes_path: str | Path | None = None,
+    workspace_root: str | Path | None = None,
+    enable_ring4a_probe: bool = False,
 ) -> WatchtowerEngine:
     """Return a cached WatchtowerEngine keyed by configuration with bounded LRU eviction."""
     cache_key = (
@@ -456,6 +521,10 @@ def get_default_engine(
         float(slow_scan_interval_s), bool(enable_systemd_probe), bool(enable_disk_probe),
         tuple(sorted(str(c) for c in exclude_cids)) if exclude_cids is not None else None,
         str(home_dir) if home_dir is not None else None,
+        str(jobs_db) if jobs_db is not None else None,
+        str(fleet_nodes_path) if fleet_nodes_path is not None else None,
+        str(workspace_root) if workspace_root is not None else None,
+        bool(enable_ring4a_probe),
     )
     with _ENGINE_CACHE_LOCK:
         cached = _ENGINE_CACHE.get(cache_key)
@@ -466,7 +535,9 @@ def get_default_engine(
             brain_dir=brain_dir, state_dir=state_dir, telemetry_db=telemetry_db, opencode_db=opencode_db,
             repo_roots=repo_roots, config_dir=config_dir, slow_scan_interval_s=slow_scan_interval_s,
             enable_systemd_probe=enable_systemd_probe, enable_disk_probe=enable_disk_probe,
-            exclude_cids=exclude_cids, home_dir=home_dir,
+            exclude_cids=exclude_cids, home_dir=home_dir, jobs_db=jobs_db,
+            fleet_nodes_path=fleet_nodes_path, workspace_root=workspace_root,
+            enable_ring4a_probe=enable_ring4a_probe,
         )
         _ENGINE_CACHE[cache_key] = engine
         _ENGINE_CACHE.move_to_end(cache_key)

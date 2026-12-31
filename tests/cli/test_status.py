@@ -126,6 +126,14 @@ class TestStatusWidgetAndHtml(unittest.TestCase):
         )
         self.assertIn('/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(rawId)', html)
         self.assertIn('!rawId.includes("..")', html)
+        self.assertIn('getAttribute("data-theme")', html)
+        self.assertIn("prefers-color-scheme: light", html)
+        self.assertIn('getPropertyValue("--background")', html)
+        self.assertIn("MutationObserver", html)
+        self.assertIn("grid-cols-3", html)
+        self.assertIn("#8a5a00", html)
+        self.assertNotIn("#bca136", html)
+        self.assertIn("dataset.agyisTheme", html)
 
     def test_status_widget_xss_escaping_and_unsafe_id_filtering(self) -> None:
         evil = '</script><script>alert("xss")</script><!-- &'
@@ -159,26 +167,29 @@ class TestStatusWidgetAndHtml(unittest.TestCase):
                     "recommendation": "REUSE",
                 },
             ],
-            "artifacts": [
-                {"label": "Evil", "path": "x", "uri": "javascript:alert(1)"},
-                {"label": "Checkpoint", "path": "/tmp/cp.md"},
-            ],
         }
-        res = render_status_widget(view, artifact_dir="/tmp/art", surface="desktop")
-        html = res["html"]
-        self.assertNotIn('</script><script>alert("xss")', html)
-        self.assertNotIn("<script>alert", html)
+        with tempfile.TemporaryDirectory() as td:
+            cp_path = Path(td) / "cp.md"
+            view["artifacts"] = [
+                {"label": "Evil", "path": "x", "uri": "javascript:alert(1)"},
+                {"label": "Checkpoint", "path": str(cp_path)},
+            ]
+            res = render_status_widget(view, artifact_dir=Path(td) / "art", surface="desktop")
+            html = res["html"]
+            self.assertNotIn('</script><script>alert("xss")', html)
+            self.assertNotIn("<script>alert", html)
 
-        payload = res["json_payload"]
-        self.assertEqual(payload["token_metrics"]["zone"], "AMBER")
-        self.assertEqual(payload["token_metrics"]["conversation_id"], "")
-        self.assertEqual(payload["active_subagents"][0]["id"], "")
-        self.assertEqual(payload["active_subagents"][0]["cli_command"], "")
-        self.assertEqual(payload["active_subagents"][1]["id"], "sub-good-01")
-        uris = [lnk["uri"] for lnk in payload["links"]]
-        self.assertIn("conversation://sub-good-01", uris)
-        self.assertIn("file:///tmp/cp.md", uris)
-        self.assertNotIn("javascript:alert(1)", uris)
+            payload = res["json_payload"]
+            self.assertEqual(payload["token_metrics"]["zone"], "AMBER")
+            self.assertEqual(payload["token_metrics"]["conversation_id"], "")
+            self.assertEqual(payload["active_subagents"][0]["id"], "")
+            self.assertEqual(payload["active_subagents"][0]["cli_command"], "")
+            self.assertEqual(payload["active_subagents"][1]["id"], "sub-good-01")
+            uris = [lnk["uri"] for lnk in payload["links"]]
+            self.assertIn("conversation://sub-good-01", uris)
+            expected_cp_uri = cp_path.resolve().as_uri()
+            self.assertIn(expected_cp_uri, uris)
+            self.assertNotIn("javascript:alert(1)", uris)
 
     def test_status_widget_desktop_vs_cli_surfaces(self) -> None:
         sub_obj = SimpleNamespace(
@@ -215,13 +226,15 @@ class TestStatusWidgetAndHtml(unittest.TestCase):
         self.assertEqual(norm["active_subagents"][0]["id"], "conv-sub-1234")
 
         with tempfile.TemporaryDirectory() as td:
+            art_path = Path(td) / "status_board.html"
+            view["artifacts"] = [{"label": "Status Board", "path": str(art_path)}]
             d_res = render_status_widget(view, artifact_dir=Path(td), surface="desktop")
-            expected_uri = (Path(td).resolve() / "status_board.html").as_uri()
+            expected_uri = art_path.resolve().as_uri()
             self.assertTrue(d_res["is_desktop"])
             self.assertEqual(d_res["suggested_filename"], "status_board.html")
             self.assertEqual(d_res["embed_hint"], f'<agent-embed src="{expected_uri}"></agent-embed>')
             self.assertIn("[builder (conv-sub-123)](conversation://conv-sub-1234)", d_res["fallback_markdown"])
-            self.assertIn("[Status Board](file:///tmp/art/status_board.html)", d_res["fallback_markdown"])
+            self.assertIn(f"[Status Board]({expected_uri})", d_res["fallback_markdown"])
 
             c_res = render_status_widget(view, artifact_dir=Path(td), surface="cli")
             self.assertFalse(c_res["is_desktop"])

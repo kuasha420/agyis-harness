@@ -239,7 +239,7 @@ function renderProofGraph() {
     nodesEl.innerHTML = chain.map((item) => {
       const active = Number(item.step) === state.proofStep;
       return `<button type="button" class="regent-proof-node${active ? " is-active" : ""}" role="tab" aria-selected="${active}" data-proof-step="${Number(item.step)}">`
-        + `<span class="regent-eyebrow">Stage 0${Number(item.step)}</span>`
+        + `<span class="mono-status">Stage ${Number(item.step)}</span>`
         + `<strong>${escapeHtml(item.stage)}</strong>`
         + `<span class="mono-status">${escapeHtml(item.artifact)}</span>`
         + `</button>`;

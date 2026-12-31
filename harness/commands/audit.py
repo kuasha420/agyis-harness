@@ -22,7 +22,7 @@ from typing import Any, Optional, Tuple
 from harness.utils import theme
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
-DEFAULT_DB = REPO_ROOT / "data" / "telemetry.db"
+DEFAULT_DB: Optional[Path] = None
 
 
 _ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
@@ -337,6 +337,69 @@ def _run_audit_inventory(args: argparse.Namespace) -> int:
     return 0
 
 
+def _run_audit_prefix(args: argparse.Namespace) -> int:
+    """Executes `agyis audit prefix` Turn-0 prefix & KV-cache hygiene auditor."""
+    from harness.runtime.prefix_audit import execute_prefix_audit_cli
+
+    workspace = getattr(args, "workspace", None)
+    config_dir = getattr(args, "config_dir", None)
+    return execute_prefix_audit_cli(
+        workspace_root=Path(workspace).expanduser() if workspace else None,
+        config_dir=Path(config_dir).expanduser() if config_dir else None,
+        as_json=bool(getattr(args, "json", False)),
+    )
+
+
+def _resolve_audit_db(args: argparse.Namespace) -> Path:
+    """Resolve the canonical telemetry DB path for audit subcommands."""
+    from harness.telemetry.config import resolve_db_path
+
+    return resolve_db_path(getattr(args, "db", None), must_exist=False)
+
+
+def _require_telemetry_db(db_path: Path) -> bool:
+    """Emit a consistent error and return False when telemetry.db is missing."""
+    if db_path.exists():
+        return True
+    sys.stderr.write(
+        theme.badge("FAIL", f"Database file not found at {db_path}", stream=sys.stderr) + "\n"
+        "  • Action: Run 'agyis audit extract' or 'agyis sync --watch' to initialize telemetry.db first.\n"
+    )
+    return False
+
+
+def _run_audit_db_maintenance(args: argparse.Namespace, sub: str) -> int:
+    """Dispatch prune, db-integrity, and deduplicate audit subcommands."""
+    db_path = _resolve_audit_db(args)
+    if not _require_telemetry_db(db_path):
+        return 1
+
+    dry_run = bool(getattr(args, "dry_run", False))
+    as_json = bool(getattr(args, "json", False))
+
+    if sub == "prune":
+        from harness.telemetry.db import prune_historical_tool_arguments
+
+        result = prune_historical_tool_arguments(db_path, days=getattr(args, "days", 90), dry_run=dry_run)
+        print(json.dumps(result, indent=2)) if as_json else print_prune_summary(result, db_path)
+        return 0
+    if sub == "db-integrity":
+        from harness.telemetry.integrity import audit_database_integrity, repair_database_integrity
+
+        do_repair = getattr(args, "repair", False)
+        result = repair_database_integrity(db_path, dry_run=dry_run) if do_repair else audit_database_integrity(db_path)
+        print(json.dumps(result, indent=2)) if as_json else print_integrity_summary(result, db_path)
+        audit = result.get("audit_after") or result.get("audit_before") or result
+        is_healthy = audit.get("healthy")
+        return 0 if bool(audit.get("ok", False) if is_healthy is None else is_healthy) else 1
+
+    from harness.telemetry.integrity import deduplicate_telemetry_db
+
+    result = deduplicate_telemetry_db(db_path, dry_run=dry_run)
+    print(json.dumps(result, indent=2)) if as_json else print_deduplicate_summary(result, db_path)
+    return 0
+
+
 def cmd_audit(args: argparse.Namespace) -> int:
     """Dispatches portable audit subcommands."""
     sub = getattr(args, "stage", None) or "aff"
@@ -344,71 +407,20 @@ def cmd_audit(args: argparse.Namespace) -> int:
     if sub == "extract":
         from harness.telemetry.extract_runner import run_jsonl_extract
 
-        raw_db = getattr(args, "db", None)
-        db_path = Path(raw_db) if raw_db else DEFAULT_DB
+        db_path = _resolve_audit_db(args)
         limit = getattr(args, "limit", None)
         reset = bool(getattr(args, "reset", False))
+        force = bool(getattr(args, "force", False))
         backfill = bool(getattr(args, "backfill", False))
         return run_jsonl_extract(
             db_path,
             limit=limit,
             reset=reset,
+            force=force,
             backfill_volumes=backfill,
         )
-    elif sub == "prune":
-        from harness.telemetry.db import prune_historical_tool_arguments
-        raw_db = getattr(args, "db", None)
-        db_path = Path(raw_db) if raw_db else DEFAULT_DB
-        days = getattr(args, "days", 90)
-        dry_run = getattr(args, "dry_run", False)
-        as_json = getattr(args, "json", False)
-
-        if not db_path.exists():
-            sys.stderr.write(theme.badge("FAIL", f"Database file not found at {db_path}", stream=sys.stderr) + "\n")
-            return 1
-
-        result = prune_historical_tool_arguments(db_path, days=days, dry_run=dry_run)
-        if as_json:
-            print(json.dumps(result, indent=2))
-        else:
-            print_prune_summary(result, db_path)
-        return 0
-    elif sub == "db-integrity":
-        from harness.telemetry.integrity import audit_database_integrity, repair_database_integrity
-
-        raw_db = getattr(args, "db", None)
-        db_path = Path(raw_db) if raw_db else DEFAULT_DB
-        if not db_path.exists():
-            sys.stderr.write(theme.badge("FAIL", f"Database file not found at {db_path}", stream=sys.stderr) + "\n")
-            return 1
-
-        do_repair = getattr(args, "repair", False)
-        dry_run = getattr(args, "dry_run", False)
-        as_json = getattr(args, "json", False)
-
-        result = repair_database_integrity(db_path, dry_run=dry_run) if do_repair else audit_database_integrity(db_path)
-        if as_json:
-            print(json.dumps(result, indent=2))
-        else:
-            print_integrity_summary(result, db_path)
-        return 0
-    elif sub == "deduplicate":
-        from harness.telemetry.integrity import deduplicate_telemetry_db
-
-        raw_db = getattr(args, "db", None)
-        db_path = Path(raw_db) if raw_db else DEFAULT_DB
-        if not db_path.exists():
-            sys.stderr.write(theme.badge("FAIL", f"Database file not found at {db_path}", stream=sys.stderr) + "\n")
-            return 1
-
-        dry_run = bool(getattr(args, "dry_run", False))
-        as_json = bool(getattr(args, "json", False))
-        result = deduplicate_telemetry_db(db_path, dry_run=dry_run)
-        if as_json:
-            print(json.dumps(result, indent=2))
-        else:
-            print_deduplicate_summary(result, db_path)
-        return 0
+    elif sub in ("prune", "db-integrity", "deduplicate"):
+        return _run_audit_db_maintenance(args, sub)
     elif sub == "certify":
         return _cmd_audit_certify(args)
 
@@ -523,6 +535,8 @@ def cmd_audit(args: argparse.Namespace) -> int:
         return _run_audit_fleet_tokens(args)
     elif sub == "inventory":
         return _run_audit_inventory(args)
+    elif sub == "prefix":
+        return _run_audit_prefix(args)
     elif sub == "score":
         from harness.llm.scorer import execute_cmd_audit_score
 

@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <script>try{const s=localStorage.getItem("color-scheme");if(s==="light"||s==="dark"){document.querySelector('meta[name="color-scheme"]').content=s;}}catch{}</script>
+  <title>How Humans Actually Steer 1,164 Agent-Hours (Hint: Not in the Subagents) | Field Notes</title>
+  <meta name="description" content="Empirical analysis of 587 human interventions across 999 sessions (1,164.3 agent-hours) during the Agyis Harness v2.2.0 soak: root orchestrators vs autonomous subagents, failure triggers, and prompt-length distributions.">
+  <meta property="og:title" content="How Humans Actually Steer 1,164 Agent-Hours (Hint: Not in the Subagents)">
+  <meta property="og:description" content="587 interventions across 1,164.3 agent-hours: 230.69 steps/intervention (+33.8% vs Regent), 82.7% autonomous subagents, and a 60x prompt-length gap.">
+  <meta property="og:type" content="article">
+  <meta property="og:url" content="https://kuasha420.github.io/agyis-harness/blog/steering-1164-agent-hours/">
+  <link rel="canonical" href="https://kuasha420.github.io/agyis-harness/blog/steering-1164-agent-hours/">
+  <link rel="alternate" type="application/atom+xml" title="Agyis Harness | Field Notes" href="https://kuasha420.github.io/agyis-harness/blog/feed.xml">
+  <meta property="og:image" content="https://kuasha420.github.io/agyis-harness/assets/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="How Humans Actually Steer 1,164 Agent-Hours (Hint: Not in the Subagents)">
+  <meta name="twitter:description" content="Where humans actually spend their words across 1,164 agent-hours: 173 root orchestrators absorb the steering while 826 subagents run hands-off.">
+  <meta name="twitter:image" content="https://kuasha420.github.io/agyis-harness/assets/og-image.png">
+  <meta name="theme-color" content="#f3faf9" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#050b0c" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="../../favicon.ico" sizes="any">
+  <link rel="icon" href="../../brand/svg/agyis-mark-xray.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="../../assets/apple-touch-icon.png">
+  <link rel="manifest" href="../../site.webmanifest">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../../styles.css?v=2.2.0">
+  <script type="module" src="../../app.js?v=2.2.0"></script>
+  <script type="module" src="../blog.js?v=2.2.0"></script>
+</head>
+<body id="top" data-route="blog-article" data-data-root="../../data" data-historical-freeze="true" class="xray-theme-lock">
+  <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
+  <div id="status-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+  <div class="article-progress" role="progressbar" aria-label="Reading progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div>
+
+<header class="site-header">
+  <nav id="site-nav" class="container nav-inner" aria-label="Primary">
+    <a href="../../" class="brand-link">
+      <img src="../../brand/svg/agyis-mark-xray.svg" alt="" width="28" height="28">
+      <span class="brand-name">Agyis</span>
+    </a>
+    <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav-links" aria-label="Toggle navigation menu">Menu</button>
+    <ul id="site-nav-links" class="nav-links">
+      <li><a href="../../" class="nav-link">Home</a></li>
+      <li><a href="../../xray/" class="nav-link">Fleet &amp; X-Ray</a></li>
+      <li><a href="../../hud-re/" class="nav-link">Live UI &amp; Tools</a></li>
+      <li><a href="../../telemetry/" class="nav-link">Stories &amp; Proof</a></li>
+      <li><a href="../../blog/" class="nav-link is-active" aria-current="page">Field Notes</a></li>
+      <li><a href="https://github.com/kuasha420/agyis-harness/tree/main/docs" class="nav-link nav-link--ext" target="_blank" rel="noopener noreferrer">Docs<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+      <li><a href="https://github.com/kuasha420/agyis-harness" class="nav-link nav-link--ext" target="_blank" rel="noopener noreferrer">GitHub<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+    </ul>
+    <div class="nav-actions">
+      <button type="button" class="theme-toggle" id="theme-toggle">
+        <span class="theme-toggle-opt theme-toggle-opt--to-light">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+          <span class="sr-only">Switch to light theme</span>
+        </span>
+        <span class="theme-toggle-opt theme-toggle-opt--to-dark">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+          <span class="sr-only">Switch to dark theme</span>
+        </span>
+      </button>
+    </div>
+  </nav>
+</header>
+
+  <main>
+    <article aria-labelledby="main-content">
+      <header class="article-hero">
+        <div class="container">
+          <div class="article-cover-stage xray-art-native" data-no-era-filter>
+            <div class="article-cover-bg" aria-hidden="true">
+              <img src="../../assets/studio/cover-human-steering.webp" alt="Editorial studio plate representing human-in-command steering across a fleet of autonomous agents" width="1344" height="756" fetchpriority="high">
+            </div>
+            <div class="article-cover-scrim" aria-hidden="true"></div>
+            <div class="article-cover-inner">
+              <a href="../" class="article-back-link">Back to Field Notes</a>
+              <div class="blog-meta">
+                <span class="blog-tag">Field Study</span>
+                <span>2026-12-30</span>
+                <span>6 min read</span>
+                <span>By Arafat Zahan (@kuasha420)</span>
+              </div>
+              <h1 id="main-content" tabindex="-1">How Humans Actually Steer 1,164 Agent-Hours (Hint: Not in the Subagents)</h1>
+              <p class="story-lead">We mapped 587 real human nudges across 173 root orchestrators and 826 autonomous subagents. Autonomy jumped to 230.69 steps per intervention (+33.8% vs Regent) because humans stopped talking to leaf workers and stayed at the helm.</p>
+              <div class="article-stat-strip" aria-label="How Humans Actually Steer 1,164 Agent-Hours (Hint: Not in the Subagents) highlights">
+                <div class="metric-cell">
+                  <span class="metric-figure tabular-num">230.69</span>
+                  <span class="metric-label">Steps / intervention</span>
+                  <span class="metric-sub">+33.8% vs Regent</span>
+                </div>
+                <div class="metric-cell">
+                  <span class="metric-figure tabular-num">82.7%</span>
+                  <span class="metric-label">Subagent share</span>
+                  <span class="metric-sub">826 sub · 173 roots</span>
+                </div>
+                <div class="metric-cell">
+                  <span class="metric-figure tabular-num">75%</span>
+                  <span class="metric-label">run_command trigger</span>
+                  <span class="metric-sub">151 / 201 post-fail</span>
+                </div>
+                <div class="metric-cell">
+                  <span class="metric-figure tabular-num">60x</span>
+                  <span class="metric-label">Prompt length gap</span>
+                  <span class="metric-sub">2,667 vs 44 chars</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <div class="container article-layout">
+        <aside class="article-toc" aria-label="On this page">
+          <h2>Contents</h2>
+          <ul>
+            <li><a href="#helm-and-beams">One helm, dozens of quiet beams</a></li>
+            <li><a href="#steering-distribution">Root orchestrators vs. autonomous subagents</a></li>
+            <li><a href="#failure-triggers">What still pulls a human back into the terminal</a></li>
+            <li><a href="#prompt-lengths">The 60x gap between a review and "keep going"</a></li>
+            <li><a href="#what-next">What we are measuring next</a></li>
+          </ul>
+        </aside>
+
+        <div class="article-body">
+<div class="article-notice" role="note" aria-label="Privacy note on human prompts">
+<p><strong>Zero Raw Prompts (<code>PSL-INV-008</code>):</strong> No user prompt text appears in this article or in the underlying public telemetry bundles. All steering analysis relies strictly on anonymized session counts, step indices, character lengths, tool names, and intervention categories.</p>
+</div>
+<section id="helm-and-beams" aria-labelledby="helm-and-beams-heading">
+  <h2 id="helm-and-beams-heading">One helm, dozens of quiet beams</h2>
+<p>When people hear "1,000 agent sessions in five days," they picture frantically alt-tabbing through 40 chat panes, babysitting confused workers all afternoon. Our telemetry says the exact opposite happened.</p>
+<p>Across the 5-day <code>v2.2.0</code> soak (<code>999</code> sessions, <code>135,415</code> steps, <code>1,164.3</code> agent-hours), a human stepped in just <strong><code>587</code> times</strong>. That works out to <strong><code>230.69</code> steps per intervention</strong> (<code>+33.8%</code> more autonomous than Regent's <code>172.41</code>, and <strong><code>+97.9%</code></strong> above the pre-v2.1.6 baseline of <code>116.54</code>).</p>
+<p>The secret is boring and obvious once you see it: humans almost never chat with subagents. They steer the <strong>root orchestrator</strong> and let it coordinate the rest of the crew.</p>
+</section>
+<section id="steering-distribution" aria-labelledby="steering-distribution-heading">
+  <h2 id="steering-distribution-heading">Root orchestrators vs. autonomous subagents</h2>
+<figure class="burn-curve-figure">
+<svg class="chart-svg steering-profile-svg" viewBox="0 0 820 330" role="img" aria-labelledby="steering-title steering-desc">
+  <title id="steering-title">Root Orchestrator vs. Autonomous Subagent Steering and Intervention Prompt Length</title>
+  <desc id="steering-desc">Two-panel comparison across 999 post-v2.1.6 sessions (1,164.3 agent-hours). Left panel: 173 root orchestrators (17.3% of sessions) absorb 587 human interventions while 826 autonomous subagents (82.7% of sessions) run largely hands-off. Right panel: average intervention prompt length by category showing QUOTA_RECOVERY (2,667 chars, n=5), DEFECT_CORRECTION (1,201 chars, n=22), and CONTINUATION (44 chars, n=9).</desc>
+
+  <!-- LEFT PANEL: Session Share vs Intervention Load -->
+  <rect class="s-panel" x="12" y="12" width="382" height="278" rx="10"/>
+  <text class="s-head" x="28" y="36">1. Where Steering Concentrates (n = 999)</text>
+
+  <!-- Bar 1: Session share (17.3% root / 82.7% subagent) -->
+  <text class="s-lbl" x="28" y="72">Session Share (999 total)</text>
+  <rect class="s-root" x="28" y="84" width="60.5" height="34" rx="4"/>
+  <rect class="s-subag" x="92.5" y="84" width="285.5" height="34" rx="4"/>
+  <text class="s-sub" x="28" y="135">173 roots (17.3%)</text>
+  <text class="s-sub" x="378" y="135" text-anchor="end">826 subagents (82.7%)</text>
+
+  <!-- Bar 2: Depth distribution -->
+  <text class="s-lbl" x="28" y="172">Orchestration Tree Depth</text>
+  <rect class="s-root" x="28" y="184" width="60.5" height="22" rx="3"/>
+  <rect class="s-subag" x="92.5" y="184" width="279.5" height="22" rx="3"/>
+  <rect class="s-line-cyan" x="375" y="184" width="3" height="22" rx="1"/>
+  <text class="s-sub" x="28" y="222">d0: 173 · d1: 820 · d2: 6 nested</text>
+
+  <!-- Highlight KPI row -->
+  <line class="s-grid" x1="28" y1="238" x2="378" y2="238"/>
+  <text class="s-big" x="28" y="264">230.69</text>
+  <text class="s-sub" x="28" y="279">steps / intervention (+33.8% vs Regent)</text>
+  <text class="s-big" x="378" y="264" text-anchor="end">587</text>
+  <text class="s-sub" x="378" y="279" text-anchor="end">total nudges (~3.39/root)</text>
+
+  <!-- RIGHT PANEL: Intervention Prompt-Length Profile -->
+  <rect class="s-panel" x="412" y="12" width="396" height="278" rx="10"/>
+  <text class="s-head" x="428" y="36">2. Avg. Prompt Length by Intervention Type</text>
+
+  <!-- Gridlines: x=428..770 (342px for 0..3000 chars) -->
+  <g aria-hidden="true">
+    <line class="s-grid" x1="428" y1="54" x2="428" y2="246"/>
+    <line class="s-grid" x1="542" y1="54" x2="542" y2="246"/>
+    <line class="s-grid" x1="656" y1="54" x2="656" y2="246"/>
+    <line class="s-grid" x1="770" y1="54" x2="770" y2="246"/>
+    <text class="s-sub" x="428" y="262" text-anchor="middle">0 ch</text>
+    <text class="s-sub" x="542" y="262" text-anchor="middle">1,000</text>
+    <text class="s-sub" x="656" y="262" text-anchor="middle">2,000</text>
+    <text class="s-sub" x="770" y="262" text-anchor="middle">3,000</text>
+  </g>
+
+  <!-- QUOTA_RECOVERY: 2,667 chars (304.0px) -->
+  <g>
+    <title>QUOTA_RECOVERY: average 2,667 characters (n=5 classified rows)</title>
+    <text class="s-lbl" x="428" y="76">QUOTA_RECOVERY (n=5)</text>
+    <rect class="s-bar-bg" x="428" y="84" width="342" height="26" rx="4"/>
+    <rect class="s-root" x="428" y="84" width="304.0" height="26" rx="4"/>
+    <text class="s-lbl" x="739" y="101">2,667</text>
+  </g>
+
+  <!-- DEFECT_CORRECTION: 1,201 chars (136.9px) -->
+  <g>
+    <title>DEFECT_CORRECTION: average 1,201 characters (n=22 classified rows)</title>
+    <text class="s-lbl" x="428" y="142">DEFECT_CORRECTION (n=22)</text>
+    <rect class="s-bar-bg" x="428" y="150" width="342" height="26" rx="4"/>
+    <rect class="s-line-cyan" x="428" y="150" width="136.9" height="26" rx="4"/>
+    <text class="s-lbl" x="573" y="167">1,201 ch</text>
+  </g>
+
+  <!-- CONTINUATION: 44 chars (5.0px min visible) -->
+  <g>
+    <title>CONTINUATION: average 44 characters (n=9 classified rows)</title>
+    <text class="s-lbl" x="428" y="208">CONTINUATION (n=9)</text>
+    <rect class="s-bar-bg" x="428" y="216" width="342" height="26" rx="4"/>
+    <rect class="s-subag" x="428" y="216" width="6.0" height="26" rx="2"/>
+    <text class="s-lbl" x="442" y="233">44 ch ("keep going")</text>
+  </g>
+
+  <text class="s-sub" x="428" y="279">60x gap: surgical defect reviews vs. terse nudges</text>
+
+  <!-- Bottom note -->
+  <g aria-hidden="true">
+    <text class="s-sub" x="14" y="314">Zero raw prompts published (counts &amp; lengths only, PSL-INV-008)</text>
+    <text class="s-sub" x="806" y="314" text-anchor="end">run_command preceded 151 / 201 (75%) post-failure nudges</text>
+  </g>
+</svg>
+  <figcaption>Left: session share (173 roots vs 826 subagents) and tree depth across 999 soak sessions. Right: average character length of classified human interventions.</figcaption>
+</figure>
+<p>The split in labor is dramatic:</p>
+<ul>
+  <li><strong><code>173</code> root orchestrators (<code>17.3%</code> of sessions)</strong> absorbed almost all human steering (~<code>3.39</code> nudges per root session).</li>
+  <li><strong><code>826</code> autonomous subagents (<code>82.7%</code> of sessions)</strong> ran largely hands-off, reporting back via structured board posts and diffs instead of asking the user to micromanage every edit.</li>
+  <li><strong>Biggest fan-out:</strong> The single largest <code>agyis-harness</code> orchestrator ran <strong><code>3,664</code> parent steps</strong>, took <strong><code>65</code> human nudges</strong>, and spawned <strong><code>142</code> direct children</strong> (<code>16,475</code> child steps) with only a <strong><code>2.36%</code></strong> child tool error rate.</li>
+  <li><strong>First depth-2 trees:</strong> While <code>820</code> workers ran at depth <code>1</code>, we logged our first <strong><code>6</code> organic depth-2 nested subagents</strong> (4 on anonymized <code>web-app-a</code>, 2 on <code>creative-studio-b</code>).</li>
+</ul>
+<blockquote class="article-quote">
+  <p>Real autonomy does not remove the human from the loop. It pulls you out of the leaf workers and puts you in the pilot's seat where architectural taste actually compounds.</p>
+</blockquote>
+</section>
+<section id="failure-triggers" aria-labelledby="failure-triggers-heading">
+  <h2 id="failure-triggers-heading">What still pulls a human back into the terminal</h2>
+<p>Whenever a human intervened right after a tool failure (<code>201</code> tracked transitions), one tool owned three-quarters of the chart:</p>
+<div class="table-wrapper" tabindex="0" role="region" aria-labelledby="trigger-tools-caption">
+  <table class="data-table article-data-table">
+    <caption id="trigger-tools-caption">Tool immediately preceding a post-failure human intervention</caption>
+    <thead>
+      <tr>
+        <th scope="col">Preceding Failing Tool</th>
+        <th scope="col" class="num">Interventions</th>
+        <th scope="col" class="num">Share</th>
+        <th scope="col">Why Humans Step In</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><code>run_command</code></td>
+        <td class="num">151</td>
+        <td class="num">75.1%</td>
+        <td>Test failures, env mismatches, or cross-OS shell quirks</td>
+      </tr>
+      <tr>
+        <td><code>read_file</code></td>
+        <td class="num">24</td>
+        <td class="num">11.9%</td>
+        <td>Missing paths or unexpectedly large/folded files</td>
+      </tr>
+      <tr>
+        <td><code>call_mcp_tool</code></td>
+        <td class="num">8</td>
+        <td class="num">4.0%</td>
+        <td>Schema mismatches or remote board connectivity</td>
+      </tr>
+      <tr>
+        <td><code>write_file</code></td>
+        <td class="num">5</td>
+        <td class="num">2.5%</td>
+        <td>Anti-clobber or path-boundary questions</td>
+      </tr>
+      <tr>
+        <td><code>swarm</code> / <code>read_board</code> / <code>swarm_wait</code></td>
+        <td class="num">8</td>
+        <td class="num">4.0%</td>
+        <td>Coordination stalls or worker lifecycle timing</td>
+      </tr>
+      <tr>
+        <td><code>edit_file</code></td>
+        <td class="num">2</td>
+        <td class="num">1.0%</td>
+        <td>Rare post-v2.2 (<code>-32.1%</code> edit failure rate!)</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+<p>Look at that last row. Across <code>7,497</code> <code>edit_file</code> calls during the entire soak, <code>edit_file</code> triggered only <strong><code>2</code></strong> post-failure human interventions. Cutting edit failures by <code>-32.1%</code> made file editing practically invisible, leaving your brain free for shell environments and product calls.</p>
+</section>
+<section id="prompt-lengths" aria-labelledby="prompt-lengths-heading">
+  <h2 id="prompt-lengths-heading">The 60x gap between a review and "keep going"</h2>
+<p>When we grouped human nudges by character length, two completely different modes jumped right off the screen:</p>
+<ul>
+  <li><strong><code>QUOTA_RECOVERY</code> (<code>2,667</code> chars avg, <code>n=5</code>):</strong> Dense, high-context handoffs written to re-anchor a stalled plan after hitting a limit.</li>
+  <li><strong><code>DEFECT_CORRECTION</code> (<code>1,201</code> chars avg, <code>n=22</code>):</strong> Sharp, specific code reviews calling out exactly what broke, which invariant matters, and what done looks like.</li>
+  <li><strong><code>CONTINUATION</code> (<code>44</code> chars avg, <code>n=9</code>):</strong> Short green-light nudges. Sixty times shorter than a recovery prompt.</li>
+</ul>
+<p>That <code>60x</code> spread is what human-in-the-loop engineering actually feels like at scale. Spend your keystrokes where judgment changes the product; let hooks, subagents, and a <code>95.69%</code> warm KV cache chew through the rest.</p>
+</section>
+<section id="what-next" aria-labelledby="what-next-heading">
+  <h2 id="what-next-heading">What we are measuring next</h2>
+<p>Two Post-GA Field Notes are queued straight from this dataset: <strong>Depth-2 Orchestration</strong> (comparing <code>142</code>-wide fan-outs against nested worker trees) and <strong>The 226 Fake Errors Hiding in Our Own Telemetry</strong> (how truncated outputs and benign exit-1 probes inflated raw failure counts before our <code>v2.2.0</code> classifier fix).</p>
+</section>
+        <div class="article-crosslinks" aria-label="Related links">
+          <a class="article-crosslink-card" href="../fleet-five-days-five-machines/">
+            <span class="blog-tag">Field Study</span>
+            <strong>5 Machines, 999 Sessions</strong>
+            <span>The 5-day multi-OS soak that produced these 999 sessions and 1,164.3 agent-hours.</span>
+          </a>
+          <a class="article-crosslink-card" href="../guardrails-said-no-274-times/">
+            <span class="blog-tag">Field Study</span>
+            <strong>The 274 Guardrail Denials</strong>
+            <span>How automated pre-tool hooks absorbed routine safety checks so humans stayed high-level.</span>
+          </a>
+          <a class="article-crosslink-card" href="../xray-v2-2-field-note/">
+            <span class="blog-tag">Release</span>
+            <strong>Agyis Harness v2.2 X-Ray</strong>
+            <span>Overview of /fleet orchestration, silent hooks, and zero-waste context.</span>
+          </a>
+          <a class="article-crosslink-card" href="../../telemetry/">
+            <span class="blog-tag">Observatory</span>
+            <strong>Proof Telemetry Observatory</strong>
+            <span>Explore the full 7,080-session exported corpus and 9,382 historical interventions.</span>
+          </a>
+        </div>
+        </div>
+      </div>
+    </article>
+  </main>
+
+<footer class="site-footer">
+  <div class="container footer-inner">
+    <div class="footer-brand">
+      <a href="../../" class="brand-link">
+        <img src="../../brand/svg/agyis-mark-xray.svg" alt="" width="24" height="24">
+        <span class="brand-name">Agyis</span>
+      </a>
+      <p>Copyright (c) 2026 Arafat Zahan (@kuasha420). Corporate Stewardship &amp; Infrastructure: Purrfect Software Limited (PSL), governed by ICARO-42/b Ordinance (Company-Supported Personal IP Framework). Released under Apache License 2.0.</p>
+      <p class="footer-legal">Google Antigravity&trade; is a trademark of Google LLC. Agyis Harness is an independent open-source project and is not affiliated with, endorsed by, or sponsored by Google LLC.</p>
+      <div class="footer-pills" aria-label="Platform and stewardship links">
+        <a class="footer-pill" href="https://antigravity.google" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m12 6 2 4 4 2-4 2-2 4-2-4-4-2 4-2z"/></svg><span>Google Antigravity</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+        <a class="footer-pill" href="https://deepmind.google" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 21 8.5 18 19 6 19 3 8.5"/><path d="M12 2v17M3 8.5l9 4 9-4"/></svg><span>Google DeepMind</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+        <a class="footer-pill" href="https://github.com/purrfectsoft" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9V4l4 3h6l4-3v5l2 4-4 7H7L3 13z"/><circle cx="9.5" cy="13" r="1"/><circle cx="14.5" cy="13" r="1"/></svg><span>PurrfectSoft</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+        <a class="footer-pill" href="https://github.com/agyis-labs" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6m-5 0v5l-5 9a2 2 0 0 0 1.7 3h10.6A2 2 0 0 0 19 17l-5-9V3"/></svg><span>Agyis Labs</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+        <a class="footer-pill" href="https://github.com/kuasha420" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 20 7 20 17 12 22 4 17 4 7"/><path d="m9 10 3 2-3 2m4 0h3"/></svg><span>@kuasha420</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+      </div>
+    </div>
+    <nav aria-label="Footer">
+      <div class="footer-columns">
+        <div class="footer-col">
+          <h3>Navigate</h3>
+          <ul class="footer-col-list">
+            <li><a href="../../">Home</a></li>
+            <li><a href="../../xray/">Fleet &amp; X-Ray</a></li>
+            <li><a href="../../hud-re/">Live UI &amp; Tools</a></li>
+            <li><a href="../../cognitive/">Workflows</a></li>
+            <li><a href="../../telemetry/">Stories &amp; Proof</a></li>
+            <li><a href="../../regent/">Regent</a></li>
+            <li><a href="../../blog/" aria-current="page">Field Notes</a></li>
+            <li><a href="../../brand/">Brand</a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h3>Ecosystem</h3>
+          <ul class="footer-col-list">
+            <li><a href="https://github.com/agyis-labs/opencode-connector" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="12" r="3"/><circle cx="18" cy="12" r="3"/><path d="M9 12h6"/></svg><span>OpenCode Connector</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+            <li><a href="https://github.com/agyis-labs/opencode-zero" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="m13 8-3 4h4l-3 4"/></svg><span>OpenCode Zero</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+            <li><a href="https://github.com/agyis-labs/skills" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 20 8 12 14 4 8"/><path d="m4 14 8 6 8-6"/></svg><span>Agyis Skills</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+            <li><a href="https://github.com/kuasha420/knot-mesh" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="5" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="m10.7 7.2-3.4 8.6m6-8.6 3.4 8.6M8.5 18h7"/></svg><span>Knot Mesh</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+            <li><a href="https://github.com/project-immortal" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg><span>Project Immortal</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h3>Resources</h3>
+          <ul class="footer-col-list">
+            <li><a href="https://github.com/kuasha420/agyis-harness/tree/main/docs" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg><span>Docs</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+            <li><a href="https://github.com/kuasha420/agyis-harness" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></svg><span>GitHub</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+            <li><a href="https://github.com/kuasha420/agyis-harness/releases/tag/v2.2.0" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><circle cx="7" cy="7" r="1"/></svg><span>Releases</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+            <li><a href="../../blog/self-rehab-v1-to-v2/">Case Studies</a></li>
+            <li><a href="../../blog/project-immortal-cleanroom-re/">Cleanroom RE Study</a></li>
+          </ul>
+        </div>
+      </div>
+    </nav>
+  </div>
+</footer>
+
+</body>
+</html>

@@ -93,8 +93,10 @@ def backfill_tool_volumes(db_path: Path, verbose: bool = True) -> Dict[str, int]
 
 
 def main(argv: Optional[List[str]] = None) -> None:
+    from harness.telemetry.config import resolve_db_path
+
     parser = argparse.ArgumentParser(description="Harvest Antigravity transcripts into SQLite.")
-    parser.add_argument("--db", default="data/telemetry.db", help="Path to SQLite database")
+    parser.add_argument("--db", default=str(resolve_db_path(must_exist=False)), help="Path to SQLite database")
     parser.add_argument("--limit", type=int, default=None, help="Limit number of sessions processed")
     parser.add_argument("--reset", action="store_true", help="Reset/rebuild database tables")
     parser.add_argument("--backfill-volumes", action="store_true", help="Backfill character volume metrics on existing database")

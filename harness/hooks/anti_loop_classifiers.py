@@ -36,6 +36,43 @@ SWARM_READONLY_ACTIONS: frozenset[str] = frozenset({
     "models",
 })
 
+MCP_READONLY_EXACT_TOOLS: frozenset[str] = frozenset({
+    "fleet_status",
+    "fleet_read",
+    "get_watchtower_state",
+    "verify_state",
+})
+
+MCP_READONLY_PREFIXES: tuple[str, ...] = (
+    "get_",
+    "list_",
+    "inspect_",
+    "read_",
+    "search_",
+    "query_",
+    "query-",
+    "resolve-",
+    "check_",
+    "health_",
+)
+
+_MCP_MUTATING_VERBS: frozenset[str] = frozenset({
+    "abort", "add", "append", "apply", "approve", "autoheal", "bash", "cancel",
+    "chmod", "clear", "click", "close", "commit", "copy", "create", "delete",
+    "deny", "deploy", "destroy", "disable", "dispatch", "download", "drag",
+    "drop", "edit", "enable", "eval", "evaluate", "exec", "execute", "fill",
+    "focus", "fork", "grant", "heal", "hover", "init", "insert", "invoke",
+    "kill", "land", "launch", "merge", "mkdir", "modify", "move", "mutate",
+    "navigate", "open", "patch", "plan", "post", "press", "publish", "purge",
+    "push", "put", "reject", "remove", "rename", "replace", "reset", "restart",
+    "revoke", "rm", "run", "scroll", "select", "send", "set", "shell", "spawn",
+    "start", "stop", "submit", "sudo", "terminate", "toggle", "touch",
+    "trigger", "truncate", "type", "unlink", "update", "upload", "upsert",
+    "wipe", "write",
+})
+
+_MCP_TOKEN_SPLIT_RE = re.compile(r"[^a-z0-9]+")
+
 CODE_EDIT_TOOLS = frozenset({
     "write_file",
     "edit_file",
@@ -73,6 +110,15 @@ _COMPACT_PRESERVE_MARKERS: tuple[str, ...] = (
     ".system_generated/logs",
     "/tasks/task-",
 )
+
+_TASK_LOG_ID_RE = re.compile(r"(?:^|[/\s'\"])(task-[a-zA-Z0-9_-]+)\.log\b")
+_SYSTEM_LOG_FILE_RE = re.compile(r"\.system_generated/(?:tasks|logs)/([^/\s'\"]+\.log)\b")
+_CMD_CHAIN_SPLIT_RE = re.compile(r"\s*(?:&&|\|\||;)\s*")
+_CMD_WRAPPER_BINS: frozenset[str] = frozenset({"sudo", "env", "time", "command", "nohup", "nice"})
+_TARGETED_EXTRACT_BINS: frozenset[str] = frozenset({"grep", "egrep", "fgrep", "rg", "sed", "awk"})
+_PASSIVE_CHAIN_BINS: frozenset[str] = frozenset({
+    "sleep", "echo", "printf", "true", "false", "date", "pwd", "clear", "cd", "ls", "stat",
+})
 
 PATH_KEYS = (
     "AbsolutePath",
@@ -122,6 +168,11 @@ def _extract_preserved_classification_markers(text: str) -> str:
     for needle in _COMPACT_PRESERVE_MARKERS:
         if needle in text:
             markers.append(needle)
+    m_tid = _TASK_LOG_ID_RE.search(text)
+    if m_tid:
+        markers.append(f"{m_tid.group(1)}.log")
+    elif (m_sys := _SYSTEM_LOG_FILE_RE.search(text)):
+        markers.append(m_sys.group(1))
     if text.rstrip().endswith(".log") or ".log" in text:
         markers.append(".log")
     return " ".join(markers)
@@ -154,12 +205,43 @@ def _swarm_signature_key(tool_name: str, tool_args: Any) -> tuple[str, str, str]
     return (norm, action, name)
 
 
+def _mcp_signature_key(tool_name: str, tool_args: Any) -> tuple[str, str, Any] | None:
+    """Keys `call_mcp_tool` calls by (server, tool, normalized_args) to avoid cross-tool collisions."""
+    norm = (tool_name or "").strip().lower()
+    if norm != "call_mcp_tool" or not isinstance(tool_args, dict):
+        return None
+    srv = str(tool_args.get("ServerName") or tool_args.get("server_name") or "").strip().lower()
+    sub = str(tool_args.get("ToolName") or tool_args.get("tool_name") or tool_args.get("tool") or "").strip().lower()
+    skip_keys = _NON_FUNCTIONAL_METADATA_KEYS | {
+        "ServerName", "server_name", "ToolName", "tool_name", "tool",
+    }
+    rest = {k: v for k, v in tool_args.items() if k not in skip_keys}
+    return (srv, sub, rest)
+
+
+def _format_tool_label(tool_name: str, tool_args: Any = None) -> str:
+    """Formats a human-readable diagnostic label; expands call_mcp_tool to call_mcp_tool(<server>:<tool>)."""
+    norm = (tool_name or "").strip().lower()
+    if norm == "call_mcp_tool" and isinstance(tool_args, dict):
+        srv = str(tool_args.get("ServerName") or tool_args.get("server_name") or "").strip()
+        sub = str(tool_args.get("ToolName") or tool_args.get("tool_name") or tool_args.get("tool") or "").strip()
+        if srv and sub:
+            return f"call_mcp_tool({srv}:{sub})"
+        if srv or sub:
+            return f"call_mcp_tool({srv or sub})"
+    return tool_name or "unknown"
+
+
 def _signatures_match(sig1: dict, sig2: dict) -> bool:
     """Helper to check if two tool call signatures are identical after stripping metadata."""
     n1_name = sig1.get("name")
     n2_name = sig2.get("name")
     if n1_name != n2_name:
         return False
+    mcp1 = _mcp_signature_key(str(n1_name or ""), sig1.get("args"))
+    mcp2 = _mcp_signature_key(str(n2_name or ""), sig2.get("args"))
+    if mcp1 is not None and mcp2 is not None:
+        return mcp1 == mcp2
     sw1 = _swarm_signature_key(str(n1_name or ""), sig1.get("args"))
     sw2 = _swarm_signature_key(str(n2_name or ""), sig2.get("args"))
     # Key only named add/kill lifecycle calls by (tool, action, name) so distinct workers
@@ -234,6 +316,50 @@ def _is_swarm_readonly_observation(tool_name: str, tool_args: dict) -> bool:
     return False
 
 
+def _is_readonly_mcp_subtool(subtool: str) -> bool:
+    """Return True when a normalized lowercase MCP subtool name is read-only observation."""
+    if not subtool:
+        return False
+    tokens = [tok for tok in _MCP_TOKEN_SPLIT_RE.split(subtool) if tok]
+    if any(tok in _MCP_MUTATING_VERBS for tok in tokens):
+        return False
+    if subtool in MCP_READONLY_EXACT_TOOLS:
+        return True
+    return any(
+        subtool.startswith(prefix) and len(subtool) > len(prefix)
+        for prefix in MCP_READONLY_PREFIXES
+    )
+
+
+def _is_mcp_readonly_observation(tool_name: str, tool_args: dict) -> bool:
+    """Return True if tool_name/tool_args targets a read-only MCP observation tool."""
+    norm = (tool_name or "").strip().lower()
+    if norm == "call_mcp_tool":
+        if not isinstance(tool_args, dict):
+            return False
+        sub = str(
+            tool_args.get("ToolName")
+            or tool_args.get("tool_name")
+            or tool_args.get("tool")
+            or ""
+        ).strip().lower()
+        return _is_readonly_mcp_subtool(sub)
+    if norm.startswith("mcp_") and len(norm) > 4:
+        rest = norm[4:]
+        if rest in MCP_READONLY_EXACT_TOOLS:
+            return True
+        parts = rest.split("_")
+        if len(parts) < 2:
+            return False
+        for idx in range(1, min(len(parts), 4)):
+            suffix = "_".join(parts[idx:])
+            if _is_readonly_mcp_subtool(suffix):
+                return True
+            if any(tok in _MCP_MUTATING_VERBS for tok in _MCP_TOKEN_SPLIT_RE.split(parts[idx])):
+                return False
+    return False
+
+
 def _is_spec_file(tool_name: str, tool_args: dict) -> bool:
     """Helper to detect if a tool call is inspecting cleanroom specification or ledger files."""
     if tool_name not in ("view_file", "read_file") or not isinstance(tool_args, dict):
@@ -284,6 +410,21 @@ def _is_idempotent_status_command(sig: dict) -> bool:
     return False
 
 
+def _is_readonly_observation_item(sig: dict) -> bool:
+    """Returns True for idempotent status, read-only swarm, CUA, or MCP observation calls."""
+    if _is_idempotent_status_command(sig):
+        return True
+    name = str(sig.get("name") or "")
+    args = sig.get("args")
+    if not isinstance(args, dict):
+        args = {}
+    return (
+        _is_swarm_readonly_observation(name, args)
+        or _is_cua_readonly_observation(name, args)
+        or _is_mcp_readonly_observation(name, args)
+    )
+
+
 def _is_manage_task_status(sig: dict) -> bool:
     """Helper to detect manage_task(Action='status') background task inspections."""
     if sig.get("name") != "manage_task":
@@ -314,8 +455,62 @@ def _is_exploratory_sweep(tool_name: str, tool_args: Any) -> bool:
     return False
 
 
+def _extract_segment_bin(segment: str) -> str:
+    """Extracts the primary command basename from a shell segment, skipping env vars and wrappers."""
+    for tok in segment.strip().split():
+        if "=" in tok and not tok.startswith("-"):
+            continue
+        base = tok.split("/")[-1].strip("'\"")
+        if base in _CMD_WRAPPER_BINS or tok.startswith("-"):
+            continue
+        return base.lower()
+    return ""
+
+
+def _is_task_log_ref_text(text: str) -> bool:
+    """Returns True when text references a background task or system log file."""
+    return (
+        ".system_generated/tasks" in text
+        or ".system_generated/logs" in text
+        or "/tasks/task-" in text
+    ) and ".log" in text
+
+
+def _extract_task_log_id(sig: dict) -> str | None:
+    """Extracts a task/log identifier from task log inspection or manage_task(status) calls."""
+    if not isinstance(sig, dict):
+        return None
+    name = sig.get("name", "")
+    args = sig.get("args")
+    if not isinstance(args, dict):
+        return None
+    if _is_manage_task_status(sig):
+        tid = str(args.get("TaskId") or args.get("task_id") or args.get("taskId") or "").strip()
+        return tid or None
+    text = ""
+    if name in ("view_file", "read_file"):
+        for key in PATH_KEYS:
+            val = args.get(key)
+            if isinstance(val, str) and val.strip():
+                text = val.strip()
+                break
+    elif name == "grep_search":
+        text = str(args.get("SearchPath") or "")
+    elif name == "run_command":
+        text = str(args.get("CommandLine") or "")
+    if not text:
+        return None
+    m_tid = _TASK_LOG_ID_RE.search(text)
+    if m_tid:
+        return m_tid.group(1)
+    m_sys = _SYSTEM_LOG_FILE_RE.search(text)
+    if m_sys:
+        return m_sys.group(1)
+    return None
+
+
 def _is_task_log_inspection(sig: dict) -> bool:
-    """Helper to detect if a tool call is inspecting background task or session logs."""
+    """Helper to detect if a tool call is polling background task or session logs."""
     name = sig.get("name", "")
     args = sig.get("args")
     if not isinstance(args, dict):
@@ -346,11 +541,26 @@ def _is_task_log_inspection(sig: dict) -> bool:
         )
     if name == "run_command":
         cmd = str(args.get("CommandLine") or "")
-        return (
-            ".system_generated/tasks" in cmd
-            or ".system_generated/logs" in cmd
-            or "/tasks/task-" in cmd
-        ) and ".log" in cmd
+        if not _is_task_log_ref_text(cmd):
+            return False
+        segments = [seg.strip() for seg in _CMD_CHAIN_SPLIT_RE.split(cmd) if seg.strip()]
+        if not segments:
+            return False
+        # Exempt chained commands that also perform non-log work (e.g. `grep ... task.log && git add`).
+        for seg in segments:
+            if not _is_task_log_ref_text(seg):
+                seg_bin = _extract_segment_bin(seg)
+                seg_toks = seg.split()
+                is_git_readonly = (
+                    seg_bin == "git" and len(seg_toks) >= 2 and seg_toks[1] in ("status", "branch")
+                )
+                if seg_bin and seg_bin not in _PASSIVE_CHAIN_BINS and not is_git_readonly:
+                    return False
+        # Exempt targeted one-shot extractions (grep/rg/sed/awk); identical repeats are still caught.
+        log_segments = [seg for seg in segments if _is_task_log_ref_text(seg)]
+        if log_segments and all(_extract_segment_bin(seg) in _TARGETED_EXTRACT_BINS for seg in log_segments):
+            return False
+        return True
     return False
 
 
@@ -394,6 +604,8 @@ __all__ = [
     "COORDINATION_BASENAMES",
     "COORDINATION_DIRS",
     "EXPLORATORY_SWEEP_TOOLS",
+    "MCP_READONLY_EXACT_TOOLS",
+    "MCP_READONLY_PREFIXES",
     "PATH_KEYS",
     "SPEC_DIR_PREFIXES",
     "SWARM_OBSERVATION_TOOLS",
@@ -406,6 +618,8 @@ __all__ = [
     "_compact_history_args",
     "_extract_crosstalk_poll_key",
     "_extract_preserved_classification_markers",
+    "_extract_task_log_id",
+    "_format_tool_label",
     "_is_background_poll",
     "_is_code_edit",
     "_is_crosstalk_poll",
@@ -413,11 +627,14 @@ __all__ = [
     "_is_exploratory_sweep",
     "_is_idempotent_status_command",
     "_is_manage_task_status",
+    "_is_mcp_readonly_observation",
     "_is_peer_heartbeat",
+    "_is_readonly_observation_item",
     "_is_spec_file",
     "_is_swarm_readonly_observation",
     "_is_task_log_inspection",
     "_is_test_verification_command",
+    "_mcp_signature_key",
     "_signatures_match",
     "_swarm_signature_key",
 ]

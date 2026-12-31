@@ -17,20 +17,35 @@ import time
 from typing import Any, Dict, List, Optional
 
 from harness import __version__
+from harness.telemetry.config import get_data_dir
 from harness.utils.state import atomic_write_json, get_state_dir
 
 MAX_UPGRADE_HISTORY = 10
 
 
 def get_upgrade_history_path(state_dir: Optional[Path] = None) -> Path:
-    """Return path to the bounded upgrade_history.json file."""
-    base = Path(state_dir) if state_dir is not None else get_state_dir()
+    """Return path to the bounded persistent upgrade_history.json file.
+
+    When ``state_dir`` is explicitly supplied, writes inside that directory
+    (used by tests and isolated callers). Otherwise stores in persistent XDG
+    data storage (``get_data_dir() / "upgrade_history.json"``) so ``--rollback``
+    survives reboots.
+    """
+    base = Path(state_dir) if state_dir is not None else get_data_dir()
     return base / "upgrade_history.json"
 
 
 def read_upgrade_history(state_dir: Optional[Path] = None) -> List[Dict[str, Any]]:
-    """Read bounded upgrade history list from disk, returning [] on missing/corrupt data."""
+    """Read bounded upgrade history list from disk, returning [] on missing/corrupt data.
+
+    When ``state_dir`` is None and the persistent XDG data file does not exist
+    yet, transparently falls back to reading legacy ``get_state_dir() / "upgrade_history.json"``.
+    """
     hist_path = get_upgrade_history_path(state_dir)
+    if not hist_path.is_file() and state_dir is None:
+        legacy_path = get_state_dir() / "upgrade_history.json"
+        if legacy_path.is_file():
+            hist_path = legacy_path
     if not hist_path.is_file():
         return []
     try:

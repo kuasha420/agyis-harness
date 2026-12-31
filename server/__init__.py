@@ -10,4 +10,11 @@ Provides ingestion, aggregation, GitHub organization authentication,
 and delta replication for distributed agent telemetry.
 """
 
-__version__ = "1.0.0"
+__version__ = "2.2.0"
+SCHEMA_VERSION = 2
+CAPABILITIES = (
+    "adr030_additive_columns",
+    "server_seq_cursor",
+    "subagent_lineage",
+    "workspace_slug_and_429",
+)

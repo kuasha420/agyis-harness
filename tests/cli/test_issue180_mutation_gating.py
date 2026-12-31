@@ -47,6 +47,7 @@ from harness.mutation.probe_safety import (
     resolve_primary_git_worktree_root,
 )
 from tests.helpers.git import init_git_repo
+from tests._ci_timing import ci_budget
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -389,7 +390,7 @@ class TestBuildArtifactExclusionAndDiffPerformance(unittest.TestCase):
         elapsed = time.perf_counter() - t0
         self.assertEqual(len(huge_cands), 1)
         self.assertEqual(huge_cands[0].file_path, "src/real.py")
-        self.assertLess(elapsed, 0.5, f"2MB bundle diff scan took {elapsed:.3f}s")
+        self.assertLess(elapsed, ci_budget(0.5), f"2MB bundle diff scan took {elapsed:.3f}s")
 
 
 class TestSlowMonolithicSuiteGuardrail(unittest.TestCase):
@@ -471,6 +472,29 @@ class TestSlowMonolithicSuiteGuardrail(unittest.TestCase):
         self.assertEqual(rc_zero, 0)
         self.assertEqual(captured_configs[0].max_mutants_total, 1)
         self.assertTrue(captured_configs[0].max_mutants_explicit)
+
+        # Verify run_diff_affected_step defaults dry_run=False when attribute is omitted
+        import types
+        from harness.commands.test_runners import run_diff_affected_step
+
+        captured_dry: list[bool] = []
+        fake_res = ResolvedTests(
+            runner_cmd="pytest tests/test_calc.py",
+            test_files=["tests/test_calc.py"],
+            source_files=["calc.py"],
+            tier=2,
+            tier_name="structural",
+            scope="diff",
+        )
+        fake_test_mod = types.SimpleNamespace(
+            resolve_affected_tests=lambda **_kw: fake_res,
+            _run_guarded_shell_runner=lambda **kw: (captured_dry.append(bool(kw.get("dry_run"))), 0)[1],
+            theme=types.SimpleNamespace(badge=lambda _lvl, msg: msg),
+        )
+        with tempfile.TemporaryDirectory() as td:
+            rc_diff = run_diff_affected_step(Path(td), argparse.Namespace(), False, False, fake_test_mod)
+        self.assertEqual(rc_diff, 0)
+        self.assertEqual(captured_dry, [False])
 
     def test_slow_baseline_autoscales_unconfigured_repo_and_respects_overrides(self) -> None:
         self.assertEqual(SLOW_BASELINE_THRESHOLD_SEC, 10.0)

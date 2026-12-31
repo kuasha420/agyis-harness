@@ -79,35 +79,36 @@ from harness.subagents import (
 )
 
 
+from tests.helpers.env import clean_harness_env
+from tests._ci_timing import ci_budget
+
+
 class TestSubagentLadderIntegration(unittest.TestCase):
     """End-to-End integration test suite for Subagent Ladder Stage 1 -> Stage 2 transitions."""
 
     def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
         self.workspace_dir = Path(self.temp_dir.name)
-        self.orig_role = os.environ.get("AGYIS_ROLE")
-        self.orig_agent_role = os.environ.get("AGYIS_ROLE")
-        self.orig_cadence = os.environ.get("AGYIS_ROLE_PINNING_CADENCE")
-        os.environ.pop("AGYIS_ROLE", None)
-        os.environ.pop("AGYIS_ROLE", None)
-        os.environ.pop("AGYIS_ROLE_PINNING_CADENCE", None)
+        iso_home = self.workspace_dir / "_isolated_home"
+        iso_brain = iso_home / ".gemini" / "antigravity" / "brain"
+        iso_brain.mkdir(parents=True, exist_ok=True)
+        self.enterContext(
+            clean_harness_env(
+                {
+                    "AGYIS_ROLE": None,
+                    "AGYIS_ROLE_PINNING_CADENCE": None,
+                    "HOME": str(iso_home),
+                    "AGYIS_APP_DATA_DIR": str(iso_brain.parent),
+                    "ANTIGRAVITY_APP_DATA_DIR": str(iso_brain.parent),
+                    "AGYIS_BRAIN_DIR": str(iso_brain),
+                    "ANTIGRAVITY_BRAIN_DIR": str(iso_brain),
+                    "GEMINI_BRAIN_DIR": str(iso_brain),
+                    "AGYIS_HARNESS_STATE_DIR": str(self.workspace_dir / "_isolated_state"),
+                }
+            )
+        )
 
     def tearDown(self) -> None:
-        if self.orig_role is not None:
-            os.environ["AGYIS_ROLE"] = self.orig_role
-        else:
-            os.environ.pop("AGYIS_ROLE", None)
-
-        if self.orig_agent_role is not None:
-            os.environ["AGYIS_ROLE"] = self.orig_agent_role
-        else:
-            os.environ.pop("AGYIS_ROLE", None)
-
-        if self.orig_cadence is not None:
-            os.environ["AGYIS_ROLE_PINNING_CADENCE"] = self.orig_cadence
-        else:
-            os.environ.pop("AGYIS_ROLE_PINNING_CADENCE", None)
-
         self.temp_dir.cleanup()
 
     def test_complete_stage_1_to_stage_2_lifecycle(self) -> None:
@@ -159,8 +160,8 @@ class TestSubagentLadderIntegration(unittest.TestCase):
         self.assertIsInstance(inject_steps_0[0]["systemMessage"], dict)
         self.assertIn("metadata", inject_steps_0[0]["systemMessage"])
         sys_msg_0 = inject_steps_0[0]["systemMessage"]["systemMessage"]
-        self.assertIn("[AGYIS ROLE PINNING: DEEP EXECUTION / EXECUTIONER]", sys_msg_0)
-        self.assertIn("SURGICAL CONTIGUOUS EDITS INVARIANT", sys_msg_0)
+        self.assertIn("[AGYIS:ROLE role=deep_execution stage=execution]", sys_msg_0)
+        self.assertIn("edits=surgical_contiguous", sys_msg_0)
 
         # ---------------------------------------------------------------------
         # 2. Cumulative Steps 45/50 Stay Unblocked for Healthy Worker
@@ -218,7 +219,7 @@ class TestSubagentLadderIntegration(unittest.TestCase):
         self.assertIn("systemMessage", inject_steps_80[0])
         self.assertNotIn("ephemeralMessage", inject_steps_80[0])
         msg_80 = inject_steps_80[0]["systemMessage"]["systemMessage"]
-        self.assertIn(f"[AGYIS CHECKPOINT HORIZON ADVISORY: Checkpoint step 80/{SOFT_CHECKPOINT_STEP_ADVISORY}", msg_80)
+        self.assertIn(f"[AGYIS:HORIZON step=80/{SOFT_CHECKPOINT_STEP_ADVISORY} action=verify_diff_and_checkpoint]", msg_80)
 
         # Assert exploratory sweeps and payload calls stay non-blocking (allow) at step 80
         self.assertEqual(
@@ -263,9 +264,9 @@ class TestSubagentLadderIntegration(unittest.TestCase):
                         role=FENCE_ROLE_DEEP_EXECUTION,
                     )
                 self.assertEqual(res_fence, {"decision": "allow"})
-                self.assertIn("[CHECKPOINT HORIZON: 80/80 STEPS]", err_buf.getvalue())
+                self.assertIn("[AGYIS:HORIZON step=80/80", err_buf.getvalue())
                 queued = drain_pending_advisories(conv_id, state_dir=self.workspace_dir)
-                self.assertTrue(any("[CHECKPOINT HORIZON: 80/80 STEPS]" in item for item in queued))
+                self.assertEqual(queued, [])
 
         # Assert Work Preservation Invariant: File content remains unaltered by advisory hook
         self.assertEqual(target_src.read_text(encoding="utf-8"), "# clean production code\n")
@@ -400,9 +401,9 @@ class TestSubagentLadderIntegration(unittest.TestCase):
         self.assertIsInstance(inject_steps_s2[0]["systemMessage"], dict)
         self.assertIn("metadata", inject_steps_s2[0]["systemMessage"])
         sys_msg_s2 = inject_steps_s2[0]["systemMessage"]["systemMessage"]
-        self.assertIn("[AGYIS ROLE PINNING: FORENSIC AUDITOR / THE HAMMER]", sys_msg_s2)
-        self.assertIn("ANTI-FIXING & ZERO ERROR SWALLOWING", sys_msg_s2)
-        self.assertIn("DUAL-AUDITOR GATE & CLEAN REVISION INVARIANT", sys_msg_s2)
+        self.assertIn("[AGYIS:ROLE role=forensic_auditor stage=audit]", sys_msg_s2)
+        self.assertIn("direct_fixes=forbidden", sys_msg_s2)
+        self.assertIn("cleanroom=strict", sys_msg_s2)
 
     def test_stage_2_hammer_exemption_from_step_horizon(self) -> None:
         """Stage 2 (forensic_auditor) is exempt from the executioner's step horizon fence."""
@@ -485,12 +486,12 @@ class TestSubagentLadderIntegration(unittest.TestCase):
         wall_elapsed = time.perf_counter() - wall_t0
         self.assertLess(
             cpu_elapsed,
-            0.75,
+            ci_budget(0.75),
             f"5 full lifecycle iterations took {cpu_elapsed:.4f}s CPU (SLA: <0.75s)",
         )
         self.assertLess(
             wall_elapsed,
-            3.75,
+            ci_budget(3.75),
             f"5 full lifecycle iterations took {wall_elapsed:.4f}s wall (5x ceiling: <3.75s)",
         )
 

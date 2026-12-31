@@ -21,6 +21,18 @@ from typing import Dict, List, Optional, Sequence, Tuple, Union
 from harness.subagents.roles import CANONICAL_ROLES, resolve_agent_name
 
 SKILL_ROOT_REF: str = "harness/skills/specialist-roles/SKILL.md"
+ONE_SHOT_FINAL_REPORT_RULE: str = (
+    "One-Shot Final Reports: suppress interim progress chatter (`send_message`/`post_message`) "
+    "that busts KV cache (`short_gap_swarm_message`); emit one coalesced final report on completion or true blocker."
+)
+GEMINI_PARALLEL_BATCHING_RULE: str = (
+    "Parallel Tool Batching (Gemini 4 2,050-tok floor): batch independent reads, searches, and checks "
+    "in parallel (up to 16 calls/turn) rather than 1-line micro-turns."
+)
+SWARM_EFFICIENCY_GUIDANCE: Tuple[str, ...] = (
+    ONE_SHOT_FINAL_REPORT_RULE,
+    GEMINI_PARALLEL_BATCHING_RULE,
+)
 _PURE_READONLY_ALIASES: frozenset[str] = frozenset({
     "research",
     "researcher",
@@ -194,7 +206,7 @@ ROLE_PLAYBOOKS: Dict[str, RolePlaybook] = {
     ),
     "reviewer": RolePlaybook(
         role="reviewer",
-        title="Delta Code Reviewer (The Hammer)",
+        title="Delta Code Reviewer",
         stage="Stage 2: CODE_REVIEW",
         summary="Delta-focused diff review for regressions, error swallowing, DRY violations, and PSL stack invariants.",
         default_typename="self",
@@ -287,6 +299,7 @@ def build_role_subagent_prompt(
     *,
     pure_readonly: bool = False,
     builtin_typename: Optional[str] = None,
+    include_efficiency_guidance: bool = True,
 ) -> str:
     """
     Build a Turn-0 `[AGYIS-ROLE: <role>]` subagent dispatch prompt for built-in `self` / `research`.
@@ -317,6 +330,10 @@ def build_role_subagent_prompt(
         deliv_block = playbook.verification_rule
 
     inv_lines = "\n".join(f"- {item}" for item in playbook.invariants)
+    efficiency_block = ""
+    if include_efficiency_guidance:
+        eff_lines = "\n".join(f"- {item}" for item in SWARM_EFFICIENCY_GUIDANCE)
+        efficiency_block = f"\n## Execution & Reporting Efficiency\n{eff_lines}\n"
     return (
         f"[AGYIS-ROLE: {playbook.role}]\n"
         f"You are operating as `{playbook.role}` ({playbook.title} — {playbook.stage}) "
@@ -331,7 +348,8 @@ def build_role_subagent_prompt(
         f"## Mandatory Invariants\n"
         f"{inv_lines}\n"
         f"- **Verification Discipline**: {playbook.verification_rule}\n"
-        f"- **Observed-Only Reporting (PSL-INV-002)**: State only directly observed paths, symbols, and command outputs.\n\n"
+        f"- **Observed-Only Reporting (PSL-INV-002)**: State only directly observed paths, symbols, and command outputs.\n"
+        f"{efficiency_block}\n"
         f"## Task Assignment\n"
         f"- **Task**: {task_block}\n"
         f"- **Owned Scope**: {scope_block}\n"
@@ -340,7 +358,10 @@ def build_role_subagent_prompt(
 
 
 __all__ = [
+    "GEMINI_PARALLEL_BATCHING_RULE",
+    "ONE_SHOT_FINAL_REPORT_RULE",
     "SKILL_ROOT_REF",
+    "SWARM_EFFICIENCY_GUIDANCE",
     "RolePlaybook",
     "ROLE_PLAYBOOKS",
     "normalize_role_slug",

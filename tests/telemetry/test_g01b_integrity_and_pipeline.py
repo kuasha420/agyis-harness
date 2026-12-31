@@ -209,9 +209,24 @@ class TestDatabaseIntegrity(unittest.TestCase):
         self.assertTrue(dry_res["dry_run"])
         self.assertEqual(audit_database_integrity(db_path)["counts"]["tool_calls"], 5)
 
+        with patch("sys.stdout", new_callable=io.StringIO) as out_pre:
+            rc_pre = cli_main(["audit", "db-integrity", "--db", str(db_path), "--json"])
+        self.assertEqual(rc_pre, 1)
+        self.assertFalse(json.loads(out_pre.getvalue())["healthy"])
+
+        with patch("sys.stdout", new_callable=io.StringIO) as out_dry:
+            rc_dry = cli_main(["audit", "db-integrity", "--db", str(db_path), "--repair", "--dry-run", "--json"])
+        self.assertEqual(rc_dry, 1)
+        self.assertFalse(json.loads(out_dry.getvalue())["audit_before"]["healthy"])
+
         with patch("sys.stdout", new_callable=io.StringIO) as out:
             rc = cli_main(["audit", "db-integrity", "--db", str(db_path), "--repair", "--json"])
         self.assertEqual(rc, 0)
+
+        with patch("sys.stdout", new_callable=io.StringIO) as out_post:
+            rc_post = cli_main(["audit", "db-integrity", "--db", str(db_path)])
+        self.assertEqual(rc_post, 0)
+        self.assertIn("HEALTHY", out_post.getvalue())
         rep = json.loads(out.getvalue())
         self.assertTrue(rep["repaired"])
         self.assertEqual(rep["actions"]["tool_calls_dropped_total"], 2)
@@ -254,6 +269,29 @@ class TestDatabaseIntegrity(unittest.TestCase):
         ntc_conn.close()
         ntc_audit = audit_database_integrity(no_tc_db)
         self.assertEqual(ntc_audit["counts"]["tool_calls"], 0)
+
+        # Verify _enrich_from_sibling skips lookup for complete non-legacy rows and triggers on Unknown model
+        from harness.telemetry.integrity import _enrich_from_sibling
+
+        with patch("harness.telemetry.integrity._resolve_sibling_db") as mock_sib:
+            _enrich_from_sibling("s-ok", "/tmp/t.jsonl", "local", "gemini-4-neon", "gemini-4-neon", "Gemini 4 Neon", 512000, 100, 50, 20, 10, 100)
+            mock_sib.assert_not_called()
+            mock_sib.return_value = None
+            _enrich_from_sibling("s-unk", "/tmp/t.jsonl", "local", "Unknown", "gemini-4-neon", "Gemini 4 Neon", 512000, 100, 50, 20, 10, 100)
+            mock_sib.assert_called_once()
+
+        # Verify extract_conversation_db captures quota_429_count on initial error step
+        qdb = self.tmp / "quota_step.db"
+        qconn = sqlite3.connect(qdb)
+        qconn.execute("CREATE TABLE trajectory_meta (trajectory_id TEXT, cascade_id TEXT)")
+        qconn.execute("INSERT INTO trajectory_meta VALUES ('q-429', 'q-429')")
+        qconn.execute("CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, metadata BLOB, error_details BLOB, step_payload BLOB)")
+        qconn.execute("INSERT INTO steps VALUES (0, 15, 7, NULL, ?, NULL)", (b"RESOURCE_EXHAUSTED: HTTP 429 quota exceeded",))
+        qconn.commit()
+        qconn.close()
+        q_ext = extract_conversation_db(qdb)
+        self.assertIsNotNone(q_ext)
+        self.assertEqual(q_ext[0]["quota_429_count"], 1)
 
     def test_hammer_regressions_dedup_schema_null_and_failure_preservation(self) -> None:
         db_path = self.tmp / "regressions.db"
@@ -647,9 +685,9 @@ class TestErasAndWebsiteExporter(unittest.TestCase):
             rc_site = export_site_main(["--db", str(db_path), "--out", str(site_out), "--json"])
         self.assertEqual(rc_site, 0)
         site_res = json.loads(site_buf.getvalue())
-        self.assertEqual(site_res["bundle_count"], 8)
+        self.assertEqual(site_res["bundle_count"], 9)
 
-        expected_files = {"manifest.json", "overview.json", "surfaces.json", "regent.json", "eras.json", "models.json", "fleet_and_team.json", "deep_metrics.json"}
+        expected_files = {"manifest.json", "overview.json", "surfaces.json", "regent.json", "eras.json", "models.json", "fleet_and_team.json", "deep_metrics.json", "xray.json"}
         self.assertEqual({p.name for p in site_out.glob("*.json")}, expected_files)
 
         import hashlib

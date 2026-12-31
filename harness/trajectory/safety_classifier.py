@@ -29,6 +29,14 @@ _QUOTA_429_RE = re.compile(
     r"|quota\s+exceeded|individual\s+quota|exhausted\s+your\s+capacity|rate\s+limit)",
     re.IGNORECASE,
 )
+_QUOTA_RECOVERY_RETRY_RE = re.compile(
+    r"\b(?:continue|retry|try\s+again|resume|proceed|go\s+ahead|keep\s+going)\b",
+    re.IGNORECASE,
+)
+_QUOTA_RECOVERY_CUE_RE = re.compile(
+    r"\b(?:429|quota|rate[\s_-]?limit|too\s+many\s+requests|resource_exhausted|capacity|cooldown)\b",
+    re.IGNORECASE,
+)
 _PRE_TOOL_DENIED_NEEDLE = "tool call denied by pre-tool hook:"
 _PRE_TOOL_BENIGN_NEEDLE = "a pre-tool hook changed the arguments of this tool call before it ran"
 _SDK_PREFIXES = (
@@ -149,6 +157,14 @@ def _step_has_pre_tool_denial(step: Dict[str, Any], step_type: str, status: str)
     return _PRE_TOOL_DENIED_NEEDLE in joined
 
 
+def _is_quota_recovery_user_step(step: Dict[str, Any]) -> bool:
+    """Returns True when a USER_INPUT step represents a QUOTA_RECOVERY retry."""
+    if str(step.get("intervention_type") or "").upper() == "QUOTA_RECOVERY":
+        return True
+    user_txt = str(step.get("content") or "")
+    return bool(_QUOTA_RECOVERY_CUE_RE.search(user_txt)) and bool(_QUOTA_RECOVERY_RETRY_RE.search(user_txt))
+
+
 def classify_transcript_errors(steps: Sequence[Dict[str, Any]]) -> TrajectoryErrorClassification:
     """Classifies trajectory steps into safety blocks/streaks, 429s, hook denials, and other errors."""
     safety_blocks = 0
@@ -167,6 +183,7 @@ def classify_transcript_errors(steps: Sequence[Dict[str, Any]]) -> TrajectoryErr
 
     pending_safety_planner = False
     pending_other_planner = False
+    saw_429_in_turn = False
 
     def _close_episode(recovered: bool) -> None:
         nonlocal cur_streak, cur_ep_retries, cur_ep_saw_zero, cur_ep_exhausted
@@ -190,6 +207,9 @@ def classify_transcript_errors(steps: Sequence[Dict[str, Any]]) -> TrajectoryErr
 
         # Guard: never classify prose inside successful responses or user inputs as model/quota errors
         if stype == "USER_INPUT":
+            if not saw_429_in_turn and _is_quota_recovery_user_step(step):
+                quota_429 += 1
+            saw_429_in_turn = False
             _close_episode(recovered=False)
             pending_other_planner = False
             continue
@@ -249,6 +269,7 @@ def classify_transcript_errors(steps: Sequence[Dict[str, Any]]) -> TrajectoryErr
             if _QUOTA_429_RE.search(err_text):
                 if not (stype == "ERROR_MESSAGE" and pending_other_planner):
                     quota_429 += 1
+                    saw_429_in_turn = True
                 pending_other_planner = stype == "PLANNER_RESPONSE"
                 continue
             if _PRE_TOOL_DENIED_NEEDLE in err_text.lower():

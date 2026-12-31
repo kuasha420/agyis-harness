@@ -165,6 +165,23 @@ with tempfile.TemporaryDirectory() as tmp:
             cmd = [sys.executable, "-c", build_and_verify_script, str(REPO_ROOT)]
         except ImportError:
             uv_bin = shutil.which("uv")
+            if uv_bin and ".pyenv/shims" in uv_bin.lower():
+                fallback_uv = None
+                for cand in (
+                    Path.home() / ".local" / "bin" / "uv",
+                    Path("/opt/homebrew/bin/uv"),
+                    Path("/usr/local/bin/uv"),
+                    Path.home() / ".cargo" / "bin" / "uv",
+                ):
+                    if cand.is_file() and os.access(cand, os.X_OK):
+                        fallback_uv = str(cand)
+                        break
+                if fallback_uv:
+                    uv_bin = fallback_uv
+                else:
+                    probe = subprocess.run([uv_bin, "--version"], capture_output=True, text=True, check=False)
+                    if probe.returncode != 0:
+                        uv_bin = None
             if not uv_bin:
                 self.skipTest("hatchling is not installed and uv binary is unavailable")
             cmd = [
@@ -175,14 +192,17 @@ with tempfile.TemporaryDirectory() as tmp:
                 "--offline",
                 "--with",
                 "hatchling",
-                "python3",
+                "python" if os.name == "nt" else "python3",
                 "-c",
                 build_and_verify_script,
                 str(REPO_ROOT),
             ]
 
         proc = subprocess.run(cmd, cwd=REPO_ROOT, capture_output=True, text=True)
-        if proc.returncode != 0 and "No cached" in proc.stderr:
+        if proc.returncode != 0 and any(
+            marker in proc.stderr
+            for marker in ("No cached", "not found in the cache", "network was disabled")
+        ):
             self.skipTest(f"hatchling not cached for offline test execution: {proc.stderr.strip()}")
         self.assertEqual(proc.returncode, 0, f"STDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}")
         self.assertIn("HATCHLING_WHEEL_OK", proc.stdout)

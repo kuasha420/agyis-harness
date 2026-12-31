@@ -29,6 +29,7 @@ from harness.commands.clean import (
     clean_worktrees,
     cmd_clean,
 )
+from tests._ci_timing import ci_budget
 
 
 class TestCleanHygiene(unittest.TestCase):
@@ -340,7 +341,8 @@ class TestCleanCLI(unittest.TestCase):
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
 
         self.assertEqual(ret, 0)
-        self.assertLess(elapsed_ms, 200.0, f"Clean CLI latency {elapsed_ms:.2f}ms exceeds 200ms benchmark")
+        budget_ms = ci_budget(200.0, win_multiplier=5.0)
+        self.assertLess(elapsed_ms, budget_ms, f"Clean CLI latency {elapsed_ms:.2f}ms exceeds {budget_ms:.0f}ms benchmark")
 
         data = json.loads(mock_stdout.getvalue())
         self.assertEqual(data["status"], "ok")
@@ -455,7 +457,7 @@ class TestCleanCLI(unittest.TestCase):
             ret_dry = cli_main(["clean", "--dist", "--dry-run", "--workspace", str(self.ws), "--json"])
             elapsed_ms = (time.perf_counter() - t0) * 1000.0
             self.assertEqual(ret_dry, 0)
-            self.assertLess(elapsed_ms, 200.0)
+            self.assertLess(elapsed_ms, ci_budget(200.0))
             data_dry = json.loads(out_dry.getvalue())
             self.assertTrue(data_dry["dry_run"])
             self.assertEqual(data_dry["dist"]["count"], 2)
@@ -470,7 +472,7 @@ class TestCleanCLI(unittest.TestCase):
             ret_real = cli_main(["clean", "--dist", "--workspace", str(self.ws), "--json"])
             elapsed_real_ms = (time.perf_counter() - t1) * 1000.0
             self.assertEqual(ret_real, 0)
-            self.assertLess(elapsed_real_ms, 200.0)
+            self.assertLess(elapsed_real_ms, ci_budget(200.0))
             data_real = json.loads(out_real.getvalue())
             self.assertFalse(data_real["dry_run"])
             self.assertEqual(data_real["dist"]["count"], 2)
@@ -554,7 +556,7 @@ class TestCleanCLI(unittest.TestCase):
 
     def test_clean_worktrees_preserves_locked_and_dirty_and_resolves_relative_gitdir(self) -> None:
         """DRIFT-P0-05: clean_worktrees skips locked/dirty worktrees without --force and resolves relative gitdir."""
-        import fcntl
+        from harness.utils.file_lock import acquire_file_lock, release_file_lock
 
         fake_home = self.ws / "home"
         wt_root = fake_home / ".gemini" / "antigravity" / "worktrees"
@@ -582,11 +584,11 @@ class TestCleanCLI(unittest.TestCase):
 
         with patch.object(Path, "home", return_value=fake_home):
             with open(lock_file, "r+", encoding="utf-8") as fh:
-                fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                acquire_file_lock(fh.fileno(), nonblocking=True)
                 try:
                     pruned = clean_worktrees(self.ws, dry_run=False, force=False)
                 finally:
-                    fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+                    release_file_lock(fh.fileno())
 
         self.assertTrue(locked_wt.is_dir(), "Locked worktree must not be deleted without --force")
         self.assertTrue(rel_wt.is_dir(), "Worktree with valid relative gitdir must not be deleted")

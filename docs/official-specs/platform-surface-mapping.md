@@ -92,9 +92,9 @@ An official Antigravity plugin bundles manifests, MCP definitions, lifecycle hoo
 {
   "name": "agyis-harness",
   "displayName": "Agyis Harness for Google Antigravity™",
-  "version": "2.1.6",
-  "description": "Autonomous agent runtime harness and immune system for Google Antigravity™",
-  "logo": "https://lh3.googleusercontent.com/d/1PuW8R47EtC1nNVbm7L6_AlXkVChawRv9=w512",
+  "version": "2.2.0",
+  "description": "Autonomous agent runtime harness, lossless MCP pruner, cleanroom RE toolkit, and Regent Cockpit for Google Antigravity™",
+  "logo": "assets/logo.svg",
   "author": {
     "name": "Arafat Zahan (@kuasha420) & Purrfect Software Limited (PSL)"
   }
@@ -105,29 +105,9 @@ An official Antigravity plugin bundles manifests, MCP definitions, lifecycle hoo
 - Runtime plugin identity is keyed by the **installed directory basename (`<dir>`)**, NOT the `name` field inside `plugin.json`.
 - Active enable/disable overrides live in `~/.gemini/config/config.json` under `plugins.<dir>.enabled` (boolean). Setting `plugins.<dir>.enabled: true` overrides `"disabled": true` declared in `plugin.json`.
 
-**Plugin Icon & Antigravity Mobile Sync Contract**:
-- **Why a Hosted Google Mirror Is Used**: For locally installed plugins (`installedFrom: null`), `GetAllPlugins` resolves relative `"logo": "assets/logo.svg"` paths to desktop-local `file://` URIs without inlining image bytes, causing Antigravity Mobile over Remote Control to display a generic 9-dot fallback icon. Both `GetAllPlugins` and `agy plugin validate --strict` restrict `https://` logos exclusively to Google-owned hosts (`google.com`, `gstatic.com`, `googleusercontent.com`, `googleplex.com`) and reject third-party HTTPS hosts and `data:` URIs.
-- **Canonical Vector SSOT vs. Hosted Mirror**:
-  - **Vector SSOT**: `assets/logo.svg` (packaged into wheel `harness/assets/logo.svg` and mirrored to `website/assets/logo.svg`). Always edit `assets/logo.svg` first.
-  - **Public Google Drive Mirror**: `agyis-mark-512.png` (Drive File ID `1PuW8R47EtC1nNVbm7L6_AlXkVChawRv9`, `512x512` RGBA PNG) served via `https://lh3.googleusercontent.com/d/1PuW8R47EtC1nNVbm7L6_AlXkVChawRv9=w512`.
-  - **Permission Invariant**: The Drive file must have **only** `owner` + `anyoneWithLink` (`type: "anyone"`, `role: "reader"`) — never grant public `writer` or `commenter` roles.
-- **Icon Variant Sync Procedure** (run whenever `assets/logo.svg` or brand icon variants change):
-  1. Update `assets/logo.svg` (and corresponding `website/assets/logo.svg` / `website/brand/` variants).
-  2. Rasterize a `512x512` transparent PNG from the canonical SVG:
-     ```bash
-     rsvg-convert -w 512 -h 512 assets/logo.svg -o /tmp/agyis-mark-512.png
-     ```
-  3. Update the existing Drive file **in place** via `/gdrive` (preserving File ID, `lh3.googleusercontent.com` URL, and permissions — avoid deleting/re-uploading unless intentionally rotating the ID in `plugin.json`):
-     ```bash
-     gdrive mutate update 1PuW8R47EtC1nNVbm7L6_AlXkVChawRv9 /tmp/agyis-mark-512.png --mime-type image/png
-     ```
-  4. Verify read-only public permissions, unauthenticated `HTTP 200 image/png` delivery, and strict manifest validation:
-     ```bash
-     gdrive readonly permissions 1PuW8R47EtC1nNVbm7L6_AlXkVChawRv9 --json
-     curl -sI "https://lh3.googleusercontent.com/d/1PuW8R47EtC1nNVbm7L6_AlXkVChawRv9=w512" | grep -iE "^(HTTP/|content-type:)"
-     agy plugin validate . --strict --json
-     ```
-  5. Note: If `agyis-harness` is later published to the official Antigravity Marketplace, `plugin.json` may revert `"logo"` to `"assets/logo.svg"` because Marketplace builds host bundled assets on Google's CDN automatically.
+**Plugin Icon & Packaging Contract**:
+- **Canonical Vector SSOT**: `plugin.json` references `"logo": "assets/logo.svg"` directly (packaged into wheel `harness/assets/logo.svg` and mirrored to `website/assets/logo.svg`). Always edit `assets/logo.svg` first and keep brand PNG variants aligned.
+- **Validation**: Verify manifest and asset parity with `agy plugin validate . --strict --json`. (A legacy Google Drive `lh3.googleusercontent.com` raster mirror workaround was retired once `plugin.json` returned to `"logo": "assets/logo.svg"`.)
 
 ### 1.2 Native 5-Tier Discovery Precedence & Override Hierarchy
 
@@ -135,7 +115,7 @@ Antigravity evaluates extensions across **5 native discovery tiers** (highest to
 
 1. **Workspace Project Level**: Discovered hierarchically walking upward from `CWD` to the `.git` repository root across `.agents/`, `.agent/`, `_agents/`, and `_agent/` (highest precedence; `.agent/` is legacy and harmonized into `.agents/` via `agyis harmonize`).
 2. **Workspace Declared Configs**: Explicit registrations declared in workspace `skills.json` or `plugins.json`.
-3. **Global User Directory**: Workstation-wide customizations under `~/.gemini/config/` (rules, skills, agents, and installed plugins in `~/.gemini/config/plugins/`).
+3. **Global User Directory**: Workstation-wide customizations under `~/.gemini/config/` (overridable via `AGYIS_GEMINI_CONFIG_DIR`; separate from telemetry/fleet config `AGYIS_TELEMETRY_CONFIG_DIR` / `~/.config/agyis`). Rules, skills, agents, and installed plugins live in `~/.gemini/config/plugins/`.
 4. **Built-in Platform Bundles**: Embedded default skills and bundles shipped inside the Antigravity runtime (`/builtin/skills/`).
 5. **Global Declared Configs**: Explicit global manifest registrations under `~/.gemini/config/*.json`.
 
@@ -144,7 +124,7 @@ Antigravity evaluates extensions across **5 native discovery tiers** (highest to
 | Component | Global Plugin / User Tier | Workspace Local Tier (`<project>/.agents/`) | Precedence & Resolution Semantics |
 | :--- | :--- | :--- | :--- |
 | **Modular Skills** | `~/.gemini/config/skills/` or plugin `skills/` | `<project>/.agents/skills/<skill>/SKILL.md` | **Workspace > User > Plugin**: Local skills shadow global names; workspace skills matching plugin skills should be pruned or symlinked (`agyis skills --prune-duplicates`). |
-| **Custom Agents (Deprecated)** | `~/.gemini/config/agents/<name>.md` or legacy plugin `agents/` | `<project>/.agents/agents/<name>.md` | **Disabled in Product (`0` shipped; architectural role-pinning)**: Agyis delivers `9` progressive-disclosure role playbooks via `specialist-roles` + built-in `self`/`research` (zero sync drift, `v2.34+`–`v2.41+` tool compatibility); `agyis agents validate` remains available for opt-in workspace files. |
+| **Custom Agents (Deprecated)** | `~/.gemini/config/agents/<name>.md` or legacy plugin `agents/` | `<project>/.agents/agents/<name>.md` | **Disabled in Product (`0` shipped; architectural role-pinning)**: Agyis delivers `9` progressive-disclosure role playbooks via `specialist-roles` + built-in `self`/`research` (zero sync drift, `v2.34+`–`v2.43+` tool compatibility); `agyis agents validate` remains available for opt-in workspace files. |
 | **Agent Rules** | `~/.gemini/config/AGENTS.md` & `rules/*.md` | `<project>/AGENTS.md` & `.agents/rules/*.md` | **Workspace > User > Plugin**: Additive rule composition bounded by platform size and token budgets. |
 | **Tooling & Runtimes** | System `$PATH`, `uv` user Python | Project `.venv`, `node_modules` | `agyis` and lifecycle hooks auto-promote project `.venv/bin/python` or `uv` CPython >= 3.12. |
 | **Lifecycle Hooks** | Plugin/global `hooks.json` | Project-level `hooks.json` | Deterministic fail-safe stdio subprocesses (`timeout=5s` default in harness). |
@@ -519,7 +499,7 @@ stdio_server = types.McpStdioServer(
 ### 6.4 Antigravity `v2.40.0+` Stdio MCP App Surface (`ui://agyis/hud.html`)
 Antigravity `v2.40.0+` supports interactive MCP Apps rendered over newline-delimited JSON-RPC 2.0 stdio (`text/html;profile=mcp-app`):
 - **Agyis Implementation**: `agyis gui --mcp` (`harness/gui/mcp_app.py`) serves the `ui://agyis/hud.html` resource and paginated trajectory inspection tools (`open_trajectory_hud`, `app_list_conversations`, `app_load_trajectory`) bounded strictly under the `1 MiB` MCP Apps payload ceiling (`MAX_TOOL_RESULT_BYTES = 950 KiB`).
-- **Channel Gating (`interactive_cockpit_mcp`)**: Gated OFF by default on `stable` GA and ON on `rc`/`dev` via `harness/runtime/feature_flags.py` (`agyis flags enable interactive_cockpit_mcp`). Localhost **Trajectory Debug View** (`agyis gui`) remains **always ON** across all channels.
+- **Channel Gating (`interactive_cockpit_mcp`)**: Graduated **GA default-ON** (`default_ga=True`, `stage="ga"`) via `harness/runtime/feature_flags.py` (`agyis flags disable interactive_cockpit_mcp` to opt out). Localhost **Trajectory Debug View** (`agyis gui`) remains **always ON** across all channels.
 
 ---
 
@@ -553,14 +533,14 @@ Audited telemetry baselines in [`../taxonomy/empirical-baselines.md`](../taxonom
 
 1. **Tier 1 — Native Platform Primitives**:
    - Rely on native reactive task wakeups, native OS sandboxing, `CompactionConfig` / `/compact`, native `/plan` / `/boost` / `/teamwork-preview` workflows, and `enabled_tools` MCP allowlists.
-2. **Tier 2 — Deterministic Lifecycle Hooks (`hooks.json`, `7` blocks / `8` checks)**:
+2. **Tier 2 — Deterministic Lifecycle Hooks (`hooks.json`, `5` blocks / `9` checks)**:
    - `command_safety_hook.py`: Shallow `overwrite` normalization (`PAGER=cat`, `SYSTEMD_PAGER=cat`, `|| [ $? -eq 1 ]`, `uv` CPython injection, user `PATH` shims, SSH timeouts, eager `mcp_*` normalization, `/swarm` kill guard) and destructive blocks.
    - `anti_loop_hook.py`: Repeat call circuit breaker across canonical `v2.34+` tools, Issue #41 non-blocking `manage_task(Action='status')` advisory allow, and Exit 2 log-polling deny.
    - `output_compactor_hook.py`: Deterministic **`2 KB` / `32 KB` `overwriteResult`** output compactor (`<0.25 ms`; errors 100% verbatim `{}`).
    - `anti_drift_hook.py` & `completion_fence_hook.py`: Plan adherence, read-only auditor write fence, Q5 read-only shell mutation guard, and decoupled `code_dirty` / `spec_dirty` stop gating.
    - `token_proximity_guard.py` & `pre_invocation_hook.py`: Scaled **`256k` / Gemini 4 (`gemini-4-neon`, `gemini-4-hydrogen`, `512k`) / `1M`** runway gauges (`70%`/`90%`, window-scaled `80`/`160`/`320` step checkpoint horizon), role pinning, nested `systemMessage` advisories, and `.agents/artifacts/compaction_checkpoint_latest.md` / `cockpit_checkpoint.md` succession.
 3. **Tier 3 — Modular Skills, Role Playbooks & Remote CLI**:
-   - Package **35** progressive-disclosure skills (`<=130 L`, `<24,000 B` body cap, `>100 L` ToC; including `watchtower`, `summarize`, `onboard`, `computer-use-ops`, and `specialist-roles` with **9** role playbooks dispatched on built-in `self`/`research`) and **0** shipped custom `.md` agents (zero sync drift, `v2.34+`–`v2.43+` tool compatibility).
+   - Package **31** progressive-disclosure skills (`<=130 L`, `<24,000 B` body cap, `>100 L` ToC; including `fleet`, `fleet-monitor`, `fleet-ops`, `agyis-stack-standards`, `agyis-test-contracts`, `watchtower`, `summarize`, `onboard`, `computer-use-ops`, and `specialist-roles` with **9** role playbooks dispatched on built-in `self`/`research`) and **0** shipped custom `.md` agents (zero sync drift, `v2.34+`–`v2.43+` tool compatibility).
    - Standardize remote execution through OpenSSH ControlMaster multiplexing via **`agyis remote`** (`ADR-027`) and the `remote-ops` skill, isolating network timeouts from context windows.
 
 ---

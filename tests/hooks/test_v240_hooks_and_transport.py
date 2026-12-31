@@ -87,7 +87,9 @@ class TestCommandSafetyV1530(unittest.TestCase):
     def test_inject_path_shims_skips_when_already_first(self) -> None:
         from harness.hooks.command_safety_hook import inject_path_shims
 
-        with patch("harness.hooks.command_safety_hook.get_user_path_shims", return_value=["/opt/shims/bin"]):
+        with patch("harness.hooks.command_safety_hook.sys.platform", "linux"), \
+             patch("harness.hooks.command_safety_hook.os.pathsep", ":"), \
+             patch("harness.hooks.command_safety_hook.get_user_path_shims", return_value=["/opt/shims/bin"]):
             with patch.dict(os.environ, {"PATH": "/opt/shims/bin:/usr/bin"}, clear=False):
                 mod, changed = inject_path_shims("rea verify")
                 self.assertFalse(changed)
@@ -111,7 +113,8 @@ class TestCommandSafetyV1530(unittest.TestCase):
         from harness.hooks.command_safety_hook import main as safety_main
 
         payload = {"toolCall": {"name": "run_command", "args": {"CommandLine": "grep -rn foo ."}}}
-        with patch.dict(os.environ, {"AGYIS_STRICT_PERMISSION_PASSTHROUGH": "1"}, clear=False):
+        with patch("harness.hooks.command_safety_hook.sys.platform", "linux"), \
+             patch.dict(os.environ, {"AGYIS_STRICT_PERMISSION_PASSTHROUGH": "1"}, clear=False):
             with patch("sys.stdin", io.StringIO(json.dumps(payload))), patch("sys.stdout", new_callable=io.StringIO) as out:
                 safety_main()
                 res = json.loads(out.getvalue().strip())
@@ -167,41 +170,39 @@ class TestRunnerAndUserMarkdownBadges(unittest.TestCase):
 
     def test_high_signal_user_markdown_badges(self) -> None:
         from harness.hooks.compaction_advisory import evaluate_red_zone_advisory, evaluate_safety_retry_advisory
-        from harness.hooks.pre_invocation_steps import _build_pinning_and_reanchor_steps, _maybe_emit_reanchor
+        from harness.hooks.pre_invocation_steps import _build_pinning_and_reanchor_steps, _maybe_emit_horizon_advisory
         from harness.hooks.session_start_hook import evaluate_session_start
         from harness.trajectory import get_scaled_step_horizon
 
         with tempfile.TemporaryDirectory() as td:
             ws = Path(td)
-            # 1. Horizon badge vs routine cadence reanchor
+            # 1. Horizon badge vs routine step 20 (zero periodic cadence re-anchors)
             horizon_256k = get_scaled_step_horizon(256_000)
             steps_h: list[dict] = []
-            _maybe_emit_reanchor(
+            _maybe_emit_horizon_advisory(
                 inject_steps=steps_h,
-                prompt_state={"last_reanchor_step": horizon_256k - 10},
+                prompt_state={},
                 role="deep_execution",
                 conv_id="default",
                 cp_idx=0,
                 max_ctx=256_000,
                 step_count=horizon_256k,
-                cadence=10,
                 state_dir=None,
             )
             self.assertIn("user_markdown", steps_h[0]["systemMessage"].get("metadata", {}))
 
             steps_c: list[dict] = []
-            _maybe_emit_reanchor(
+            _maybe_emit_horizon_advisory(
                 inject_steps=steps_c,
-                prompt_state={"last_reanchor_step": 10},
+                prompt_state={},
                 role="deep_execution",
                 conv_id="default",
                 cp_idx=0,
                 max_ctx=256_000,
                 step_count=20,
-                cadence=10,
                 state_dir=None,
             )
-            self.assertNotIn("user_markdown", steps_c[0]["systemMessage"].get("metadata", {}))
+            self.assertEqual(steps_c, [])
 
             # 2. Post-compaction badge vs Turn-0 persona prompt
             pc_steps, _, _ = _build_pinning_and_reanchor_steps(
@@ -309,7 +310,7 @@ class TestRunnerAndUserMarkdownBadges(unittest.TestCase):
 
     def test_ui_only_update_notice_emits_empty_system_message_while_steering_keeps_text(self) -> None:
         from harness.hooks.compaction_advisory import evaluate_red_zone_advisory
-        from harness.hooks.pre_invocation_steps import _maybe_emit_reanchor
+        from harness.hooks.pre_invocation_steps import _maybe_emit_horizon_advisory
         from harness.hooks.session_start_hook import _build_update_notice_step
 
         with tempfile.TemporaryDirectory() as td:
@@ -331,15 +332,14 @@ class TestRunnerAndUserMarkdownBadges(unittest.TestCase):
 
             # Steering nudges retain non-empty model-facing systemMessage alongside user_markdown
             horizon_steps: list[dict] = []
-            _maybe_emit_reanchor(
+            _maybe_emit_horizon_advisory(
                 inject_steps=horizon_steps,
-                prompt_state={"last_reanchor_step": 70},
+                prompt_state={},
                 role="deep_execution",
                 conv_id="default",
                 cp_idx=0,
                 max_ctx=256_000,
                 step_count=80,
-                cadence=10,
                 state_dir=None,
             )
             self.assertTrue(horizon_steps[0]["systemMessage"]["systemMessage"].strip())

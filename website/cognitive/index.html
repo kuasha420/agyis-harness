@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <script>try{const s=localStorage.getItem("color-scheme");if(s==="light"||s==="dark"){document.querySelector('meta[name="color-scheme"]').content=s;}}catch{}</script>
-  <title>Pilot's Seat | Agyis Harness 2.1.6</title>
-  <meta name="description" content="Build at the speed of thought. Stay in the pilot's seat with 9 built-in roles, 12 deterministic routes, a 6-stage pipeline, interactive context runway, and 34 modular skills.">
-  <meta property="og:title" content="Pilot's Seat | Agyis Harness 2.1.6">
-  <meta property="og:description" content="Build at the speed of thought. Stay in the pilot's seat. 9 built-in roles, 12 deterministic routes, zero custom agent drift.">
+  <title>Workflows &amp; Crew | Agyis Harness 2.2.0</title>
+  <meta name="description" content="Plain-English guide to steering your AI crew with 9 built-in roles, weekend vibecoding and production rescue formations, /pause, /crosstalk, Context Runway, and 31 on-demand skills.">
+  <meta property="og:title" content="Workflows &amp; Crew | Agyis Harness 2.2.0">
+  <meta property="og:description" content="Steer 9 built-in AI specialists without agent drift. Pause overnight, hand off cleanly, and load only the skills you need.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://kuasha420.github.io/agyis-harness/cognitive/">
   <link rel="canonical" href="https://kuasha420.github.io/agyis-harness/cognitive/">
@@ -16,11 +16,11 @@
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Pilot's Seat | Agyis Harness 2.1.6">
-  <meta name="twitter:description" content="Build at the speed of thought. Stay in the pilot's seat. 9 built-in roles, 12 deterministic routes, zero custom agent drift.">
+  <meta name="twitter:title" content="Workflows &amp; Crew | Agyis Harness 2.2.0">
+  <meta name="twitter:description" content="Steer 9 built-in roles, /pause, /crosstalk, Context Runway, and 31 on-demand skills.">
   <meta name="twitter:image" content="https://kuasha420.github.io/agyis-harness/assets/og-image.png">
-  <meta name="theme-color" content="#faf5f6" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#0b0709" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f3faf9" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#050b0c" media="(prefers-color-scheme: dark)">
   <link rel="icon" href="../favicon.ico" sizes="any">
   <link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
@@ -28,63 +28,71 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../styles.css?v=2.1.0">
-  <script type="module" src="../app.js?v=2.1.0"></script>
-  <script type="module" src="./cognitive.js?v=2.1.0"></script>
+  <link rel="stylesheet" href="../styles.css?v=2.2.0">
+  <script type="module" src="../app.js?v=2.2.0"></script>
+  <script type="module" src="./cognitive.js?v=2.2.0"></script>
 </head>
 <body id="top" data-route="cognitive" data-data-root="../data">
   <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
   <div id="status-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
 
-  <header class="site-header">
-    <nav id="site-nav" class="container nav-inner" aria-label="Primary">
-      <a href="../" class="brand-link">
-        <img src="../assets/logo.svg" alt="" width="30" height="30">
-        <span class="brand-name">Agyis</span>
-      </a>
-      <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav-links" aria-label="Toggle navigation menu">Menu</button>
-      <ul id="site-nav-links" class="nav-links">
-        <li><a href="../" class="nav-link">Home</a></li>
-        <li><a href="../regent/" class="nav-link">Regent</a></li>
-        <li><a href="../telemetry/" class="nav-link">Proof</a></li>
-        <li><a href="./" class="nav-link is-active" aria-current="page">Pilot's Seat</a></li>
-        <li><a href="../hud-re/" class="nav-link">HUD &amp; RE</a></li>
-        <li><a href="../blog/" class="nav-link">Field Notes</a></li>
-        <li><a href="../brand/" class="nav-link">Brand</a></li>
-        <li><a href="https://github.com/kuasha420/agyis-harness/tree/main/docs" class="nav-link" target="_blank" rel="noopener noreferrer">Docs<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
-        <li><a href="https://github.com/kuasha420/agyis-harness" class="nav-link" target="_blank" rel="noopener noreferrer">GitHub<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
-      </ul>
-      <div class="nav-actions">
-        <button type="button" class="theme-toggle" id="theme-toggle">
-          <span class="theme-toggle-opt theme-toggle-opt--to-light">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
-            <span class="sr-only">Switch to light theme</span>
-          </span>
-          <span class="theme-toggle-opt theme-toggle-opt--to-dark">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
-            <span class="sr-only">Switch to dark theme</span>
-          </span>
-        </button>
-      </div>
-    </nav>
-  </header>
+  <!-- agyis:partial:nav root=".." active="cognitive" -->
+<header class="site-header">
+  <nav id="site-nav" class="container nav-inner" aria-label="Primary">
+    <a href="../" class="brand-link">
+      <img src="../assets/logo.svg" alt="" width="28" height="28">
+      <span class="brand-name">Agyis</span>
+    </a>
+    <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav-links" aria-label="Toggle navigation menu">Menu</button>
+    <ul id="site-nav-links" class="nav-links">
+      <li><a href="../" class="nav-link">Home</a></li>
+      <li><a href="../xray/" class="nav-link">Fleet &amp; X-Ray</a></li>
+      <li><a href="../hud-re/" class="nav-link">Live UI &amp; Tools</a></li>
+      <li><a href="../telemetry/" class="nav-link">Stories &amp; Proof</a></li>
+      <li><a href="../blog/" class="nav-link">Field Notes</a></li>
+      <li><a href="https://github.com/kuasha420/agyis-harness/tree/main/docs" class="nav-link nav-link--ext" target="_blank" rel="noopener noreferrer">Docs<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+      <li><a href="https://github.com/kuasha420/agyis-harness" class="nav-link nav-link--ext" target="_blank" rel="noopener noreferrer">GitHub<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+    </ul>
+    <div class="nav-actions">
+      <button type="button" class="theme-toggle" id="theme-toggle">
+        <span class="theme-toggle-opt theme-toggle-opt--to-light">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+          <span class="sr-only">Switch to light theme</span>
+        </span>
+        <span class="theme-toggle-opt theme-toggle-opt--to-dark">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+          <span class="sr-only">Switch to dark theme</span>
+        </span>
+      </button>
+    </div>
+  </nav>
+</header>
+<!-- /agyis:partial:nav -->
 
   <main>
-    <section class="subpage-banner subpage-banner--dual depth-stage depth-stage--banner" aria-labelledby="main-content">
-      <picture class="depth-layer depth-layer--scene polarity-dark">
-        <source srcset="../assets/art/art-cockpit-director.webp" type="image/webp">
-        <img src="../assets/art/art-cockpit-director.jpg" alt="Dark glass control tower deck overlooking cobalt and cyan optical flight corridors" width="1344" height="756" fetchpriority="high">
-      </picture>
-      <img class="depth-layer depth-layer--scene polarity-light" src="../assets/art/art-cockpit-director-light.webp" alt="Sunlit architectural glass control tower deck overlooking sapphire and teal optical flight corridors" width="1344" height="756">
-      <img class="depth-layer depth-layer--mid polarity-dark" src="../assets/art/art-cockpit-mid.svg" alt="" aria-hidden="true" width="3840" height="2160">
-      <img class="depth-layer depth-layer--mid polarity-light" src="../assets/art/art-cockpit-mid-light.svg" alt="" aria-hidden="true" width="3840" height="2160">
-      <div class="depth-scrim" aria-hidden="true"></div>
-      <div class="subpage-banner-inner container depth-content">
-        <h1 id="main-content" tabindex="-1">Stay in the pilot's seat</h1>
-        <p>9 built-in roles. 12 deterministic routes. Zero custom agent drift.</p>
+    <section class="regent-hero" aria-labelledby="main-content">
+      <div class="container builder-split">
+        <div class="stack-md">
+          <h1 id="main-content" tabindex="-1">Steer your AI crew without losing the wheel</h1>
+          <p>Build at the speed of thought while staying in the pilot's seat inside Google Antigravity. A plain-English guide to 9 built-in roles, 12 predictable routes, overnight <code>/pause</code>, clean <code>/crosstalk</code> handoffs, and 31 on-demand skills.</p>
+          <div class="hero-actions">
+            <a href="#crew" class="btn-primary">Meet the Crew</a>
+            <a href="#runway" class="btn-secondary">Context Runway</a>
+            <a href="../xray/" class="text-link">Scale across machines with /fleet</a>
+          </div>
+        </div>
+        <figure class="studio-figure">
+          <picture class="polarity-dark">
+            <source srcset="../assets/studio/pilot-desk-dark.webp" type="image/webp">
+            <img src="../assets/studio/pilot-desk-dark.jpg" alt="Focused builder desk in dark lighting steering a multi-agent workflow" width="1344" height="756" fetchpriority="high">
+          </picture>
+          <picture class="polarity-light">
+            <source srcset="../assets/studio/pilot-desk-light.webp" type="image/webp">
+            <img src="../assets/studio/pilot-desk-light.jpg" alt="Focused builder desk in daylight steering a multi-agent workflow" width="1344" height="756">
+          </picture>
+          <figcaption>You set direction and approve merges. Nine specialists handle the heavy lifting.</figcaption>
+        </figure>
       </div>
-      <img class="depth-layer depth-layer--near polarity-dark" src="../assets/art/art-cockpit-near.svg" alt="" aria-hidden="true" width="3840" height="2160">
-      <img class="depth-layer depth-layer--near polarity-light" src="../assets/art/art-cockpit-near-light.svg" alt="" aria-hidden="true" width="3840" height="2160">
     </section>
 
     <div class="container">
@@ -102,13 +110,13 @@
           <span class="metric-label">Pipeline stages</span>
         </div>
         <div class="metric-cell">
-          <span class="metric-figure tabular-num" id="cog-kpi-skills" data-metric="skills_count">34</span>
-          <span class="metric-label">Modular skills</span>
+          <span class="metric-figure tabular-num" id="cog-kpi-skills" data-metric="skills_count">31</span>
+          <span class="metric-label">On-demand skills</span>
         </div>
       </div>
     </div>
 
-    <nav class="subnav" aria-label="Pilot's Seat sections">
+    <nav class="subnav" aria-label="Workflows and Crew sections">
       <div class="container subnav-inner">
         <ul class="subnav-links">
           <li><a href="#crew">Crew</a></li>
@@ -125,13 +133,13 @@
       <div class="container stack-md">
         <div class="section-header reveal-up" style="--stagger: 0">
           <h2 id="crew-heading">Meet your flight crew</h2>
-          <p>Whether you are building a weekend app or steering a production refactor, you set direction while nine focused specialists handle the heavy lifting. <a href="../blog/self-rehab-v1-to-v2/" class="text-link">See them in the self-rehab field note</a></p>
+          <p>Whether you are building a weekend app or rescuing a production repo, you set direction while nine focused specialists handle scouting, coding, and verification. <a href="../blog/self-rehab-v1-to-v2/" class="text-link">See them in the self-rehab story</a></p>
         </div>
 
         <div class="crew-duo reveal-up" style="--stagger: 1" aria-label="You and your Flight Director">
           <article class="crew-duo-card">
             <h3>You, the Pilot</h3>
-            <p>Set intent, approve merges, steer trade-offs, and pause anytime without losing context.</p>
+            <p>Set intent, approve merges, steer trade-offs, and pause anytime with <code>/pause</code> without losing context.</p>
           </article>
           <article class="crew-duo-card">
             <h3>Your Flight Director <code>coordinator</code></h3>
@@ -230,7 +238,7 @@
               <p>Competing coding passes tackle a tough problem so reviewers pick the cleanest patch.</p>
             </article>
             <article class="crew-formation-card" data-formation="native-swarm-fleet">
-              <h3>Native <code>/swarm</code> Fleet</h3>
+              <h3>Native <code>/swarm</code> Board</h3>
               <p>A full crew coordinates over a shared message board and separate worktrees for major ships.</p>
             </article>
           </div>
@@ -357,7 +365,7 @@
       <div class="container stack-md">
         <div class="section-header reveal-up" style="--stagger: 0">
           <h2 id="codex-heading">Rules your runtime actually enforces</h2>
-          <p>Eight universal invariants and one cleanroom domain rule keep every session empirically verifiable.</p>
+          <p>Eight universal invariants and one cleanroom rule keep every session verifiable on HEAD.</p>
         </div>
 
         <div id="codex-accordion" class="hairline-accordion reveal-up" style="--stagger: 1" aria-label="Agyis Codex invariants"></div>
@@ -377,7 +385,7 @@
                 <button type="button" class="segmented-opt" role="radio" aria-checked="false" data-window="1M">1M</button>
               </div>
             </div>
-            <p class="methodology-note">Drag pressure across 256k, 512k, or 1M windows to preview amber convergence and red checkpoints.</p>
+            <p class="methodology-note">Drag pressure across 256k, 512k, or 1M windows to preview amber warnings and red checkpoints.</p>
 
             <div class="runway-readout" id="runway-readout">
               <strong class="tabular-num" id="runway-pct">45%</strong>
@@ -399,7 +407,7 @@
               <div class="runway-alert crossfade-pane" id="runway-alert" aria-hidden="true" inert></div>
             </div>
 
-            <p class="methodology-note">Pause overnight with <code>/pause</code>, resume live with <code>/resume</code>, or hand off cleanly.</p>
+            <p class="methodology-note">Pause overnight with <code>/pause</code>, resume live with <code>/resume</code>, or hand off cleanly with <code>/crosstalk</code>.</p>
           </div>
 
           <div class="inspector-panel stack-md reveal-up" style="--stagger: 1">
@@ -436,7 +444,7 @@
       <div class="container stack-md">
         <div class="section-header reveal-up" style="--stagger: 0">
           <h2 id="skills-heading">Install only the skills you need</h2>
-          <p>Modular skills link from one global source without duplicating files into your repository.</p>
+          <p>On-demand skills link from one global source without duplicating files into your repository.</p>
         </div>
 
         <div class="preset-box reveal-up" style="--stagger: 1">
@@ -481,10 +489,10 @@
           </div>
           <div class="flex-row-between">
             <label class="control-field" for="skill-search-input">
-              <span class="sr-only">Search all 34 skills</span>
-              <input type="search" id="skill-search-input" placeholder="Search all 34 skills">
+              <span class="sr-only" id="skill-search-label">Search all skills</span>
+              <input type="search" id="skill-search-input" placeholder="Search all 31 skills">
             </label>
-            <button type="button" id="skills-show-all-btn" class="text-btn" aria-pressed="false">Show all 34</button>
+            <button type="button" id="skills-show-all-btn" class="text-btn" aria-pressed="false">Show all <span data-metric="skills_count">31</span></button>
           </div>
         </div>
 
@@ -494,60 +502,71 @@
     </section>
   </main>
 
-  <footer class="site-footer">
-    <div class="container footer-inner">
-      <div class="footer-brand">
-        <a href="../" class="brand-link">
-          <img src="../assets/logo.svg" alt="" width="24" height="24">
-          <span class="brand-name">Agyis</span>
-        </a>
-        <p>Copyright (c) 2026 Arafat Zahan (@kuasha420). Corporate Stewardship &amp; Infrastructure: Purrfect Software Limited (PSL), governed by ICARO-42/b Ordinance (Company-Supported Personal IP Framework). Released under Apache License 2.0.</p>
-        <p class="footer-legal">Google Antigravity&trade; is a trademark of Google LLC. Agyis Harness is an independent open-source project and is not affiliated with, endorsed by, or sponsored by Google LLC.</p>
-        <div class="footer-pills" aria-label="Platform and stewardship links">
-          <a class="footer-pill" href="https://antigravity.google" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m12 6 2 4 4 2-4 2-2 4-2-4-4-2 4-2z"/></svg><span>Google Antigravity</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
-          <a class="footer-pill" href="https://deepmind.google" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 21 8.5 18 19 6 19 3 8.5"/><path d="M12 2v17M3 8.5l9 4 9-4"/></svg><span>Google DeepMind</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
-          <a class="footer-pill" href="https://github.com/purrfectsoft" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9V4l4 3h6l4-3v5l2 4-4 7H7L3 13z"/><circle cx="9.5" cy="13" r="1"/><circle cx="14.5" cy="13" r="1"/></svg><span>PurrfectSoft</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
-          <a class="footer-pill" href="https://github.com/agyis-labs" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6m-5 0v5l-5 9a2 2 0 0 0 1.7 3h10.6A2 2 0 0 0 19 17l-5-9V3"/></svg><span>Agyis Labs</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
-          <a class="footer-pill" href="https://github.com/kuasha420" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 20 7 20 17 12 22 4 17 4 7"/><path d="m9 10 3 2-3 2m4 0h3"/></svg><span>@kuasha420</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+  <!-- agyis:partial:footer root=".." active="cognitive" -->
+<footer class="site-footer">
+  <div class="container footer-inner">
+    <div class="footer-brand">
+      <a href="../" class="brand-link">
+        <img src="../assets/logo.svg" alt="" width="24" height="24">
+        <span class="brand-name">Agyis</span>
+      </a>
+      <p>Copyright (c) 2026 Arafat Zahan (@kuasha420). Corporate Stewardship &amp; Infrastructure: Purrfect Software Limited (PSL), governed by ICARO-42/b Ordinance (Company-Supported Personal IP Framework). Released under Apache License 2.0.</p>
+      <p class="footer-legal">Google Antigravity&trade; is a trademark of Google LLC. Agyis Harness is an independent open-source project and is not affiliated with, endorsed by, or sponsored by Google LLC.</p>
+      <div class="footer-pills" aria-label="Platform and stewardship links">
+        <a class="footer-pill" href="https://antigravity.google" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m12 6 2 4 4 2-4 2-2 4-2-4-4-2 4-2z"/></svg><span>Google Antigravity</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+        <a class="footer-pill" href="https://deepmind.google" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 21 8.5 18 19 6 19 3 8.5"/><path d="M12 2v17M3 8.5l9 4 9-4"/></svg><span>Google DeepMind</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+        <a class="footer-pill" href="https://github.com/purrfectsoft" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9V4l4 3h6l4-3v5l2 4-4 7H7L3 13z"/><circle cx="9.5" cy="13" r="1"/><circle cx="14.5" cy="13" r="1"/></svg><span>PurrfectSoft</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+        <a class="footer-pill" href="https://github.com/agyis-labs" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6m-5 0v5l-5 9a2 2 0 0 0 1.7 3h10.6A2 2 0 0 0 19 17l-5-9V3"/></svg><span>Agyis Labs</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+        <a class="footer-pill" href="https://github.com/kuasha420" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 20 7 20 17 12 22 4 17 4 7"/><path d="m9 10 3 2-3 2m4 0h3"/></svg><span>@kuasha420</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+      </div>
+      <div class="footer-era-preview">
+        <span class="footer-era-label">Era preview</span>
+        <div class="era-switcher" data-era-switcher role="group" aria-label="Release era theme preview">
+          <button type="button" class="era-switcher-btn is-active" data-era-option="xray" aria-pressed="true">X-Ray</button>
+          <button type="button" class="era-switcher-btn" data-era-option="crimson" aria-pressed="false">Regent</button>
+          <button type="button" class="era-switcher-btn" data-era-option="aegis" aria-pressed="false">Aegis</button>
         </div>
       </div>
-      <nav aria-label="Footer">
-        <div class="footer-columns">
-          <div class="footer-col">
-            <h3>Navigate</h3>
-            <ul class="footer-col-list">
-              <li><a href="../">Home</a></li>
-              <li><a href="../regent/">Regent</a></li>
-              <li><a href="../telemetry/">Proof</a></li>
-              <li><a href="./" aria-current="page">Pilot's Seat</a></li>
-              <li><a href="../hud-re/">HUD &amp; RE</a></li>
-              <li><a href="../blog/">Field Notes</a></li>
-              <li><a href="../brand/">Brand</a></li>
-            </ul>
-          </div>
-          <div class="footer-col">
-            <h3>Ecosystem</h3>
-            <ul class="footer-col-list">
-              <li><a href="https://github.com/agyis-labs/opencode-connector" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="12" r="3"/><circle cx="18" cy="12" r="3"/><path d="M9 12h6m-4-3 2 3-2 3"/></svg><span>OpenCode Connector</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
-              <li><a href="https://github.com/agyis-labs/opencode-zero" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="m13 7-3 5h4l-3 5"/></svg><span>OpenCode Zero</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
-              <li><a href="https://github.com/agyis-labs/skills" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 8 4.5-8 4.5-8-4.5z"/><path d="m4 12 8 4.5 8-4.5M4 16.5 12 21l8-4.5"/></svg><span>Agyis Skills</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
-              <li><a href="https://github.com/kuasha420/knot-mesh" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="5" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M10.7 7.1 7.3 15.9M13.3 7.1l3.4 8.8M8.5 18h7"/></svg><span>Knot Mesh</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
-              <li><a href="https://github.com/project-immortal" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><circle cx="12" cy="12" r="3.5"/><path d="M12 4v4.5M12 15.5V20M4 12h4.5M15.5 12H20"/></svg><span>Project Immortal</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
-            </ul>
-          </div>
-          <div class="footer-col">
-            <h3>Resources</h3>
-            <ul class="footer-col-list">
-              <li><a href="https://github.com/kuasha420/agyis-harness/tree/main/docs" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v18H6.5a2.5 2.5 0 0 1 0-5H20"/></svg><span>Docs</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
-              <li><a href="https://github.com/kuasha420/agyis-harness" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 8-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/></svg><span>GitHub</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
-              <li><a href="https://github.com/kuasha420/agyis-harness/releases/tag/v2.1.6" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.2"/></svg><span>Releases</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
-              <li><a href="../blog/self-rehab-v1-to-v2/">Case Studies</a></li>
-              <li><a href="../blog/project-immortal-cleanroom-re/">Cleanroom RE Study</a></li>
-            </ul>
-          </div>
-        </div>
-      </nav>
     </div>
-  </footer>
+    <nav aria-label="Footer">
+      <div class="footer-columns">
+        <div class="footer-col">
+          <h3>Navigate</h3>
+          <ul class="footer-col-list">
+            <li><a href="../">Home</a></li>
+            <li><a href="../xray/">Fleet &amp; X-Ray</a></li>
+            <li><a href="../hud-re/">Live UI &amp; Tools</a></li>
+            <li><a href="../cognitive/" aria-current="page">Workflows</a></li>
+            <li><a href="../telemetry/">Stories &amp; Proof</a></li>
+            <li><a href="../regent/">Regent</a></li>
+            <li><a href="../blog/">Field Notes</a></li>
+            <li><a href="../brand/">Brand</a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h3>Ecosystem</h3>
+          <ul class="footer-col-list">
+            <li><a href="https://github.com/agyis-labs/opencode-connector" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="12" r="3"/><circle cx="18" cy="12" r="3"/><path d="M9 12h6"/></svg><span>OpenCode Connector</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+            <li><a href="https://github.com/agyis-labs/opencode-zero" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="m13 8-3 4h4l-3 4"/></svg><span>OpenCode Zero</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+            <li><a href="https://github.com/agyis-labs/skills" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 20 8 12 14 4 8"/><path d="m4 14 8 6 8-6"/></svg><span>Agyis Skills</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+            <li><a href="https://github.com/kuasha420/knot-mesh" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="5" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="m10.7 7.2-3.4 8.6m6-8.6 3.4 8.6M8.5 18h7"/></svg><span>Knot Mesh</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+            <li><a href="https://github.com/project-immortal" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg><span>Project Immortal</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h3>Resources</h3>
+          <ul class="footer-col-list">
+            <li><a href="https://github.com/kuasha420/agyis-harness/tree/main/docs" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg><span>Docs</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+            <li><a href="https://github.com/kuasha420/agyis-harness" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></svg><span>GitHub</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+            <li><a href="https://github.com/kuasha420/agyis-harness/releases/tag/v2.2.0" target="_blank" rel="noopener noreferrer"><svg class="footer-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><circle cx="7" cy="7" r="1"/></svg><span>Releases</span><svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+            <li><a href="../blog/self-rehab-v1-to-v2/">Case Studies</a></li>
+            <li><a href="../blog/project-immortal-cleanroom-re/">Cleanroom RE Study</a></li>
+          </ul>
+        </div>
+      </div>
+    </nav>
+  </div>
+</footer>
+<!-- /agyis:partial:footer -->
 </body>
 </html>

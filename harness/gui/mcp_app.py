@@ -21,6 +21,19 @@ import sys
 from typing import Any, Dict, List, Optional, TextIO, Union
 
 from harness import __version__
+from harness.fleet.mcp_tools import (
+    FLEET_BOARD_DISABLED_MESSAGE,
+    FLEET_MCP_TOOL_NAMES,
+    build_fleet_tool_definitions,
+    dispatch_fleet_tool,
+    is_fleet_board_enabled,
+)
+from harness.gui.mcp_app_fleet import (
+    FLEET_CARD_APP_ONLY_TOOLS,
+    FLEET_CARD_TOOL_NAMES,
+    build_fleet_card_tool_definitions,
+    dispatch_fleet_card_tool,
+)
 from harness.gui.mcp_app_watchtower import build_watchtower_tool_definitions, dispatch_watchtower_tool
 from harness.gui.server import _resolve_brain_dir, get_cached_trajectory
 from harness.gui.trajectory_catalog import build_hud_runtime_payload
@@ -33,6 +46,7 @@ from harness.gui.watchtower_data import (
 )
 from harness.runtime.feature_flags import is_feature_enabled
 from harness.trajectory.quota_pricing import CARBON_SURCHARGE_FLAG, resolve_model_pricing
+from harness.utils.stdio import ensure_utf8_stdio, ensure_utf8_stream
 
 HUD_RESOURCE_URI = "ui://agyis/hud.html"
 CARD_RESOURCE_URI = "ui://agyis/card.html"
@@ -51,13 +65,15 @@ _OBSERVATORY_TOOLS = frozenset({
 _APP_ONLY_TOOLS = frozenset({
     "app_list_conversations", "app_load_trajectory", "app_load_re_overlay", "app_load_mcp_telemetry",
     "app_load_observatory", "app_save_cockpit_prefs", "app_re_overlay_mutate", "app_watchtower_autoheal",
+    *FLEET_CARD_APP_ONLY_TOOLS,
 })
 _FILE_ENTRYPOINT_TOOLS = frozenset({"view_re_artifact"})
 _HUD_TOOL_NAMES = frozenset({
     "open_trajectory_hud", "show_mcp_savings_card", "show_obligation_card",
-    "get_watchtower_state", "run_watchtower_brief", *_FILE_ENTRYPOINT_TOOLS, *_APP_ONLY_TOOLS,
+    "get_watchtower_state", "run_watchtower_brief", *FLEET_CARD_TOOL_NAMES,
+    *_FILE_ENTRYPOINT_TOOLS, *_APP_ONLY_TOOLS,
 })
-_VALID_TABS = frozenset({"trajectory", "re", "mcp", "fleet", "obligations", "policy"})
+_VALID_TABS = frozenset({"trajectory", "re", "mcp", "fleet", "fleet_cloud", "obligations", "policy"})
 
 _HUD_DISABLED_MESSAGE = (
     "MCP Agyis HUD sidebar is gated behind feature flag 'interactive_cockpit_mcp'. "
@@ -161,7 +177,7 @@ def _mk_tool(
 
 
 def _tool_definitions(*, watchtower_enabled: bool = True) -> List[Dict[str, Any]]:
-    """Returns canonical 14-tool Regent Cockpit catalog (Dossier §1.3E)."""
+    """Returns canonical 16-tool Regent Cockpit catalog (Dossier §1.3E + Live Fleet Card)."""
     app_meta = {"ui": {"visibility": ["app"]}}
     card_meta = {"ui": {"resourceUri": CARD_RESOURCE_URI}}
     vis_both = {"ui": {"visibility": ["model", "app"]}}
@@ -224,6 +240,7 @@ def _tool_definitions(*, watchtower_enabled: bool = True) -> List[Dict[str, Any]
             {"active_tab": {"type": "string"}, "filter_mode": {"type": "string"}, "selected_cid": {"type": "string"}, "compact_cards": {"type": "boolean"}},
             app_meta, read_only=False,
         ),
+        *build_fleet_card_tool_definitions(card_meta, app_meta, _mk_tool),
     ]
     if watchtower_enabled:
         tools.extend(build_watchtower_tool_definitions(app_meta, vis_both, _mk_tool))
@@ -240,12 +257,16 @@ class MCPAppServer:
         workspace_root: Optional[Union[str, Path]] = None,
         state_dir: Optional[Union[str, Path]] = None,
         watchtower_engine: Any = None,
+        fleet_context: Any = None,
+        fleet_auto_launch: bool = True,
     ) -> None:
         self.brain_dir = Path(brain_dir) if brain_dir is not None else None
         self.dev_html_path = Path(dev_html_path) if dev_html_path is not None else None
         self.workspace_root = _normalize_optional_path(workspace_root)
         self.state_dir = _normalize_optional_path(state_dir)
         self._watchtower_engine = watchtower_engine
+        self._fleet_context = fleet_context
+        self._fleet_auto_launch = bool(fleet_auto_launch)
         self._client_supports_ui: Optional[bool] = None
         self._client_info: Dict[str, Any] = {}
 
@@ -261,6 +282,12 @@ class MCPAppServer:
     def _is_watchtower_enabled(self) -> bool:
         return self._is_flag_enabled(WATCHTOWER_FEATURE_FLAG)
 
+    def _is_fleet_board_enabled(self) -> bool:
+        try:
+            return is_fleet_board_enabled(workspace_root=self.workspace_root)
+        except ValueError as exc:
+            raise _FeatureFlagConfigError(str(exc)) from exc
+
     def _ui_enabled_for_client(self) -> bool:
         """True unless client completed initialize without io.modelcontextprotocol/ui."""
         return self._client_supports_ui is not False
@@ -275,8 +302,10 @@ class MCPAppServer:
             if env_html:
                 override = Path(env_html)
         if override is not None:
-            return override.read_text(encoding="utf-8")
-        return importlib.resources.files("harness.gui.assets").joinpath(filename).read_text(encoding="utf-8")
+            raw = override.read_text(encoding="utf-8")
+        else:
+            raw = importlib.resources.files("harness.gui.assets").joinpath(filename).read_text(encoding="utf-8")
+        return raw.replace("__AGYIS_VERSION__", __version__) if "__AGYIS_VERSION__" in raw else raw
 
     def _build_result(self, text: str, structured: Dict[str, Any]) -> Dict[str, Any]:
         return {"content": [{"type": "text", "text": text}], "structuredContent": _enforce_result_budget(structured)}
@@ -332,6 +361,7 @@ class MCPAppServer:
                 "obligation_pct": ob_snap["coverage_pct"],
             }
         structured: Dict[str, Any] = {
+            "version": __version__,
             "active_cid": target_cid,
             "default_cid": default_cid,
             "active_tab": active_tab,
@@ -496,18 +526,24 @@ class MCPAppServer:
         })
 
     def _handle_tools_list(self, req_id: Any) -> Dict[str, Any]:
-        if not self._is_hud_enabled():
-            return _jsonrpc_result(req_id, {"tools": []})
-        tools = _tool_definitions(watchtower_enabled=self._is_watchtower_enabled())
-        if not self._ui_enabled_for_client():
-            filtered: List[Dict[str, Any]] = []
-            for tool in tools:
-                tname = tool["name"]
-                if tname in _APP_ONLY_TOOLS or tname in _FILE_ENTRYPOINT_TOOLS:
-                    continue
-                cleaned = {k: v for k, v in tool.items() if k != "_meta"}
-                filtered.append(cleaned)
-            return _jsonrpc_result(req_id, {"tools": filtered})
+        ui_client = self._ui_enabled_for_client()
+        tools: List[Dict[str, Any]] = []
+        if self._is_hud_enabled():
+            hud_tools = _tool_definitions(watchtower_enabled=self._is_watchtower_enabled())
+            if ui_client:
+                tools.extend(hud_tools)
+            else:
+                for tool in hud_tools:
+                    tname = tool["name"]
+                    if tname in _APP_ONLY_TOOLS or tname in _FILE_ENTRYPOINT_TOOLS:
+                        continue
+                    tools.append({k: v for k, v in tool.items() if k != "_meta"})
+        if self._is_fleet_board_enabled():
+            fleet_tools = build_fleet_tool_definitions(_mk_tool)
+            if ui_client:
+                tools.extend(fleet_tools)
+            else:
+                tools.extend({k: v for k, v in tool.items() if k != "_meta"} for tool in fleet_tools)
         return _jsonrpc_result(req_id, {"tools": tools})
 
     def _handle_tools_call(self, params: Dict[str, Any]) -> Dict[str, Any]:
@@ -519,6 +555,10 @@ class MCPAppServer:
             return _tool_error("Tool arguments must be an object")
         if not isinstance(name, str) or not name:
             return _tool_error(f"Unknown tool: {name!r}")
+        if name in FLEET_MCP_TOOL_NAMES:
+            if not self._is_fleet_board_enabled():
+                return _tool_error(FLEET_BOARD_DISABLED_MESSAGE)
+            return dispatch_fleet_tool(self, name, args, tool_error=_tool_error)
         if name in _HUD_TOOL_NAMES and not self._is_hud_enabled():
             return _tool_error(_HUD_DISABLED_MESSAGE)
         if name in _OBSERVATORY_TOOLS and not self._is_watchtower_enabled():
@@ -543,6 +583,8 @@ class MCPAppServer:
             )
         if name == "app_load_trajectory":
             return self._call_load_trajectory(args)
+        if name in FLEET_CARD_TOOL_NAMES:
+            return dispatch_fleet_card_tool(self, name, args, tool_error=_tool_error)
         return self._call_watchtower_tool(name, args)
 
     def handle_message(self, msg: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -592,27 +634,44 @@ class MCPAppServer:
                 return _jsonrpc_result(req_id, self._handle_tools_call(params))
         except _FeatureFlagConfigError as exc:
             return _jsonrpc_error(req_id, -32603, f"Feature flag configuration error: {exc}")
+        except Exception as exc:  # noqa: BLE001 — keep stdio MCP server alive on unexpected tool/runtime errors
+            tool_name = params.get("name") if method == "tools/call" else method
+            sys.stderr.write(f"[agyis-mcp] Unhandled error in {tool_name}: {type(exc).__name__}: {exc}\n")
+            sys.stderr.flush()
+            if method == "tools/call":
+                return _jsonrpc_result(req_id, _tool_error(f"Internal error in {tool_name}: {type(exc).__name__}: {exc}"))
+            return _jsonrpc_error(req_id, -32603, f"Internal error: {type(exc).__name__}: {exc}")
         return _jsonrpc_error(req_id, -32601, f"Method not found: {method}")
 
     def serve(self, stdin: Optional[TextIO] = None, stdout: Optional[TextIO] = None) -> int:
         """Runs the newline-delimited JSON-RPC 2.0 stdio loop until EOF."""
+        if stdin is None:
+            ensure_utf8_stream(sys.stdin)
+        if stdout is None:
+            ensure_utf8_stdio()
         in_stream = stdin if stdin is not None else sys.stdin
         out_stream = stdout if stdout is not None else sys.stdout
-        for raw_line in in_stream:
-            line = raw_line.strip()
-            if not line:
-                continue
-            try:
-                msg = json.loads(line)
-            except json.JSONDecodeError:
-                out_stream.write(json.dumps(_jsonrpc_error(None, -32700, "Parse error")) + "\n")
-                out_stream.flush()
-                continue
-            resp = self.handle_message(msg)
-            if resp is not None:
-                out_stream.write(json.dumps(resp) + "\n")
-                out_stream.flush()
-        return 0
+        try:
+            for raw_line in in_stream:
+                line = raw_line.strip()
+                if not line:
+                    continue
+                try:
+                    msg = json.loads(line)
+                except json.JSONDecodeError:
+                    out_stream.write(json.dumps(_jsonrpc_error(None, -32700, "Parse error")) + "\n")
+                    out_stream.flush()
+                    continue
+                resp = self.handle_message(msg)
+                if resp is not None:
+                    out_stream.write(json.dumps(resp) + "\n")
+                    out_stream.flush()
+            return 0
+        finally:
+            fleet_ctx = self._fleet_context
+            driver = getattr(fleet_ctx, "driver", None) if fleet_ctx is not None else None
+            if driver is not None and hasattr(driver, "close"):
+                driver.close()
 
 
 def run_mcp_app_server(
@@ -621,11 +680,17 @@ def run_mcp_app_server(
     stdin: Optional[TextIO] = None,
     stdout: Optional[TextIO] = None,
     workspace_root: Optional[Union[str, Path]] = None,
+    fleet_auto_launch: bool = True,
 ) -> int:
     """Entrypoint for `agyis gui --mcp` stdio MCP App server."""
+    if stdin is None:
+        ensure_utf8_stream(sys.stdin)
+    if stdout is None:
+        ensure_utf8_stdio()
     server = MCPAppServer(
         brain_dir=brain_dir,
         dev_html_path=dev_html_path,
         workspace_root=workspace_root,
+        fleet_auto_launch=fleet_auto_launch,
     )
     return server.serve(stdin=stdin, stdout=stdout)

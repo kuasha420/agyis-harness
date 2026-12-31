@@ -3,15 +3,17 @@
 # Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL)
 # Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
 
-"""Frozen dataclass models for .agyis/policy.toml (v2.1.0 Regent)."""
+"""Frozen dataclass models for .agyis/policy.toml (v2.2.0, backward-compatible with v1)."""
 
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
 from typing import Any, Dict, Tuple
 
-POLICY_SCHEMA_VERSION = 1
+POLICY_SCHEMA_VERSION = 2
+SUPPORTED_POLICY_SCHEMA_VERSIONS = frozenset({1, 2})
 VALID_MCP_PRUNER_PROFILES = frozenset({"lossless", "compact", "off"})
+VALID_FLEET_DISPATCH_MODES = frozenset({"auto", "visible", "headless"})
 
 
 class PolicyValidationError(ValueError):
@@ -62,15 +64,62 @@ class PostInvocationPolicy:
 
 
 @dataclass(frozen=True)
+class ReadCompactorPolicy:
+    """Configuration for PostToolUse read-dedup, diff-stubbing, and AST folding (v2.2 D2)."""
+
+    enabled: bool = True
+    dedup_enabled: bool = True
+    diff_stub_max_ratio: float = 0.40
+    ast_fold_threshold_chars: int = 16384
+    max_snapshot_files: int = 32
+    max_snapshot_bytes: int = 2097152
+
+
+@dataclass(frozen=True)
+class EditGuardPolicy:
+    """Configuration for zero-token-on-pass syntax guard and fuzzy edit recovery (v2.2)."""
+
+    enabled: bool = True
+    syntax_check_on_pass: bool = True
+    fuzzy_recovery_on_mismatch: bool = True
+
+
+@dataclass(frozen=True)
 class SubagentsPolicy:
-    """Configuration for subagent concurrency, liveness, and model routing."""
+    """Configuration for subagent concurrency, liveness, coalescing, and model routing."""
 
     max_parallel_workers: int = 4
     stale_threshold_seconds: int = 300
     dead_threshold_seconds: int = 1800
+    auto_route_models: bool = True
     default_worker_model: str = "Gemini Helium (Medium)"
     verifier_model: str = "Gemini Neon (High)"
+    coalesce_burst_seconds: int = 30
     require_disjoint_ownership: bool = True
+
+
+@dataclass(frozen=True)
+class FleetPolicy:
+    """Configuration for Ring 3 local 3-device fleet dispatch and quota gating (v2.2 D6-D8)."""
+
+    manifest_path: str = "~/.config/agyis/fleet.json"
+    default_dispatch_mode: str = "auto"
+    quota_soft_warn_pct: float = 20.0
+    quota_hard_floor_pct: float = 5.0
+    third_party_soft_warn_pct: float = 35.0
+    third_party_hard_floor_pct: float = 15.0
+    keepawake_default_minutes: int = 120
+
+
+@dataclass(frozen=True)
+class CloudPolicy:
+    """Configuration for Ring 4 dual-surface cloud remote agents and cleanroom gating (v2.2 D10-D12)."""
+
+    hard_block_dirtyroom: bool = True
+    bootstrap_agyis_cli: bool = True
+    programmatic_agent: str = "antigravity-preview-09-2026"
+    default_max_total_tokens: int = 150000
+    require_local_gate2_merge: bool = True
 
 
 @dataclass(frozen=True)
@@ -96,7 +145,11 @@ class AgyisPolicy:
     mcp_pruner: McpPrunerPolicy = field(default_factory=McpPrunerPolicy)
     re: RePolicy = field(default_factory=RePolicy)
     post_invocation: PostInvocationPolicy = field(default_factory=PostInvocationPolicy)
+    read_compactor: ReadCompactorPolicy = field(default_factory=ReadCompactorPolicy)
+    edit_guard: EditGuardPolicy = field(default_factory=EditGuardPolicy)
     subagents: SubagentsPolicy = field(default_factory=SubagentsPolicy)
+    fleet: FleetPolicy = field(default_factory=FleetPolicy)
+    cloud: CloudPolicy = field(default_factory=CloudPolicy)
     local_llm: LocalLlmPolicy = field(default_factory=LocalLlmPolicy)
 
     def to_dict(self) -> Dict[str, Any]:

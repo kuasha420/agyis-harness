@@ -1,0 +1,18 @@
+{
+  "command": "python3",
+  "args": ["launcher.py"],
+  "restart_policy": "always",
+  "display_name": "Fleet",
+  "description": "Live multi-device Fleet Board, host roster, @mention topology, and local Gate 2 harvest view.",
+  "has_web_ui": true,
+  "ui_config": {
+    "display_name": "Fleet",
+    "views": [
+      {
+        "path": "/",
+        "entrypoint": "SIDECAR_UI_ENTRYPOINT_AUX_PANE",
+        "title": "Fleet"
+      }
+    ]
+  }
+}

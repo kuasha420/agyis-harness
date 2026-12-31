@@ -149,6 +149,65 @@ def _render_antigravity_surfaces(audit: Dict[str, Any]) -> None:
         else:
             _format_status_row("Antigravity Surfaces:", "INFO", "No Antigravity binaries detected on PATH")
 
+    fleet_caps = audit.get("fleet_capabilities")
+    if isinstance(fleet_caps, dict):
+        fc_st = str(fleet_caps.get("status") or "INFO").upper()
+        fc_kind = "PASS" if fc_st in ("OK", "PASS") else ("WARN" if fc_st == "WARNING" else "INFO")
+        _format_status_row(
+            "Fleet Readiness:",
+            fc_kind,
+            str(fleet_caps.get("details") or ""),
+            fleet_caps.get("remediation") if fc_kind != "PASS" else None,
+        )
+        opt_bins = fleet_caps.get("optional_binaries") or []
+        if opt_bins:
+            parts = []
+            for entry in opt_bins:
+                name = str(entry.get("name") or "")
+                mark = "ok" if entry.get("available") else "missing"
+                parts.append(f"{name}={mark}")
+            _format_status_row("Optional Runtimes:", "INFO", " · ".join(parts))
+
+
+def _render_telemetry_section(audit: Dict[str, Any]) -> None:
+    """Render telemetry daemon, split-brain DB, and hub capability rows."""
+    telem_d = audit.get("telemetry_daemon")
+    if telem_d:
+        st = telem_d.get("status")
+        msg = str(telem_d.get("message") or telem_d.get("details", ""))
+        td_kind = "PASS" if st in ("OK", "PASS") else ("WARN" if st == "WARNING" else "INFO")
+        _format_status_row("Telemetry Daemon:", td_kind, msg, telem_d.get("remediation") if td_kind == "WARN" else None)
+        lag = telem_d.get("telemetry_lag") or {}
+        sh = telem_d.get("sync_health") or {}
+        if sh.get("last_harvest_at") or lag.get("unsynced_local") or lag.get("stale_local"):
+            print(
+                f"    Sync Health:      state={sh.get('status', 'unknown')}, "
+                f"last_harvest={str(sh.get('last_harvest_at') or 'never')[:19]}, "
+                f"lag={lag.get('unsynced_local', 0)} unsynced / {lag.get('stale_local', 0)} stale"
+            )
+
+    sb = audit.get("telemetry_db_split_brain")
+    if sb:
+        sb_st = sb.get("status")
+        sb_kind = "WARN" if sb_st == "WARNING" else ("PASS" if sb_st in ("OK", "PASS") else "INFO")
+        _format_status_row(
+            "Telemetry DB:",
+            sb_kind,
+            str(sb.get("details", "")),
+            sb.get("remediation") if sb_kind == "WARN" else None,
+        )
+
+    hub_caps = audit.get("telemetry_hub_capabilities")
+    if hub_caps and hub_caps.get("status") != "SKIPPED":
+        hc_st = hub_caps.get("status")
+        hc_kind = "WARN" if hc_st == "WARNING" else ("PASS" if hc_st in ("OK", "PASS") else "INFO")
+        _format_status_row(
+            "Telemetry Hub:",
+            hc_kind,
+            str(hub_caps.get("details", "")),
+            hub_caps.get("remediation") if hc_kind == "WARN" else None,
+        )
+
 
 def _render_services_and_toolchains(audit: Dict[str, Any]) -> None:
     """Render hooks, DB port, telemetry daemon, AFF, REA, and CUA sections."""
@@ -178,20 +237,7 @@ def _render_services_and_toolchains(audit: Dict[str, Any]) -> None:
             db_conflict.get("remediation") if db_kind == "WARN" else None,
         )
 
-    telem_d = audit.get("telemetry_daemon")
-    if telem_d:
-        st = telem_d.get("status")
-        msg = str(telem_d.get("message") or telem_d.get("details", ""))
-        td_kind = "PASS" if st in ("OK", "PASS") else ("WARN" if st == "WARNING" else "INFO")
-        _format_status_row("Telemetry Daemon:", td_kind, msg, telem_d.get("remediation") if td_kind == "WARN" else None)
-        lag = telem_d.get("telemetry_lag") or {}
-        sh = telem_d.get("sync_health") or {}
-        if sh.get("last_harvest_at") or lag.get("unsynced_local") or lag.get("stale_local"):
-            print(
-                f"    Sync Health:      state={sh.get('status', 'unknown')}, "
-                f"last_harvest={str(sh.get('last_harvest_at') or 'never')[:19]}, "
-                f"lag={lag.get('unsynced_local', 0)} unsynced / {lag.get('stale_local', 0)} stale"
-            )
+    _render_telemetry_section(audit)
 
     aff_data = audit.get("architectural_fitness")
     if aff_data:
@@ -291,6 +337,8 @@ def _render_tiers_and_summary(audit: Dict[str, Any]) -> None:
             if tool.get("is_shim"):
                 shim_kind = "INFO" if tool.get("status") == "OK" else "WARN"
                 shim_note = f" {theme.badge(shim_kind, shim_kind, bracketed=True)} {tool['shim_details']}"
+            elif tool.get("note"):
+                shim_note = f" {theme.badge('INFO', 'INFO', bracketed=True)} {tool['note']}"
             else:
                 shim_note = ""
             print(

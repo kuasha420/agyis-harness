@@ -1,0 +1,52 @@
+{
+  "id": "orbital-aegis-dark",
+  "label": "Orbital Aegis",
+  "mode": "dark",
+  "seeds": {
+    "background": "#070c17",
+    "foreground": "#eef3fc",
+    "primary": "#2558ff",
+    "primaryForeground": "#f5f8ff",
+    "codeForeground": "#67e8f9",
+    "sidebar": "#0b1222",
+    "card": "#111b31",
+    "homeGlow": "#1b4dff30",
+    "border": "#94b2e62b",
+    "cardBorder": "#6390ff33",
+    "link": "#7ba4ff",
+    "success": "#2ad089",
+    "warning": "#f5b74f",
+    "error": "#ff6b6b",
+    "sidebarStrong": "#0f182c",
+    "cardStrong": "#172440",
+    "borderStrong": "#6390ff52",
+    "cardBorderStrong": "#7ba4ff66"
+  },
+  "syntax": {
+    "comment": "#8da3c4",
+    "punctuation": "#a5b8d4",
+    "property": "#93c5fd",
+    "deleted": "#ff6b6b",
+    "inserted": "#2ad089",
+    "tag": "#7ba4ff",
+    "constant": "#f5b74f",
+    "number": "#f5b74f",
+    "string": "#26d0ce",
+    "attrName": "#93c5fd",
+    "builtin": "#38bdf8",
+    "operator": "#cbd7ec",
+    "variable": "#eef3fc",
+    "attrValue": "#26d0ce",
+    "keyword": "#7ba4ff",
+    "function": "#bfdbfe",
+    "className": "#f5b74f",
+    "regex": "#26d0ce"
+  },
+  "wallpapers": {
+    "home": {
+      "src": "assets/orbital-aegis-home-dark.svg",
+      "rendering": "auto",
+      "opacity": 0.92
+    }
+  }
+}

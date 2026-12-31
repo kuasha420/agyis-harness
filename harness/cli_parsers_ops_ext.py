@@ -444,9 +444,14 @@ def register_clean_parser(subparsers: argparse._SubParsersAction) -> None:
         help="Purge stale build caches (.next, .turbo, node_modules/.cache)",
     )
     p_clean.add_argument(
+        "--state",
+        action="store_true",
+        help="Prune expired transient state files and excess compacted outputs in Agyis state dir",
+    )
+    p_clean.add_argument(
         "--all",
         action="store_true",
-        help="Execute all standard cleanup actions (checkpoints, worktrees, branches, scratch; excludes dist/ unless --dist is passed)",
+        help="Execute all standard cleanup actions (checkpoints, worktrees, branches, scratch, state; excludes dist/ unless --dist is passed)",
     )
     p_clean.add_argument(
         "--retention",

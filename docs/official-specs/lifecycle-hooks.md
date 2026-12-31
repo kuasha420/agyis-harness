@@ -95,34 +95,39 @@ Returning `{"decision": "continue", "reason": "..."}` blocks termination and re-
 
 The `agyis-stop-verification-fence` hook enforces verification discipline by preventing agents from declaring completion when code or cleanroom specifications have been modified without formal verification.
 
-#### A. Triple Event Registration in `hooks.json`
+#### A. Composite Hook Registration in Root `hooks.json`
+`completion_fence_hook.py` is no longer registered as a standalone top-level block; it runs in-process inside `agyis-pre-tool-use` (`verification-fence`) and `agyis-post-tool-use` (`post-verification-fence`), with `Stop` registered directly as `agyis-stop-verification-fence`:
 ```json
 {
-  "agyis-stop-verification-fence": {
+  "agyis-pre-tool-use": {
     "PreToolUse": [
       {
-        "matcher": "write_file|edit_file|create_file|insert_edit_into_file|write_to_file|replace_file_content|multi_replace_file_content|run_command|execute_command|bash",
+        "matcher": ".*",
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -m harness.hooks.runner verification-fence",
+            "command": "python3 -m harness.hooks.runner pre-tool-use",
             "timeout": 5
           }
         ]
       }
-    ],
+    ]
+  },
+  "agyis-post-tool-use": {
     "PostToolUse": [
       {
-        "matcher": "write_file|edit_file|create_file|insert_edit_into_file|write_to_file|replace_file_content|multi_replace_file_content|run_command|execute_command|bash|call_mcp_tool|mcp_.*",
+        "matcher": "write_file|edit_file|create_file|insert_edit_into_file|write_to_file|replace_file_content|multi_replace_file_content|run_command|execute_command|bash|read_file|view_file|grep_search|find_by_name|list_dir|read_board|search_web|call_mcp_tool|mcp_cua-driver_.*|mcp_chrome-devtools_.*|mcp_google_workspace_.*|mcp_.*",
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -m harness.hooks.runner post-verification-fence",
+            "command": "python3 -m harness.hooks.runner post-tool-use",
             "timeout": 5
           }
         ]
       }
-    ],
+    ]
+  },
+  "agyis-stop-verification-fence": {
     "Stop": [
       {
         "type": "command",
@@ -177,25 +182,8 @@ The completion fence decouples dirty state into two independent flags:
 
 The token proximity guard monitors active session context accumulation proportionally across the active model window (`CONTEXT_WINDOW_TOKENS = 256_000` baseline, scaling automatically to **Gemini 4 (`gemini-4-neon`, `gemini-4-hydrogen`) `512k`** and **`1M`** windows at `~70%` amber / `~90%` red).
 
-#### A. Registration in `hooks.json`
-```json
-{
-  "agyis-token-proximity-guard": {
-    "PreToolUse": [
-      {
-        "matcher": ".*",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python3 -m harness.hooks.runner token-proximity",
-            "timeout": 5
-          }
-        ]
-      }
-    ]
-  }
-}
-```
+#### A. Composite Registration in Root `hooks.json`
+`token_proximity_guard.py` runs in-process inside the `agyis-pre-tool-use` composite dispatcher (`python3 -m harness.hooks.runner pre-tool-use`), and remains directly addressable via `python3 -m harness.hooks.runner token-proximity`.
 
 #### B. Decoding & Thresholds (`harness.trajectory` SSOT)
 1. **SSOT Delegation (`harness.trajectory`)**: Delegates read-only SQLite access (`file:<path>?mode=ro`), protobuf decoding, checkpoint window partitioning, and burn-rate velocity to `read_db_trajectory_state()` (`harness/trajectory/sqlite_reader.py`), sharing a bounded locked-CID backoff cache (`MAX_LOCKED_CIDS = 256`, `LOCK_EXPIRY_SECONDS = 2.0`).

@@ -378,8 +378,10 @@ This compact JSON contains the exact pre-failure thinking snippets, tool calls, 
 
 
 def main(argv: Optional[List[str]] = None) -> None:
+    from harness.telemetry.config import resolve_db_path
+
     parser = argparse.ArgumentParser(description="Extract cognitive traces from telemetry.")
-    parser.add_argument("--db", default="data/telemetry.db", help="Path to SQLite database")
+    parser.add_argument("--db", default=str(resolve_db_path(must_exist=False)), help="Path to SQLite database")
     parser.add_argument("--output", "-o", default="data/reports/cognitive-traces-report.md", help="Path to markdown output")
     parser.add_argument("--json-out", default="data/top_100_cognitive_trajectories.json", help="Path to JSON output")
     args = parser.parse_args(argv)

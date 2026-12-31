@@ -60,6 +60,7 @@ from harness.trajectory import (
     read_db_trajectory_state,
 )
 from harness.trajectory.sqlite_step_parser import _is_sdk_injection_text
+from tests._ci_timing import ci_budget
 
 
 def _varint(val: int) -> bytes:
@@ -407,18 +408,18 @@ class TestRoleNormalizationAndTurnZeroPinning(unittest.TestCase):
     def test_turn_zero_subagent_pinning_and_self_fallback(self) -> None:
         parent_uuid = "9bbbcf1e-cefe-4948-af78-c7224ed40592"
         agents = [
-            ("11111111-aaaa-4aaa-8aaa-000000000001", "agyis_builder", ROLE_DEEP_EXECUTION, "DEEP EXECUTION"),
-            ("11111111-aaaa-4aaa-8aaa-000000000002", "agyis_custodian", ROLE_DEEP_EXECUTION, "DEEP EXECUTION"),
-            ("11111111-aaaa-4aaa-8aaa-000000000003", "agyis_reviewer", ROLE_FORENSIC_AUDITOR, "FORENSIC AUDITOR"),
-            ("11111111-aaaa-4aaa-8aaa-000000000004", "agyis_investigator", ROLE_FORENSIC_AUDITOR, "FORENSIC AUDITOR"),
-            ("11111111-aaaa-4aaa-8aaa-000000000005", "agyis_auditor", ROLE_FORENSIC_AUDITOR, "FORENSIC AUDITOR"),
-            ("11111111-aaaa-4aaa-8aaa-000000000006", "agyis_planner", ROLE_FLIGHT_DIRECTOR, "FLIGHT DIRECTOR"),
-            ("11111111-aaaa-4aaa-8aaa-000000000007", "DeepCoder-1", ROLE_DEEP_EXECUTION, "DEEP EXECUTION"),
-            ("11111111-aaaa-4aaa-8aaa-000000000008", "teamwork-3_worker", ROLE_DEEP_EXECUTION, "DEEP EXECUTION"),
-            ("11111111-aaaa-4aaa-8aaa-000000000009", "flight036-fixer-1", ROLE_DEEP_EXECUTION, "DEEP EXECUTION"),
-            ("11111111-aaaa-4aaa-8aaa-000000000010", "audit-1", ROLE_FORENSIC_AUDITOR, "FORENSIC AUDITOR"),
-            ("11111111-aaaa-4aaa-8aaa-000000000011", "teamwork-2_challenger", ROLE_FORENSIC_AUDITOR, "FORENSIC AUDITOR"),
-            ("11111111-aaaa-4aaa-8aaa-000000000012", "self", ROLE_DEEP_EXECUTION, "DEEP EXECUTION"),
+            ("11111111-aaaa-4aaa-8aaa-000000000001", "agyis_builder", ROLE_DEEP_EXECUTION, "[AGYIS:ROLE role=deep_execution"),
+            ("11111111-aaaa-4aaa-8aaa-000000000002", "agyis_custodian", ROLE_DEEP_EXECUTION, "[AGYIS:ROLE role=deep_execution"),
+            ("11111111-aaaa-4aaa-8aaa-000000000003", "agyis_reviewer", ROLE_FORENSIC_AUDITOR, "[AGYIS:ROLE role=forensic_auditor"),
+            ("11111111-aaaa-4aaa-8aaa-000000000004", "agyis_investigator", ROLE_FORENSIC_AUDITOR, "[AGYIS:ROLE role=forensic_auditor"),
+            ("11111111-aaaa-4aaa-8aaa-000000000005", "agyis_auditor", ROLE_FORENSIC_AUDITOR, "[AGYIS:ROLE role=forensic_auditor"),
+            ("11111111-aaaa-4aaa-8aaa-000000000006", "agyis_planner", ROLE_FLIGHT_DIRECTOR, "[AGYIS:ROLE role=flight_director"),
+            ("11111111-aaaa-4aaa-8aaa-000000000007", "DeepCoder-1", ROLE_DEEP_EXECUTION, "[AGYIS:ROLE role=deep_execution"),
+            ("11111111-aaaa-4aaa-8aaa-000000000008", "teamwork-3_worker", ROLE_DEEP_EXECUTION, "[AGYIS:ROLE role=deep_execution"),
+            ("11111111-aaaa-4aaa-8aaa-000000000009", "flight036-fixer-1", ROLE_DEEP_EXECUTION, "[AGYIS:ROLE role=deep_execution"),
+            ("11111111-aaaa-4aaa-8aaa-000000000010", "audit-1", ROLE_FORENSIC_AUDITOR, "[AGYIS:ROLE role=forensic_auditor"),
+            ("11111111-aaaa-4aaa-8aaa-000000000011", "teamwork-2_challenger", ROLE_FORENSIC_AUDITOR, "[AGYIS:ROLE role=forensic_auditor"),
+            ("11111111-aaaa-4aaa-8aaa-000000000012", "self", ROLE_DEEP_EXECUTION, "[AGYIS:ROLE role=deep_execution"),
         ]
         _create_summaries_db(
             self.app_dir / "conversation_summaries.db",
@@ -431,6 +432,8 @@ class TestRoleNormalizationAndTurnZeroPinning(unittest.TestCase):
         (art_dir / "plan.json").write_text(json.dumps({"role": "flight_director"}), encoding="utf-8")
 
         env = {
+            "HOME": str(self.root),
+            "USERPROFILE": str(self.root),
             "AGYIS_APP_DATA_DIR": str(self.app_dir),
             "AGYIS_HARNESS_STATE_DIR": str(self.state_dir),
         }
@@ -454,9 +457,16 @@ class TestRoleNormalizationAndTurnZeroPinning(unittest.TestCase):
                         self.assertTrue(rp["deferred"])
                         self.assertFalse(rp["pinned_prompt_emitted"])
 
-                        # Turn 1 with prompt resolves and emits pin once
-                        res_t1 = evaluate_pre_invocation(
+                        # Turn 1 with explicit [AGYIS-ROLE: builder] resolves and emits pin once (plain prose stays silent)
+                        res_t1_plain = evaluate_pre_invocation(
                             {"conversationId": cid, "initialNumSteps": 1, "prompt": "Implement the fix"},
+                            db_dir=self.db_dir,
+                            workspace_dir=self.ws_dir,
+                        )
+                        self.assertEqual(res_t1_plain, {"injectSteps": []})
+
+                        res_t1 = evaluate_pre_invocation(
+                            {"conversationId": cid, "initialNumSteps": 1, "prompt": "[AGYIS-ROLE: builder] Implement the fix"},
                             db_dir=self.db_dir,
                             workspace_dir=self.ws_dir,
                         )
@@ -467,7 +477,7 @@ class TestRoleNormalizationAndTurnZeroPinning(unittest.TestCase):
                         self.assertIsNotNone(sticky)
                         assert sticky is not None
                         self.assertEqual(sticky["role"], expected_role)
-                        self.assertEqual(sticky["agent_name"], agent)
+                        self.assertEqual(sticky["agent_name"], "builder")
                         self.assertEqual(sticky["parent_conversation_id"], parent_uuid)
                         self.assertFalse(sticky["is_fallback"])
                     else:
@@ -502,15 +512,15 @@ class TestRoleNormalizationAndTurnZeroPinning(unittest.TestCase):
             encoding="utf-8",
         )
 
-        env = {"AGYIS_APP_DATA_DIR": str(self.app_dir), "AGYIS_HARNESS_STATE_DIR": str(self.state_dir)}
+        env = {"HOME": str(self.root), "USERPROFILE": str(self.root), "AGYIS_APP_DATA_DIR": str(self.app_dir), "AGYIS_HARNESS_STATE_DIR": str(self.state_dir)}
         with patch.dict(os.environ, env, clear=True):
+            # Step 60 emits zero periodic cadence re-anchor, while poisoned sticky state still self-heals from lineage
             res_inv = evaluate_pre_invocation(
                 {"conversationId": inv_cid, "initialNumSteps": 60},
                 db_dir=self.db_dir,
                 workspace_dir=self.ws_dir,
             )
-            txt = res_inv["injectSteps"][0]["systemMessage"]["systemMessage"]
-            self.assertIn("FORENSIC_AUDITOR (STEP 60 | CADENCE 20)", txt)
+            self.assertEqual(res_inv, {"injectSteps": []})
             healed = load_sticky_role_state(self.brain_dir / inv_cid / ".agyis", inv_cid)
             assert healed is not None
             self.assertEqual(healed["role"], ROLE_FORENSIC_AUDITOR)
@@ -518,13 +528,13 @@ class TestRoleNormalizationAndTurnZeroPinning(unittest.TestCase):
             self.assertEqual(healed["source"], "lineage")
             self.assertFalse(healed["is_fallback"])
 
-            # WAL-lag child must discard poisoned flight_director sticky and self-heal to deep_execution
+            # WAL-lag child must discard poisoned flight_director sticky and self-heal to deep_execution silently
             res_wal = evaluate_pre_invocation(
                 {"conversationId": wal_cid, "initialNumSteps": 40},
                 db_dir=self.db_dir,
                 workspace_dir=self.ws_dir,
             )
-            self.assertIn("DEEP_EXECUTION (STEP 40 | CADENCE 20)", res_wal["injectSteps"][0]["systemMessage"]["systemMessage"])
+            self.assertEqual(res_wal, {"injectSteps": []})
             healed_wal = load_sticky_role_state(self.brain_dir / wal_cid / ".agyis", wal_cid)
             assert healed_wal is not None
             self.assertEqual(healed_wal["role"], ROLE_DEEP_EXECUTION)
@@ -568,7 +578,12 @@ class TestRoleNormalizationAndTurnZeroPinning(unittest.TestCase):
         self.assertIn("[Message]", metrics.turn0_prompt)
         self.assertIn("Message from Parent Agent", metrics.latest_user_prompt)
         self.assertNotIn("PreInvocation hook", metrics.turn0_prompt)
-        self.assertEqual(check_pillar_1_intent({}, conversation_id=cid, db_dir=self.db_dir), ROLE_FORENSIC_AUDITOR)
+        # Wave 0: plain review/RCA prose never triggers Pillar 1; explicit [AGYIS-ROLE: reviewer] activates
+        self.assertIsNone(check_pillar_1_intent({}, conversation_id=cid, db_dir=self.db_dir))
+        self.assertEqual(
+            check_pillar_1_intent({"prompt": "[AGYIS-ROLE: reviewer] Perform a Hammer code review"}, conversation_id=cid, db_dir=self.db_dir),
+            ROLE_FORENSIC_AUDITOR,
+        )
 
     def test_role_lineage_state_dir_and_env_cid_resolution(self) -> None:
         cid_cust = "cust-lineage-uuid-001"
@@ -583,7 +598,7 @@ class TestRoleNormalizationAndTurnZeroPinning(unittest.TestCase):
         )
         with patch.dict(
             os.environ,
-            {"AGYIS_APP_DATA_DIR": str(self.app_dir), "AGYIS_HARNESS_STATE_DIR": str(self.state_dir)},
+            {"HOME": str(self.root), "USERPROFILE": str(self.root), "AGYIS_APP_DATA_DIR": str(self.app_dir), "AGYIS_HARNESS_STATE_DIR": str(self.state_dir)},
             clear=True,
         ):
             self.assertEqual(
@@ -633,7 +648,7 @@ class TestRoleNormalizationAndTurnZeroPinning(unittest.TestCase):
         (self.brain_dir / cid_res_plain).mkdir(parents=True, exist_ok=True)
         (self.brain_dir / cid_self_plain).mkdir(parents=True, exist_ok=True)
 
-        env = {"AGYIS_APP_DATA_DIR": str(self.app_dir), "AGYIS_HARNESS_STATE_DIR": str(self.state_dir)}
+        env = {"HOME": str(self.root), "USERPROFILE": str(self.root), "AGYIS_APP_DATA_DIR": str(self.app_dir), "AGYIS_HARNESS_STATE_DIR": str(self.state_dir)}
         with patch.dict(os.environ, env, clear=True):
             self.assertEqual(resolve_hook_role_and_agent({"conversationId": cid_cust}), (ROLE_DEEP_EXECUTION, "custodian"))
             self.assertEqual(resolve_hook_role_and_agent({"conversationId": cid_inv}), (ROLE_FORENSIC_AUDITOR, "investigator"))
@@ -711,7 +726,7 @@ class TestWireCompatAndV2352Models(unittest.TestCase):
 
     def test_wire_compat_queue_bounds_drain_and_strip(self) -> None:
         cid = "wire-compat-cid-1"
-        with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": str(self.state_dir)}, clear=True):
+        with patch.dict(os.environ, {"HOME": str(self.root), "USERPROFILE": str(self.root), "AGYIS_HARNESS_STATE_DIR": str(self.state_dir)}, clear=True):
             for i in range(10):
                 enqueue_pending_advisory(cid, f"advisory-{i}", max_items=8)
             enqueue_pending_advisory(cid, "advisory-5", max_items=8)  # dedup moves to tail
@@ -793,7 +808,7 @@ class TestWireCompatAndV2352Models(unittest.TestCase):
         t0 = time.perf_counter()
         for _ in range(25):
             classify_agent_role({"conversationId": "default", "role": "agyis_builder"})
-        self.assertLess(time.perf_counter() - t0, 0.25)
+        self.assertLess(time.perf_counter() - t0, ci_budget(0.25))
 
 
 if __name__ == "__main__":

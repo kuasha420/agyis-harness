@@ -1,0 +1,80 @@
+<svg class="chart-svg steering-profile-svg" viewBox="0 0 820 330" role="img" aria-labelledby="steering-title steering-desc">
+  <title id="steering-title">Root Orchestrator vs. Autonomous Subagent Steering and Intervention Prompt Length</title>
+  <desc id="steering-desc">Two-panel comparison across 999 post-v2.1.6 sessions (1,164.3 agent-hours). Left panel: 173 root orchestrators (17.3% of sessions) absorb 587 human interventions while 826 autonomous subagents (82.7% of sessions) run largely hands-off. Right panel: average intervention prompt length by category showing QUOTA_RECOVERY (2,667 chars, n=5), DEFECT_CORRECTION (1,201 chars, n=22), and CONTINUATION (44 chars, n=9).</desc>
+
+  <!-- LEFT PANEL: Session Share vs Intervention Load -->
+  <rect class="s-panel" x="12" y="12" width="382" height="278" rx="10"/>
+  <text class="s-head" x="28" y="36">1. Where Steering Concentrates (n = 999)</text>
+
+  <!-- Bar 1: Session share (17.3% root / 82.7% subagent) -->
+  <text class="s-lbl" x="28" y="72">Session Share (999 total)</text>
+  <rect class="s-root" x="28" y="84" width="60.5" height="34" rx="4"/>
+  <rect class="s-subag" x="92.5" y="84" width="285.5" height="34" rx="4"/>
+  <text class="s-sub" x="28" y="135">173 roots (17.3%)</text>
+  <text class="s-sub" x="378" y="135" text-anchor="end">826 subagents (82.7%)</text>
+
+  <!-- Bar 2: Depth distribution -->
+  <text class="s-lbl" x="28" y="172">Orchestration Tree Depth</text>
+  <rect class="s-root" x="28" y="184" width="60.5" height="22" rx="3"/>
+  <rect class="s-subag" x="92.5" y="184" width="279.5" height="22" rx="3"/>
+  <rect class="s-line-cyan" x="375" y="184" width="3" height="22" rx="1"/>
+  <text class="s-sub" x="28" y="222">d0: 173 · d1: 820 · d2: 6 nested</text>
+
+  <!-- Highlight KPI row -->
+  <line class="s-grid" x1="28" y1="238" x2="378" y2="238"/>
+  <text class="s-big" x="28" y="264">230.69</text>
+  <text class="s-sub" x="28" y="279">steps / intervention (+33.8% vs Regent)</text>
+  <text class="s-big" x="378" y="264" text-anchor="end">587</text>
+  <text class="s-sub" x="378" y="279" text-anchor="end">total nudges (~3.39/root)</text>
+
+  <!-- RIGHT PANEL: Intervention Prompt-Length Profile -->
+  <rect class="s-panel" x="412" y="12" width="396" height="278" rx="10"/>
+  <text class="s-head" x="428" y="36">2. Avg. Prompt Length by Intervention Type</text>
+
+  <!-- Gridlines: x=428..770 (342px for 0..3000 chars) -->
+  <g aria-hidden="true">
+    <line class="s-grid" x1="428" y1="54" x2="428" y2="246"/>
+    <line class="s-grid" x1="542" y1="54" x2="542" y2="246"/>
+    <line class="s-grid" x1="656" y1="54" x2="656" y2="246"/>
+    <line class="s-grid" x1="770" y1="54" x2="770" y2="246"/>
+    <text class="s-sub" x="428" y="262" text-anchor="middle">0 ch</text>
+    <text class="s-sub" x="542" y="262" text-anchor="middle">1,000</text>
+    <text class="s-sub" x="656" y="262" text-anchor="middle">2,000</text>
+    <text class="s-sub" x="770" y="262" text-anchor="middle">3,000</text>
+  </g>
+
+  <!-- QUOTA_RECOVERY: 2,667 chars (304.0px) -->
+  <g>
+    <title>QUOTA_RECOVERY: average 2,667 characters (n=5 classified rows)</title>
+    <text class="s-lbl" x="428" y="76">QUOTA_RECOVERY (n=5)</text>
+    <rect class="s-bar-bg" x="428" y="84" width="342" height="26" rx="4"/>
+    <rect class="s-root" x="428" y="84" width="304.0" height="26" rx="4"/>
+    <text class="s-lbl" x="739" y="101">2,667</text>
+  </g>
+
+  <!-- DEFECT_CORRECTION: 1,201 chars (136.9px) -->
+  <g>
+    <title>DEFECT_CORRECTION: average 1,201 characters (n=22 classified rows)</title>
+    <text class="s-lbl" x="428" y="142">DEFECT_CORRECTION (n=22)</text>
+    <rect class="s-bar-bg" x="428" y="150" width="342" height="26" rx="4"/>
+    <rect class="s-line-cyan" x="428" y="150" width="136.9" height="26" rx="4"/>
+    <text class="s-lbl" x="573" y="167">1,201 ch</text>
+  </g>
+
+  <!-- CONTINUATION: 44 chars (5.0px min visible) -->
+  <g>
+    <title>CONTINUATION: average 44 characters (n=9 classified rows)</title>
+    <text class="s-lbl" x="428" y="208">CONTINUATION (n=9)</text>
+    <rect class="s-bar-bg" x="428" y="216" width="342" height="26" rx="4"/>
+    <rect class="s-subag" x="428" y="216" width="6.0" height="26" rx="2"/>
+    <text class="s-lbl" x="442" y="233">44 ch ("keep going")</text>
+  </g>
+
+  <text class="s-sub" x="428" y="279">60x gap: surgical defect reviews vs. terse nudges</text>
+
+  <!-- Bottom note -->
+  <g aria-hidden="true">
+    <text class="s-sub" x="14" y="314">Zero raw prompts published (counts &amp; lengths only, PSL-INV-008)</text>
+    <text class="s-sub" x="806" y="314" text-anchor="end">run_command preceded 151 / 201 (75%) post-failure nudges</text>
+  </g>
+</svg>

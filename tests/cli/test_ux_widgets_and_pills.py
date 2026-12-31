@@ -72,7 +72,10 @@ class TestUXAssetsAndWidgets(unittest.TestCase):
             ):
                 self.assertNotIn(forbidden, lower, f"{fname} violated constraint: {forbidden}")
 
-            external_urls = re.findall(r'https?://[^\s"\'<>]+', html)
+            external_urls = [
+                u for u in re.findall(r'https?://[^\s"\'<>]+', html)
+                if u != "http://www.w3.org/2000/svg"
+            ]
             self.assertEqual(
                 external_urls,
                 ["https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"],
@@ -400,6 +403,21 @@ class TestUXPillsAndSurfaceDetection(unittest.TestCase):
         html = load_ux_asset("crosstalk_constellation.html")
         self.assertIn('/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(rawId)', html)
         self.assertIn('!rawId.includes("..")', html)
+        self.assertIn('getAttribute("data-theme")', html)
+        self.assertIn("prefers-color-scheme: light", html)
+        self.assertIn('getPropertyValue("--background")', html)
+        self.assertIn("MutationObserver", html)
+        self.assertIn("createElementNS", html)
+        self.assertIn('id="ct-graph-wrap"', html)
+        self.assertIn("#8a5a00", html)
+        self.assertNotIn("#bca136", html)
+        self.assertIn("Object.create(null)", html)
+        self.assertIn("Object.keys(hopBuckets)", html)
+        self.assertIn("MAX_SVG_NODES = 40", html)
+        self.assertIn("MAX_SVG_EDGES = 80", html)
+        self.assertIn("Math.floor(rawHop)", html)
+        self.assertIn("omitted", html)
+        self.assertIn("dataset.agyisTheme", html)
 
 
 if __name__ == "__main__":

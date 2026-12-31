@@ -219,7 +219,7 @@ class TestCompactionContinuityAndStateReconciliation(unittest.TestCase):
                 "We helped fix bug, refactor parser, write unit test, and build CLI.\n"
                 "</CONTEXT_SUMMARY>"
             )
-            with patch.dict(os.environ, {"ANTIGRAVITY_BRAIN_DIR": str(brain)}, clear=True):
+            with patch.dict(os.environ, {"ANTIGRAVITY_BRAIN_DIR": str(brain), "HOME": str(root), "USERPROFILE": str(root)}, clear=True):
                 self.assertIsNone(check_pillar_1_intent({"conversationId": cid, "prompt": comp_prompt}))
                 role, meta = classify_agent_role_details(
                     {"conversationId": cid, "prompt": comp_prompt},
@@ -266,7 +266,7 @@ class TestCompactionContinuityAndStateReconciliation(unittest.TestCase):
             self.assertEqual(updated["last_reanchor_step"], 20)
             self.assertTrue(updated["has_delegated"])
 
-            with patch.dict(os.environ, {"ANTIGRAVITY_BRAIN_DIR": str(brain)}, clear=True):
+            with patch.dict(os.environ, {"ANTIGRAVITY_BRAIN_DIR": str(brain), "HOME": str(root), "USERPROFILE": str(root)}, clear=True):
                 # Post-compaction before any new tools accumulate, tokens < 200k
                 p2 = check_pillar_2_behavior(
                     {"conversationId": cid, "tokens": 5_000},
@@ -303,7 +303,7 @@ class TestCompactionContinuityAndStateReconciliation(unittest.TestCase):
             # Now brain/<cid> exists without role_state_<cid>.json
             (brain / cid).mkdir(parents=True)
 
-            with patch.dict(os.environ, {"ANTIGRAVITY_BRAIN_DIR": str(brain)}, clear=True):
+            with patch.dict(os.environ, {"ANTIGRAVITY_BRAIN_DIR": str(brain), "HOME": str(root), "USERPROFILE": str(root)}, clear=True):
                 resolved = resolve_cid_state_dir(cid, workspace_dir=ws)
                 self.assertEqual(resolved, brain / cid / ".agyis")
                 migrated = load_sticky_role_state(resolved, cid)
@@ -373,7 +373,7 @@ class TestCompactionContinuityAndStateReconciliation(unittest.TestCase):
                     "is_fallback": False,
                 },
             )
-            with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": str(state_root)}, clear=True):
+            with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": str(state_root), "HOME": str(root), "USERPROFILE": str(root)}, clear=True):
                 for key in ("cwd", "workspace", "workspacePath"):
                     with self.subTest(key=key):
                         st = _load_cid_sticky_state(cid, {key: str(ws)}, None)
@@ -421,16 +421,28 @@ class TestCompactionContinuityAndStateReconciliation(unittest.TestCase):
             cid = "dddddddd-1111-4111-8111-000000000040"
             (brain / cid).mkdir(parents=True)
 
-            env = {"AGYIS_BRAIN_DIR": str(brain), "AGYIS_HARNESS_STATE_DIR": str(state_root)}
+            env = {
+                "AGYIS_BRAIN_DIR": str(brain),
+                "AGYIS_HARNESS_STATE_DIR": str(state_root),
+                "HOME": str(root),
+                "USERPROFILE": str(root),
+            }
             with patch.dict(os.environ, env, clear=True):
-                # 1. Root Step-0 pins immediately (no Turn-1 deferral); delegation marks role_state_<cid>.json
+                # 1. Unpinned root Step-0 is silent; explicit [AGYIS-ROLE: coordinator] pins immediately and delegation marks role_state_<cid>.json
+                res_unpinned = evaluate_pre_invocation(
+                    {"conversationId": "dddddddd-0000-4000-8000-000000000000", "step_count": 0},
+                    db_dir=db_dir,
+                    workspace_dir=ws,
+                )
+                self.assertEqual(res_unpinned, {"injectSteps": []})
+
                 res_s0 = evaluate_pre_invocation(
-                    {"conversationId": cid, "step_count": 0},
+                    {"conversationId": cid, "step_count": 0, "prompt": "[AGYIS-ROLE: coordinator] Coordinate sprint"},
                     db_dir=db_dir,
                     workspace_dir=ws,
                 )
                 self.assertEqual(len(res_s0["injectSteps"]), 1)
-                self.assertIn("FLIGHT DIRECTOR", res_s0["injectSteps"][0]["systemMessage"]["systemMessage"])
+                self.assertIn("[AGYIS:ROLE role=flight_director", res_s0["injectSteps"][0]["systemMessage"]["systemMessage"])
                 self.assertTrue(
                     mark_role_state_delegated(cid, payload={"conversationId": cid, "workspacePaths": [str(ws)]}, workspace_dir=ws)
                 )
@@ -498,7 +510,12 @@ class TestCompactionContinuityAndStateReconciliation(unittest.TestCase):
             ws.mkdir()
             db_dir.mkdir()
             state_root.mkdir()
-            env = {"AGYIS_BRAIN_DIR": str(brain), "AGYIS_HARNESS_STATE_DIR": str(state_root)}
+            env = {
+                "AGYIS_BRAIN_DIR": str(brain),
+                "AGYIS_HARNESS_STATE_DIR": str(state_root),
+                "HOME": str(root),
+                "USERPROFILE": str(root),
+            }
 
             with patch.dict(os.environ, env, clear=True):
                 # 1. Empty Step-0 TypeName="self" via has_parent_conversation BEFORE brain/<cid> exists -> defers + migrates .role_prompt_
@@ -534,7 +551,7 @@ class TestCompactionContinuityAndStateReconciliation(unittest.TestCase):
                 )
                 self.assertEqual(len(res_t1["injectSteps"]), 1)
                 msg_t1 = res_t1["injectSteps"][0]["systemMessage"]["systemMessage"]
-                self.assertIn("[AGYIS ROLE PINNING: FORENSIC AUDITOR", msg_t1)
+                self.assertIn("[AGYIS:ROLE role=forensic_auditor", msg_t1)
                 canonical_agi = brain / cid_child / ".agyis"
                 self.assertTrue((canonical_agi / f".role_prompt_{cid_child}.json").is_file())
                 self.assertTrue((canonical_agi / f".compaction_alert_{cid_child}.json").is_file())
@@ -574,9 +591,9 @@ class TestCompactionContinuityAndStateReconciliation(unittest.TestCase):
                     workspace_dir=ws,
                 )
                 self.assertEqual(len(res_fb_t1["injectSteps"]), 1)
-                self.assertIn("[AGYIS ROLE PINNING: FORENSIC AUDITOR", res_fb_t1["injectSteps"][0]["systemMessage"]["systemMessage"])
+                self.assertIn("[AGYIS:ROLE role=forensic_auditor", res_fb_t1["injectSteps"][0]["systemMessage"]["systemMessage"])
 
-                # 3. Non-empty Turn-0 child and root still pin immediately on Step 0
+                # 3. Non-empty Turn-0 child/root with explicit [AGYIS-ROLE] pin immediately; unpinned root stays silent
                 cid_nonempty_child = "eeeeeeee-4444-4444-8444-000000000053"
                 (brain / cid_nonempty_child).mkdir(parents=True)
                 res_ne_child = evaluate_pre_invocation(
@@ -585,17 +602,23 @@ class TestCompactionContinuityAndStateReconciliation(unittest.TestCase):
                     workspace_dir=ws,
                 )
                 self.assertEqual(len(res_ne_child["injectSteps"]), 1)
-                self.assertIn("[AGYIS ROLE PINNING: DEEP EXECUTION", res_ne_child["injectSteps"][0]["systemMessage"]["systemMessage"])
+                self.assertIn("[AGYIS:ROLE role=deep_execution", res_ne_child["injectSteps"][0]["systemMessage"]["systemMessage"])
 
                 cid_nonempty_root = "eeeeeeee-5555-4555-8555-000000000054"
                 (brain / cid_nonempty_root).mkdir(parents=True)
-                res_ne_root = evaluate_pre_invocation(
+                res_ne_root_plain = evaluate_pre_invocation(
                     {"conversationId": cid_nonempty_root, "step_count": 0, "prompt": "Check architecture"},
                     db_dir=db_dir,
                     workspace_dir=ws,
                 )
-                self.assertEqual(len(res_ne_root["injectSteps"]), 1)
-                self.assertIn("[AGYIS ROLE PINNING: FLIGHT DIRECTOR", res_ne_root["injectSteps"][0]["systemMessage"]["systemMessage"])
+                self.assertEqual(res_ne_root_plain, {"injectSteps": []})
+                res_ne_root_pin = evaluate_pre_invocation(
+                    {"conversationId": cid_nonempty_root, "step_count": 0, "prompt": "[AGYIS-ROLE: coordinator] Check architecture"},
+                    db_dir=db_dir,
+                    workspace_dir=ws,
+                )
+                self.assertEqual(len(res_ne_root_pin["injectSteps"]), 1)
+                self.assertIn("[AGYIS:ROLE role=flight_director", res_ne_root_pin["injectSteps"][0]["systemMessage"]["systemMessage"])
 
     def test_transcript_fallback_preserves_prose_mentioning_preinvocation_hook(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -618,7 +641,7 @@ class TestCompactionContinuityAndStateReconciliation(unittest.TestCase):
             ]
             (logs_dir / "transcript.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
-            with patch.dict(os.environ, {"ANTIGRAVITY_BRAIN_DIR": str(brain)}, clear=True):
+            with patch.dict(os.environ, {"ANTIGRAVITY_BRAIN_DIR": str(brain), "HOME": str(root), "USERPROFILE": str(root)}, clear=True):
                 xt_role, xt_raw = extract_crosstalk_role_from_payload(
                     {"conversationId": cid},
                     conversation_id=cid,

@@ -30,6 +30,22 @@ from harness.hooks.command_safety_hook import (
 )
 
 
+_PLAT_PATCHER = None
+
+
+def setUpModule():
+    global _PLAT_PATCHER
+    _PLAT_PATCHER = patch("harness.hooks.command_safety_hook.sys.platform", "linux")
+    _PLAT_PATCHER.start()
+
+
+def tearDownModule():
+    global _PLAT_PATCHER
+    if _PLAT_PATCHER is not None:
+        _PLAT_PATCHER.stop()
+        _PLAT_PATCHER = None
+
+
 class TestCommandSafetyHookPhase1(unittest.TestCase):
     """Targeted verification for Phase 1 command safety hook fixes."""
 
@@ -85,12 +101,15 @@ class TestCommandSafetyHookPhase1(unittest.TestCase):
                 "args": {"CommandLine": "grep -rn 'foo' ."},
             }
         }
-        with patch("sys.stdin", io.StringIO(json.dumps(payload))), patch("sys.stdout", new_callable=io.StringIO) as mock_out:
+        with patch("sys.stdin", io.StringIO(json.dumps(payload))), \
+             patch("sys.stdout", new_callable=io.StringIO) as mock_out, \
+             patch("sys.stderr", new_callable=io.StringIO) as mock_err:
             safety_main()
             res = json.loads(mock_out.getvalue().strip())
             self.assertEqual(res["decision"], "allow")
+            self.assertNotIn("reason", res)
             self.assertEqual(res["overwrite"]["CommandLine"], "grep -rn 'foo' . || [ $? -eq 1 ]")
-            self.assertIn("Exit Code 1", res.get("reason", ""))
+            self.assertIn("Exit Code 1", mock_err.getvalue())
 
         # 2. Already-guarded grep does not emit overwrite
         guarded_payload = {
@@ -138,7 +157,8 @@ class TestCommandSafetyReaHarmonization(unittest.TestCase):
                 mod, changed = inject_path_shims("rea verify-reconstruction")
                 self.assertTrue(changed)
                 self.assertIn('export PATH="/home/user/.npm-global/bin:/home/user/.local/bin:$PATH"; rea verify-reconstruction', mod)
-            with patch.dict(os.environ, {"PATH": "/home/user/.npm-global/bin:/home/user/.local/bin:/usr/bin"}, clear=False):
+            with patch.dict(os.environ, {"PATH": "/home/user/.npm-global/bin:/home/user/.local/bin:/usr/bin"}, clear=False), \
+                 patch("harness.hooks.command_safety_hook.os.pathsep", ":"):
                 mod2, changed2 = inject_path_shims("rea --version")
                 self.assertFalse(changed2)
                 self.assertEqual(mod2, "rea --version")
@@ -490,7 +510,7 @@ class TestInlineScriptHygieneHook(unittest.TestCase):
             decision, mod_cmd, reason = sanitize_command(cmd, workspace_dir=ws)
             self.assertEqual(decision, "allow")
             self.assertIsNotNone(mod_cmd)
-            self.assertIn("/inline_exec/exec_", mod_cmd)
+            self.assertIn("/inline_exec/exec_", mod_cmd.replace("\\", "/"))
             self.assertFalse((ws / ".agents" / "scratch").exists())
             self.assertIn("[AGYIS COGNITIVE HINT]", reason)
 
@@ -508,6 +528,15 @@ class TestInlineScriptHygieneHook(unittest.TestCase):
         self.assertEqual(err["decision"], "deny")
         self.assertIn("toolongworkernameexceedi", err["reason"])
         self.assertIsNone(validate_swarm_add_args({"action": "add", "name": "valid-worker-1"}))
+
+        # get_user_path_shims includes /opt/homebrew/bin only on darwin
+        from harness.hooks.command_safety_hook import get_user_path_shims
+
+        with patch.object(Path, "is_dir", return_value=True):
+            with patch("harness.hooks.command_safety_hook.sys.platform", "darwin"):
+                self.assertIn("/opt/homebrew/bin", [s.replace("\\", "/") for s in get_user_path_shims()])
+            with patch("harness.hooks.command_safety_hook.sys.platform", "linux"):
+                self.assertNotIn("/opt/homebrew/bin", [s.replace("\\", "/") for s in get_user_path_shims()])
 
     def test_workspace_paths_preference_and_plugin_cwd_brain_fallback(self):
         """workspacePaths picks <ws>/scratch/ or onboarded <ws>/.agents/scratch/, else artifact/brain/state."""
@@ -556,7 +585,7 @@ class TestInlineScriptHygieneHook(unittest.TestCase):
             )
             self.assertEqual(dec, "allow")
             self.assertIsNotNone(mod_cmd)
-            self.assertIn("/inline_exec/exec_", mod_cmd)
+            self.assertIn("/inline_exec/exec_", mod_cmd.replace("\\", "/"))
             self.assertFalse((ext_repo / ".agents").exists())
             self.assertFalse((art_dir / "scratch").exists())
 
@@ -576,8 +605,22 @@ class TestInlineScriptHygieneHook(unittest.TestCase):
 
     def test_export_path_syntax_valid_before_for_loop(self):
         """Hermetic python / shim PATH injection emits `export PATH="..."; ` valid before shell `for` loops."""
+        import shutil
         import subprocess
         from harness.hooks.command_safety_hook import sanitize_command
+
+        bash_bin: str | None = "bash"
+        if os.name == "nt":
+            cands = [
+                r"C:\Program Files\Git\bin\bash.exe",
+                r"C:\Program Files\Git\usr\bin\bash.exe",
+            ]
+            found = next((p for p in cands if Path(p).is_file()), None)
+            if found is None:
+                which_bash = shutil.which("bash")
+                if which_bash and "system32" not in which_bash.lower() and "windowsapps" not in which_bash.lower():
+                    found = which_bash
+            bash_bin = found
 
         with patch("harness.hooks.command_safety_hook.find_hermetic_uv_python_bin", return_value=Path("/opt/uv python/bin")), \
              patch("harness.hooks.command_safety_hook.get_user_path_shims", return_value=["/home/user/.local/bin"]):
@@ -589,8 +632,9 @@ class TestInlineScriptHygieneHook(unittest.TestCase):
                 self.assertEqual(dec, "allow")
                 self.assertIsNotNone(mod_cmd)
                 self.assertTrue(mod_cmd.startswith('export PATH="'))
-                res = subprocess.run(["bash", "-n", "-c", mod_cmd], capture_output=True, text=True)
-                self.assertEqual(res.returncode, 0, f"bash -n failed on {mod_cmd}: {res.stderr}")
+                if bash_bin is not None:
+                    res = subprocess.run([bash_bin, "-n", "-c", mod_cmd], capture_output=True, text=True)
+                    self.assertEqual(res.returncode, 0, f"bash -n failed on {mod_cmd}: {res.stderr}")
 
     def test_trivial_shell_pipelines_quoted_nl_and_commit_args_not_rewritten(self):
         """Trivial bash pipelines, quoted \\n print literals, and git commit strings stay un-rewritten."""
@@ -727,10 +771,31 @@ class TestInlineScriptGuardPosixScannerV112(unittest.TestCase):
                 py_bin.parent.mkdir(parents=True, exist_ok=True)
                 py_bin.write_text("#!/bin/sh\n", encoding="utf-8")
                 py_bin.chmod(0o755)
-            with patch.object(Path, "home", return_value=root):
+            with patch.dict(os.environ, {"UV_PYTHON_INSTALL_DIR": "", "XDG_DATA_HOME": "", "APPDATA": "", "LOCALAPPDATA": ""}), \
+                 patch.object(Path, "home", return_value=root):
                 resolved = find_hermetic_uv_python_bin()
         self.assertIsNotNone(resolved)
         self.assertIn("cpython-3.14.0", str(resolved))
+
+    def test_win32_powershell_pager_case_insensitive_and_smart_quote_cwd(self):
+        """Windows PowerShell PAGER detection is case-insensitive and smart quotes in Cwd are doubled."""
+        from harness.hooks.command_safety_hook import sanitize_command, sanitize_run_command_args
+
+        with patch("harness.hooks.command_safety_hook.sys.platform", "win32"):
+            for cmd in (
+                "$ENV:PAGER='cat'; git status",
+                "$Env:GIT_PAGER='cat'; git diff",
+                "$env:GH_PAGER=''; gh pr view",
+            ):
+                dec, mod_cmd, _ = sanitize_command(cmd)
+                self.assertEqual(dec, "allow")
+                self.assertIsNone(mod_cmd, f"Must not double-prefix pager for: {cmd}")
+
+            raw_cwd = "C:\\Users\\O\u2018\u2019\u201a\u201b'Brien\\repo"
+            cleaned, modified, _ = sanitize_run_command_args({"Cwd": raw_cwd, "CommandLine": "git status"})
+            self.assertTrue(modified)
+            expected_esc = "C:\\Users\\O\u2018\u2018\u2019\u2019\u201a\u201a\u201b\u201b''Brien\\repo"
+            self.assertIn(f"Set-Location -LiteralPath '{expected_esc}' -ErrorAction Stop; git status", cleaned["CommandLine"])
 
 
 if __name__ == "__main__":

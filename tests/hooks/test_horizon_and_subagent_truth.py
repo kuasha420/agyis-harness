@@ -124,14 +124,12 @@ class TestScaledStepHorizonAndCooldown(unittest.TestCase):
 
     def test_pre_invocation_scaled_horizon_cooldown_and_reset(self) -> None:
         cid = "cid-scaled-512k"
-        # At 512k (horizon=160, cadence=40), step 100 (default role cadence 20) must NOT emit horizon advisory
+        # At 512k (horizon=160, cadence=40), step 100 is silent (zero periodic cadence re-anchors)
         res_100 = evaluate_pre_invocation(
             {"conversationId": cid, "maxContextTokens": 512_000, "step_count": 100, "role": ROLE_DEEP_EXECUTION},
             workspace_dir=self.ws,
         )
-        msgs_100 = _extract_inject_messages(res_100)
-        self.assertFalse(any("CHECKPOINT HORIZON ADVISORY" in m for m in msgs_100))
-        self.assertTrue(any("ROLE RE-ANCHOR" in m for m in msgs_100))
+        self.assertEqual(res_100, {"injectSteps": []})
 
         # Step 101 is completely silent
         res_101 = evaluate_pre_invocation(
@@ -140,31 +138,28 @@ class TestScaledStepHorizonAndCooldown(unittest.TestCase):
         )
         self.assertEqual(res_101, {"injectSteps": []})
 
-        # Step 160 fires scaled 160/160 horizon advisory
+        # Step 160 fires scaled 160/160 compact horizon advisory
         res_160 = evaluate_pre_invocation(
             {"conversationId": cid, "maxContextTokens": 512_000, "step_count": 160, "role": ROLE_DEEP_EXECUTION},
             workspace_dir=self.ws,
         )
         msgs_160 = _extract_inject_messages(res_160)
-        self.assertTrue(any("Checkpoint step 160/160" in m for m in msgs_160))
+        self.assertEqual(len(msgs_160), 1)
+        self.assertIn("[AGYIS:HORIZON step=160/160", msgs_160[0])
 
-        # Step 180 is inside 40-step horizon cooldown -> horizon suppressed, regular reanchor still emitted
+        # Step 180 is inside 40-step horizon cooldown -> silent (no cadence re-anchor either)
         res_180 = evaluate_pre_invocation(
             {"conversationId": cid, "maxContextTokens": 512_000, "step_count": 180, "role": ROLE_DEEP_EXECUTION},
             workspace_dir=self.ws,
         )
-        msgs_180 = _extract_inject_messages(res_180)
-        self.assertFalse(any("CHECKPOINT HORIZON ADVISORY" in m for m in msgs_180))
-        self.assertTrue(any("ROLE RE-ANCHOR" in m for m in msgs_180))
+        self.assertEqual(res_180, {"injectSteps": []})
 
-        # Step 185 (delta 5 < 20 re-anchor cadence, inside 40-step horizon cooldown) stays silent
+        # Step 185 & 199 stay silent
         res_185 = evaluate_pre_invocation(
             {"conversationId": cid, "maxContextTokens": 512_000, "step_count": 185, "role": ROLE_DEEP_EXECUTION},
             workspace_dir=self.ws,
         )
         self.assertEqual(res_185, {"injectSteps": []})
-
-        # Step 199 (horizon delta 39 < 40, re-anchor delta 19 < 20) stays silent
         res_199 = evaluate_pre_invocation(
             {"conversationId": cid, "maxContextTokens": 512_000, "step_count": 199, "role": ROLE_DEEP_EXECUTION},
             workspace_dir=self.ws,
@@ -177,7 +172,7 @@ class TestScaledStepHorizonAndCooldown(unittest.TestCase):
             workspace_dir=self.ws,
         )
         msgs_200 = _extract_inject_messages(res_200)
-        self.assertTrue(any("Checkpoint step 200/160" in m for m in msgs_200))
+        self.assertTrue(any("[AGYIS:HORIZON step=200/160" in m for m in msgs_200))
 
         # New checkpoint_index blocks regressed step 162 (< max_step_seen=200) and resets cooldown for >= 200
         res_cp1_reg = evaluate_pre_invocation(
@@ -202,14 +197,14 @@ class TestScaledStepHorizonAndCooldown(unittest.TestCase):
             workspace_dir=self.ws,
         )
         msgs_cp1 = _extract_inject_messages(res_cp1)
-        self.assertTrue(any("Checkpoint step 202/160" in m for m in msgs_cp1))
+        self.assertTrue(any("[AGYIS:HORIZON step=202/160" in m for m in msgs_cp1))
 
     def test_pre_invocation_default_cid_skips_persistent_suppression(self) -> None:
         payload = {"step_count": 80, "role": ROLE_DEEP_EXECUTION}
         msgs_1 = _extract_inject_messages(evaluate_pre_invocation(payload, workspace_dir=self.ws))
         msgs_2 = _extract_inject_messages(evaluate_pre_invocation(payload, workspace_dir=self.ws))
-        self.assertTrue(any("Checkpoint step 80/80" in m for m in msgs_1))
-        self.assertTrue(any("Checkpoint step 80/80" in m for m in msgs_2))
+        self.assertTrue(any("[AGYIS:HORIZON step=80/80" in m for m in msgs_1))
+        self.assertTrue(any("[AGYIS:HORIZON step=80/80" in m for m in msgs_2))
 
     def test_wire_compat_coalesces_checkpoint_horizon_advisories(self) -> None:
         cid = "cid-coalesce"
@@ -257,9 +252,10 @@ class TestScaledStepHorizonAndCooldown(unittest.TestCase):
         with contextlib.redirect_stderr(err_160):
             check_anti_loop("list_dir", {"DirectoryPath": str(self.ws)}, conv_id=cid, state_dir=self.state_dir, payload=payload_160)
             check_pre_tool_use("edit_file", {"TargetFile": "app.py"}, conv_id=cid, state_dir=self.state_dir, payload=payload_160)
-        self.assertIn("[CHECKPOINT HORIZON: 160/160 STEPS]", err_160.getvalue())
+        self.assertIn("[AGYIS:HORIZON step=160/160 tool=edit_file]", err_160.getvalue())
+        # Deduplicated horizon injection: anti_loop & fence_gates never enqueue duplicate pending advisories
         queued = drain_pending_advisories(cid, state_dir=self.state_dir)
-        self.assertEqual(len([m for m in queued if "[CHECKPOINT HORIZON:" in m]), 1)
+        self.assertEqual(queued, [])
 
     def test_token_proximity_guard_scaled_labels_and_stderr_cooldown(self) -> None:
         g_512_below = format_terminal_gauge(tokens=10_000, threshold=512_000, step_count=90, role=ROLE_DEEP_EXECUTION)

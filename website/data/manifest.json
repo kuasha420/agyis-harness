@@ -1,35 +1,41 @@
 {
-  "schema_version": "1.1.0",
-  "generated_at": "2026-12-23T12:24:09Z",
+  "schema_version": "1.2.0",
+  "generated_at": "2026-12-31T14:08:31Z",
+  "corpus_generated_at": "2026-12-31T14:08:31Z",
+  "surfaces_generated_at": "2026-12-31T18:09:05Z",
   "source_db": "telemetry.db",
   "bundles": {
     "deep_metrics.json": {
-      "bytes": 77550,
-      "sha256": "8fb0e0ab5af252d187630dee09109c46391bbb877793bd7e145c381fc5f7bd43"
+      "bytes": 90911,
+      "sha256": "0970d33d252c8eda43dcdc69ddea0ea8614011aef9d781a82e51528c7c445988"
     },
     "eras.json": {
-      "bytes": 99934,
-      "sha256": "9ddeeee8f6c1703b5a98a034d49ff21bf66054ef4f49e83a45c0bec9d7816918"
+      "bytes": 120412,
+      "sha256": "97efea716ed50f08d88ffb1dfc5914e05781c9c703024251a8184479663ed79e"
     },
     "fleet_and_team.json": {
-      "bytes": 7677,
-      "sha256": "4f43941b61bb59b8aea3ff9de48d247df753d61a9a5f510904dc27c7eccdc575"
+      "bytes": 8385,
+      "sha256": "8b80e4b06acfa64b8412c81a8bfc17e6168a4383fb1eee38035b3be3bdf9ca98"
     },
     "models.json": {
-      "bytes": 44333,
-      "sha256": "9513f3a8e85ffebdc477017cf3360667ac722c55f17ec80081d69b20c3facebe"
+      "bytes": 52381,
+      "sha256": "37e4cc2a96a4b950eb87045470a514ccb5c9e952dfc0caf558a5ba2f0115d90d"
     },
     "overview.json": {
-      "bytes": 2616,
-      "sha256": "aaee5fb6f5b45caf57611e1836a6e1964c71b4787f516e1eb2d895b7e0e65cdf"
+      "bytes": 2573,
+      "sha256": "9db3f8861ebb2d071e775b96db90b9ac20960837e970194e9ed18325276df848"
     },
     "regent.json": {
       "bytes": 13508,
       "sha256": "69567cee95fb82d8d7aabe001a6f3ff1a3b06d8b1f04e51bb69e03310c165cad"
     },
     "surfaces.json": {
-      "bytes": 38672,
-      "sha256": "0d042457f5048cc8ef01e7935cee2a4c669236a7a7a606459819603050d881a6"
+      "bytes": 41798,
+      "sha256": "0ee0e32ccab4380924b3a7c31ddfd90f21e2fe21d5f23e7bbb15d783b84d0880"
+    },
+    "xray.json": {
+      "bytes": 12977,
+      "sha256": "e51ed15f8b98a6c0bbaec401fb12ff044d4493f8a2d1b67ed7d948a5fa32d3f4"
     }
   },
   "privacy_audit": {

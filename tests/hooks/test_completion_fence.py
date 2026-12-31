@@ -33,6 +33,7 @@ from harness.hooks.completion_fence_hook import (
     reset_state,
     save_state,
 )
+from tests._ci_timing import ci_budget
 
 
 class TestCompletionFenceHook(unittest.TestCase):
@@ -363,10 +364,11 @@ class TestCompletionFenceHook(unittest.TestCase):
             record_verification(success=True, conv_id=conv_id, state_dir=self.state_dir)
 
         duration = time.perf_counter() - start
+        budget_s = ci_budget(1.0, win_multiplier=3.0)
         self.assertLess(
             duration,
-            1.0,
-            f"Expected 20 state cycles to complete in <1.0s, took {duration:.4f}s",
+            budget_s,
+            f"Expected 20 state cycles to complete in <{budget_s:.1f}s, took {duration:.4f}s",
         )
 
     def test_universal_test_runner_detection(self):

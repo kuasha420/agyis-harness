@@ -380,15 +380,17 @@ def generate_markdown_report(data: Dict[str, Any]) -> str:
 
 def main(args: Optional[argparse.Namespace] = None) -> int:
     """CLI entrypoint for ultra-deep session microscope."""
+    from harness.telemetry.config import resolve_db_path
+
     if args is None:
         parser = argparse.ArgumentParser(description="Audit ultra-deep 1,000+ step sessions.")
-        parser.add_argument("--db", default="data/telemetry.db", help="Path to SQLite database")
+        parser.add_argument("--db", default=str(resolve_db_path(must_exist=False)), help="Path to SQLite database")
         parser.add_argument("--output-json", default="data/ultra_deep_sessions_analysis.json", help="Path for JSON output")
         parser.add_argument("--output-report", default="data/reports/ultra-deep-sessions-survival-report.md", help="Path for report output")
         parser.add_argument("--quiet", action="store_true", help="Suppress verbose stdout")
         args = parser.parse_args()
 
-    db_path = Path(args.db if hasattr(args, "db") and args.db else "data/telemetry.db")
+    db_path = Path(args.db) if hasattr(args, "db") and args.db else resolve_db_path(must_exist=False)
     if not db_path.exists():
         sys.stderr.write(f"Error: Telemetry database not found at {db_path}\n")
         return 1

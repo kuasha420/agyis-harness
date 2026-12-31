@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import logging
 import os
 from pathlib import Path
 import subprocess
@@ -40,6 +41,49 @@ from harness.hooks import completion_fence_hook
 from harness.utils import theme
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
+_logger = logging.getLogger(__name__)
+
+
+def _resolve_receipt_tier(args: argparse.Namespace, cwd: Path) -> Optional[str]:
+    """Return 'full' or 'pkg' when args represent a real full/package test run, else None."""
+    if getattr(args, "dry_run", False) or getattr(args, "harmonize", False) or getattr(args, "mutation", False):
+        return None
+    if getattr(args, "files", None):
+        return None
+    start_dir = getattr(args, "start_dir", None)
+    if start_dir is not None:
+        try:
+            if Path(start_dir).resolve() != (cwd / "tests").resolve():
+                return None
+        except OSError:
+            return None
+    if getattr(args, "full", False):
+        return "full"
+    is_diff = bool(getattr(args, "diff", False))
+    is_affected = bool(getattr(args, "affected", False))
+    branch = getattr(args, "branch", None)
+    pkg = getattr(args, "pkg", None)
+    if pkg and not is_diff and not is_affected and not branch:
+        return "pkg"
+    if is_diff or is_affected or branch:
+        return None
+    return "full"
+
+
+def _record_test_receipt_safe(cwd: Path, *, tier: Optional[str], exit_code: int, is_real_run: bool) -> None:
+    """Persist tree-hash-bound exit-0 test receipt for full/pkg runs or clear stale receipt on failure."""
+    if not is_real_run:
+        return
+    if exit_code == 0 and tier is None:
+        return
+    try:
+        from harness.hooks.fence_state import save_test_verification_receipt
+
+        saved = save_test_verification_receipt(cwd, tier=tier or "full", exit_code=exit_code)
+        if exit_code == 0 and saved is None:
+            _logger.debug("Skipped test verification receipt for %s (not a git repo or HEAD unavailable).", cwd)
+    except (OSError, ValueError, RuntimeError) as exc:
+        _logger.debug("Failed to persist test verification receipt for %s: %s", cwd, exc)
 
 
 def _record_verification_all(
@@ -118,6 +162,8 @@ def _build_delegated_test_cmd(runner_py: str, args: argparse.Namespace) -> List[
         cmd.extend(["--start-dir", str(start_dir)])
     if getattr(args, "diff", False):
         cmd.append("--diff")
+    if getattr(args, "use_index", False):
+        cmd.append("--use-index")
     branch = getattr(args, "branch", None)
     if branch:
         cmd.extend(["--branch", str(branch)])
@@ -160,15 +206,45 @@ def _build_delegated_test_cmd(runner_py: str, args: argparse.Namespace) -> List[
     return cmd
 
 
+def _build_windows_shebang_prefix(exe_path: str) -> List[str]:
+    """Return interpreter prefix for POSIX `#!` scripts on Windows to avoid WinError 193."""
+    if sys.platform != "win32":
+        return [exe_path]
+    suffix = Path(exe_path).suffix.lower()
+    if suffix in (".exe", ".com", ".bat", ".cmd"):
+        return [exe_path]
+    try:
+        with open(exe_path, "rb") as fh:
+            first_line = fh.readline(256).decode("utf-8", errors="ignore").strip()
+    except OSError:
+        return [sys.executable]
+    if first_line.startswith("#!"):
+        interp = first_line[2:].strip().lower()
+        if "python" in interp:
+            return [sys.executable, exe_path]
+        if "sh" in interp:
+            import shutil
+
+            sh_bin = shutil.which("sh")
+            if sh_bin:
+                return [sh_bin, exe_path]
+    return [exe_path]
+
+
 def _delegate_to_cwd_checkout(cwd: Path, args: argparse.Namespace) -> int:
     """Delegate `agyis test` to the active source checkout in cwd when loaded from another root."""
-    venv_py = cwd / ".venv" / "bin" / "python"
-    runner_py = (
-        os.path.abspath(str(venv_py))
-        if venv_py.is_file() and os.access(str(venv_py), os.X_OK)
-        else sys.executable
-    )
+    if sys.platform == "win32":
+        candidates = (cwd / ".venv" / "Scripts" / "python.exe", cwd / ".venv" / "bin" / "python")
+    else:
+        candidates = (cwd / ".venv" / "bin" / "python",)
+    runner_py = sys.executable
+    for cand in candidates:
+        if cand.is_file() and (sys.platform == "win32" or os.access(str(cand), os.X_OK)):
+            runner_py = os.path.abspath(str(cand))
+            break
     cmd = _build_delegated_test_cmd(runner_py, args)
+    if sys.platform == "win32":
+        cmd = [*_build_windows_shebang_prefix(runner_py), *cmd[1:]]
 
     env = os.environ.copy()
     existing_pypath = env.get("PYTHONPATH", "")
@@ -312,23 +388,30 @@ def cmd_test(args: argparse.Namespace) -> int:
     pkg = getattr(args, "pkg", None)
     is_full = getattr(args, "full", False)
 
+    is_real_run = not (getattr(args, "dry_run", False) or getattr(args, "harmonize", False))
+    receipt_tier = _resolve_receipt_tier(args, cwd)
+
     # 2. Diff-aware affected test resolution (if any diff flag provided and not --full)
     if (is_diff or is_affected or branch or pkg) and not is_full:
-        return run_diff_affected_step(cwd, args, as_json, allow_no_tests, test_mod)
+        rc = run_diff_affected_step(cwd, args, as_json, allow_no_tests, test_mod)
+    else:
+        # 3. Macro / Full Test Execution
+        resolved_full = resolve_full_test_dir(cwd, args, as_json, allow_no_tests, test_mod)
+        if isinstance(resolved_full, int):
+            rc = resolved_full
+        else:
+            test_dir, external_fallback_mode = resolved_full
 
-    # 3. Macro / Full Test Execution
-    resolved_full = resolve_full_test_dir(cwd, args, as_json, allow_no_tests, test_mod)
-    if isinstance(resolved_full, int):
-        return resolved_full
-    test_dir, external_fallback_mode = resolved_full
+            # 4. Standard python unittest discovery
+            rc = run_unittest_discovery(
+                cwd,
+                test_dir,
+                external_fallback_mode,
+                args,
+                as_json,
+                allow_no_tests,
+                test_mod,
+            )
 
-    # 4. Standard python unittest discovery
-    return run_unittest_discovery(
-        cwd,
-        test_dir,
-        external_fallback_mode,
-        args,
-        as_json,
-        allow_no_tests,
-        test_mod,
-    )
+    _record_test_receipt_safe(cwd, tier=receipt_tier, exit_code=rc, is_real_run=is_real_run)
+    return rc

@@ -47,6 +47,7 @@ from pipeline.audit_project_configs import analyze_all_workspaces
 from pipeline.benchmark_reasoning_tiers import evaluate_reasoning_tiers
 from pipeline.classify_failures import run_classification_audit
 from pipeline.export_regent_metrics import build_regent_metrics_payload
+from pipeline.export_xray_metrics import build_xray_metrics_payload
 from pipeline.inventory_customizations import scan_skills_directory
 from pipeline.summarize_interventions import summarize_interventions
 
@@ -394,6 +395,7 @@ def export_website_metrics(
     sims_by_lbl = {s["threshold_label"]: s for s in volumes_data.get("compactor_simulations", [])}
     overview_bundle = {
         "generated_at": generated_at,
+        "corpus_generated_at": generated_at,
         "totals": {
             **failures_data.get("overview", {}),
             "titan_sessions": ultra_deep_data.get("macro_summary", {}).get("total_titan_sessions", 0),
@@ -409,8 +411,12 @@ def export_website_metrics(
         "workspace_inventory": inventory,
     }
 
+    eras_data["generated_at"] = generated_at
+    eras_data["corpus_generated_at"] = generated_at
+
     models_bundle = {
         "generated_at": generated_at,
+        "corpus_generated_at": generated_at,
         "reasoning_tiers": tiers_data,
         "canonical_models": clusters_data.get("canonical_model_profiles", []),
         "model_profiles": clusters_data.get("model_profiles", []),
@@ -436,6 +442,7 @@ def export_website_metrics(
 
     deep_bundle = {
         "generated_at": generated_at,
+        "corpus_generated_at": generated_at,
         "volume_summary": volumes_data.get("summary", {}),
         "tool_distributions": volumes_data.get("tool_distributions", [])[:25],
         "command_categories": volumes_data.get("command_categories", []),
@@ -462,14 +469,17 @@ def export_website_metrics(
         },
     }
 
+    aff_score = inventory.get("aff", {}).get("score") if isinstance(inventory.get("aff"), dict) else None
+    surfaces_generated_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     bundles: Dict[str, Any] = {
         "overview.json": overview_bundle,
         "eras.json": eras_data,
         "models.json": models_bundle,
-        "fleet_and_team.json": {"generated_at": generated_at, **fleet_data},
+        "fleet_and_team.json": {"generated_at": generated_at, "corpus_generated_at": generated_at, **fleet_data},
         "deep_metrics.json": deep_bundle,
-        "surfaces.json": build_website_surfaces_payload(root),
+        "surfaces.json": build_website_surfaces_payload(root, aff_score=aff_score),
         "regent.json": build_regent_metrics_payload(root),
+        "xray.json": build_xray_metrics_payload(root),
     }
 
     sanitized_serialized: Dict[str, str] = {}
@@ -485,8 +495,10 @@ def export_website_metrics(
         }
 
     manifest = _sanitize_payload({
-        "schema_version": "1.1.0",
+        "schema_version": "1.2.0",
         "generated_at": generated_at,
+        "corpus_generated_at": generated_at,
+        "surfaces_generated_at": surfaces_generated_at,
         "source_db": target_db.name,
         "bundles": bundle_hashes,
         "privacy_audit": {
@@ -505,7 +517,7 @@ def export_website_metrics(
     written_files: List[str] = []
     for fname, text in sanitized_serialized.items():
         dest = out_path / fname
-        dest.write_text(text, encoding="utf-8")
+        dest.write_text(text, encoding="utf-8", newline="\n")
         written_files.append(str(dest))
 
     return {
@@ -522,29 +534,24 @@ def export_website_surfaces_only(
     out_dir: Path,
     repo_root: Optional[Path] = None,
     *,
-    preserve_overview: bool = False,
+    preserve_overview: bool = True,
 ) -> Dict[str, Any]:
-    """Refresh surfaces.json, regent.json, manifest.json (and overview inventory unless preserved)."""
+    """Refresh surfaces.json, regent.json, xray.json, and manifest.json without mutating overview.json."""
     root = Path(repo_root).resolve() if repo_root else REPO_ROOT
     out_path = Path(out_dir)
     out_path.mkdir(parents=True, exist_ok=True)
-    generated_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    surfaces_generated_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     surfaces_payload = build_website_surfaces_payload(root)
     regent_payload = build_regent_metrics_payload(root)
+    xray_payload = build_xray_metrics_payload(root)
     targets: List[tuple[str, Any]] = [
         ("surfaces.json", surfaces_payload),
         ("regent.json", regent_payload),
+        ("xray.json", xray_payload),
     ]
-    if not preserve_overview:
-        inventory = _collect_workspace_inventory(root)
-        overview_path = out_path / "overview.json"
-        overview_obj = json.loads(overview_path.read_text(encoding="utf-8")) if overview_path.is_file() else {}
-        if not isinstance(overview_obj, dict):
-            overview_obj = {}
-        overview_obj["generated_at"] = generated_at
-        overview_obj["workspace_inventory"] = inventory
-        targets.insert(0, ("overview.json", overview_obj))
+    # Keep preserve_overview accepted for callers, but never advance corpus_generated_at.
+    _ = preserve_overview
 
     written_files: List[str] = []
     for fname, payload in targets:
@@ -552,7 +559,7 @@ def export_website_surfaces_only(
         text = json.dumps(clean_obj, indent=2) + "\n"
         _assert_no_leaks(text, fname)
         dest = out_path / fname
-        dest.write_text(text, encoding="utf-8")
+        dest.write_text(text, encoding="utf-8", newline="\n")
         written_files.append(str(dest))
 
     manifest_path = out_path / "manifest.json"
@@ -567,16 +574,19 @@ def export_website_surfaces_only(
 
     bundle_hashes: Dict[str, Dict[str, Any]] = {}
     for sibling in sorted(p for p in out_path.glob("*.json") if p.is_file() and p.name != "manifest.json"):
-        raw_bytes = sibling.read_bytes()
+        raw_bytes = sibling.read_bytes().replace(b"\r\n", b"\n")
         bundle_hashes[sibling.name] = {
             "bytes": len(raw_bytes),
             "sha256": hashlib.sha256(raw_bytes).hexdigest(),
         }
 
+    corpus_generated_at = existing_manifest.get("corpus_generated_at") or existing_manifest.get("generated_at")
     manifest = _sanitize_payload(
         {
-            "schema_version": existing_manifest.get("schema_version", "1.1.0"),
-            "generated_at": generated_at,
+            "schema_version": "1.2.0",
+            "generated_at": corpus_generated_at or surfaces_generated_at,
+            "corpus_generated_at": corpus_generated_at,
+            "surfaces_generated_at": surfaces_generated_at,
             "source_db": existing_manifest.get("source_db", "telemetry.db"),
             "bundles": bundle_hashes,
             "privacy_audit": existing_manifest.get(
@@ -594,13 +604,15 @@ def export_website_surfaces_only(
     )
     manifest_text = json.dumps(manifest, indent=2) + "\n"
     _assert_no_leaks(manifest_text, "manifest.json")
-    manifest_path.write_text(manifest_text, encoding="utf-8")
+    manifest_path.write_text(manifest_text, encoding="utf-8", newline="\n")
     written_files.append(str(manifest_path))
 
     return {
         "status": "exported_surfaces_only",
         "out_dir": str(out_path),
-        "generated_at": generated_at,
+        "generated_at": surfaces_generated_at,
+        "corpus_generated_at": corpus_generated_at,
+        "surfaces_generated_at": surfaces_generated_at,
         "files_written": sorted(written_files),
         "bundle_count": len(bundle_hashes) + 1,
         "privacy_audit": manifest["privacy_audit"],
@@ -608,8 +620,10 @@ def export_website_surfaces_only(
 
 
 def main(argv: Optional[List[str]] = None) -> int:
+    from harness.telemetry.config import resolve_db_path
+
     parser = argparse.ArgumentParser(description="Export anonymized, grounded telemetry JSON bundles for the website.")
-    parser.add_argument("--db", default="data/telemetry.db", help="Path to SQLite telemetry database")
+    parser.add_argument("--db", default=str(resolve_db_path(must_exist=False)), help="Path to SQLite telemetry database")
     parser.add_argument("--out", default="website/data", help="Output directory for website JSON bundles")
     parser.add_argument(
         "--surfaces-only",

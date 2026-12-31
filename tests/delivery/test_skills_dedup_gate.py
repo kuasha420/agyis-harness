@@ -53,7 +53,7 @@ class TestSkillsDedupGate(unittest.TestCase):
                     item.is_symlink(),
                     f"Skill '{item.name}' in .agents/skills must be a symlink to harness/skills/{item.name}",
                 )
-                link_target = os.readlink(item)
+                link_target = os.readlink(item).replace("\\", "/")
                 expected_rel = f"../../harness/skills/{item.name}"
                 self.assertEqual(
                     link_target,
@@ -110,7 +110,10 @@ class TestSkillsDedupGate(unittest.TestCase):
             a_dir = ws / ".agents" / "skills"
             a_dir.mkdir(parents=True)
             # Valid symlink for mirrored skill
-            (a_dir / "core-skill").symlink_to("../../harness/skills/core-skill")
+            (a_dir / "core-skill").symlink_to(
+                os.path.normpath("../../harness/skills/core-skill"),
+                target_is_directory=True,
+            )
             # Custom workspace skill (not in harness/skills)
             custom_skill = a_dir / "my-custom-tool"
             custom_skill.mkdir()
@@ -180,7 +183,7 @@ class TestSkillsDedupGate(unittest.TestCase):
     def test_enforce_single_source_skills_prunes_standalone_global_shadows(self) -> None:
         """enforce_single_source_skills prunes workspace copies/symlinks shadowing <config_dir>/skills/* even with 0 plugins."""
         with tempfile.TemporaryDirectory() as tmpdir:
-            root = Path(tmpdir)
+            root = Path(tmpdir).resolve()
             cfg = root / "config"
             ws = root / "consumer_ws"
 

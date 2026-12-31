@@ -24,7 +24,7 @@ from typing import Any, Dict, Optional, Union
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 
 DEFAULT_CONFIG: Dict[str, Any] = {
-    "endpoint": "http://localhost:8000",
+    "endpoint": "",
     "denylist": [],
     "mode": "opt-in",
 }
@@ -55,14 +55,15 @@ def get_config_dir(ws: Optional[Union[str, Path]] = None) -> Path:
     """Returns the configuration directory path.
 
     If ws is provided, returns <ws>/.agyis.
-    Otherwise, evaluates AGYIS_CONFIG_DIR or AGYIS_HARNESS_STATE_DIR,
-    falling back to ~/.config/agyis.
+    Otherwise, evaluates AGYIS_TELEMETRY_CONFIG_DIR, AGYIS_CONFIG_DIR,
+    or AGYIS_HARNESS_STATE_DIR, falling back to ~/.config/agyis.
     """
     if ws is not None:
         return Path(ws).resolve() / ".agyis"
 
     custom = (
-        os.environ.get("AGYIS_CONFIG_DIR")
+        os.environ.get("AGYIS_TELEMETRY_CONFIG_DIR")
+        or os.environ.get("AGYIS_CONFIG_DIR")
         or os.environ.get("AGYIS_HARNESS_STATE_DIR")
     )
     if custom and custom.strip():
@@ -232,7 +233,7 @@ def get_sync_endpoint(
     2. Environment variable AGYIS_SYNC_ENDPOINT.
     3. Workspace configuration (<workspace_root>/.agyis/config.json).
     4. Global configuration (~/.config/agyis/config.json).
-    5. Default: http://localhost:8000.
+    5. Default: "" (local-only mode; no remote Hub configured).
     """
     if isinstance(endpoint, Path):
         workspace_root = endpoint
@@ -262,22 +263,23 @@ def get_sync_endpoint(
         if g_data.get("endpoint"):
             return str(g_data["endpoint"]).strip()
 
-    return DEFAULT_CONFIG.get("endpoint", "http://localhost:8000")
+    return DEFAULT_CONFIG.get("endpoint", "")
 
 
 def resolve_db_path(
     db_path: Optional[Union[str, Path]] = None,
     must_exist: bool = False,
 ) -> Path:
-    """Resolves path to SQLite telemetry database with strict zero-CWD probing.
+    """Resolves path to the single canonical SQLite telemetry database.
 
     Resolution order:
     1. Explicit db_path if provided.
-    2. Environment variable AGYIS_TELEMETRY_DB or PSL_TELEMETRY_DB.
-    3. Repository root REPO_ROOT / 'data/telemetry.db' if it exists.
-    4. XDG data directory get_data_dir() / 'telemetry.db' if it exists.
-    5. Legacy XDG data directory fallback if it exists.
-    6. Default fallback: REPO_ROOT / 'data/telemetry.db' if inside repo checkout, else XDG path.
+    2. Environment variable AGYIS_TELEMETRY_DB.
+    3. Canonical XDG data directory: get_data_dir() / 'telemetry.db'
+       (defaulting to ~/.local/share/agyis/telemetry.db).
+
+    Never auto-resolves into REPO_ROOT / 'data/telemetry.db',
+    CWD / 'data/telemetry.db', or plugin data directories.
 
     Raises FileNotFoundError if must_exist is True and the target database does not exist.
     """
@@ -289,19 +291,9 @@ def resolve_db_path(
     # 2. Environment variable AGYIS_TELEMETRY_DB
     elif os.environ.get("AGYIS_TELEMETRY_DB") and os.environ["AGYIS_TELEMETRY_DB"].strip():
         resolved = Path(os.environ["AGYIS_TELEMETRY_DB"].strip()).expanduser().resolve()
-    # 3. Repository root REPO_ROOT / "data/telemetry.db" if it exists
-    elif (REPO_ROOT / "data" / "telemetry.db").is_file():
-        resolved = (REPO_ROOT / "data" / "telemetry.db").resolve()
-    # 4. XDG data directory get_data_dir() / "telemetry.db" if it exists
-    elif (get_data_dir() / "telemetry.db").is_file():
-        resolved = (get_data_dir() / "telemetry.db").resolve()
-    # 5. Default fallback: REPO_ROOT / "data/telemetry.db" if inside repo checkout, else XDG path
+    # 3. Single canonical XDG data directory
     else:
-        is_repo = (REPO_ROOT / ".git").exists() or (REPO_ROOT / "pipeline").is_dir()
-        if is_repo:
-            resolved = (REPO_ROOT / "data" / "telemetry.db").resolve()
-        else:
-            resolved = (get_data_dir() / "telemetry.db").resolve()
+        resolved = (get_data_dir() / "telemetry.db").resolve()
 
     if must_exist and not resolved.is_file():
         raise FileNotFoundError(

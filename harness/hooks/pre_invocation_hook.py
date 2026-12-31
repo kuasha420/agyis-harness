@@ -14,8 +14,10 @@ Fail-Open Invariants:
 
 from __future__ import annotations
 
+import contextlib
 import json
 from pathlib import Path
+import sqlite3
 import sys
 import time
 import traceback
@@ -41,28 +43,26 @@ from harness.hooks.pre_invocation_steps import (  # noqa: F401 - re-exported for
     _has_native_compaction_marker,
     _is_checkpoint_stale,
     _is_compact_slash_command,
-    _maybe_emit_reanchor,
+    _maybe_emit_horizon_advisory,
     _parse_int_field,
     _refresh_checkpoint_on_compact,
     _resolve_context_budget,
     _resolve_stage_and_step,
+    _sanitize_wakeup_envelope_for_workspace,
     extract_prompt_text,
     get_compaction_advisory_threshold,
     get_compaction_sqlite_timeout,
 )
 from harness.hooks.role_pinning import (  # noqa: F401 - re-exported for test contracts
-    DEFAULT_ROLE_PINNING_CADENCE,
     NATIVE_SYSTEM_SLASH_COMMANDS,
     build_compaction_advisory,
     build_post_compaction_persona_prompt,
     build_role_persona_prompt,
-    build_role_reanchor_advisory,
     check_pillar_1_intent,
     check_pillar_2_behavior,
     check_pillar_3_explicit_role,
     classify_agent_role,
     classify_agent_role_details,
-    get_role_pinning_cadence,
     has_parent_conversation,
     is_native_slash_command,
     load_sticky_role_state,
@@ -103,6 +103,7 @@ from harness.trajectory import (  # noqa: F401 - re-exported for test contracts
     resolve_checkpoint_step_count,
 )
 from harness.utils.context import extract_payload_root_conversation_id, is_child_from_root_conversation_id
+from harness.utils.sqlite import get_db_connection
 from harness.utils.state import atomic_write_json, get_state_dir, sanitize_conv_id
 
 MCP_MILESTONE_BUCKET_BYTES: int = 51_200
@@ -170,6 +171,117 @@ def _build_mcp_savings_milestone_strip(
     return build_user_only_strip_step(strip)
 
 
+def _build_fleet_status_strip(
+    conv_id: str,
+    payload: Dict[str, Any],
+    state_dir: Optional[Path],
+    workspace_dir: Optional[Path],
+    *,
+    is_subagent: bool = False,
+) -> Optional[Dict[str, Any]]:
+    """Emits a zero-token Fleet status pill when an active fleet matches conv_id with unread/harvest events."""
+    if is_subagent or not conv_id or conv_id == "default":
+        return None
+    try:
+        from harness.fleet.board_db import resolve_board_db_path
+        from harness.fleet.mcp_tools import OPEN_BOARD_PILL, is_fleet_board_enabled
+
+        if not is_fleet_board_enabled(workspace_root=workspace_dir):
+            return None
+        db_path = resolve_board_db_path()
+        if not db_path.is_file():
+            return None
+
+        eff_state = state_dir if state_dir is not None else get_state_dir()
+        marker = eff_state / f".regent_fleet_strip_{sanitize_conv_id(conv_id)}.json"
+        last_fleet_id, last_seq, last_hid, shown_init = "", 0, 0, False
+        if marker.is_file():
+            try:
+                raw = json.loads(marker.read_text(encoding="utf-8", errors="ignore"))
+                if isinstance(raw, dict):
+                    last_fleet_id = str(raw.get("fleet_id") or "")
+                    last_seq = int(raw.get("last_seq") or 0)
+                    last_hid = int(raw.get("last_harvest_id") or 0)
+                    shown_init = bool(raw.get("shown_initial", False))
+            except (OSError, json.JSONDecodeError, ValueError, TypeError):
+                last_fleet_id, last_seq, last_hid, shown_init = "", 0, 0, False
+
+        with contextlib.closing(
+            get_db_connection(db_path, timeout=0.5, row_factory=True, read_only=True, wal_mode=False)
+        ) as conn:
+            f_row = conn.execute(
+                "SELECT fleet_id FROM fleets WHERE status = 'active' AND coordinator_cid = ? ORDER BY updated_at DESC LIMIT 1",
+                (conv_id,),
+            ).fetchone()
+            if f_row is None:
+                return None
+            fid = str(f_row["fleet_id"])
+            if last_fleet_id != fid:
+                last_seq, last_hid, shown_init = 0, 0, False
+
+            c_row = conn.execute(
+                "SELECT last_read_seq FROM fleet_members WHERE fleet_id = ? AND lower(name) = 'coordinator' LIMIT 1",
+                (fid,),
+            ).fetchone()
+            base_seq = max(last_seq, int(c_row["last_read_seq"] or 0) if c_row is not None else 0)
+            msg_rows = conn.execute(
+                "SELECT seq, kind, mentions_json FROM fleet_messages "
+                "WHERE fleet_id = ? AND seq > ? AND lower(agent) != 'coordinator' ORDER BY seq DESC LIMIT 50",
+                (fid, base_seq),
+            ).fetchall()
+            h_rows = conn.execute(
+                "SELECT id FROM fleet_harvests "
+                "WHERE fleet_id = ? AND id > ? AND lower(status) IN ('landed', 'failed') ORDER BY id ASC LIMIT 20",
+                (fid, last_hid),
+            ).fetchall()
+
+        unread_cnt, max_seq = 0, base_seq
+        for m in msg_rows:
+            seq = int(m["seq"] or 0)
+            kind = str(m["kind"] or "").lower()
+            parsed: Dict[str, Any] = {}
+            try:
+                raw_m = json.loads(str(m["mentions_json"] or "{}"))
+                if isinstance(raw_m, dict):
+                    parsed = raw_m
+            except json.JSONDecodeError:
+                parsed = {}
+            mentions = {str(x).lower() for x in (parsed.get("mentions") or ())}
+            ch_mentions = [str(c).lower() for c in (parsed.get("channel_mentions") or ()) if str(c).lower() != "main"]
+            if kind in {"done", "stall"} or "coordinator" in mentions or bool(parsed.get("broadcast")) or bool(ch_mentions):
+                unread_cnt += 1
+                max_seq = max(max_seq, seq)
+
+        harvest_cnt = len(h_rows)
+        max_hid = max((int(r["id"] or 0) for r in h_rows), default=last_hid)
+        inv_num = _parse_int_field(payload, ("invocationNum", "invocation_num"))
+        emit_initial = inv_num == 0 and not shown_init
+        if unread_cnt == 0 and harvest_cnt == 0 and not emit_initial:
+            return None
+
+        parts: List[str] = [f"Fleet `{fid}`"]
+        if unread_cnt > 0:
+            parts.append(f"`{unread_cnt}` unread `@coordinator`")
+        if harvest_cnt > 0:
+            parts.append(f"`{harvest_cnt}` Gate 2 harvest(s)")
+        if unread_cnt == 0 and harvest_cnt == 0:
+            parts.append("active")
+        strip = "> **Agyis Fleet** · " + " · ".join(parts) + f" · {OPEN_BOARD_PILL}"
+        atomic_write_json(
+            marker,
+            {
+                "fleet_id": fid,
+                "last_seq": max_seq,
+                "last_harvest_id": max_hid,
+                "shown_initial": True,
+                "updated_at": time.time(),
+            },
+        )
+        return build_user_only_strip_step(strip)
+    except (OSError, sqlite3.Error, ValueError, TypeError):
+        return None
+
+
 def _classify_and_persist_role(
     payload: Dict[str, Any],
     conv_id: str,
@@ -185,7 +297,7 @@ def _classify_and_persist_role(
     has_explicit_step: bool,
     step_count: Optional[int],
     prompt_text: str,
-) -> Tuple[str, Optional[str], bool, bool]:
+) -> Tuple[str, Optional[str], bool, bool, str]:
     """Classifies agent role (honoring monkeypatched classify_agent_role) and persists sticky state."""
     if classify_agent_role is not _ORIG_CLASSIFY_AGENT_ROLE:
         role = classify_agent_role(
@@ -220,8 +332,8 @@ def _classify_and_persist_role(
         sticky.get("crosstalk_role") if isinstance(sticky, dict) else None
     )
 
-    # Root sessions pin immediately at Step 0 (avoiding Turn-1 cache-miss variance);
-    # only promptless child_fallback (TypeName="self") defers until its Turn-1 role marker.
+    # Only promptless child_fallback (TypeName="self") writes deferred Step-0 state for Turn-1 migration;
+    # unpinned fallback sessions emit 0 tokens and do not persist fallback roles into role_state_<cid>.json.
     defer_fallback_step0 = bool(
         has_explicit_step
         and step_count == 0
@@ -232,6 +344,25 @@ def _classify_and_persist_role(
     )
 
     if state_dir and conv_id != "default" and not defer_fallback_step0:
+        if is_fallback:
+            # Never persist fallback guesses into role_state_<cid>.json, except healing poisoned sticky state
+            if isinstance(sticky, dict) and normalize_role_str(sticky.get("role")) != role:
+                merged_sticky = dict(sticky)
+                merged_sticky.update({
+                    "conversation_id": conv_id,
+                    "checkpoint": cp_idx,
+                    "role": role,
+                    "pinned_role": role,
+                    "agent_name": agent_name,
+                    "parent_conversation_id": parent_cid,
+                    "source": role_source,
+                    "sticky_origin": sticky_origin,
+                    "is_fallback": True,
+                    "has_delegated": eff_has_delegated,
+                    "pinned_at": time.time(),
+                })
+                save_sticky_role_state(state_dir, merged_sticky)
+            return role, parent_cid, is_fallback, defer_fallback_step0, role_source
         needs_persist = (
             not sticky
             or int(sticky.get("checkpoint", sticky.get("epoch", -1))) != cp_idx
@@ -262,7 +393,7 @@ def _classify_and_persist_role(
                 merged_sticky["crosstalk_role"] = eff_crosstalk_role
             save_sticky_role_state(state_dir, merged_sticky)
 
-    return role, parent_cid, is_fallback, defer_fallback_step0
+    return role, parent_cid, is_fallback, defer_fallback_step0, role_source
 
 
 def evaluate_pre_invocation(
@@ -319,7 +450,7 @@ def evaluate_pre_invocation(
         step_count, has_explicit_step, stage_role_data, stage_num, stage_cid = _resolve_stage_and_step(
             payload, conv_id, eff_ws, db_metrics
         )
-        role, parent_cid, is_fallback, defer_fallback_step0 = _classify_and_persist_role(
+        role, parent_cid, is_fallback, defer_fallback_step0, role_source = _classify_and_persist_role(
             payload, conv_id, db_dir, eff_ws, tokens, to, db_metrics, is_post_compaction,
             sticky, state_dir, cp_idx, has_explicit_step, step_count, prompt_text,
         )
@@ -336,6 +467,7 @@ def evaluate_pre_invocation(
             is_post_compaction=is_post_compaction,
             is_fallback=is_fallback,
             defer_fallback_step0=defer_fallback_step0,
+            role_source=role_source,
             state_dir=state_dir,
             alert_file=alert_file,
             existing_alert=existing_alert,
@@ -388,6 +520,15 @@ def evaluate_pre_invocation(
         milestone_step = _build_mcp_savings_milestone_strip(conv_id, state_dir, is_subagent=is_subagent)
         if milestone_step is not None:
             inject_steps.append(milestone_step)
+        fleet_step = _build_fleet_status_strip(
+            conv_id,
+            payload,
+            state_dir,
+            eff_ws,
+            is_subagent=is_subagent,
+        )
+        if fleet_step is not None:
+            inject_steps.append(fleet_step)
         inject_steps.extend(_drain_cid_pending_steps(conv_id, state_dir))
         return {"injectSteps": inject_steps}
     except Exception as exc:

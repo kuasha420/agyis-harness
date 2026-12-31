@@ -96,7 +96,7 @@ class TestWorkspaceExtensions(unittest.TestCase):
         out_file = self.workspace / "out.txt"
         py_cmd.write_text(
             f'import sys\n'
-            f'with open("{out_file}", "w") as f:\n'
+            f'with open({str(out_file)!r}, "w") as f:\n'
             f'    f.write(" ".join(sys.argv[1:]))\n',
             encoding="utf-8",
         )
@@ -131,7 +131,7 @@ class TestWorkspaceExtensions(unittest.TestCase):
         flag_file = self.workspace / "dispatched.flag"
         py_cmd = self.cmd_dir / "special_action.py"
         py_cmd.write_text(
-            f'with open("{flag_file}", "w") as f:\n'
+            f'with open({str(flag_file)!r}, "w") as f:\n'
             f'    f.write("dispatched successfully")\n',
             encoding="utf-8",
         )
@@ -151,7 +151,7 @@ class TestWorkspaceExtensions(unittest.TestCase):
         out_file = self.workspace / "env.json"
         py_cmd.write_text(
             f'import json, os\n'
-            f'with open("{out_file}", "w", encoding="utf-8") as f:\n'
+            f'with open({str(out_file)!r}, "w", encoding="utf-8") as f:\n'
             f'    json.dump({{\n'
             f'        "AGYIS_WORKSPACE": os.environ.get("AGYIS_WORKSPACE"),\n'
             f'        "AGYIS_EXTENSION_COMMAND": os.environ.get("AGYIS_EXTENSION_COMMAND"),\n'
@@ -188,7 +188,50 @@ class TestWorkspaceExtensions(unittest.TestCase):
         self.assertEqual(timeout_rc, 124)
 
         sig_rc = execute_extension_command(cmds["sig_cmd"], [], timeout=5.0)
-        self.assertEqual(sig_rc, 143)
+        expected_sig_rc = 15 if os.name == "nt" else 143
+        self.assertEqual(sig_rc, expected_sig_rc)
+
+    def test_manifest_per_command_timeout_override_and_null_unlimited(self):
+        """Manifest per-command timeout (numeric or null) overrides DEFAULT_EXTENSION_TIMEOUT."""
+        from harness.runtime.extensions import DEFAULT_EXTENSION_TIMEOUT
+
+        fast_cmd = self.cmd_dir / "fast_batch.py"
+        fast_cmd.write_text("import time\ntime.sleep(0.08)\nprint('ok')\n", encoding="utf-8")
+        long_cmd = self.cmd_dir / "long_batch.py"
+        long_cmd.write_text("print('unlimited')\n", encoding="utf-8")
+        default_cmd = self.cmd_dir / "default_batch.py"
+        default_cmd.write_text("print('default')\n", encoding="utf-8")
+
+        manifest = {
+            "fast_batch": {
+                "entrypoint": ".agents/commands/fast_batch.py",
+                "type": "python",
+                "description": "Short timeout command",
+                "timeout": 0.02,
+            },
+            "long_batch": {
+                "entrypoint": ".agents/commands/long_batch.py",
+                "type": "python",
+                "description": "Unlimited timeout command",
+                "timeout": None,
+            },
+            "default_batch": {
+                "entrypoint": ".agents/commands/default_batch.py",
+                "type": "python",
+                "description": "Default timeout command",
+            },
+        }
+        (self.cmd_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+        cmds = discover_workspace_commands(self.workspace)
+        self.assertEqual(cmds["fast_batch"].timeout, 0.02)
+        self.assertIsNone(cmds["long_batch"].timeout)
+        self.assertEqual(cmds["default_batch"].timeout, DEFAULT_EXTENSION_TIMEOUT)
+
+        with patch("sys.stderr", new_callable=io.StringIO):
+            self.assertEqual(execute_extension_command(cmds["fast_batch"], []), 124)
+        self.assertEqual(execute_extension_command(cmds["fast_batch"], [], timeout=5.0), 0)
+        self.assertEqual(execute_extension_command(cmds["long_batch"], []), 0)
 
 
 if __name__ == "__main__":

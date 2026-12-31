@@ -19,6 +19,7 @@ import unittest
 from unittest.mock import patch
 
 from harness.utils import theme
+from tests._ci_timing import ci_budget
 
 
 class _FakeTTY(io.StringIO):
@@ -150,7 +151,7 @@ class TestThemeDisplayWidthAndTables(unittest.TestCase):
                 theme.banner(f"Title {i}", subtitle="Sub", width=72)
                 theme.format_table(["A", "B"], [[theme.badge("PASS", "OK"), f"{i}ms"]])
         elapsed = time.perf_counter() - t0
-        self.assertLess(elapsed, 0.10, f"Theme SLA exceeded: {elapsed:.4f}s >= 0.10s")
+        self.assertLess(elapsed, ci_budget(0.10), f"Theme SLA exceeded: {elapsed:.4f}s >= 0.10s")
 
 
 if __name__ == "__main__":

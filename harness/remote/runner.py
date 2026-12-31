@@ -87,6 +87,7 @@ class RemoteRunner:
         port: Optional[int] = None,
         extra_options: Optional[List[str]] = None,
         login_shell: bool = False,
+        windows_target: bool = False,
     ) -> List[str]:
         """
         Builds the SSH argv list suitable for subprocess execution.
@@ -103,9 +104,14 @@ class RemoteRunner:
         cmd.append(target)
 
         if remote_cmd:
-            if login_shell:
-                escaped = remote_cmd.replace("'", "'\\''")
-                cmd.append(f"bash -l -c '{escaped}'")
+            if login_shell and not windows_target:
+                quoted = shlex.quote(remote_cmd)
+                cmd.append(
+                    'sh -c \'case "${SHELL:-}" in */zsh|*/bash|*/ksh|*/dash|*/sh) '
+                    '[ -x "$SHELL" ] && exec "$SHELL" -l -c "$1" ;; esac; '
+                    'if command -v zsh >/dev/null 2>&1; then exec zsh -l -c "$1"; '
+                    'else exec bash -l -c "$1"; fi\' _ ' + quoted
+                )
             else:
                 cmd.append(remote_cmd)
 
@@ -119,6 +125,7 @@ class RemoteRunner:
         port: Optional[int] = None,
         timeout: Optional[int] = None,
         login_shell: bool = False,
+        windows_target: bool = False,
         extra_options: Optional[List[str]] = None,
         capture_output: bool = True,
         text: bool = True,
@@ -133,6 +140,7 @@ class RemoteRunner:
             port=port,
             extra_options=extra_options,
             login_shell=login_shell,
+            windows_target=windows_target,
         )
         effective_timeout = timeout if timeout is not None else self.default_timeout
 
@@ -176,11 +184,17 @@ class RemoteRunner:
         eff_dir = Path(socket_dir) if socket_dir is not None else self.socket_dir
         computed_path: Optional[Path] = None
         try:
+            import getpass
             import hashlib
             import socket
 
             hostname = socket.gethostname()
-            remote_user = os.environ.get("USER", "")
+            remote_user = os.environ.get("USER") or os.environ.get("USERNAME") or ""
+            if not remote_user:
+                try:
+                    remote_user = getpass.getuser()
+                except (OSError, KeyError, ImportError):
+                    remote_user = ""
             remote_host = target
             remote_port = str(port) if port is not None else "22"
             if "@" in target:

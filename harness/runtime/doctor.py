@@ -25,11 +25,10 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
-import re
 import shutil
 import subprocess
 import sys
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Optional, Tuple
 
 from harness.runtime.engine_checks import check_package_engines
 from harness.runtime.healing import heal_environment
@@ -53,10 +52,11 @@ from harness.runtime.tool_checks import (
     find_rea_binary,
     parse_version,
 )
-from harness.runtime.doctor_report import _format_status_row, print_cli_report
+from harness.runtime.doctor_report import print_cli_report
 from harness.runtime.tool_checks_common import register_cua_flags, register_rea_flags
 from harness.runtime.tool_checks_cua import check_cua_tooling
 from harness.utils import theme
+from harness.utils.stdio import ensure_utf8_stdio
 
 DEFAULT_MATRIX = Path(__file__).resolve().parent / "matrix.json"
 
@@ -79,6 +79,8 @@ __all__ = [
     "check_rea_tooling",
     "check_stale_psl_shims",
     "check_telemetry_daemon",
+    "check_telemetry_db_split_brain",
+    "check_telemetry_hub_capabilities",
     "check_tool",
     "detect_os_family",
     "execute_doctor_cli",
@@ -162,9 +164,19 @@ def check_architectural_fitness(workspace_root: Optional[Path] = None) -> Option
         }
 
 
+from harness.telemetry.migrate_db import (
+    check_telemetry_db_split_brain,
+    check_telemetry_hub_capabilities,
+)
+
+
 def check_telemetry_daemon() -> Optional[Dict[str, Any]]:
-    """Checks the status and harvest/sync health of agyis-sync.service (Issue #55)."""
+    """Checks the status and harvest/sync health of agyis-sync.service / macOS LaunchAgent (Issue #55)."""
     if not shutil.which("systemctl"):
+        from harness.utils.launchd import is_launchd_available
+        if is_launchd_available():
+            from harness.utils.launchd_services import check_sync_launchd_daemon
+            return check_sync_launchd_daemon()
         return None
 
     try:
@@ -249,7 +261,20 @@ def check_telemetry_daemon() -> Optional[Dict[str, Any]]:
             "telemetry_lag": telemetry_lag,
         }
     elif output == "inactive":
-        remediation = "agyis-sync.service is inactive. Run 'agyis sync --service install' / 'start' to enable background sync."
+        from harness.telemetry.sync import systemd as sync_systemd
+        if not sync_systemd.get_service_unit_path().exists():
+            msg = "agyis-sync.service not installed (optional; run 'agyis sync --service install' to enable background telemetry harvest)"
+            return {
+                "status": "INFO",
+                "service": "agyis-sync.service",
+                "state": "not_installed",
+                "message": msg,
+                "details": msg,
+                "remediation": "Run 'agyis sync --service install' to enable background telemetry harvest.",
+                "sync_health": sync_health,
+                "telemetry_lag": telemetry_lag,
+            }
+        remediation = "agyis-sync.service is inactive. Run 'agyis sync --service start' to enable background sync."
         return {
             "status": "WARNING",
             "service": "agyis-sync.service",
@@ -261,6 +286,19 @@ def check_telemetry_daemon() -> Optional[Dict[str, Any]]:
             "telemetry_lag": telemetry_lag,
         }
     else:
+        from harness.telemetry.sync import systemd as sync_systemd
+        if not sync_systemd.get_service_unit_path().exists():
+            msg = "agyis-sync.service not installed (optional; run 'agyis sync --service install' to enable background telemetry harvest)"
+            return {
+                "status": "INFO",
+                "service": "agyis-sync.service",
+                "state": "not_installed",
+                "message": msg,
+                "details": msg,
+                "remediation": "Run 'agyis sync --service install' to enable background telemetry harvest.",
+                "sync_health": sync_health,
+                "telemetry_lag": telemetry_lag,
+            }
         remediation = f"agyis-sync.service is {output}. Run 'agyis sync --service install' / 'start' to enable background sync."
         return {
             "status": "WARNING",
@@ -295,113 +333,13 @@ def _workspace_config_has_rea(workspace_root: Optional[Path] = None) -> bool:
     return False
 
 
-_SEMVER_SURFACE_RE = re.compile(r"(\d+\.\d+\.\d+)")
-
-
-def _read_json_version(candidates: List[Path], keys: Tuple[str, ...]) -> Optional[str]:
-    """Read the first semver match from a JSON object file across candidate paths."""
-    for candidate in candidates:
-        try:
-            if not candidate.is_file():
-                continue
-            pdata = json.loads(candidate.read_text(encoding="utf-8", errors="replace"))
-            if not isinstance(pdata, dict):
-                continue
-            for key in keys:
-                m = _SEMVER_SURFACE_RE.search(str(pdata.get(key) or ""))
-                if m:
-                    return m.group(1)
-        except (OSError, json.JSONDecodeError, ValueError):
-            continue
-    return None
-
-
-def _probe_antigravity_surface_versions(
-    desktop_bin: Optional[str],
-    cli_bin: Optional[str],
-    ide_bin: Optional[str],
-) -> Dict[str, Optional[str]]:
-    """Fast, non-GUI version probe for Antigravity Desktop, CLI (`agy`), and IDE."""
-    desktop_ver: Optional[str] = None
-    cli_ver: Optional[str] = None
-    ide_ver: Optional[str] = None
-
-    if cli_bin:
-        try:
-            proc = subprocess.run(
-                [cli_bin, "--version"],
-                capture_output=True,
-                text=True,
-                timeout=1.5,
-                check=False,
-            )
-            out_s = proc.stdout if isinstance(proc.stdout, str) else ""
-            err_s = proc.stderr if isinstance(proc.stderr, str) else ""
-            m = _SEMVER_SURFACE_RE.search(f"{out_s} {err_s}")
-            if proc.returncode == 0 and m:
-                cli_ver = m.group(1)
-        except (subprocess.SubprocessError, OSError):
-            pass
-
-    if ide_bin:
-        ide_candidates: List[Path] = [Path("/opt/antigravity-ide/resources/app/product.json")]
-        try:
-            resolved_ide = Path(ide_bin).resolve()
-            ide_candidates.insert(0, resolved_ide.parent.parent / "resources" / "app" / "product.json")
-        except OSError:
-            pass
-        ide_ver = _read_json_version(ide_candidates, ("ideVersion", "version"))
-
-    if desktop_bin:
-        desktop_candidates: List[Path] = [
-            Path("/opt/Antigravity/resources/app/package.json"),
-            Path("/usr/lib/antigravity/resources/app/package.json"),
-        ]
-        try:
-            resolved_desktop = Path(desktop_bin).resolve()
-            desktop_candidates = [
-                resolved_desktop.parent.parent / "resources" / "app" / "package.json",
-                resolved_desktop.parent / "resources" / "app" / "package.json",
-                *desktop_candidates,
-            ]
-        except OSError:
-            pass
-        desktop_ver = _read_json_version(desktop_candidates, ("version",))
-        if desktop_ver is None:
-            pacman_local = Path("/var/lib/pacman/local")
-            try:
-                if pacman_local.is_dir():
-                    for desc in sorted(pacman_local.glob("antigravity-[0-9]*/desc")):
-                        lines = desc.read_text(encoding="utf-8", errors="replace").splitlines()
-                        for idx, ln in enumerate(lines):
-                            if ln.strip() == "%VERSION%" and idx + 1 < len(lines):
-                                m = _SEMVER_SURFACE_RE.search(lines[idx + 1])
-                                if m:
-                                    desktop_ver = m.group(1)
-                                    break
-                        if desktop_ver:
-                            break
-            except OSError:
-                pass
-        if desktop_ver is None:
-            plist_path = Path("/Applications/Antigravity.app/Contents/Info.plist")
-            try:
-                if plist_path.is_file():
-                    import plistlib
-
-                    pl = plistlib.loads(plist_path.read_bytes())
-                    if isinstance(pl, dict):
-                        m = _SEMVER_SURFACE_RE.search(str(pl.get("CFBundleShortVersionString") or ""))
-                        if m:
-                            desktop_ver = m.group(1)
-            except (OSError, ValueError, ImportError):
-                pass
-
-    return {
-        "desktop_version": desktop_ver,
-        "cli_version": cli_ver,
-        "ide_version": ide_ver,
-    }
+from harness.runtime.surface_checks import (
+    _read_json_version,  # noqa: F401 — backward-compatible re-export for tests
+    _read_macos_bundle_version,  # noqa: F401 — backward-compatible re-export for tests
+    check_fleet_and_optional_capabilities,
+    detect_antigravity_surface_binaries as _detect_antigravity_surface_binaries,
+    probe_antigravity_surface_versions as _probe_antigravity_surface_versions,
+)
 
 
 def audit_environment(*args: Any, **kwargs: Any) -> Dict[str, Any]:
@@ -428,6 +366,9 @@ def _summarize_subsystem_warnings(
         "database_port_conflicts",
         "cloned_plugins",
         "feature_flags",
+        "fleet_capabilities",
+        "telemetry_db_split_brain",
+        "telemetry_hub_capabilities",
     ):
         if (results.get(key) or {}).get("status") == "WARNING":
             summary["warning"] += 1
@@ -539,6 +480,11 @@ def run_doctor(
         fut_db = pool.submit(check_database_port_conflicts, workspace_root=effective_workspace)
         fut_pkg_eng = pool.submit(check_package_engines, effective_workspace or Path.cwd())
         fut_daemon = pool.submit(check_telemetry_daemon)
+        fut_split_brain = pool.submit(check_telemetry_db_split_brain, workspace_root=effective_workspace)
+        fut_hub_caps = pool.submit(
+            check_telemetry_hub_capabilities,
+            allow_network=(os.environ.get("AGYIS_DOCTOR_PROBE_HUB") == "1"),
+        )
         fut_plugins = pool.submit(check_cloned_plugins, config_dir=config_dir)
         fut_rea = pool.submit(
             check_rea_tooling,
@@ -549,9 +495,7 @@ def run_doctor(
         fut_cua = pool.submit(check_cua_tooling, cua=cua, mcp_config_path=mcp_config_path)
         has_plugin_manifest = effective_workspace is not None and (Path(effective_workspace) / "plugin.json").is_file()
         fut_pv = pool.submit(check_plugin_validation, effective_workspace) if has_plugin_manifest else None
-        desktop_bin = shutil.which("antigravity")
-        cli_bin = shutil.which("agy")
-        ide_bin = shutil.which("antigravity-ide")
+        desktop_bin, cli_bin, ide_bin = _detect_antigravity_surface_binaries()
         fut_surf = pool.submit(_probe_antigravity_surface_versions, desktop_bin, cli_bin, ide_bin)
         tool_futures: Dict[Tuple[str, str], Any] = {}
         for tier_key, tier_data in matrix.get("tiers", {}).items():
@@ -563,6 +507,8 @@ def run_doctor(
         database_port_conflicts = fut_db.result()
         package_engines = fut_pkg_eng.result()
         telemetry_daemon = fut_daemon.result()
+        telemetry_db_split_brain = fut_split_brain.result()
+        telemetry_hub_capabilities = fut_hub_caps.result()
         cloned_plugins = fut_plugins.result()
         rea_tooling = fut_rea.result()
         cua_tooling = fut_cua.result()
@@ -584,6 +530,10 @@ def run_doctor(
         "canonical_config": (Path.home() / ".gemini" / "config" / "config.json").is_file(),
         "cli_settings": (Path.home() / ".gemini" / "antigravity-cli" / "settings.json").is_file(),
     }
+    fleet_capabilities = check_fleet_and_optional_capabilities(
+        antigravity_surfaces,
+        feature_flags=feature_flags,
+    )
 
     results: Dict[str, Any] = {
         "os_family": os_family,
@@ -598,6 +548,8 @@ def run_doctor(
         "hooks_health": hooks_health,
         "database_port_conflicts": database_port_conflicts,
         "telemetry_daemon": telemetry_daemon,
+        "telemetry_db_split_brain": telemetry_db_split_brain,
+        "telemetry_hub_capabilities": telemetry_hub_capabilities,
         "cloned_plugins": cloned_plugins,
         "feature_flags": feature_flags,
         "harness_update": check_harness_update(),
@@ -606,6 +558,7 @@ def run_doctor(
         "architectural_fitness": architectural_fitness,
         "plugin_validation": plugin_validation,
         "antigravity_surfaces": antigravity_surfaces,
+        "fleet_capabilities": fleet_capabilities,
         "rea": rea_active,
         "cua": cua,
         "re_toolchain": re_active,
@@ -629,6 +582,7 @@ def execute_doctor_cli(
     matrix_path: Path,
     *,
     workspace_root: Optional[Path] = None,
+    config_dir: Optional[Path] = None,
     rea: bool = False,
     re_toolchain: bool = False,
     cua: bool = False,
@@ -639,6 +593,7 @@ def execute_doctor_cli(
     audit = run_doctor(
         matrix_path,
         workspace_root=workspace_root,
+        config_dir=config_dir,
         rea=rea,
         re_toolchain=re_toolchain,
         cua=cua,
@@ -648,14 +603,15 @@ def execute_doctor_cli(
         if not as_json:
             print_cli_report(audit)
             print(f"\n{theme.badge('BRAND')} {theme.style('Executing Auto-Healing...', 'ink', bold=True)}")
-        actions = heal_environment(
-            audit,
-            matrix_path,
-            rea=rea,
-            re_toolchain=re_toolchain,
-            cua=cua,
-            workspace_dir=workspace_root or Path.cwd().resolve(),
-        )
+        heal_kwargs: Dict[str, Any] = {
+            "rea": rea,
+            "re_toolchain": re_toolchain,
+            "cua": cua,
+            "workspace_dir": workspace_root or Path.cwd().resolve(),
+        }
+        if config_dir is not None:
+            heal_kwargs["config_dir"] = config_dir
+        actions = heal_environment(audit, matrix_path, **heal_kwargs)
         if not as_json:
             for act in actions:
                 print(f"  {theme.badge('PASS')} {act}")
@@ -663,6 +619,7 @@ def execute_doctor_cli(
         audit = run_doctor(
             matrix_path,
             workspace_root=workspace_root,
+            config_dir=config_dir,
             rea=rea,
             re_toolchain=re_toolchain,
             cua=cua,
@@ -682,6 +639,7 @@ def execute_doctor_cli(
 
 
 def main() -> int:
+    ensure_utf8_stdio()
     parser = argparse.ArgumentParser(
         description="Agyis Workstation Diagnostic & Runtime Guarantee (Antigravity Immune System)"
     )

@@ -54,7 +54,7 @@ agyis harmonize [path] --apply --prune-legacy --backup
 ```
 
 **Automated Guarantees (ADR-031B)**:
-1. **Asset Migration**: Custom agents and legacy workflows are migrated safely into `.agents/agents/` and `.agents/skills/<name>/SKILL.md`.
+1. **Asset Migration**: Legacy workflows are migrated safely into `.agents/skills/<name>/SKILL.md` (Agyis uses built-in role-pinned dispatch with `0` custom `.md` agents — do not scaffold `.agents/agents/*.md`).
 2. **Pre-Pruning Backup**: Legacy contents are archived to `.agents/archive/legacy-agent-backup-<timestamp>.tar.gz`.
 3. **Deterministic 2-Step Pruning**:
    - Executes `git rm -rf .agent` for git-tracked files.

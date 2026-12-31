@@ -52,6 +52,7 @@ from harness.hooks.token_proximity_guard import (
     format_terminal_gauge,
     run_token_proximity_guard,
 )
+from tests._ci_timing import ci_budget
 
 
 class TestExecutionerStepHorizon(unittest.TestCase):
@@ -132,7 +133,7 @@ class TestExecutionerStepHorizon(unittest.TestCase):
         self.assertIn("systemMessage", inject_steps[0])
         self.assertNotIn("ephemeralMessage", inject_steps[0])
         msg = inject_steps[0]["systemMessage"]["systemMessage"]
-        self.assertIn(f"[AGYIS CHECKPOINT HORIZON ADVISORY: Checkpoint step 80/{SOFT_CHECKPOINT_STEP_ADVISORY}", msg)
+        self.assertIn(f"[AGYIS:HORIZON step=80/{SOFT_CHECKPOINT_STEP_ADVISORY} action=verify_diff_and_checkpoint]", msg)
 
     def test_step_80_native_slash_command_bypass(self) -> None:
         """Native slash commands (/compact, /plan, /goal) bypass Checkpoint step 80 advisory injection."""
@@ -174,9 +175,10 @@ class TestExecutionerStepHorizon(unittest.TestCase):
                         role=FENCE_ROLE_DEEP_EXECUTION,
                     )
                 self.assertEqual(res, {"decision": "allow"})
-                self.assertIn("[CHECKPOINT HORIZON: 80/80 STEPS]", err_buf.getvalue())
+                self.assertIn("[AGYIS:HORIZON step=80/80", err_buf.getvalue())
+                # Deduplicated horizon injection path: fence_gates logs to stderr only; PreInvocation owns injectSteps
                 queued = drain_pending_advisories("test-soft-fence-80", state_dir=self.workspace_dir)
-                self.assertTrue(any("[CHECKPOINT HORIZON: 80/80 STEPS]" in item for item in queued))
+                self.assertEqual(queued, [])
 
     def test_non_executioner_roles_exempt_from_checkpoint_horizon_advisories(self) -> None:
         """Non-executioner roles (flight_director, forensic_auditor) stay allow with no executioner fence."""
@@ -265,7 +267,7 @@ class TestStepHorizonBenchmark(unittest.TestCase):
         elapsed = time.perf_counter() - t0
         self.assertLess(
             elapsed,
-            0.20,
+            ci_budget(0.20),
             f"Step horizon cycle evaluation took {elapsed:.4f}s (SLA is <0.20s)",
         )
 
@@ -350,8 +352,8 @@ class TestCheckpointStepHorizonSqliteResolution(unittest.TestCase):
                         (s.get("systemMessage", {}).get("systemMessage", "") if isinstance(s.get("systemMessage"), dict) else "")
                         for s in pre_over.get("injectSteps", [])
                     ]
-                    self.assertTrue(any("[AGYIS CHECKPOINT HORIZON ADVISORY: Checkpoint step 80/" in m for m in step_msgs))
-                    self.assertTrue(any("[CHECKPOINT HORIZON: 80/80 STEPS]" in m for m in step_msgs))
+                    self.assertEqual(len(step_msgs), 1)
+                    self.assertTrue(any("[AGYIS:HORIZON step=80/80 action=verify_diff_and_checkpoint]" in m for m in step_msgs))
             finally:
                 clear_locked_conversations()
 
@@ -436,7 +438,7 @@ class TestCheckpointStepHorizonSqliteResolution(unittest.TestCase):
                         (s.get("systemMessage", {}).get("systemMessage", "") if isinstance(s.get("systemMessage"), dict) else "")
                         for s in pre_160.get("injectSteps", [])
                     ]
-                    self.assertTrue(any("[AGYIS CHECKPOINT HORIZON ADVISORY: Checkpoint step 160/160" in m for m in msgs_160))
+                    self.assertTrue(any("[AGYIS:HORIZON step=160/160 action=verify_diff_and_checkpoint]" in m for m in msgs_160))
 
                     # Synthetic DB lacking step_type=15 falls back cleanly to resolve_checkpoint_step_count
                     syn_cid = "test-synthetic-no-planner"

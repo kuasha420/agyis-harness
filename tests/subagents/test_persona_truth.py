@@ -28,6 +28,7 @@ from harness.hooks.anti_drift_hook import check_ledger_persona_truth
 from harness.hooks.completion_fence_hook import evaluate_stop, save_state
 from harness.subagents.routing import build_stage_transition_payload
 from harness.subagents.truth import validate_transition_payload_truth
+from tests._ci_timing import ci_budget
 
 
 class TestPersonaTruthValidation(unittest.TestCase):
@@ -369,9 +370,10 @@ class TestPersonaTruthBenchmarkSLA(unittest.TestCase):
                 valid, errors = validate_transition_payload_truth(ws, allow_synthetic=True)
                 self.assertTrue(valid)
             elapsed = time.perf_counter() - t0
-            self.assertLess(elapsed, 0.05, f"Expected 25 iterations in <0.05s, got {elapsed:.4f}s")
+            self.assertLess(elapsed, ci_budget(0.05), f"Expected 25 iterations in <0.05s, got {elapsed:.4f}s")
 
-    def test_legacy_psl_payload_fallback_emits_deprecation(self) -> None:
+    def test_legacy_psl_payload_fallback_dropped(self) -> None:
+        """Wave 0: Deprecated psl_stage_transition_payload.json fallback is removed; canonical filename required."""
         with tempfile.TemporaryDirectory() as tmp:
             ws = Path(tmp)
             plan_file = ws / "plan.md"
@@ -391,11 +393,11 @@ class TestPersonaTruthBenchmarkSLA(unittest.TestCase):
             stderr_buf = io.StringIO()
             with contextlib.redirect_stderr(stderr_buf):
                 valid, errors = validate_transition_payload_truth(ws, allow_synthetic=True)
-            self.assertTrue(valid, errors)
-            self.assertIn("[AGYIS DEPRECATION]", stderr_buf.getvalue())
-            self.assertIn("agyis_stage_transition_payload.json", stderr_buf.getvalue())
+            self.assertFalse(valid)
+            self.assertTrue(any("agyis_stage_transition_payload.json" in e for e in errors))
+            self.assertEqual(stderr_buf.getvalue(), "")
 
-            # Canonical file takes precedence over legacy file without deprecation notice
+            # Canonical file passes cleanly with empty stderr
             (ws / "agyis_stage_transition_payload.json").write_text(json.dumps(payload), encoding="utf-8")
             stderr_buf2 = io.StringIO()
             with contextlib.redirect_stderr(stderr_buf2):

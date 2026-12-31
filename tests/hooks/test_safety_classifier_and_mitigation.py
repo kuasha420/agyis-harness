@@ -149,14 +149,14 @@ class TestTailLivenessHookAndPipelines(unittest.TestCase):
                 cmd_subagents(argparse.Namespace(liveness=True, json=False, workspace=ws, brain_dir=brain, session=root_cid, all=False, stale_threshold=300, dead_threshold=1800))
             self.assertIn("SAFETY RETRY WARNING", buf.getvalue())
 
-            # PreInvocation hook emits once at streak >= 2, then dedupes
+            # PreInvocation hook emits compact [AGYIS:SAFETY ...] once, then dedupes
             payload = {"conversation_id": sub_cid, "artifactDirectoryPath": str(brain / sub_cid), "workspace_path": str(ws), "step_count": 5}
             out1 = evaluate_pre_invocation(payload, workspace_dir=ws)
             msgs1 = [s["systemMessage"]["systemMessage"] for s in out1["injectSteps"]]
-            self.assertTrue(any("[AGYIS SAFETY RETRY WARNING:" in m for m in msgs1))
+            self.assertTrue(any("[AGYIS:SAFETY " in m for m in msgs1))
             out2 = evaluate_pre_invocation(payload, workspace_dir=ws)
             msgs2 = [s["systemMessage"]["systemMessage"] for s in out2["injectSteps"]]
-            self.assertFalse(any("[AGYIS SAFETY RETRY WARNING:" in m for m in msgs2))
+            self.assertFalse(any("[AGYIS:SAFETY " in m for m in msgs2))
             self.assertTrue(is_sdk_injection_text("[AGYIS SAFETY RETRY WARNING: 2 consecutive]"))
 
     def test_analyze_live_session_and_classify_failures(self) -> None:

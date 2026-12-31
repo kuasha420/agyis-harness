@@ -17,7 +17,9 @@ import time
 import unittest
 from unittest.mock import patch
 
-from harness.gui.server import _ALLOWED_PLAYBACK_ASSETS, TrajectoryServer
+from harness import __version__
+from harness.fleet.board_db import FleetBoardDB
+from harness.gui.server import _ALLOWED_PLAYBACK_ASSETS, TrajectoryRequestHandler, TrajectoryServer
 from harness.gui.watchtower_data import (
     MAX_RE_ARTIFACT_BYTES,
     load_cockpit_prefs,
@@ -165,6 +167,11 @@ class TestWatchtowerV2Server(unittest.TestCase):
                     # mcp_app_hud.html never served via /assets/
                     code, _, _ = self._request(port, "GET", "/assets/mcp_app_hud.html")
                     self.assertEqual(code, 404)
+
+                    # Loopback address_string skips reverse DNS (getfqdn)
+                    dummy_handler = type("_DummyH", (), {"client_address": ("127.0.0.1", 54321)})()
+                    with patch("socket.getfqdn", side_effect=AssertionError("must not call getfqdn")):
+                        self.assertEqual(TrajectoryRequestHandler.address_string(dummy_handler), "127.0.0.1")
                 finally:
                     srv.shutdown()
                     srv.server_close()
@@ -182,6 +189,30 @@ class TestWatchtowerV2Server(unittest.TestCase):
                 t = threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
                 t.start()
                 try:
+                    code, _, body = self._request(port, "GET", "/watchtower")
+                    self.assertEqual(code, 200)
+                    wt_html = body.decode("utf-8")
+                    self.assertIn(f">v{__version__}</span>", wt_html)
+                    self.assertNotIn("__AGYIS_VERSION__", wt_html)
+                    self.assertNotIn("2.1.0", wt_html)
+                    self.assertIn("Pulse &amp; DAG", wt_html)
+                    self.assertIn("Active Sessions", wt_html)
+                    self.assertIn('data-testid="wt-mode-switch"', wt_html)
+
+                    # Seed hermetic board.db + local sub-swarm and confirm real fleet_board_summary in /api/watchtower/summary
+                    bdb_path = root / ".local" / "share" / "agyis" / "fleet" / "board.db"
+                    bdb = FleetBoardDB(db_path=bdb_path)
+                    flt = bdb.create_fleet("Watchtower Live Hive", fleet_id="flt_wt_srv")
+                    bdb.upsert_member(flt["fleet_id"], "worker-a", node_alias="anchor", state="working")
+                    bdb.upsert_member(flt["fleet_id"], "worker-b", node_alias="anchor", state="waiting")
+                    sw_dir = brain_dir / "convo-1" / ".system_generated" / "swarm"
+                    sw_dir.mkdir(parents=True, exist_ok=True)
+                    (sw_dir / "members.json").write_text(json.dumps({
+                        "title": "Nested Refresh Swarm",
+                        "members": {"w1": {"role": "worker", "state": "working"}},
+                    }), encoding="utf-8")
+                    (sw_dir / "board.jsonl").write_text(json.dumps({"seq": 3, "agent": "w1", "text": "active"}) + "\n", encoding="utf-8")
+
                     code, _, body = self._request(port, "GET", "/api/watchtower/summary")
                     self.assertEqual(code, 200)
                     summ = json.loads(body)
@@ -190,6 +221,14 @@ class TestWatchtowerV2Server(unittest.TestCase):
                     self.assertEqual(summ["mcp_savings"]["saved_bytes"], 9600)
                     self.assertEqual(summ["obligation_coverage"]["coverage_pct"], 50.0)
                     self.assertEqual(summ["fleet_active_count"], 1)
+                    fbs = summ["fleet_board_summary"]
+                    self.assertTrue(fbs["available"])
+                    self.assertEqual(fbs["active_fleets"], 1)
+                    self.assertEqual(fbs["working_members"], 1)
+                    self.assertEqual(fbs["total_members"], 2)
+                    self.assertEqual(fbs["active_subswarms"], 1)
+                    self.assertEqual(fbs["active_subworkers"], 1)
+                    self.assertEqual(fbs["latest_fleet_title"], "Watchtower Live Hive")
 
                     code, _, body = self._request(port, "GET", "/api/watchtower/re-overlay?q=parse")
                     self.assertEqual(code, 200)
@@ -403,13 +442,16 @@ class TestWatchtowerV2Server(unittest.TestCase):
             with self.assertRaises(ValueError):
                 parse_re_artifact_file(huge, workspace_root=ws)
 
-            # Prefs atomic save/load whitelist
+            # Prefs atomic save/load whitelist (including fleet_cloud round-trip)
             state = root / "state"
             saved = save_cockpit_prefs(state, {"active_tab": "re", "unknown_key": "ignored", "compact_cards": True})
             self.assertEqual(saved["active_tab"], "re")
             self.assertTrue(saved["compact_cards"])
             self.assertNotIn("unknown_key", saved)
             self.assertEqual(load_cockpit_prefs(state)["active_tab"], "re")
+            saved_fc = save_cockpit_prefs(state, {"active_tab": "fleet_cloud"})
+            self.assertEqual(saved_fc["active_tab"], "fleet_cloud")
+            self.assertEqual(load_cockpit_prefs(state)["active_tab"], "fleet_cloud")
             with self.assertRaises(ValueError):
                 save_cockpit_prefs(state, {"active_tab": "invalid_tab"})
 

@@ -28,6 +28,7 @@ from harness.subagents.liveness import (
     SubagentLivenessStatus,
     probe_subagent_liveness,
 )
+from tests._ci_timing import ci_budget
 
 
 class TestSubagentLivenessEngine(unittest.TestCase):
@@ -441,10 +442,11 @@ class TestSubagentLivenessBenchmark(unittest.TestCase):
             elapsed = time.perf_counter() - t0
 
             self.assertEqual(len(statuses), 25)
+            sla = ci_budget(0.05, win_multiplier=10.0)
             self.assertLess(
                 elapsed,
-                0.05,
-                f"Liveness probing exceeded 0.05s SLA: {elapsed:.4f}s >= 0.05s",
+                sla,
+                f"Liveness probing exceeded {sla}s SLA: {elapsed:.4f}s >= {sla}s",
             )
 
 

@@ -30,10 +30,13 @@ _COALESCE_UNIQ_INDEX_SQL = (
     "COALESCE(result_step_index, -1), COALESCE(canonical_args_hash, ''))"
 )
 _DEDUP_MIN_ID_SQL = (
-    "DELETE FROM tool_calls WHERE id NOT IN ("
-    "SELECT MIN(id) FROM tool_calls "
-    "GROUP BY session_id, step_index, tool_name, "
-    "COALESCE(result_step_index, -1), COALESCE(canonical_args_hash, ''))"
+    "DELETE FROM tool_calls WHERE id IN ("
+    "SELECT id FROM ("
+    "SELECT id, ROW_NUMBER() OVER ("
+    "PARTITION BY session_id, step_index, tool_name, "
+    "COALESCE(result_step_index, -1), COALESCE(canonical_args_hash, '') "
+    "ORDER BY id ASC) AS rn "
+    "FROM tool_calls) d WHERE d.rn > 1)"
 )
 
 
@@ -85,12 +88,30 @@ def _backfill_empty_hashes(
     write_cur: Any,
     placeholder: str,
     batch_size: int = 5000,
+    is_postgres: bool = False,
 ) -> int:
     read_cur.execute(
         "SELECT id, arguments_json, arguments_snippet FROM tool_calls "
         "WHERE canonical_args_hash IS NULL OR canonical_args_hash = ''"
     )
     updated = 0
+    if is_postgres:
+        pg_batch = max(batch_size, 20000)
+        pg_sql = (
+            "UPDATE tool_calls AS t SET canonical_args_hash = v.h "
+            "FROM (SELECT UNNEST(%s::bigint[]) AS id, UNNEST(%s::text[]) AS h) AS v "
+            "WHERE t.id = v.id"
+        )
+        while True:
+            batch = read_cur.fetchmany(pg_batch)
+            if not batch:
+                break
+            ids = [int(rid) for rid, _, _ in batch]
+            hashes = [compute_canonical_args_hash(ajson, asnip) for _, ajson, asnip in batch]
+            write_cur.execute(pg_sql, (ids, hashes))
+            updated += len(ids)
+        return updated
+
     pending: List[Tuple[str, Any]] = []
     while True:
         batch = read_cur.fetchmany(batch_size)
@@ -149,7 +170,8 @@ def ensure_tool_calls_dedup_schema_postgres(conn: Any) -> bool:
         idx_def = (idx_row[0] or "") if idx_row else ""
         if "canonical_args_hash" in idx_def and "coalesce" in idx_def.lower():
             return False
-        _backfill_empty_hashes(cur, cur, "%s")
+        with conn.cursor() as write_cur:
+            _backfill_empty_hashes(cur, write_cur, "%s", is_postgres=True)
         if idx_row is not None:
             cur.execute("DROP INDEX IF EXISTS idx_tool_calls_uniq")
         cur.execute(_DEDUP_MIN_ID_SQL)

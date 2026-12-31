@@ -88,6 +88,7 @@ class TestUpgradeChannelsAndVerification(unittest.TestCase):
             os.environ,
             {
                 "HOME": str(self.root / "home"),
+                "USERPROFILE": str(self.root / "home"),
                 "AGYIS_CONFIG_DIR": str(self.root / "agyis_cfg"),
                 "AGYIS_PLUGINS_DIR": str(self.root / "plugins" / "agyis-harness"),
                 "AGYIS_HARNESS_STATE_DIR": str(self.root / "state"),
@@ -288,6 +289,7 @@ class TestDevSymlinkAndClonedPlugins(unittest.TestCase):
             os.environ,
             {
                 "HOME": str(self.home),
+                "USERPROFILE": str(self.home),
                 "AGYIS_CONFIG_DIR": str(self.cfg_dir),
                 "AGYIS_HARNESS_STATE_DIR": str(self.root / "state"),
             },
@@ -421,6 +423,7 @@ class TestDoctorHealMigrationAndShims(unittest.TestCase):
             os.environ,
             {
                 "HOME": str(self.home),
+                "USERPROFILE": str(self.home),
                 "AGYIS_CONFIG_DIR": str(self.agyis_cfg),
                 "XDG_CONFIG_HOME": str(self.home / ".config"),
             },
@@ -459,7 +462,8 @@ class TestDoctorHealMigrationAndShims(unittest.TestCase):
 
         creds_path = self.agyis_cfg / "credentials.json"
         self.assertTrue(creds_path.is_file())
-        self.assertEqual(stat.S_IMODE(os.stat(creds_path).st_mode), 0o600)
+        if os.name != "nt":
+            self.assertEqual(stat.S_IMODE(os.stat(creds_path).st_mode), 0o600)
         self.assertEqual(json.loads(creds_path.read_text(encoding="utf-8"))["token"], "ghp_legacytoken123")
         # Legacy files remain intact (non-destructive)
         self.assertTrue((self.psl_cfg / "config.json").is_file())
@@ -481,6 +485,7 @@ class TestDoctorHealMigrationAndShims(unittest.TestCase):
         sc.chmod(0o755)
         restart_calls = []
         with patch.dict(os.environ, {"PATH": str(fake_bin)}), \
+             patch("shutil.which", side_effect=lambda name: str(sc) if name == "systemctl" else None), \
              patch("harness.telemetry.sync.systemd.try_restart_service", side_effect=lambda *a, **kw: restart_calls.append(a) or {"restarted": True}):
             actions = heal_environment(drift_audit, matrix_path)
         self.assertEqual(len(restart_calls), 1)
@@ -503,9 +508,17 @@ class TestDoctorHealMigrationAndShims(unittest.TestCase):
         inst_calls = []
         start_calls = []
         with patch.dict(os.environ, {"PATH": str(fake_bin), "XDG_CONFIG_HOME": str(self.root / "xdg")}), \
+             patch("shutil.which", side_effect=lambda name: str(sc) if name == "systemctl" else None), \
              patch("harness.telemetry.sync.systemd.install_service", side_effect=lambda *a, **kw: inst_calls.append(a) or 0), \
              patch("harness.telemetry.sync.systemd.start_service", side_effect=lambda *a, **kw: start_calls.append(a) or 0):
-            actions = heal_environment(inactive_audit, matrix_path)
+            # Default with_sync=False must NOT silently auto-install/start when unit is absent
+            actions_default = heal_environment(inactive_audit, matrix_path)
+            self.assertEqual(len(inst_calls), 0)
+            self.assertEqual(len(start_calls), 0)
+            self.assertTrue(any("not installed (optional)" in a for a in actions_default))
+
+            # Explicit with_sync=True installs and starts the service
+            actions = heal_environment(inactive_audit, matrix_path, with_sync=True)
         self.assertEqual(len(inst_calls), 1)
         self.assertEqual(len(start_calls), 1)
         self.assertEqual(len(actions), 1)
@@ -570,6 +583,7 @@ class TestDaemonConfigReloadDnsAndEmptyTranscriptLag(unittest.TestCase):
             os.environ,
             {
                 "HOME": str(self.root / "home"),
+                "USERPROFILE": str(self.root / "home"),
                 "AGYIS_CONFIG_DIR": str(self.cfg_dir),
                 "AGYIS_DATA_DIR": str(self.root / "data"),
                 "XDG_CONFIG_HOME": str(self.root / "xdg"),
@@ -665,7 +679,7 @@ class TestDaemonConfigReloadDnsAndEmptyTranscriptLag(unittest.TestCase):
             sock_marker = legacy_ssh / "cm_deadbeef"
             sock_marker.write_text("", encoding="utf-8")
             minimal_audit = {"os_family": "linux", "cli_binary": {"status": "OK"}, "tiers": {}}
-            with patch.dict(os.environ, {"HOME": str(fake_home)}, clear=False):
+            with patch.dict(os.environ, {"HOME": str(fake_home), "USERPROFILE": str(fake_home)}, clear=False):
                 actions = heal_environment(minimal_audit, Path(tmp) / "matrix.json")
             self.assertTrue(any("~/.cache/psl/ssh/" in a and "~/.cache/agyis/ssh/cm_%C" in a for a in actions), actions)
             # Non-destructive: non-empty dir and socket marker are preserved
@@ -673,7 +687,7 @@ class TestDaemonConfigReloadDnsAndEmptyTranscriptLag(unittest.TestCase):
 
             # Empty directory is cleanly removed
             sock_marker.unlink()
-            with patch.dict(os.environ, {"HOME": str(fake_home)}, clear=False):
+            with patch.dict(os.environ, {"HOME": str(fake_home), "USERPROFILE": str(fake_home)}, clear=False):
                 actions_empty = heal_environment(minimal_audit, Path(tmp) / "matrix.json")
             self.assertFalse(legacy_ssh.exists())
             self.assertTrue(any("Removed empty legacy SSH socket cache directory" in a for a in actions_empty), actions_empty)

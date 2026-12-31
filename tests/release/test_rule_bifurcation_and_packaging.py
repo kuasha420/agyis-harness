@@ -234,7 +234,7 @@ class TestSingleSourceRuleDeduplication(unittest.TestCase):
 
     def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
-        self.workspace = Path(self.temp_dir.name) / "test_workspace"
+        self.workspace = (Path(self.temp_dir.name) / "test_workspace").resolve()
         self.workspace.mkdir(parents=True, exist_ok=True)
         self.agents_rules = self.workspace / ".agents" / "rules" / "AGENTS.md"
         self.agents_rules.parent.mkdir(parents=True, exist_ok=True)
@@ -312,7 +312,7 @@ Cleanroom rules.
         # rules/AGENTS.md must be a symlink to ../.agents/rules/AGENTS.md
         root_rules = self.workspace / "rules" / "AGENTS.md"
         self.assertTrue(root_rules.is_symlink())
-        self.assertEqual(os.readlink(root_rules), "../.agents/rules/AGENTS.md")
+        self.assertEqual(os.readlink(root_rules).replace("\\", "/"), "../.agents/rules/AGENTS.md")
 
     def test_token_savings_exceeds_threshold(self) -> None:
         """Deduplicating full workspace rules saves >= 1,500 tokens."""
@@ -541,6 +541,8 @@ class TestWheelInstallModesAndManifest(unittest.TestCase):
         for expected in (
             "harness",
             "assets",
+            "themes",
+            "sidecars",
             "plugin.json",
             "pyproject.toml",
             "README.md",
@@ -561,7 +563,14 @@ class TestWheelInstallModesAndManifest(unittest.TestCase):
                 "assets/logo.svg": "harness/assets/logo.svg",
                 "assets/crimson-regent-home-dark.svg": "harness/assets/crimson-regent-home-dark.svg",
                 "assets/crimson-regent-home-light.svg": "harness/assets/crimson-regent-home-light.svg",
+                "assets/orbital-aegis-home-dark.svg": "harness/assets/orbital-aegis-home-dark.svg",
+                "assets/orbital-aegis-home-light.svg": "harness/assets/orbital-aegis-home-light.svg",
+                "assets/phosphor-xray-home-dark.svg": "harness/assets/phosphor-xray-home-dark.svg",
+                "assets/phosphor-xray-home-light.svg": "harness/assets/phosphor-xray-home-light.svg",
+                "assets/phosphor-xray-chat-col-dark.svg": "harness/assets/phosphor-xray-chat-col-dark.svg",
+                "assets/phosphor-xray-chat-col-light.svg": "harness/assets/phosphor-xray-chat-col-light.svg",
                 "themes": "harness/themes",
+                "sidecars": "harness/sidecars",
             },
         )
 

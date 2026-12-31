@@ -21,19 +21,27 @@ import zipfile
 
 from harness.delivery.bin_launcher import (
     install_launchers,
+    is_agyis_launcher_file,
     resolve_bin_config,
     resolve_effective_aux_bin_dirs,
 )
 from harness.delivery.constants import (
-    DEFAULT_PLUGIN_DIR,
     DEFAULT_SURFACE_NAMES,
     REPO_ROOT,
     SYNC_SURFACE_ITEMS,
     DeliveryMode,
     DeliveryResult,
+    get_default_plugin_dir,
     is_packaged_wheel_install,
 )
 from harness.delivery.copy_install import build_frozen_wheel, copy_distributable_tree
+from harness.delivery.surface_merge import verify_target_path_safety
+from harness.utils.fs_links import (
+    create_platform_link,
+    is_link_or_junction,
+    resolve_distributable_item,
+    unlink_link_or_junction,
+)
 from harness.delivery.surfaces import (
     enforce_single_source_agents_impl,
     enforce_single_source_skills as enforce_single_source_skills_impl,
@@ -67,11 +75,11 @@ class PluginInstaller:
             env_val = os.environ["AGYIS_PLUGINS_DIR"]
             self.default_target_dir = Path(env_val)
         else:
-            self.default_target_dir = DEFAULT_PLUGIN_DIR
+            self.default_target_dir = get_default_plugin_dir()
 
         from harness.utils.context import get_config_dir
 
-        env_config_dir = os.environ.get("AGYIS_CONFIG_DIR")
+        env_config_dir = os.environ.get("AGYIS_GEMINI_CONFIG_DIR") or os.environ.get("AGYIS_CONFIG_DIR")
         if config_dir is not None or (env_config_dir and env_config_dir.strip()):
             self.config_dir = get_config_dir(config_dir)
             self._config_dir_explicit = True
@@ -112,7 +120,7 @@ class PluginInstaller:
         ) = resolve_bin_config(bin_dir, aux_bin_dirs)
 
         # Verify safety guard on default target directory
-        self._verify_path_safety(self.default_target_dir)
+        self._verify_path_safety(self.default_target_dir, allow_self_target=True)
 
     def _effective_aux_bin_dirs(self, target: Path) -> List[Path]:
         return resolve_effective_aux_bin_dirs(
@@ -120,7 +128,7 @@ class PluginInstaller:
             target,
             aux_bin_dirs_explicit=self._aux_bin_dirs_explicit,
             bin_dir_explicit=self._bin_dir_explicit,
-            default_plugin_dir=DEFAULT_PLUGIN_DIR,
+            default_plugin_dir=get_default_plugin_dir(),
         )
 
     def _install_bin(self, target: Path) -> Path:
@@ -155,21 +163,9 @@ class PluginInstaller:
                 sys.stderr.write(f"Warning: Failed to remove legacy plugin directory {legacy_dir}: {exc}\n")
         return str(legacy_dir)
 
-    def _verify_path_safety(self, target_dir: Path) -> None:
-        """
-        Critical safety invariant: target path must NEVER equal or contain source repository root.
-        """
-        resolved_source = self.source_dir.resolve()
-
-        if target_dir.is_symlink():
-            symlink_location = target_dir.parent.resolve() / target_dir.name
-            if symlink_location == resolved_source or resolved_source.is_relative_to(symlink_location):
-                raise ValueError("Target cannot be or contain source repository root")
-            return
-
-        resolved_target = target_dir.resolve()
-        if resolved_target == resolved_source or resolved_source.is_relative_to(resolved_target):
-            raise ValueError("Target cannot be or contain source repository root")
+    def _verify_path_safety(self, target_dir: Path, *, allow_self_target: bool = False) -> None:
+        """Critical safety invariant: target path must NEVER equal or contain source repository root."""
+        verify_target_path_safety(self.source_dir, target_dir, allow_self_target=allow_self_target)
 
     _HARNESS_FALLBACKS: Dict[str, tuple[str, ...]] = {
         "plugin.json": ("harness", "plugin.json"),
@@ -179,6 +175,7 @@ class PluginInstaller:
         "hooks.json": ("harness", "hooks", "hooks.json"),
         "mcp_config.json": ("harness", "gui", "mcp_config.json"),
         "skills": ("harness", "skills"),
+        "sidecars": ("harness", "sidecars"),
         "rules": ("harness", "rules"),
     }
 
@@ -191,22 +188,20 @@ class PluginInstaller:
         "hooks.json",
         "mcp_config.json",
         "skills",
+        "sidecars",
         "rules",
     )
 
+    _DIR_ITEMS: frozenset[str] = frozenset({"assets", "themes", "harness", "skills", "sidecars", "rules"})
+
     def _find_distributable_item(self, item_name: str) -> Optional[Path]:
-        """Locates canonical source for a distributable item."""
-        direct = self.source_dir / item_name
-        if direct.exists():
-            return direct
-
-        fallback_parts = self._HARNESS_FALLBACKS.get(item_name)
-        if fallback_parts is not None:
-            fallback = self.source_dir.joinpath(*fallback_parts)
-            if fallback.exists():
-                return fallback
-
-        return None
+        """Locates canonical source for a distributable item (handling Windows non-symlink Git checkouts)."""
+        return resolve_distributable_item(
+            self.source_dir,
+            item_name,
+            self._HARNESS_FALLBACKS.get(item_name),
+            expect_dir=item_name in self._DIR_ITEMS,
+        )
 
     def _ensure_source_root_plugin_symlinks(self) -> None:
         """
@@ -245,7 +240,7 @@ class PluginInstaller:
             return self.config_dir
         resolved_target = target.resolve()
         live_plugins = (Path.home() / ".gemini" / "config" / "plugins").resolve()
-        if resolved_target != DEFAULT_PLUGIN_DIR.resolve() and resolved_target.parent != live_plugins:
+        if resolved_target != get_default_plugin_dir().resolve() and resolved_target.parent != live_plugins:
             if resolved_target.parent.name == "plugins":
                 return resolved_target.parent.parent.resolve()
             return (resolved_target.parent / "config").resolve()
@@ -267,6 +262,8 @@ class PluginInstaller:
 
     def _update_plugin_config(self, plugin_name: str, config_dir: Optional[Path], *, enable: bool) -> None:
         """Updates plugin enablement entry in config_dir/config.json atomically."""
+        if (os.environ.get("AGYIS_SKIP_CONFIG_JSON_WRITE") or "").strip().lower() in ("1", "true", "yes"):
+            return
         config_path = (config_dir or self.config_dir) / "config.json"
         if not enable and not config_path.is_file():
             return
@@ -432,8 +429,8 @@ class PluginInstaller:
                 target, eff_config, distributables, duplicates_removed, surfaces_synced
             )
         if mode == DeliveryMode.COPY:
-            if target.is_symlink():
-                target.unlink()
+            if is_link_or_junction(target):
+                unlink_link_or_junction(target)
             target.mkdir(parents=True, exist_ok=True)
             installed_items = copy_distributable_tree(
                 self.source_dir, target, self._find_distributable_item
@@ -482,7 +479,7 @@ class PluginInstaller:
                 ),
             )
         self._ensure_source_root_plugin_symlinks()
-        if target.is_symlink():
+        if is_link_or_junction(target):
             try:
                 if target.resolve() == self.source_dir.resolve():
                     self._install_bin(target)
@@ -499,7 +496,7 @@ class PluginInstaller:
                     )
             except OSError:
                 pass
-            target.unlink()
+            unlink_link_or_junction(target)
         elif target.exists():
             if target.is_dir():
                 shutil.rmtree(target)
@@ -507,9 +504,10 @@ class PluginInstaller:
                 target.unlink()
 
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.symlink_to(self.source_dir.resolve())
+        link_kind = create_platform_link(target, self.source_dir.resolve())
         self._install_bin(target)
         self._enable_in_config(target.name, config_dir=eff_config)
+        link_desc = "symlinked" if link_kind == "symlink" else f"linked ({link_kind})"
         return DeliveryResult(
             success=True,
             mode=DeliveryMode.SYMLINK.value,
@@ -518,7 +516,7 @@ class PluginInstaller:
             items_installed=distributables,
             duplicates_removed=duplicates_removed,
             surfaces_synced=surfaces_synced,
-            message=f"Successfully symlinked plugin {target} -> {self.source_dir}",
+            message=f"Successfully {link_desc} plugin {target} -> {self.source_dir}",
         )
 
     def _install_wheel_mode(
@@ -544,8 +542,8 @@ class PluginInstaller:
                     surfaces_synced=surfaces_synced,
                     message=str(exc),
                 )
-            if target.is_symlink():
-                target.unlink()
+            if is_link_or_junction(target):
+                unlink_link_or_junction(target)
             elif target.exists():
                 if target.is_dir():
                     shutil.rmtree(target)
@@ -593,20 +591,23 @@ class PluginInstaller:
         without touching the resolved source path.
         """
         target = Path(target_dir) if target_dir is not None else self.default_target_dir
-        self._verify_path_safety(target)
+        self._verify_path_safety(target, allow_self_target=True)
         eff_config = self._effective_config_dir(target)
         eff_surfaces = self._effective_surfaces(eff_config)
 
         if not dry_run:
             self._remove_from_config(target.name, config_dir=eff_config)
             eff_aux = self._effective_aux_bin_dirs(target)
-            targets_to_unlink = (
-                [self.bin_dir / "agyis", self.bin_dir / "psl"]
-                + [d / "agyis" for d in eff_aux]
-                + [d / "psl" for d in eff_aux]
-            )
+            bin_names = ("agyis", "psl", "agyis.cmd", "psl.cmd") if sys.platform == "win32" else ("agyis", "psl")
+            targets_to_unlink = [
+                d / bname
+                for d in [self.bin_dir, *eff_aux]
+                for bname in bin_names
+            ]
             for target_bin in targets_to_unlink:
-                if target_bin.is_symlink() or target_bin.exists():
+                if (target_bin.is_symlink() or target_bin.exists()) and is_agyis_launcher_file(
+                    target_bin
+                ):
                     try:
                         target_bin.unlink()
                     except (PermissionError, OSError):
@@ -614,14 +615,14 @@ class PluginInstaller:
 
             self._cleanup_legacy_plugin(target, eff_config, dry_run=False)
 
-        # Clean up surface symlinks (Issues #29 & #23)
+        # Clean up surface symlinks / Windows junctions (Issues #29 & #23)
         if clean_surfaces:
             for surface in eff_surfaces:
                 if not surface.exists():
                     continue
                 for item in tuple(dict.fromkeys((*SYNC_SURFACE_ITEMS, "agents"))):
                     surface_item = surface / item
-                    if surface_item.is_symlink():
+                    if is_link_or_junction(surface_item):
                         should_unlink = False
                         canon = (eff_config / item).resolve()
                         try:
@@ -629,7 +630,7 @@ class PluginInstaller:
                                 should_unlink = True
                         except (OSError, ValueError):
                             pass
-                        if not should_unlink:
+                        if not should_unlink and surface_item.is_symlink():
                             try:
                                 raw_target = os.readlink(surface_item)
                                 raw_resolved = (
@@ -643,11 +644,11 @@ class PluginInstaller:
                                 pass
                         if should_unlink and not dry_run:
                             try:
-                                surface_item.unlink()
+                                unlink_link_or_junction(surface_item)
                             except OSError:
                                 pass
 
-        if not target.exists() and not target.is_symlink():
+        if not target.exists() and not is_link_or_junction(target):
             return DeliveryResult(
                 success=True,
                 mode="none",
@@ -657,7 +658,7 @@ class PluginInstaller:
                 message=f"Target {target} does not exist; nothing to uninstall",
             )
 
-        if target.is_symlink():
+        if is_link_or_junction(target):
             mode = DeliveryMode.SYMLINK.value
         elif (target / "dist").is_dir() or any(target.glob("*.dist-info")):
             mode = DeliveryMode.WHEEL.value
@@ -674,8 +675,8 @@ class PluginInstaller:
                 message=f"Dry-run: simulate removal of {target}",
             )
 
-        if target.is_symlink():
-            target.unlink()
+        if is_link_or_junction(target):
+            unlink_link_or_junction(target)
             return DeliveryResult(
                 success=True,
                 mode=DeliveryMode.SYMLINK.value,
@@ -722,10 +723,10 @@ class PluginInstaller:
     def is_installed(self, target_dir: Optional[Path] = None) -> bool:
         """Checks whether the plugin is currently installed at target path."""
         target = Path(target_dir) if target_dir is not None else self.default_target_dir
-        if not target.exists() and not target.is_symlink():
+        if not target.exists() and not is_link_or_junction(target):
             return False
 
-        if target.is_symlink():
+        if is_link_or_junction(target):
             try:
                 resolved = target.resolve()
                 return resolved.exists() and (target / "plugin.json").exists()
@@ -743,7 +744,7 @@ class PluginInstaller:
         installed = self.is_installed(target)
 
         mode = "none"
-        if target.is_symlink():
+        if is_link_or_junction(target):
             mode = "symlink"
         elif target.is_dir() and installed:
             mode = (

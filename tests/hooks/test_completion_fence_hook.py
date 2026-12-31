@@ -50,6 +50,7 @@ from harness.hooks.completion_fence_hook import (
     sync_background_tasks,
     TIER_RANKS,
 )
+from tests._ci_timing import ci_budget
 
 
 
@@ -410,10 +411,11 @@ class TestCompletionFenceHookDRA(unittest.TestCase):
             check_command_verification("pnpm test", exit_code=0, conv_id=conv_id, state_dir=self.state_dir, cwd=self.client_dir)
 
         duration = time.perf_counter() - start
+        budget_s = ci_budget(1.0, win_multiplier=8.0)
         self.assertLess(
             duration,
-            1.0,
-            f"Expected 25 DRA evaluation cycles to execute in <1.0s, took {duration:.4f}s",
+            budget_s,
+            f"Expected 25 DRA evaluation cycles to execute in <{budget_s:.1f}s, took {duration:.4f}s",
         )
 
 
@@ -861,7 +863,7 @@ class TestCompletionFenceHardeningM2(unittest.TestCase):
         """
         orig_cwd = os.getcwd()
         try:
-            os.chdir("/tmp")
+            os.chdir(tempfile.gettempdir())
 
             relative_paths = [
                 "src/app.py",
@@ -888,7 +890,7 @@ class TestCompletionFenceHardeningM2(unittest.TestCase):
         """
         orig_cwd = os.getcwd()
         try:
-            os.chdir("/tmp")
+            os.chdir(tempfile.gettempdir())
 
             absolute_scratch_paths = [
                 "/tmp/scratch.py",
@@ -962,10 +964,11 @@ class TestCompletionFenceHardeningM2(unittest.TestCase):
                 check_command_verification("agyis test", exit_code=0, conv_id=conv_id, state_dir=self.state_dir, cwd=bench_dir)
 
             duration = time.perf_counter() - start
+            budget_s = ci_budget(1.0, win_multiplier=9.0)
             self.assertLess(
                 duration,
-                1.0,
-                f"Expected 30 M2 evaluation cycles to execute in <1.0s, took {duration:.4f}s",
+                budget_s,
+                f"Expected 30 M2 evaluation cycles to execute in <{budget_s:.1f}s, took {duration:.4f}s",
             )
 
 
@@ -1825,7 +1828,7 @@ class TestSyntheticSmellsAndMicroMutationFence(unittest.TestCase):
         res = evaluate_stop(conv_id=conv_id, state_dir=self.state_dir, cwd=self.ws)
         elapsed = time.perf_counter() - start
         self.assertEqual(res.get("decision"), "continue")
-        self.assertLess(elapsed, 0.50, f"evaluate_stop took {elapsed:.4f}s, exceeding 0.50s benchmark")
+        self.assertLess(elapsed, ci_budget(0.50), f"evaluate_stop took {elapsed:.4f}s, exceeding 0.50s benchmark")
 
     def test_is_mutation_test_command_boundaries(self):
         """Validates detection and boundary checks of mutation test commands."""
@@ -2497,8 +2500,10 @@ class TestIssue172ArtifactAndNonProjectCwdExemptions(unittest.TestCase):
         self.fake_home = self.root / "home"
         self.fake_home.mkdir(parents=True, exist_ok=True)
         self.orig_home = os.environ.get("HOME")
+        self.orig_userprofile = os.environ.get("USERPROFILE")
         self.orig_state_env = os.environ.get("AGYIS_HARNESS_STATE_DIR")
         os.environ["HOME"] = str(self.fake_home)
+        os.environ["USERPROFILE"] = str(self.fake_home)
         os.environ["AGYIS_HARNESS_STATE_DIR"] = str(self.state_dir)
 
     def tearDown(self):
@@ -2506,6 +2511,10 @@ class TestIssue172ArtifactAndNonProjectCwdExemptions(unittest.TestCase):
             os.environ["HOME"] = self.orig_home
         else:
             os.environ.pop("HOME", None)
+        if self.orig_userprofile is not None:
+            os.environ["USERPROFILE"] = self.orig_userprofile
+        else:
+            os.environ.pop("USERPROFILE", None)
         if self.orig_state_env is not None:
             os.environ["AGYIS_HARNESS_STATE_DIR"] = self.orig_state_env
         else:

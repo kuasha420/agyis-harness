@@ -41,19 +41,43 @@ class OpaqueBoxTestCase(unittest.TestCase):
         self.temp_dir = tempfile.TemporaryDirectory()
         self.ws = Path(self.temp_dir.name).resolve()
 
-        # Scrub and isolate environment variables
+        # Scrub and isolate environment variables (including HOME & XDG dirs)
         self.orig_env = os.environ.copy()
+        for _key in (
+            "ANTIGRAVITY_APP_DATA_DIR",
+            "ANTIGRAVITY_BRAIN_DIR",
+            "ANTIGRAVITY_CONVERSATION_ID",
+            "ANTIGRAVITY_ROOT_CONVERSATION_ID",
+            "AGYIS_PLUGINS_DIR",
+        ):
+            os.environ.pop(_key, None)
+        self.home_dir = self.ws / ".home"
+        self.xdg_config_home = self.ws / ".config"
+        self.xdg_data_home = self.ws / ".local" / "share"
         self.state_dir = self.ws / ".state"
-        self.config_dir = self.ws / ".config" / "agyis"
-        self.data_dir = self.ws / ".local" / "share" / "agyis"
+        self.config_dir = self.xdg_config_home / "agyis"
+        self.data_dir = self.xdg_data_home / "agyis"
+        self.gemini_config_dir = self.home_dir / ".gemini" / "config"
+        self.telemetry_config_dir = self.xdg_config_home / "agyis" / "telemetry"
 
-        self.state_dir.mkdir(parents=True, exist_ok=True)
-        self.config_dir.mkdir(parents=True, exist_ok=True)
-        self.data_dir.mkdir(parents=True, exist_ok=True)
+        for _d in (
+            self.home_dir,
+            self.state_dir,
+            self.config_dir,
+            self.data_dir,
+            self.gemini_config_dir,
+            self.telemetry_config_dir,
+        ):
+            _d.mkdir(parents=True, exist_ok=True)
 
+        os.environ["HOME"] = str(self.home_dir)
+        os.environ["XDG_CONFIG_HOME"] = str(self.xdg_config_home)
+        os.environ["XDG_DATA_HOME"] = str(self.xdg_data_home)
         os.environ["AGYIS_HARNESS_STATE_DIR"] = str(self.state_dir)
         os.environ["AGYIS_CONFIG_DIR"] = str(self.config_dir)
         os.environ["AGYIS_DATA_DIR"] = str(self.data_dir)
+        os.environ["AGYIS_GEMINI_CONFIG_DIR"] = str(self.gemini_config_dir)
+        os.environ["AGYIS_TELEMETRY_CONFIG_DIR"] = str(self.telemetry_config_dir)
 
     def tearDown(self) -> None:
         os.environ.clear()

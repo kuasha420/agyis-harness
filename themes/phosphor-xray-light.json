@@ -1,0 +1,57 @@
+{
+  "id": "phosphor-xray-light",
+  "label": "Phosphor X-Ray",
+  "mode": "light",
+  "seeds": {
+    "background": "#f3faf9",
+    "foreground": "#0a1f22",
+    "primary": "#0f766e",
+    "primaryForeground": "#f2fbfa",
+    "codeForeground": "#0e7490",
+    "sidebar": "#e6f3f1",
+    "card": "#fafefe",
+    "homeGlow": "#0f766e1f",
+    "border": "#0f44481f",
+    "cardBorder": "#0f444829",
+    "link": "#0d6b64",
+    "success": "#0e754a",
+    "warning": "#965805",
+    "error": "#b91c1c",
+    "sidebarStrong": "#dcece9",
+    "cardStrong": "#ffffff",
+    "borderStrong": "#0f444842",
+    "cardBorderStrong": "#0f444852"
+  },
+  "syntax": {
+    "comment": "#4a6b70",
+    "punctuation": "#3a5a5f",
+    "property": "#0e7490",
+    "deleted": "#b91c1c",
+    "inserted": "#0e754a",
+    "tag": "#0f766e",
+    "constant": "#965805",
+    "number": "#965805",
+    "string": "#0b6e66",
+    "attrName": "#0e7490",
+    "builtin": "#0369a1",
+    "operator": "#1e3d42",
+    "variable": "#0a1f22",
+    "attrValue": "#0b6e66",
+    "keyword": "#0f766e",
+    "function": "#115e59",
+    "className": "#965805",
+    "regex": "#0b6e66"
+  },
+  "wallpapers": {
+    "home": {
+      "src": "assets/phosphor-xray-home-light.svg",
+      "rendering": "auto",
+      "opacity": 0.88
+    },
+    "chatColumn": {
+      "src": "assets/phosphor-xray-chat-col-light.svg",
+      "rendering": "auto",
+      "opacity": 0.9
+    }
+  }
+}

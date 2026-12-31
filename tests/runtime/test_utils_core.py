@@ -111,13 +111,15 @@ class TestUtilsState(unittest.TestCase):
                 trailing_newline=True,
                 mode=0o600,
             )
-            self.assertEqual(target.stat().st_mode & 0o777, 0o600)
+            if os.name != "nt":
+                self.assertEqual(target.stat().st_mode & 0o777, 0o600)
             self.assertTrue(target.read_text(encoding="utf-8").endswith("\n"))
             self.assertEqual(json.loads(target.read_text(encoding="utf-8")), {"a": 1})
 
             target.chmod(0o640)
             state.atomic_write_text(target, "updated", preserve_mode=True)
-            self.assertEqual(target.stat().st_mode & 0o777, 0o640)
+            if os.name != "nt":
+                self.assertEqual(target.stat().st_mode & 0o777, 0o640)
             self.assertEqual(target.read_text(encoding="utf-8"), "updated")
 
             link = tmp_p / "link.txt"
@@ -184,6 +186,89 @@ class TestUtilsSqlite(unittest.TestCase):
                     ro.execute("INSERT INTO t (id, name) VALUES (2, 'fail')")
             finally:
                 ro.close()
+
+            # Real -wal TOCTOU race reproduction and non-synthetic immutable URI semantics
+            resolved_db = db_path.resolve()
+            resolved_wal = Path(f"{resolved_db}-wal")
+            real_stat = Path.stat
+            real_access = os.access
+            real_connect = sqlite3.connect
+            seen_uris: list[str] = []
+
+            def _record_connect(target, *args, **kwargs):
+                seen_uris.append(str(target))
+                return real_connect(target, *args, **kwargs)
+
+            def _fake_ro_access(path, mode, *args, **kwargs):
+                if Path(path) == resolved_db and mode == os.W_OK:
+                    return False
+                return real_access(path, mode, *args, **kwargs)
+
+            # 1) Real -wal file exists when exists() runs, then disappears before stat() completes
+            resolved_wal.write_bytes(b"wal")
+            wal_unlinked = False
+
+            def _toctou_wal_stat(self_path: Path, *args, **kwargs):
+                nonlocal wal_unlinked
+                if self_path == resolved_wal and not wal_unlinked:
+                    wal_unlinked = True
+                    resolved_wal.unlink(missing_ok=True)
+                    raise FileNotFoundError(2, "No such file or directory", str(self_path))
+                return real_stat(self_path, *args, **kwargs)
+
+            with (
+                patch.object(Path, "stat", _toctou_wal_stat),
+                patch("os.access", side_effect=_fake_ro_access),
+                patch("sqlite3.connect", side_effect=_record_connect),
+            ):
+                ro_toctou = sqlite_util.get_db_connection(db_path, read_only=True, row_factory=False)
+                try:
+                    self.assertEqual(ro_toctou.execute("SELECT name FROM t WHERE id = 1").fetchone(), ("ok",))
+                finally:
+                    ro_toctou.close()
+            self.assertTrue(wal_unlinked)
+            self.assertTrue(seen_uris[-1].endswith("?mode=ro&immutable=1"))
+
+            # 2) Real 0-byte -wal file + unwritable DB (mode 0o644, os.access W_OK=False) -> immutable=1
+            resolved_wal.write_bytes(b"")
+            try:
+                with (
+                    patch("os.access", side_effect=_fake_ro_access),
+                    patch("sqlite3.connect", side_effect=_record_connect),
+                ):
+                    ro_empty = sqlite_util.get_db_connection(db_path, read_only=True, row_factory=False)
+                    try:
+                        self.assertEqual(ro_empty.execute("SELECT name FROM t WHERE id = 1").fetchone(), ("ok",))
+                    finally:
+                        ro_empty.close()
+                self.assertTrue(seen_uris[-1].endswith("?mode=ro&immutable=1"))
+            finally:
+                resolved_wal.unlink(missing_ok=True)
+
+            # 3) Real non-empty -wal file from an open WAL writer + unwritable DB -> MUST NOT set immutable=1
+            writer = sqlite_util.get_db_connection(db_path, row_factory=False)
+            try:
+                writer.execute("INSERT INTO t (id, name) VALUES (2, 'wal')")
+                writer.commit()
+                self.assertTrue(resolved_wal.exists())
+                self.assertGreater(resolved_wal.stat().st_size, 0)
+                with (
+                    patch("os.access", side_effect=_fake_ro_access),
+                    patch("sqlite3.connect", side_effect=_record_connect),
+                ):
+                    ro_wal = sqlite_util.get_db_connection(db_path, read_only=True, row_factory=False)
+                    try:
+                        self.assertEqual(ro_wal.execute("SELECT name FROM t WHERE id = 2").fetchone(), ("wal",))
+                    finally:
+                        ro_wal.close()
+                self.assertTrue(seen_uris[-1].endswith("?mode=ro"))
+            finally:
+                writer.close()
+
+            # 4) Missing DB path where resolved.stat() raises FileNotFoundError -> OperationalError (not FileNotFoundError)
+            missing_db = Path(tmp) / "missing.db"
+            with self.assertRaises(sqlite3.OperationalError):
+                sqlite_util.get_db_connection(missing_db, read_only=True, row_factory=False)
 
 
 class TestUtilsGit(unittest.TestCase):

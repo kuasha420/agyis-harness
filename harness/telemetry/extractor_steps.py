@@ -19,6 +19,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from harness.telemetry.integrity_dedup import compute_canonical_args_hash
 from harness.telemetry.lineage_repair import is_parent_timestamp_inverted, propagate_workspace_to_descendants, resolve_parent_workspace_path
 from harness.telemetry.models import calculate_duration, clean_error_snippet, normalize_child_rows, normalize_model, normalize_utc_iso
+from harness.telemetry.sibling_db import sanitize_model_display_name
 from harness.trajectory.health import is_transcript_checkpoint_step
 from harness.trajectory.protobuf import extract_context_window_from_json
 
@@ -36,8 +37,8 @@ _MODEL_ID_PATTERN = re.compile(
 )
 
 _WORKSPACE_PATTERNS: Tuple[re.Pattern[str], ...] = (
-    re.compile(r"Active Workspaces:\s*\n\s*-\s*(/[^\n\r]+)"),
-    re.compile(r"Command Working Directory:\s*(/[^\n\r]+)"),
+    re.compile(r"Active Workspaces:\s*\n\s*-\s*((?:/|[A-Za-z]:[\\/])[^\n\r]+)"),
+    re.compile(r"Command Working Directory:\s*((?:/|[A-Za-z]:[\\/])[^\n\r]+)"),
     re.compile(r"(/(?:home|Users|root|workspace|var|opt|srv)(?:/[a-zA-Z0-9_.\-]+)*/Dev/[a-zA-Z0-9_.\-]*[a-zA-Z0-9_\-])"),
 )
 _WORKSPACE_TRAILING_PUNCT = ".,;:)"
@@ -123,7 +124,7 @@ def _extract_step_usage_and_model(
     slug = step.get("model_slug") or step.get("modelSlug") or meta.get("modelSlug") or meta.get("model_slug") or usage.get("modelSlug")
     disp = step.get("model_display_name") or step.get("modelDisplayName") or meta.get("modelDisplayName") or meta.get("model_display_name")
     slug_s = slug.strip() if isinstance(slug, str) and slug.strip() else None
-    disp_s = disp.strip() if isinstance(disp, str) and disp.strip() else None
+    disp_s = sanitize_model_display_name(disp)
 
     in_tok = _pos_int(step.get("input_tokens") or step.get("inputTokens") or usage.get("inputTokens") or usage.get("input_tokens") or usage.get("promptTokenCount"))
     cache_tok = _pos_int(step.get("cache_read_tokens") or step.get("cacheReadTokens") or usage.get("cacheReadTokens") or usage.get("cache_read_tokens") or usage.get("cachedContentTokenCount"))
@@ -146,7 +147,9 @@ def _detect_content_model(s_type: str, content_str: str) -> Optional[str]:
     if "Model Selection" in content_str:
         m_sel = _RE_MODEL_SELECTION.search(content_str)
         if m_sel:
-            return m_sel.group(1).strip().rstrip(".")
+            cleaned = sanitize_model_display_name(m_sel.group(1))
+            if cleaned:
+                return cleaned
     m_id = _MODEL_ID_PATTERN.search(content_str)
     return m_id.group(1).strip() if m_id else None
 
@@ -288,8 +291,14 @@ def _project_transcript_step(
 
     raw_content = s.get("content", "")
     content_str = str(raw_content)
+    err_parts = [
+        val.get("message") or val.get("error") or json.dumps(val) if isinstance(val, dict) else str(val)
+        for val in (s.get("error"), s.get("error_message"), s.get("errorMessage"))
+        if val
+    ]
+    s_error_text = "\n".join(p.strip() for p in err_parts if str(p).strip())
     content_length = len(content_str)
-    content_snippet = content_str[:200] if raw_content else None
+    content_snippet = content_str[:200] if content_str.strip() else (s_error_text[:200] if s_error_text else None)
 
     s_model = _extract_step_model(s)
     s_content_model = None if s_model else _detect_content_model(s_type, content_str)
@@ -321,7 +330,8 @@ def _project_transcript_step(
         "int_idx": raw_idx if has_int_idx else None, "raw_step_index": raw_step_index,
         "sort_key": raw_idx if has_int_idx else 0, "type": s_type, "source": source,
         "status": status, "created_at_iso": created_at_iso, "content_length": content_length,
-        "content_snippet": content_snippet, "has_thinking": 1 if s.get("thinking") else 0,
+        "content_snippet": content_snippet, "s_error_text": s_error_text,
+        "has_thinking": 1 if s.get("thinking") else 0,
         "thinking_length": len(str(s.get("thinking", ""))), "tool_count": tool_count,
         "usage": _extract_step_usage_and_model(s), "is_cp_step": is_cp_step,
         "s_model": s_model, "s_content_model": s_content_model, "s_workspace": s_workspace,
@@ -500,7 +510,7 @@ def resolve_session_model_and_tokens(
     that conflate output + thinking).
     """
     model_slug = model_slug or gen_meta.get("model_slug")
-    model_display_name = model_display_name or gen_meta.get("model_display_name")
+    model_display_name = sanitize_model_display_name(model_display_name or gen_meta.get("model_display_name"))
     if model_detected == "Unknown":
         model_detected = model_slug or model_display_name or "Unknown"
 
@@ -511,7 +521,7 @@ def resolve_session_model_and_tokens(
         else:
             model_slug = norm_model.canonical_model
     if not model_display_name and model_detected != "Unknown" and (" " in model_detected or "(" in model_detected):
-        model_display_name = model_detected
+        model_display_name = sanitize_model_display_name(model_detected)
 
     resolved_max_ctx = step_max_ctx or gen_meta.get("max_context_tokens") or norm_model.context_window_tokens
     has_authoritative_gen = any((gen_meta.get(k) or 0) > 0 for k in _AUTHORITATIVE_GEN_TOKEN_KEYS)
@@ -762,18 +772,24 @@ def upsert_child_rows(
     interv_rows: List[Dict[str, Any]],
 ) -> None:
     """Normalizes and inserts child rows for steps, tool_calls, and user_interventions."""
+    from harness.telemetry.schema import upsert_tool_call_rows
+
     norm_steps, norm_tools, norm_intervs = normalize_child_rows(step_rows, tool_rows, interv_rows)
     for r in norm_tools:
         if not r.get("canonical_args_hash"):
             r["canonical_args_hash"] = compute_canonical_args_hash(r.get("arguments_json"), r.get("arguments_snippet"))
-    child_specs = (
-        ("steps", ("session_id", "step_index", "step_type", "source", "status", "created_at", "content_length", "content_snippet", "has_thinking", "thinking_length", "tool_count"), {}, norm_steps),
-        ("tool_calls", ("session_id", "step_index", "result_step_index", "tool_name", "arguments_json", "arguments_snippet", "target_path", "command_line", "started_at", "completed_at", "duration_seconds", "status", "exit_code", "error_snippet", "is_loop_candidate", "output_length_chars", "output_lines", "arguments_length_chars", "command_category", "is_truncated", "canonical_args_hash"), {"is_loop_candidate": 0, "output_length_chars": 0, "output_lines": 0, "arguments_length_chars": 0, "is_truncated": 0, "canonical_args_hash": ""}, norm_tools),
-        ("user_interventions", ("session_id", "step_index", "created_at", "prompt_text", "prompt_length", "preceding_tool_failed", "preceding_tool_name", "preceding_error_snippet", "intervention_type"), {"prompt_length": 0, "preceding_tool_failed": 0, "preceding_tool_name": "", "preceding_error_snippet": ""}, norm_intervs),
-    )
-    for tbl, cols, defaults, rows in child_specs:
-        if rows:
-            cur.executemany(
-                f"INSERT OR IGNORE INTO {tbl} ({', '.join(cols)}) VALUES ({', '.join(['?'] * len(cols))})",
-                [tuple(r.get(c, defaults.get(c)) for c in cols) for r in rows],
-            )
+    if norm_steps:
+        step_cols = ("session_id", "step_index", "step_type", "source", "status", "created_at", "content_length", "content_snippet", "has_thinking", "thinking_length", "tool_count")
+        cur.executemany(
+            f"INSERT OR IGNORE INTO steps ({', '.join(step_cols)}) VALUES ({', '.join(['?'] * len(step_cols))})",
+            [tuple(r.get(c) for c in step_cols) for r in norm_steps],
+        )
+    if norm_tools:
+        upsert_tool_call_rows(cur, norm_tools)
+    if norm_intervs:
+        interv_cols = ("session_id", "step_index", "created_at", "prompt_text", "prompt_length", "preceding_tool_failed", "preceding_tool_name", "preceding_error_snippet", "intervention_type")
+        interv_defaults = {"prompt_length": 0, "preceding_tool_failed": 0, "preceding_tool_name": "", "preceding_error_snippet": ""}
+        cur.executemany(
+            f"INSERT OR IGNORE INTO user_interventions ({', '.join(interv_cols)}) VALUES ({', '.join(['?'] * len(interv_cols))})",
+            [tuple(r.get(c, interv_defaults.get(c)) for c in interv_cols) for r in norm_intervs],
+        )

@@ -59,7 +59,7 @@ class TestDeliverySurfacesAndLaunchers(unittest.TestCase):
 
     def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
-        self.isolated_base = Path(self.temp_dir.name)
+        self.isolated_base = Path(self.temp_dir.name).resolve()
         # Always install strictly to a subfolder inside temp
         self.target_dir = self.isolated_base / "installed_plugin"
         self.bin_dir = self.isolated_base / "bin"
@@ -160,16 +160,18 @@ class TestDeliverySurfacesAndLaunchers(unittest.TestCase):
         self.assertTrue(aux_agyis_2.is_file())
         self.assertFalse(aux_psl_2.exists())
 
-        self.assertEqual(stat.S_IMODE(aux_agyis_1.stat().st_mode) & 0o755, 0o755)
-        self.assertEqual(stat.S_IMODE(aux_agyis_2.stat().st_mode) & 0o755, 0o755)
+        if os.name != "nt":
+            self.assertEqual(stat.S_IMODE(aux_agyis_1.stat().st_mode) & 0o755, 0o755)
+            self.assertEqual(stat.S_IMODE(aux_agyis_2.stat().st_mode) & 0o755, 0o755)
 
         content = aux_agyis_1.read_text(encoding="utf-8")
         self.assertIn("from harness.cli import main", content)
         self.assertIn("sys.exit(main())", content)
 
-        # Uninstall removes agyis launchers and any stale psl shims
-        primary_psl.write_text("#!/bin/sh\n", encoding="utf-8")
-        aux_psl_1.write_text("#!/bin/sh\n", encoding="utf-8")
+        # Uninstall removes agyis launchers and any genuine legacy Agyis psl shims
+        legacy_psl_body = "#!/usr/bin/env python3\n# legacy agyis-harness psl launcher\nfrom harness.cli import main\n"
+        primary_psl.write_text(legacy_psl_body, encoding="utf-8")
+        aux_psl_1.write_text(legacy_psl_body, encoding="utf-8")
         res_un = installer.uninstall()
         self.assertTrue(res_un.success)
         self.assertFalse(primary_agyis.exists())
@@ -715,7 +717,8 @@ class TestDeliverySurfacesAndLaunchers(unittest.TestCase):
 
             res = installer.install(mode=DeliveryMode.COPY, all_surfaces=True)
             self.assertTrue(res.success)
-            self.assertEqual(stat.S_IMODE(cfg_file.stat().st_mode), 0o600)
+            if os.name != "nt":
+                self.assertEqual(stat.S_IMODE(cfg_file.stat().st_mode), 0o600)
             after_install = json.loads(cfg_file.read_text(encoding="utf-8"))
             self.assertEqual(after_install["theme"], "dark")
             self.assertEqual(
@@ -726,7 +729,8 @@ class TestDeliverySurfacesAndLaunchers(unittest.TestCase):
 
             un_res = installer.uninstall(clean_surfaces=True)
             self.assertTrue(un_res.success)
-            self.assertEqual(stat.S_IMODE(cfg_file.stat().st_mode), 0o600)
+            if os.name != "nt":
+                self.assertEqual(stat.S_IMODE(cfg_file.stat().st_mode), 0o600)
             after_uninstall = json.loads(cfg_file.read_text(encoding="utf-8"))
             self.assertEqual(after_uninstall["theme"], "dark")
             self.assertNotIn("agyis-harness", after_uninstall["plugins"])
@@ -828,7 +832,8 @@ class TestDeliverySurfacesAndLaunchers(unittest.TestCase):
         cwd_payload = json.loads(run_cwd.stdout.strip())
         self.assertEqual(cwd_payload["origin"], "cwd_repo")
         self.assertEqual(cwd_payload["sys_path_0"], str(cwd_repo.resolve()))
-        self.assertEqual(cwd_payload["venv_flag"], "1")
+        if os.name != "nt":
+            self.assertEqual(cwd_payload["venv_flag"], "1")
 
         # 2. From CWD checkout subdirectory (tests/): still detects ancestor CWD checkout
         run_sub = subprocess.run(
@@ -867,8 +872,9 @@ class TestDeliverySurfacesAndLaunchers(unittest.TestCase):
             encoding="utf-8",
         )
         launcher_pkg.chmod(0o755)
+        pkg_cmd = [sys.executable, str(launcher_pkg)] if os.name == "nt" else [str(launcher_pkg)]
         run_pkg = subprocess.run(
-            [str(launcher_pkg)],
+            pkg_cmd,
             cwd=str(cwd_repo),
             env=clean_env,
             capture_output=True,

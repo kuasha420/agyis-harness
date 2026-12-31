@@ -9,7 +9,6 @@ Toolchain and binary version checks for Agyis Harness (ADR-014 / Antigravity Imm
 
 from __future__ import annotations
 
-import json
 import os
 from pathlib import Path
 import platform
@@ -17,11 +16,13 @@ import re
 import shlex
 import shutil
 import subprocess
+import sys
 from typing import Any, Dict, List, Optional, Tuple
 
 from .tool_checks_common import (
     check_node_toolchain,
     find_hermetic_uv_python,
+    find_uv_binary,
     is_rea_node_compatible,
     parse_version,
     version_less_than,
@@ -56,6 +57,8 @@ def detect_os_family() -> str:
     sys_name = platform.system().lower()
     if sys_name == "darwin":
         return "darwin"
+    if sys_name == "windows":
+        return "windows"
 
     os_release = Path("/etc/os-release")
     if os_release.exists():
@@ -142,7 +145,7 @@ def _default_user_bin_dirs() -> List[Path]:
         dirs.append(Path.home() / ".local" / "bin")
 
     if "AGYIS_AUX_BIN_DIRS" in os.environ:
-        for raw_dir in os.environ["AGYIS_AUX_BIN_DIRS"].split(":"):
+        for raw_dir in os.environ["AGYIS_AUX_BIN_DIRS"].split(os.pathsep):
             if raw_dir.strip():
                 dirs.append(Path(raw_dir).expanduser())
     else:
@@ -208,19 +211,42 @@ def check_stale_psl_shims(bin_dirs: Optional[List[Path]] = None) -> Dict[str, An
     }
 
 
+_MAX_WINDOWS_BIN_PROBE_BYTES = 2 * 1024 * 1024
+
+
+def _is_windows_agyis_binary(agyis_path: str) -> bool:
+    """Recognize Windows agyis.cmd/.exe console-script launchers without false-negatives on PE binaries."""
+    p = Path(agyis_path)
+    low_name = p.name.lower()
+    if low_name == "agyis.exe":
+        try:
+            if p.stat().st_size > _MAX_WINDOWS_BIN_PROBE_BYTES:
+                return False
+            with p.open("rb") as fh:
+                raw = fh.read(_MAX_WINDOWS_BIN_PROBE_BYTES)
+            if b"harness.cli" in raw or b"agyis-harness" in raw:
+                return True
+        except OSError:
+            pass
+    return False
+
+
 def check_cli_binary() -> Dict[str, Any]:
     """Audit host CLI binary: probes 'agyis' as primary binary."""
     agyis_path = shutil.which("agyis")
 
     is_agyis_harness = False
     if agyis_path:
-        try:
-            with open(agyis_path, "r", encoding="utf-8", errors="ignore") as f:
-                content = f.read(2048)
-                if "harness" in content or "agyis" in content:
-                    is_agyis_harness = True
-        except OSError:
-            pass
+        if sys.platform == "win32" and _is_windows_agyis_binary(agyis_path):
+            is_agyis_harness = True
+        else:
+            try:
+                with open(agyis_path, "r", encoding="utf-8", errors="ignore") as f:
+                    content = f.read(2048)
+                    if "harness" in content or "agyis" in content:
+                        is_agyis_harness = True
+            except OSError:
+                pass
 
     if not agyis_path:
         agyis_status = "WARNING"
@@ -263,6 +289,19 @@ def check_cli_binary() -> Dict[str, Any]:
     }
 
 
+def _is_windows_store_python_stub(path_str: Optional[str]) -> bool:
+    """Return True when path is a 0-byte Microsoft Store App Execution Alias for python/python3."""
+    if not path_str or sys.platform != "win32":
+        return False
+    low = path_str.lower().replace("\\", "/")
+    if "microsoft/windowsapps/" not in low:
+        return False
+    try:
+        return Path(path_str).stat().st_size == 0
+    except OSError:
+        return True
+
+
 def _resolve_tool_binary(
     name: str,
     spec: Dict[str, Any],
@@ -272,16 +311,20 @@ def _resolve_tool_binary(
     binary = spec.get("binary", name)
     fallback = spec.get("fallback_binary")
     resolved_path = shutil.which(binary)
+    if _is_windows_store_python_stub(resolved_path):
+        resolved_path = None
     if not resolved_path and fallback:
         resolved_path = shutil.which(fallback)
         if resolved_path:
             binary = fallback
+    if not resolved_path and sys.platform == "win32" and (name == "python" or binary == "python3"):
+        cand_py = shutil.which("python")
+        if cand_py and not _is_windows_store_python_stub(cand_py):
+            resolved_path = cand_py
+            binary = "python"
 
     if not resolved_path and (name == "uv" or binary == "uv"):
-        for cand in (Path.home() / ".local/bin/uv", Path.home() / ".cargo/bin/uv"):
-            if cand.exists() and os.access(cand, os.X_OK):
-                resolved_path = str(cand)
-                break
+        resolved_path = find_uv_binary()
 
     hermetic_str: Optional[str] = None
     if hermetic_python_path is not None and (name == "python" or binary in ("python3", "python")):
@@ -304,7 +347,7 @@ def _detect_tool_shim_and_collision(
     is_shim = False
     shim_details = None
     if resolved_path:
-        p_lower = resolved_path.lower()
+        p_lower = resolved_path.replace("\\", "/").lower()
         if ".pyenv/shims" in p_lower or ".pyenv/versions" in p_lower:
             is_shim = True
             shim_details = "pyenv shim active in PATH"
@@ -413,6 +456,29 @@ def check_tool(
     status, shim_mitigated = _evaluate_tool_status(
         version_str, min_version_str, is_collision, is_shim, hermetic_str
     )
+    hermetic_note: Optional[str] = None
+    system_python_path: Optional[str] = None
+    system_python_version: Optional[str] = None
+    if (
+        status in ("OUTDATED", "MISSING", "UNKNOWN", "UNKNOWN_VERSION")
+        and hermetic_str
+        and (name == "python" or binary in ("python3", "python"))
+        and os.path.realpath(resolved_path) != os.path.realpath(hermetic_str)
+    ):
+        hermetic_ver = _probe_tool_version(binary, hermetic_str, spec)
+        if hermetic_ver and (
+            not min_version_str
+            or not version_less_than(parse_version(hermetic_ver), parse_version(min_version_str))
+        ):
+            system_python_path = resolved_path
+            system_python_version = version_str
+            resolved_path = hermetic_str
+            version_str = hermetic_ver
+            status = "OK"
+            hermetic_note = (
+                f"hermetic uv Python {hermetic_ver} active; "
+                f"system python3 is {system_python_version or 'unknown'}"
+            )
     result_dict: Dict[str, Any] = {
         "name": name,
         "binary": binary,
@@ -430,6 +496,10 @@ def check_tool(
         result_dict["shim_mitigated"] = True
     if hermetic_str:
         result_dict["hermetic_python_path"] = hermetic_str
+    if hermetic_note:
+        result_dict["note"] = hermetic_note
+        result_dict["system_python_path"] = system_python_path
+        result_dict["system_python_version"] = system_python_version
     return result_dict
 
 

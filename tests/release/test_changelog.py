@@ -15,6 +15,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import time
 from typing import Optional
@@ -36,6 +37,7 @@ from harness.release.release_notes import (
     CATEGORY_FIXES,
     CATEGORY_MAINTENANCE,
 )
+from tests._ci_timing import ci_budget
 
 
 def _git(repo: Path, *args: str, env_extra: dict[str, str] | None = None) -> str:
@@ -96,8 +98,7 @@ def _fast_import_history(
     subprocess.run(
         ["git", "fast-import", "--quiet"],
         cwd=repo,
-        input="".join(stream_parts),
-        text=True,
+        input="".join(stream_parts).encode("utf-8"),
         check=True,
         capture_output=True,
     )
@@ -279,7 +280,62 @@ class TestChangelogBackfillAndCli(unittest.TestCase):
             second_pass = changelog_file.read_text(encoding="utf-8")
             self.assertEqual(first_pass, second_pass)
 
-        self.assertLess(time.perf_counter() - t0, 1.0)
+        budget_s = ci_budget(1.0, ci_multiplier=3.0, macos_multiplier=3.0, win_multiplier=10.0)
+        self.assertLess(time.perf_counter() - t0, budget_s)
+
+        # Semver ordering wins over newer creator timestamp on older semver/non-semver tags
+        import types
+        from harness.release.changelog import backfill_changelog
+
+        with tempfile.TemporaryDirectory() as td2:
+            mixed_repo = Path(td2)
+            _init_repo(mixed_repo)
+            _fast_import_history(
+                mixed_repo,
+                [
+                    ("feat: v2", "2026-01-01T00:00:00Z", "v2.0.0", True),
+                    ("chore: non-semver", "2026-01-01T00:00:00Z", "snapshot-0", True),
+                    ("feat: v1", "2026-06-01T00:00:00Z", "v1.0.0", True),
+                ],
+            )
+            res_mix = backfill_changelog(mixed_repo, write=True, repo_url="https://github.com/example-org/mixed")
+            mix_text = Path(res_mix.file_path).read_text(encoding="utf-8")
+            self.assertIn("[2.0.0]", mix_text)
+            self.assertLess(mix_text.index("## [2.0.0]"), mix_text.index("## [1.0.0]"))
+            self.assertIn("[1.0.0]: https://github.com/example-org/mixed/compare/v2.0.0...v1.0.0", mix_text)
+
+            # Verify semver-vs-non-semver ordering tuple passed to find_previous_tag and non-semver-only fallback
+            seen_orders: list[list[str]] = []
+            with (
+                patch(
+                    "harness.release.changelog._read_tag_metadata",
+                    return_value=[
+                        ("snapshot-0", 200, "2026-01-02", "s0"),
+                        ("v2.0.0", 100, "2026-01-01", "s2"),
+                        ("v1.0.0", 300, "2026-01-03", "s1"),
+                    ],
+                ),
+                patch(
+                    "harness.release.changelog.find_previous_tag",
+                    side_effect=lambda _r, _t, ordered_tags=None, **_kw: (seen_orders.append(list(ordered_tags or [])), None)[1],
+                ),
+                patch("harness.release.changelog.collect_release_notes", return_value=types.SimpleNamespace(categories={})),
+                patch("harness.release.changelog.format_changelog_section", return_value="### Notes\n- ok\n"),
+            ):
+                backfill_changelog(mixed_repo, write=False, include_unreleased=False, overwrite_existing=True)
+            self.assertEqual(seen_orders[0], ["snapshot-0", "v1.0.0", "v2.0.0"])
+
+            with (
+                patch(
+                    "harness.release.changelog._read_tag_metadata",
+                    return_value=[("snapshot-0", 200, "2026-01-02", "s0")],
+                ),
+                patch("harness.release.changelog.find_previous_tag", return_value=None),
+                patch("harness.release.changelog.collect_release_notes", return_value=types.SimpleNamespace(categories={})),
+                patch("harness.release.changelog.format_changelog_section", return_value="### Notes\n- ok\n"),
+            ):
+                res_non_sv = backfill_changelog(mixed_repo, write=False, include_unreleased=False, overwrite_existing=True)
+            self.assertEqual(res_non_sv.updated_versions, ["snapshot-0"])
 
     def test_cli_changelog_json_file_date_version_repo_url(self):
         with tempfile.TemporaryDirectory() as td:

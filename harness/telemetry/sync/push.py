@@ -23,7 +23,7 @@ from harness import __version__
 from harness.telemetry import config
 from harness.telemetry.config import infer_client_surface, resolve_db_path, resolve_machine_id
 from harness.telemetry.db import get_db_connection
-from harness.telemetry.models import normalize_utc_iso
+from harness.telemetry.models import derive_workspace_slug, normalize_utc_iso
 from harness.telemetry.redaction import (
     anonymize_paths,
     sanitize_intervention,
@@ -31,7 +31,11 @@ from harness.telemetry.redaction import (
     strip_secrets,
 )
 from harness.telemetry.schema import ensure_sync_columns
-from harness.telemetry.sync.client import validate_sync_endpoint, verify_auth_token
+from harness.telemetry.sync.client import (
+    get_darwin_ssl_context,
+    validate_sync_endpoint,
+    verify_auth_token,
+)
 from harness.telemetry.sync.constants import (
     DEFAULT_BATCH_SESSION_LIMIT,
     DEFAULT_BATCH_STEP_LIMIT,
@@ -43,9 +47,11 @@ from harness.telemetry.sync.ui import interactive_select_sessions
 
 _ADDITIVE_SESSION_KEYS = (
     "origin_machine", "client_surface", "source_kind",
+    "workspace_slug", "quota_429_count",
     "model_slug", "model_display_name", "max_context_tokens",
     "total_input_tokens", "total_cache_read_tokens", "total_output_tokens",
     "total_thought_tokens", "peak_context_tokens",
+    "parent_conversation_id", "is_subagent", "nesting_depth",
 )
 
 
@@ -129,15 +135,21 @@ def _query_and_partition_sessions(
     review: bool,
     input_stream: Optional[Any],
     output_stream: Optional[Any],
+    backfill: bool = False,
 ) -> Tuple[List[List[Dict[str, Any]]], Optional[Dict[str, Any]]]:
-    """Queries dirty sessions, filters denylisted workspaces, and builds batches or early result."""
+    """Queries eligible sessions, filters denylisted workspaces, and builds batches or early result."""
     conn = get_db_connection(db_file)
     try:
         ensure_sync_columns(conn)
         cur = conn.cursor()
+        where_sql = (
+            "(origin_developer = 'local' OR origin_developer IS NULL)"
+            if backfill
+            else PENDING_PUSH_WHERE_SQL
+        )
         cur.execute(
             f"SELECT * FROM sessions "
-            f"WHERE {PENDING_PUSH_WHERE_SQL} "
+            f"WHERE {where_sql} "
             f"ORDER BY start_time ASC"
         )
         raw_sessions = [dict(r) for r in cur.fetchall()]
@@ -265,6 +277,8 @@ def _sanitize_batch_sessions(
         for add_key in _ADDITIVE_SESSION_KEYS:
             s_clean.setdefault(add_key, None)
         roots = session_ws_roots.get(s["session_id"], ())
+        if not str(s_clean.get("workspace_slug") or "").strip():
+            s_clean["workspace_slug"] = derive_workspace_slug(raw_ws)
         if s_clean.get("workspace_path"):
             s_clean["workspace_path"] = _anonymize_for_roots(s_clean["workspace_path"], roots)
         if s_clean.get("transcript_path"):
@@ -338,11 +352,15 @@ def _post_batch_with_retry(
     """Posts a serialized batch to the primary or fallback sync endpoint with bounded retries."""
     primary_url = f"{endpoint_clean}/api/v1/sync/push"
     req = urllib.request.Request(primary_url, data=payload_bytes, headers=headers, method="POST")
+    ctx = get_darwin_ssl_context()
+    urlopen_kwargs: Dict[str, Any] = {"timeout": 30.0}
+    if ctx is not None:
+        urlopen_kwargs["context"] = ctx
     max_attempts = 3
     for attempt in range(max_attempts):
         try:
             try:
-                with urllib.request.urlopen(req, timeout=30.0) as resp:
+                with urllib.request.urlopen(req, **urlopen_kwargs) as resp:
                     _ = resp.read()
                 return
             except urllib.error.HTTPError as err:
@@ -351,7 +369,7 @@ def _post_batch_with_retry(
                     req_fallback = urllib.request.Request(
                         fallback_url, data=payload_bytes, headers=headers, method="POST"
                     )
-                    with urllib.request.urlopen(req_fallback, timeout=30.0) as resp:
+                    with urllib.request.urlopen(req_fallback, **urlopen_kwargs) as resp:
                         _ = resp.read()
                     return
                 raise
@@ -408,6 +426,7 @@ def push_local_sessions(
     review: bool = False,
     input_stream: Optional[Any] = None,
     output_stream: Optional[Any] = None,
+    backfill: bool = False,
 ) -> Dict[str, Any]:
     """Pushes unsynced local sessions to the remote telemetry service in bounded batches.
 
@@ -439,6 +458,7 @@ def push_local_sessions(
         review=review,
         input_stream=input_stream,
         output_stream=output_stream,
+        backfill=backfill,
     )
     if early_result is not None:
         return early_result

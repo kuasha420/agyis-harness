@@ -56,14 +56,14 @@ from harness.remote.safety import (
 from harness.utils.context import get_active_brain_dir, get_active_conversation_id
 
 DANGEROUS_PATTERNS = [
-    r"\brm\s+.*-[a-zA-Z]*r.*-[a-zA-Z]*f.*\s+(?:/\*?|\./\*?|\*|~|~/\*?|\$HOME|\${HOME})(?:\s|$)",
-    r"\brm\s+.*-[a-zA-Z]*f.*-[a-zA-Z]*r.*\s+(?:/\*?|\./\*?|\*|~|~/\*?|\$HOME|\${HOME})(?:\s|$)",
-    r"\brm\s+-[a-zA-Z]*[rR][a-zA-Z]*f[a-zA-Z]*\s+(?:/\*?|\./\*?|\*|~|~/\*?|\$HOME|\${HOME})(?:\s|$)",
-    r"\brm\s+-[a-zA-Z]*f[a-zA-Z]*[rR][a-zA-Z]*\s+(?:/\*?|\./\*?|\*|~|~/\*?|\$HOME|\${HOME})(?:\s|$)",
+    r"\brm\s+.*-[a-zA-Z]*r.*-[a-zA-Z]*f.*\s+(?:/\*?|\./\*?|\*|~|~/\*?|\$HOME|\${HOME})(?=$|[\s'\";&|)])",
+    r"\brm\s+.*-[a-zA-Z]*f.*-[a-zA-Z]*r.*\s+(?:/\*?|\./\*?|\*|~|~/\*?|\$HOME|\${HOME})(?=$|[\s'\";&|)])",
+    r"\brm\s+-[a-zA-Z]*[rR][a-zA-Z]*f[a-zA-Z]*\s+(?:/\*?|\./\*?|\*|~|~/\*?|\$HOME|\${HOME})(?=$|[\s'\";&|)])",
+    r"\brm\s+-[a-zA-Z]*f[a-zA-Z]*[rR][a-zA-Z]*\s+(?:/\*?|\./\*?|\*|~|~/\*?|\$HOME|\${HOME})(?=$|[\s'\";&|)])",
     r"\bgit\s+reset\s+--hard\b",
     r"\bgit\s+checkout\s+--\s+\.",
     r"\bgit\s+clean\s+-[a-zA-Z]*f",
-    r"\bmkfs\b", r"\bdd\s+if=.*?of=/dev/[sh]d[a-z]\b",
+    r"\bmkfs\b", r"\bdd\s+if=.*?of=/dev/(?:[sh]d[a-z]|nvme\d+n\d+|r?disk\d+)\b",
 ]
 INTERACTIVE_COMMANDS = ["nano", "vim", "vi", "emacs", "less", "more", "top", "htop", "glances"]
 USER_TOOLCHAINS = ("agyis", "psl", "uv", "pnpm", "npm", "npx", "cargo", "rustc", "pytest", "ruff", "black", "mypy", "flake8", "tsc", "rea")
@@ -115,6 +115,12 @@ _CROSSTALK_FROM_RE = re.compile(r"--from(?:=|\s+)([A-Za-z0-9_\-]+)")
 _CROSSTALK_TO_RE = re.compile(r"(?:--to|--target)(?:=|\s+)([A-Za-z0-9_\-]+)")
 
 _ACTIVE_CONVO_ID: Optional[str] = None
+_BLOCKING_DECISIONS: frozenset[str] = frozenset({
+    "ask",
+    "force_ask",
+    "deny_unless_prior_grant",
+    "deny",
+})
 
 
 def evaluate_crosstalk_command_advisory(
@@ -217,9 +223,22 @@ def check_preflight_tool_availability(cmd: str) -> Dict[str, Any]:
 
 
 def get_user_path_shims() -> List[str]:
-    """Discovers existing user bin directories on the host."""
-    cands = (".local/bin", ".cargo/bin", ".local/share/pnpm", ".npm-global/bin", ".pyenv/shims")
-    return [str(Path.home() / rel) for rel in cands if (Path.home() / rel).is_dir()]
+    """Discovers existing user bin directories on the host (prioritizing real toolchains over pyenv shims)."""
+    home = Path.home()
+    cands: List[Path] = [
+        home / ".local/bin",
+        home / ".cargo/bin",
+        home / ".local/share/pnpm",
+        home / ".npm-global/bin",
+    ]
+    if sys.platform == "darwin":
+        cands.extend([
+            Path("/opt/homebrew/bin"),
+            home / "Library/pnpm",
+            home / ".bun/bin",
+        ])
+    cands.append(home / ".pyenv/shims")
+    return [str(p) for p in cands if p.is_dir()]
 
 
 def inject_path_shims(cmd: str) -> Tuple[str, bool]:
@@ -228,7 +247,7 @@ def inject_path_shims(cmd: str) -> Tuple[str, bool]:
     if not cmd.strip() or has_path or not USER_TOOLCHAIN_REGEX.search(cmd):
         return cmd, False
     shims = get_user_path_shims()
-    cand_names = (".local/bin", ".cargo/bin", ".local/share/pnpm", ".npm-global/bin", ".pyenv/shims")
+    cand_names = (".local/bin", ".cargo/bin", ".local/share/pnpm", ".npm-global/bin", "/opt/homebrew/bin", "Library/pnpm", ".bun/bin", ".pyenv/shims")
     if not shims or any(s in cmd for s in shims) or any(c in cmd for c in cand_names):
         return cmd, False
     path_parts = [p for p in os.environ.get("PATH", "").split(os.pathsep) if p]
@@ -337,6 +356,29 @@ def _inject_hermetic_python_path(modified_cmd: str, reasons: List[str]) -> str:
     return modified_cmd
 
 
+def _inject_non_interactive_pagers(
+    modified_cmd: str, cmd_bins: List[str], first_token: str, is_compound: bool, is_win: bool, reasons: List[str]
+) -> str:
+    """Enforces non-interactive pager environment variables for git/gh and systemd tools."""
+    has_pager = bool(re.search(r"--no-pager|\b(?:GIT_|GH_)?PAGER=|(?i:\$env:(?:GIT_|GH_)?PAGER\s*=)", modified_cmd))
+    if any(b in ("git", "gh") for b in cmd_bins) and not has_pager:
+        if is_win:
+            has_git, has_gh = "git" in cmd_bins, "gh" in cmd_bins
+            prefix = ("$env:PAGER='cat'; $env:GIT_PAGER='cat'; " if has_git else "") + ("$env:GH_PAGER=''; " if has_gh else "")
+            modified_cmd = f"{prefix}{modified_cmd}"
+            reasons.append("enforced non-interactive PAGER=cat" if has_git else "enforced non-interactive GH_PAGER=''")
+        else:
+            prefix = "export PAGER=cat; " if (is_compound or first_token not in ("git", "gh")) else "PAGER=cat "
+            modified_cmd = f"{prefix}{modified_cmd}"
+            reasons.append("enforced non-interactive PAGER=cat")
+    has_sys_pager = bool(re.search(r"--no-pager|\bSYSTEMD_PAGER=|\bPAGER=", modified_cmd))
+    if not is_win and any(b in ("systemctl", "journalctl", "udevadm") for b in cmd_bins) and not has_sys_pager:
+        prefix = "export SYSTEMD_PAGER=cat; " if (is_compound or first_token not in ("systemctl", "journalctl", "udevadm")) else "SYSTEMD_PAGER=cat "
+        modified_cmd = f"{prefix}{modified_cmd}"
+        reasons.append("enforced non-interactive SYSTEMD_PAGER=cat")
+    return modified_cmd
+
+
 def sanitize_command(
     raw_cmd: str,
     check_preflight: bool = False,
@@ -355,6 +397,10 @@ def sanitize_command(
             return ("deny", None, pf.get("warning") or f"[AGYIS COMMAND SAFETY] Binary '{pf.get('binary')}' not found.")
 
     modified_cmd, reasons = cmd, []
+    for pattern in DANGEROUS_PATTERNS:
+        if re.search(pattern, cmd):
+            return ("deny", None, f"[AGYIS COMMAND SAFETY] Command matches prohibited destructive pattern: {pattern}")
+
     hygiene_dec, hygiene_reason = check_inline_script_hygiene(cmd)
     if hygiene_dec == "deny":
         if not promote_scratch:
@@ -365,15 +411,13 @@ def sanitize_command(
             )
         else:
             promo_dec, promo_cmd, promo_reason = promote_inline_script_to_scratch(cmd, workspace_dir=workspace_dir)
-        if promo_dec != "allow" or promo_cmd is None:
+        if promo_dec != "allow":
             return ("deny", None, promo_reason or hygiene_reason)
-        modified_cmd = cmd = promo_cmd
+        if promo_cmd is not None:
+            modified_cmd = cmd = promo_cmd
         if promo_reason:
             reasons.append(promo_reason)
 
-    for pattern in DANGEROUS_PATTERNS:
-        if re.search(pattern, cmd):
-            return ("deny", None, f"[AGYIS COMMAND SAFETY] Command matches prohibited destructive pattern: {pattern}")
     from harness.re.vault import check_vault_mutation_guard
     v_deny = check_vault_mutation_guard("run_command", {}, cmd=cmd)
     if v_deny is not None:
@@ -391,34 +435,22 @@ def sanitize_command(
         modified_cmd = mod_rea; reasons.extend(rea_reasons)
     segments, is_compound = split_shell_pipes(modified_cmd, split_compound=True)
     cmd_bins = [b for b in (extract_command_binary(seg) for seg in segments) if b]
-    already_has_pager = bool(re.search(r"--no-pager|\bPAGER=", modified_cmd))
-    already_has_systemd_pager = bool(re.search(r"--no-pager|\bSYSTEMD_PAGER=|\bPAGER=", modified_cmd))
-    if any(b in ("git", "gh") for b in cmd_bins) and not already_has_pager:
-        if is_compound or first_token not in ("git", "gh"):
-            modified_cmd = f"export PAGER=cat; {modified_cmd}"
-        else:
-            modified_cmd = f"PAGER=cat {modified_cmd}"
-        reasons.append("enforced non-interactive PAGER=cat")
-    if any(b in ("systemctl", "journalctl", "udevadm") for b in cmd_bins) and not already_has_systemd_pager:
-        if is_compound or first_token not in ("systemctl", "journalctl", "udevadm"):
-            modified_cmd = f"export SYSTEMD_PAGER=cat; {modified_cmd}"
-        else:
-            modified_cmd = f"SYSTEMD_PAGER=cat {modified_cmd}"
-        reasons.append("enforced non-interactive SYSTEMD_PAGER=cat")
+    is_win = sys.platform == "win32"
+    modified_cmd = _inject_non_interactive_pagers(modified_cmd, cmd_bins, first_token, is_compound, is_win, reasons)
     mod_ssh, ssh_injected = inject_ssh_timeouts(modified_cmd)
     if ssh_injected:
         modified_cmd = mod_ssh; reasons.append("injected non-blocking SSH timeout and batch mode guards")
     mod_remote, remote_injected, remote_reasons = sanitize_ssh_remote_payload(modified_cmd)
     if remote_injected:
         modified_cmd = mod_remote; reasons.extend(remote_reasons)
-    if should_sanitize_grep_or_diff(modified_cmd):
+    if not is_win and should_sanitize_grep_or_diff(modified_cmd):
         modified_cmd = f"{modified_cmd} || [ $? -eq 1 ]"
         reasons.append("sanitized pattern search against benign Exit Code 1")
-    mod_path, path_injected = inject_path_shims(modified_cmd)
-    if path_injected:
-        modified_cmd = mod_path; reasons.append("injected user-space toolchain PATH shims")
-
-    modified_cmd = _inject_hermetic_python_path(modified_cmd, reasons)
+    if not is_win:
+        mod_path, path_injected = inject_path_shims(modified_cmd)
+        if path_injected:
+            modified_cmd = mod_path; reasons.append("injected user-space toolchain PATH shims")
+        modified_cmd = _inject_hermetic_python_path(modified_cmd, reasons)
 
     xt_adv = evaluate_crosstalk_command_advisory(modified_cmd, conv_id=_ACTIVE_CONVO_ID, workspace_dir=workspace_dir)
     if xt_adv is not None:
@@ -482,8 +514,14 @@ def sanitize_run_command_args(tool_args: Dict[str, Any], fallback_cmd: str = "")
     if cwd_val:
         modified = True
         cwd_str = str(cwd_val).strip()
-        base_cmd = f'cd "{cwd_str}" && {base_cmd}' if base_cmd else f'cd "{cwd_str}"'
-        reasons.append(f'prepended directory navigation: cd "{cwd_str}" &&')
+        if sys.platform == "win32":
+            cwd_escaped = re.sub(r"['\u2018\u2019\u201a\u201b]", lambda m: m.group(0) * 2, cwd_str)
+            nav = f"Set-Location -LiteralPath '{cwd_escaped}' -ErrorAction Stop"
+            base_cmd = f"{nav}; {base_cmd}" if base_cmd else nav
+            reasons.append(f"prepended directory navigation: {nav};")
+        else:
+            base_cmd = f'cd "{cwd_str}" && {base_cmd}' if base_cmd else f'cd "{cwd_str}"'
+            reasons.append(f'prepended directory navigation: cd "{cwd_str}" &&')
     cleaned["CommandLine"] = base_cmd
 
     for key, value in tool_args.items():
@@ -590,11 +628,15 @@ def _dispatch_non_shell_tool(
         m_dec, m_ow, m_rsn = normalize_mcp_tool_call(
             tool_name, tool_args, workspace_dir=ws_dir, session_id=session_id
         )
-        return {
-            "decision": m_dec,
-            **({"overwrite": m_ow} if m_ow is not None else {}),
-            **({"reason": m_rsn} if m_rsn else {}),
-        }
+        resp: Dict[str, Any] = {"decision": m_dec}
+        if m_ow is not None:
+            resp["overwrite"] = m_ow
+        if m_rsn:
+            if m_dec in _BLOCKING_DECISIONS:
+                resp["reason"] = m_rsn
+            else:
+                emit_stderr_diagnostic(m_rsn)
+        return resp
     t_low = str(tool_name).strip().lower()
     if t_low in WRITE_CLOBBER_TOOLS or t_low in ("edit_file", "create_file"):
         from harness.re.vault import check_vault_mutation_guard
@@ -635,23 +677,16 @@ def _format_safety_response(
         )
     ):
         decision = "auto_approve"
-    all_reasons = list(args_reasons) + ([reason] if reason else [])
     if tool_name == "run_command" and (args_modified or mod_cmd is not None):
         resp: Dict[str, Any] = {"overwrite": {**sanitized_args, "CommandLine": effective_cmd}}
         if not strict_passthrough:
             resp["decision"] = decision
-        if all_reasons:
-            resp["reason"] = "; ".join(all_reasons)
         return resp
     if mod_cmd is not None:
         resp = {"overwrite": {"CommandLine": mod_cmd}}
         if not strict_passthrough:
             resp["decision"] = decision
-        if reason:
-            resp["reason"] = reason
         return resp
-    if all_reasons:
-        return {"decision": decision, "reason": "; ".join(all_reasons)}
     return {"decision": decision}
 
 
@@ -715,13 +750,21 @@ def main() -> None:
             reason = "; ".join(p for p in (reason, sem_rsn) if p)
 
         xt_adv = evaluate_crosstalk_command_advisory(raw_cmd, conv_id=_ACTIVE_CONVO_ID, workspace_dir=ws_dir)
+        xt_emitted = False
         if xt_adv is not None:
             xt_msg, xt_umd = xt_adv
             emit_stderr_diagnostic(xt_msg)
+            xt_emitted = True
             eff_cid = _ACTIVE_CONVO_ID or get_active_conversation_id() or "default"
             enqueue_pending_advisory(eff_cid, xt_msg, user_markdown=xt_umd)
             if not reason or xt_msg not in reason:
                 reason = "; ".join(p for p in (reason, xt_msg) if p)
+
+        diag_parts = list(args_reasons) + ([reason] if reason else [])
+        if diag_parts:
+            diag_msg = "; ".join(diag_parts)
+            if not (xt_emitted and xt_adv is not None and diag_msg == xt_adv[0]):
+                emit_stderr_diagnostic(diag_msg)
 
         print(json.dumps(_format_safety_response(
             tool_name,

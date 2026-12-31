@@ -1,6 +1,7 @@
 const bundleCache = new Map();
 const intFormatter = new Intl.NumberFormat("en-US");
 const THEME_STORAGE_KEY = "color-scheme";
+const SITE_ERA_STORAGE_KEY = "agyis-site-era";
 const MAX_ACTIVE_DEPTH_STAGES = 6;
 let themeGlobalsBound = false;
 
@@ -93,7 +94,40 @@ const AEGIS_LIGHT_PALETTE = [
   [14, 117, 74],   /* Emerald #0e754a */
 ];
 
+const XRAY_DARK_PALETTE = [
+  [45, 212, 191],  /* Phosphor Teal #2dd4bf */
+  [14, 124, 116],  /* Deep Phosphor #0e7c74 */
+  [103, 232, 249], /* Surgical Cyan #67e8f9 */
+  [42, 208, 137],  /* Emerald Check #2ad089 */
+  [245, 183, 79],  /* Signal Amber #f5b74f */
+];
+
+const XRAY_LIGHT_PALETTE = [
+  [15, 118, 110],  /* Clinical Teal #0f766e */
+  [14, 116, 144],  /* Deep Cyan #0e7490 */
+  [13, 107, 100],  /* Surgical Teal #0d6b64 */
+  [10, 31, 34],    /* Radiograph Ink #0a1f22 */
+  [14, 117, 74],   /* Emerald #0e754a */
+];
+
 const SITE_THEME_PALETTES = {
+  xray: {
+    dark: XRAY_DARK_PALETTE,
+    light: XRAY_LIGHT_PALETTE,
+    dotDark: "rgba(103, 232, 249, ",
+    dotLight: "rgba(15, 68, 72, ",
+    optics: {
+      beam: "#2dd4bf",
+      planeSoft: "rgba(45, 212, 191, 0.12)",
+      planeMid: "rgba(14, 124, 116, 0.45)",
+      planeFade: "rgba(14, 124, 116, 0)",
+      planeCore: (alpha) => `rgba(103, 232, 249, ${alpha})`,
+      conduit: "rgba(45, 212, 191, 0.4)",
+      packet: "#67e8f9",
+      ring: "#0e7c74",
+      wire: "#67e8f9",
+    },
+  },
   crimson: {
     dark: DARK_PALETTE,
     light: LIGHT_PALETTE,
@@ -130,16 +164,93 @@ const SITE_THEME_PALETTES = {
   },
 };
 
+function readStoredSiteEra() {
+  try {
+    const val = localStorage.getItem(SITE_ERA_STORAGE_KEY);
+    return val && Object.hasOwn(SITE_THEME_PALETTES, val) ? val : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredSiteEra(era) {
+  try {
+    if (era && Object.hasOwn(SITE_THEME_PALETTES, era)) {
+      localStorage.setItem(SITE_ERA_STORAGE_KEY, era);
+    } else {
+      localStorage.removeItem(SITE_ERA_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage access errors in private browsing.
+  }
+}
+
+function isEraLockedRoute() {
+  const body = document.body;
+  if (!body) return false;
+  return (
+    body.dataset?.route === "regent" ||
+    body.dataset?.route === "xray" ||
+    body.classList.contains("regent-theme-lock") ||
+    body.classList.contains("xray-theme-lock")
+  );
+}
+
 function getSiteThemeName() {
-  if (document.body?.dataset?.route === "regent") {
+  const body = document.body;
+  if (body?.dataset?.route === "regent" || body?.classList?.contains("regent-theme-lock")) {
     return "crimson";
   }
-  const raw = document.documentElement?.dataset?.siteTheme || "crimson";
-  return Object.hasOwn(SITE_THEME_PALETTES, raw) ? raw : "crimson";
+  if (body?.dataset?.route === "xray" || body?.classList?.contains("xray-theme-lock")) {
+    return "xray";
+  }
+  const raw = document.documentElement?.dataset?.siteTheme || readStoredSiteEra() || "xray";
+  return Object.hasOwn(SITE_THEME_PALETTES, raw) ? raw : "xray";
 }
 
 function getSiteThemePack() {
   return SITE_THEME_PALETTES[getSiteThemeName()];
+}
+
+function syncEraSwitcherButtons(activeEra) {
+  const buttons = document.querySelectorAll("[data-era-option]");
+  for (const btn of buttons) {
+    const val = btn.getAttribute("data-era-option");
+    const isActive = val === activeEra;
+    btn.classList.toggle("is-active", isActive);
+    btn.setAttribute("aria-pressed", String(isActive));
+  }
+}
+
+function initEraSwitcher() {
+  const stored = readStoredSiteEra();
+  const effectiveEra = getSiteThemeName();
+
+  if (!isEraLockedRoute() && stored && document.documentElement) {
+    document.documentElement.dataset.siteTheme = stored;
+  }
+
+  syncEraSwitcherButtons(effectiveEra);
+
+  const switchers = document.querySelectorAll("[data-era-switcher]");
+  for (const switcher of switchers) {
+    if (switcher.dataset.eraBound === "1") continue;
+    switcher.dataset.eraBound = "1";
+
+    switcher.querySelectorAll("[data-era-option]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const nextEra = btn.getAttribute("data-era-option") || "xray";
+        if (!Object.hasOwn(SITE_THEME_PALETTES, nextEra)) return;
+        writeStoredSiteEra(nextEra);
+        if (!isEraLockedRoute() && document.documentElement) {
+          document.documentElement.dataset.siteTheme = nextEra;
+        }
+        syncEraSwitcherButtons(isEraLockedRoute() ? getSiteThemeName() : nextEra);
+        dispatchThemeChange(getActiveTheme());
+        announce(`Switched release-era preview to ${nextEra}`);
+      });
+    });
+  }
 }
 
 function applyMetaColorScheme(contentValue) {
@@ -1946,18 +2057,18 @@ function initHeroSessionStage() {
       syncPauseControl();
       setReviewState(false);
       if (steerStatus) {
-        steerStatus.textContent = "Verified commit db0a4e5 · 3,125 tests passed.";
+        steerStatus.textContent = "Verified commit db0a4e5 · 3,906 tests passed.";
         steerStatus.dataset.tone = "pass";
       }
       if (steerSub) steerSub.textContent = "0 workers killed · Compaction Checkpoint #2 archived cleanly.";
-      if (steerWire) steerWire.textContent = "gate: PASS · commit db0a4e5 · 3,125/3,125";
+      if (steerWire) steerWire.textContent = "gate: PASS · commit db0a4e5 · 3,906/3,906";
       if (steerWireSub) steerWireSub.textContent = "[GATE-2] PASS · verified commit db0a4e5";
       if (teleBadge) {
         teleBadge.textContent = "[GATE-2] PASS · commit db0a4e5";
         teleBadge.dataset.tone = "emerald";
       }
       optics.setState({ approveFlash: 1, fleetPaused: false });
-      announce("Approved and verified commit db0a4e5 with 3,125 tests passed.");
+      announce("Approved and verified commit db0a4e5 with 3,906 tests passed.");
     });
   }
 
@@ -2330,7 +2441,7 @@ function initRehabWipe() {
   }
 }
 
-/* Home Optics: hover/focus/click callouts slide the cyan caliper blade */
+/* Home Optics: hover/focus/click callouts slide the optical caliper blade */
 function initOpticsCallouts() {
   const stage = document.getElementById("optics-stage");
   const list = document.getElementById("optics-callouts");
@@ -2447,6 +2558,17 @@ function initRevealsAndCounters() {
     const panel = event.detail?.panel;
     if (!panel) return;
     panel.querySelectorAll("[data-count-to]").forEach((el) => runCounter(el));
+
+    const tab = event.detail?.tab;
+    if (tab && (tab.id === "qs-tab-agent" || tab.id === "qs-tab-terminal")) {
+      const hint = document.getElementById("qs-mode-hint");
+      if (hint) {
+        hint.textContent =
+          tab.id === "qs-tab-terminal"
+            ? "SHA-256 verified installer · auto-runs agyis doctor"
+            : "Paste into Antigravity, Claude Code, or Codex";
+      }
+    }
   });
 }
 
@@ -2488,7 +2610,7 @@ function initBrandSpecimen() {
         label: "Instrument Sans 400 · 17px / 1.58",
       },
       mono: {
-        sample: "agyis onboard . --verify  # 3,125 tests passed in 0.72s",
+        sample: "agyis onboard . && agyis test  # 3,906 tests passed in 0.72s",
         label: "JetBrains Mono 500 · tabular-nums",
       },
     };
@@ -2539,40 +2661,94 @@ function initBrandSpecimen() {
   }
 }
 
-/* Hydrate live exported telemetry counts on any page declaring [data-metric] hooks */
+/* Hydrate live exported telemetry and surface counts on any page declaring [data-metric] hooks */
 async function initHomeMetrics() {
   const metricNodes = document.querySelectorAll("[data-metric]");
   if (metricNodes.length === 0) return;
 
   try {
-    const [overview, eras, deep] = await Promise.all([
+    const [overviewRes, erasRes, deepRes, surfacesRes, xrayRes] = await Promise.allSettled([
       fetchBundle("overview.json"),
       fetchBundle("eras.json"),
       fetchBundle("deep_metrics.json"),
+      fetchBundle("surfaces.json"),
+      fetchBundle("xray.json"),
     ]);
+
+    const overview = overviewRes.status === "fulfilled" ? overviewRes.value : null;
+    const eras = erasRes.status === "fulfilled" ? erasRes.value : null;
+    const deep = deepRes.status === "fulfilled" ? deepRes.value : null;
+    const surfaces = surfacesRes.status === "fulfilled" ? surfacesRes.value : null;
+    const xray = xrayRes.status === "fulfilled" ? xrayRes.value : null;
 
     const totals = overview?.totals || {};
     const comp = overview?.compaction_highlights || {};
     const inv = overview?.workspace_inventory || {};
+    const surfInv = surfaces?.inventory || {};
+    const surfTests = surfaces?.tests || {};
+    const xrayConsts = xray?.constants || {};
+    const xrayComp = xray?.compactor_benchmarks?.summary || {};
     const proto = deep?.context_dynamics?.protobuf_token_summary || {};
     const inputTok = Number(proto.total_input_tokens || 0);
     const cacheTok = Number(proto.total_cache_read_tokens || 0);
     const totalPromptTok = inputTok + cacheTok;
     const cacheHitPct = totalPromptTok > 0 ? (cacheTok / totalPromptTok) * 100 : 0;
 
+    const affScore = surfInv.aff ?? inv?.aff?.score ?? 100;
     const values = {
-      total_sessions: formatInt(totals.total_sessions),
-      total_steps: formatInt(totals.total_steps),
-      total_tool_calls: formatInt(totals.total_tool_calls),
-      adjusted_fail_rate_pct: formatPct(totals.adjusted_fail_rate_pct, 2),
-      compaction_2kb_pct: formatPct(comp["2kb_savings_pct"], 2),
-      eras_count: formatInt(Array.isArray(eras?.eras) ? eras.eras.length : 0),
-      aff_score: `${Number(inv?.aff?.score ?? 100).toFixed(1)}/100`,
-      aff_score_short: Number(inv?.aff?.score ?? 100).toFixed(1),
-      aff_files: formatInt(inv?.aff?.scanned_files),
-      skills_count: formatInt(inv?.skills?.count),
-      roles_count: formatInt(inv?.agents?.roles_count),
-      hooks_count: formatInt(inv?.hooks?.count),
+      total_sessions: totals.total_sessions != null ? formatInt(totals.total_sessions) : "",
+      total_steps: totals.total_steps != null ? formatInt(totals.total_steps) : "",
+      total_tool_calls: totals.total_tool_calls != null ? formatInt(totals.total_tool_calls) : "",
+      adjusted_fail_rate_pct:
+        totals.adjusted_fail_rate_pct != null ? formatPct(totals.adjusted_fail_rate_pct, 2) : "",
+      compaction_2kb_pct:
+        comp["2kb_savings_pct"] != null ? formatPct(comp["2kb_savings_pct"], 2) : "",
+      eras_count: Array.isArray(eras?.eras) ? formatInt(eras.eras.length) : "",
+      aff_score: `${Number(affScore).toFixed(1)}/100`,
+      aff_score_short: Number(affScore).toFixed(1),
+      aff_files: inv?.aff?.scanned_files != null ? formatInt(inv.aff.scanned_files) : "",
+      skills_count:
+        surfInv.skills_count != null
+          ? formatInt(surfInv.skills_count)
+          : inv?.skills?.count != null
+            ? formatInt(inv.skills.count)
+            : "",
+      roles_count:
+        surfInv.roles_count != null
+          ? formatInt(surfInv.roles_count)
+          : inv?.agents?.roles_count != null
+            ? formatInt(inv.agents.roles_count)
+            : "",
+      hooks_count:
+        surfInv.hooks_count != null
+          ? formatInt(surfInv.hooks_count)
+          : inv?.hooks?.count != null
+            ? formatInt(inv.hooks.count)
+            : "",
+      cli_subcommands: surfInv.cli_subcommands != null ? formatInt(surfInv.cli_subcommands) : "",
+      live_tests: surfTests.live_tests != null ? formatInt(surfTests.live_tests) : "",
+      live_modules: surfTests.live_modules != null ? formatInt(surfTests.live_modules) : "",
+      re_subcommands: surfInv.re_subcommands != null ? formatInt(surfInv.re_subcommands) : "",
+      fleet_mcp_tools:
+        surfInv.fleet_mcp_tools != null
+          ? formatInt(surfInv.fleet_mcp_tools)
+          : xrayConsts.fleet_mcp_tools_count != null
+            ? formatInt(xrayConsts.fleet_mcp_tools_count)
+            : "",
+      code_index_warm_ms:
+        xrayConsts.code_index_warm_ms != null
+          ? `${Number(xrayConsts.code_index_warm_ms).toFixed(2)} ms`
+          : "",
+      peer_wakeup_latency_ms:
+        xrayConsts.peer_wakeup_latency_ms != null
+          ? `${formatInt(xrayConsts.peer_wakeup_latency_ms)} ms`
+          : "",
+      compactor_l3_saved_pct:
+        xrayComp.l3_saved_pct != null ? `-${Number(xrayComp.l3_saved_pct).toFixed(2)}%` : "",
+      compactor_l2_saved_pct:
+        xrayComp.l2_saved_pct != null ? `-${Number(xrayComp.l2_saved_pct).toFixed(2)}%` : "",
+      compactor_l1_saved_pct:
+        xrayComp.l1_saved_pct != null ? `-${Number(xrayComp.l1_saved_pct).toFixed(2)}%` : "",
       protobuf_cache_hit_pct: cacheHitPct > 0 ? formatPct(cacheHitPct, 2) : "",
       protobuf_total_tokens_b:
         totalPromptTok > 0 ? `${(totalPromptTok / 1e9).toFixed(2)}B` : "",
@@ -3009,13 +3185,269 @@ function initImmortalRelic() {
   });
 }
 
+function loadLazyVideoSources(video) {
+  if (!video || video.dataset.lazyLoaded === "1") return;
+  let changed = false;
+  if (video.dataset.src && !video.getAttribute("src")) {
+    video.setAttribute("src", video.dataset.src);
+    changed = true;
+  }
+  const sources = video.querySelectorAll ? video.querySelectorAll("source[data-src]") : [];
+  sources.forEach((source) => {
+    const nextSrc = source.getAttribute("data-src");
+    if (nextSrc && !source.getAttribute("src")) {
+      source.setAttribute("src", nextSrc);
+      changed = true;
+    }
+  });
+  if (changed && typeof video.load === "function") {
+    video.load();
+  }
+  video.dataset.lazyLoaded = "1";
+}
+
+function setVideoToggleLabel(btn, isPlaying) {
+  if (!btn) return;
+  const isMotionTarget = btn.hasAttribute("data-video-target");
+  const label = isMotionTarget
+    ? (isPlaying ? "Pause motion" : "Play motion")
+    : (isPlaying ? "Pause" : "Play");
+  const labelEl = btn.querySelector ? btn.querySelector("[data-video-toggle-label]") : null;
+  if (labelEl) {
+    labelEl.textContent = label;
+  } else {
+    btn.textContent = label;
+  }
+  btn.setAttribute(
+    "aria-label",
+    isMotionTarget
+      ? (isPlaying ? "Pause ambient motion" : "Play ambient motion")
+      : (isPlaying ? "Pause video" : "Play video")
+  );
+  if (isMotionTarget && btn.hasAttribute("aria-pressed")) {
+    btn.removeAttribute("aria-pressed");
+  }
+}
+
+function unwrapVideoElement(el) {
+  if (!el) return null;
+  if (String(el.tagName || "").toUpperCase() === "VIDEO") return el;
+  if (typeof el.querySelector === "function") {
+    return el.querySelector("video") || el;
+  }
+  return el;
+}
+
+function resolveToggleVideo(btn) {
+  if (!btn) return null;
+  const targetId =
+    btn.getAttribute("data-video-target") ||
+    btn.getAttribute("aria-controls") ||
+    btn.getAttribute("data-video-toggle");
+  if (targetId && typeof document.getElementById === "function") {
+    const byId = document.getElementById(targetId);
+    if (byId) return unwrapVideoElement(byId);
+  }
+  if (typeof btn.closest === "function") {
+    const container = btn.closest(".hero-studio, .studio-video-frame, .media-video-card, .ui-pane, [data-ui-showcase]");
+    if (container && typeof container.querySelector === "function") {
+      return unwrapVideoElement(container.querySelector("[data-studio-video]"));
+    }
+  }
+  return null;
+}
+
+function initStudioVideos(root = document) {
+  const rawVideos = Array.from(root.querySelectorAll ? root.querySelectorAll("[data-studio-video]") : []);
+  const videos = rawVideos.map(unwrapVideoElement).filter(Boolean);
+  const toggles = Array.from(
+    root.querySelectorAll ? root.querySelectorAll("[data-video-toggle], [data-video-target]") : []
+  );
+  if (!videos.length && !toggles.length) return;
+
+  const reduced = prefersReducedMotion();
+  const hasNativeLazy = typeof HTMLMediaElement !== "undefined"
+    && typeof Object.hasOwn === "function"
+    && Object.hasOwn(HTMLMediaElement.prototype, "loading");
+
+  const videoState = new Map();
+
+  videos.forEach((video) => {
+    const state = { manuallyPaused: reduced, inView: true };
+    videoState.set(video, state);
+
+    if (reduced) {
+      video.removeAttribute("autoplay");
+      if (typeof video.pause === "function") {
+        try {
+          video.pause();
+        } catch {
+          // Ignore pause errors on unmounted/stub media elements.
+        }
+      }
+    }
+
+    if (!hasNativeLazy) {
+      if (typeof IntersectionObserver !== "function") {
+        loadLazyVideoSources(video);
+      }
+    } else if (video.dataset.lazyLoaded !== "1" && !video.getAttribute("loading")) {
+      loadLazyVideoSources(video);
+    }
+  });
+
+  toggles.forEach((btn) => {
+    if (btn.dataset.videoToggleBound === "1") return;
+    btn.dataset.videoToggleBound = "1";
+    const video = resolveToggleVideo(btn);
+    if (!video) return;
+
+    const initialPlaying = !reduced && !video.paused;
+    setVideoToggleLabel(btn, initialPlaying);
+
+    if (typeof video.addEventListener === "function") {
+      video.addEventListener("play", () => setVideoToggleLabel(btn, true));
+      video.addEventListener("pause", () => setVideoToggleLabel(btn, false));
+    }
+
+    btn.addEventListener("click", () => {
+      const state = videoState.get(video) || { manuallyPaused: false, inView: true };
+      videoState.set(video, state);
+      loadLazyVideoSources(video);
+      if (video.paused) {
+        state.manuallyPaused = false;
+        const result = typeof video.play === "function" ? video.play() : null;
+        if (result && typeof result.catch === "function") {
+          result.catch(() => setVideoToggleLabel(btn, false));
+        }
+        setVideoToggleLabel(btn, true);
+      } else {
+        state.manuallyPaused = true;
+        if (typeof video.pause === "function") video.pause();
+        setVideoToggleLabel(btn, false);
+      }
+    });
+  });
+
+  if (typeof IntersectionObserver === "function" && videos.length) {
+    const observer = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        const video = entry.target;
+        const state = videoState.get(video);
+        if (!state) return;
+        state.inView = entry.isIntersecting;
+
+        if (entry.isIntersecting) {
+          if (!hasNativeLazy) {
+            loadLazyVideoSources(video);
+          }
+          const inHiddenPane = typeof video.closest === "function" && Boolean(video.closest("[hidden]"));
+          if (!reduced && !state.manuallyPaused && !inHiddenPane && typeof video.play === "function") {
+            const playResult = video.play();
+            if (playResult && typeof playResult.catch === "function") {
+              playResult.catch(() => {});
+            }
+          }
+        } else if (typeof video.pause === "function" && !video.paused) {
+          video.pause();
+        }
+      });
+    }, { threshold: 0.15 });
+
+    videos.forEach((video) => observer.observe(video));
+  }
+}
+
+function initUiShowcase(root = document) {
+  const showcases = Array.from(root.querySelectorAll ? root.querySelectorAll("[data-ui-showcase]") : []);
+  if (!showcases.length) return;
+
+  const reduced = prefersReducedMotion();
+
+  showcases.forEach((showcase) => {
+    if (showcase.dataset.uiShowcaseBound === "1") return;
+    showcase.dataset.uiShowcaseBound = "1";
+
+    const tabs = Array.from(showcase.querySelectorAll("[data-ui-tab]"));
+    const panes = Array.from(showcase.querySelectorAll("[data-ui-pane]"));
+    if (!tabs.length || !panes.length) return;
+
+    function resolvePane(tab) {
+      const key = tab.getAttribute("data-ui-tab");
+      const controlsId = tab.getAttribute("aria-controls");
+      return panes.find((pane) => {
+        if (controlsId && pane.id === controlsId) return true;
+        return key && pane.getAttribute("data-ui-pane") === key;
+      }) || null;
+    }
+
+    function activateTab(nextTab, { focus = false } = {}) {
+      const activePane = resolvePane(nextTab);
+      tabs.forEach((tab) => {
+        const isSelected = tab === nextTab;
+        tab.setAttribute("aria-selected", String(isSelected));
+        tab.setAttribute("tabindex", isSelected ? "0" : "-1");
+        tab.classList.toggle("is-active", isSelected);
+      });
+
+      panes.forEach((pane) => {
+        const isMatch = pane === activePane;
+        pane.hidden = !isMatch;
+        pane.classList.toggle("is-active", isMatch);
+
+        const paneVideos = pane.querySelectorAll ? Array.from(pane.querySelectorAll("video")) : [];
+        paneVideos.forEach((video) => {
+          if (!isMatch) {
+            if (typeof video.pause === "function" && !video.paused) {
+              video.pause();
+            }
+          } else {
+            loadLazyVideoSources(video);
+            if (!reduced && video.hasAttribute("data-studio-video") && typeof video.play === "function") {
+              const res = video.play();
+              if (res && typeof res.catch === "function") {
+                res.catch(() => {});
+              }
+            }
+          }
+        });
+      });
+
+      if (focus && typeof nextTab.focus === "function") {
+        nextTab.focus();
+      }
+    }
+
+    const initialTab = tabs.find((t) => t.getAttribute("aria-selected") === "true" || t.classList.contains("is-active")) || tabs[0];
+    activateTab(initialTab, { focus: false });
+
+    tabs.forEach((tab, index) => {
+      tab.addEventListener("click", () => activateTab(tab, { focus: false }));
+      tab.addEventListener("keydown", (event) => {
+        let nextIndex = -1;
+        if (event.key === "ArrowRight") nextIndex = (index + 1) % tabs.length;
+        else if (event.key === "ArrowLeft") nextIndex = (index - 1 + tabs.length) % tabs.length;
+        else if (event.key === "Home") nextIndex = 0;
+        else if (event.key === "End") nextIndex = tabs.length - 1;
+        if (nextIndex >= 0) {
+          event.preventDefault();
+          activateTab(tabs[nextIndex], { focus: true });
+        }
+      });
+    });
+  });
+}
+
 function bootSharedShell() {
   if (QA_REDUCED_MOTION) {
     document.documentElement.classList.add("is-reduced-motion");
   }
   initThemeToggle();
+  initEraSwitcher();
   initImmortalRelic();
   document.querySelectorAll("[data-tabs]").forEach((el) => initTabs(el));
+  initUiShowcase(document);
+  initStudioVideos(document);
   initSegmented(document);
   initPopovers(document);
   bindCopyButtons(document);
@@ -3046,6 +3478,8 @@ window.AgyisSite = Object.freeze({
   escapeHtml,
   bindCopyButtons,
   initTabs,
+  initUiShowcase,
+  initStudioVideos,
   initSegmented,
   setCrossfadePane,
   initPopovers,
@@ -3054,6 +3488,7 @@ window.AgyisSite = Object.freeze({
   initTilt,
   announce,
   getActiveTheme,
+  getSiteThemeName,
 });
 
 if (document.readyState === "loading") {

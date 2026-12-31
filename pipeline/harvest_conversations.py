@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import argparse
 from datetime import datetime, timezone
-import glob
 import json
 import logging
 import os
@@ -39,17 +38,13 @@ _logger = logging.getLogger(__name__)
 from harness.telemetry.config import infer_client_surface, resolve_machine_id
 from harness.telemetry.db import get_db_connection
 from harness.telemetry.extractor import (
-    SCHEMA_SQL,
     calculate_duration,
     classify_command,
     classify_intervention,
-    ensure_sync_columns,
     ensure_telemetry_schema,
-    ensure_volume_columns,
-    parse_iso_ts,
     upsert_session_telemetry,
 )
-from harness.telemetry.models import normalize_model, normalize_utc_iso
+from harness.telemetry.models import derive_workspace_slug, normalize_model, normalize_utc_iso
 from harness.telemetry.sibling_db import read_sibling_gen_metadata
 from harness.trajectory.lineage import read_conversation_lineage
 from harness.trajectory.protobuf import extract_tool_from_protobuf
@@ -273,6 +268,9 @@ def extract_conversation_db(
 
     meta_start_time = normalize_utc_iso(meta_start_time)
     base_meta = {
+        "model": model_detected,
+        "workspace_slug": derive_workspace_slug(workspace_detected),
+        "quota_429_count": 0,
         "origin_machine": resolve_machine_id(workspace_detected or None),
         "client_surface": infer_client_surface(db_path),
         "source_kind": "sqlite_db",
@@ -317,9 +315,12 @@ def extract_conversation_db(
 
     has_errors = False
     tool_error_count = 0
+    quota_429_count = 0
     recent_tool_failed = False
     recent_tool_name = ""
     recent_error_snippet = ""
+    recent_quota_snippet = ""
+    saw_429_in_turn = False
 
     last_tool_sig = None
     repeated_tool_count = 0
@@ -446,6 +447,7 @@ def extract_conversation_db(
             source = "SYSTEM"
 
         # Record step row
+        step_snippet = content_text[:200] if content_text else (err_snippet[:200] if err_snippet else None)
         step_rows.append({
             "session_id": session_id,
             "step_index": idx,
@@ -454,11 +456,19 @@ def extract_conversation_db(
             "status": s_status,
             "created_at": created_at,
             "content_length": len(content_text),
-            "content_snippet": content_text[:200] if content_text else None,
+            "content_snippet": step_snippet,
             "has_thinking": 1 if thinking_text else 0,
             "thinking_length": len(thinking_text),
             "tool_count": 1 if tool_name else 0,
         })
+
+        if (s_status == "ERROR" or err_snippet) and not tool_name:
+            err_cand = err_snippet or content_text
+            if err_cand and re.search(r"\b(?:429|quota|rate[\s_-]?limit|too many requests|resource_exhausted|capacity|cooldown)\b", err_cand, re.IGNORECASE):
+                recent_quota_snippet = err_cand[:500]
+                if not saw_429_in_turn:
+                    quota_429_count += 1
+                    saw_429_in_turn = True
 
         # Process user intervention
         if s_type == "USER_INPUT" and content_text:
@@ -468,18 +478,24 @@ def extract_conversation_db(
                 content_text,
             ).strip()
             if clean_prompt:
-                itype = classify_intervention(clean_prompt, recent_tool_failed)
+                eff_failed = recent_tool_failed or bool(recent_quota_snippet)
+                eff_err = recent_error_snippet or recent_quota_snippet
+                itype = classify_intervention(clean_prompt, eff_failed, preceding_error=eff_err)
+                if itype == "QUOTA_RECOVERY" and not saw_429_in_turn:
+                    quota_429_count += 1
                 interventions_extracted.append({
                     "session_id": session_id,
                     "step_index": idx,
                     "created_at": created_at,
                     "prompt_text": clean_prompt,
                     "prompt_length": len(clean_prompt),
-                    "preceding_tool_failed": 1 if recent_tool_failed else 0,
+                    "preceding_tool_failed": 1 if eff_failed else 0,
                     "preceding_tool_name": recent_tool_name,
-                    "preceding_error_snippet": recent_error_snippet[:500],
+                    "preceding_error_snippet": eff_err[:500],
                     "intervention_type": itype,
                 })
+            recent_quota_snippet = ""
+            saw_429_in_turn = False
 
         # Process tool calls
         if tool_name:
@@ -569,6 +585,7 @@ def extract_conversation_db(
         "origin_developer": "local",
         "remote_synced_at": None,
         **base_meta,
+        "quota_429_count": quota_429_count,
     }
 
     return session_row, step_rows, tool_calls_extracted, interventions_extracted
@@ -654,8 +671,10 @@ def harvest_all_conversations(
 
 
 def main(argv: Optional[List[str]] = None) -> None:
+    from harness.telemetry.config import resolve_db_path
+
     parser = argparse.ArgumentParser(description="Harvest Antigravity SQLite conversation DBs into telemetry.db.")
-    parser.add_argument("--db", default="data/telemetry.db", help="Path to SQLite telemetry database")
+    parser.add_argument("--db", default=str(resolve_db_path(must_exist=False)), help="Path to SQLite telemetry database")
     parser.add_argument(
         "--conv-dir",
         default=None,

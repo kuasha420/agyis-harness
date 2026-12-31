@@ -10,8 +10,10 @@ from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
 import re
+import shutil
 import sqlite3
 import subprocess
+import sys
 from typing import Any, Iterable
 
 from harness.delivery.projects import _uri_to_local_path, list_registered_projects
@@ -74,15 +76,23 @@ def _anonymize_home_path(raw_path: str, home_dir: Path | None = None) -> str:
     """Replace the active home directory prefix with ~/ for display hygiene."""
     if not raw_path:
         return ""
+    norm_raw = raw_path.replace("\\", "/")
     home = home_dir or Path.home()
-    prefixes = {str(home).rstrip("/")}
+    prefixes: set[str] = {str(home).replace("\\", "/").rstrip("/")}
     try:
-        prefixes.add(str(home.resolve()).rstrip("/"))
+        prefixes.add(str(home.resolve()).replace("\\", "/").rstrip("/"))
     except OSError:
         pass
+    is_win = sys.platform == "win32"
+    raw_cmp = norm_raw.lower() if is_win else norm_raw
     for pfx in sorted(prefixes, key=len, reverse=True):
-        if pfx and (raw_path == pfx or raw_path.startswith(pfx + "/")):
-            return "~" if raw_path == pfx else "~/" + raw_path[len(pfx) + 1 :]
+        if not pfx:
+            continue
+        pfx_cmp = pfx.lower() if is_win else pfx
+        if raw_cmp == pfx_cmp:
+            return "~"
+        if raw_cmp.startswith(pfx_cmp + "/"):
+            return "~/" + norm_raw[len(pfx) + 1 :]
     return raw_path
 
 
@@ -292,15 +302,20 @@ def _discover_git_repos(repo_roots: Iterable[Path]) -> dict[str, str]:
             git_entry = p / ".git"
             if ".git" in dirnames and git_entry.is_dir():
                 try:
-                    common = str(git_entry.resolve())
+                    common = os.path.normcase(str(git_entry.resolve()))
                 except OSError:
-                    common = str(git_entry)
+                    common = os.path.normcase(str(git_entry))
                 by_common[common] = dirpath
             elif git_entry.is_file():
                 try:
-                    common = _run_git(dirpath, ["rev-parse", "--path-format=absolute", "--git-common-dir"])
-                    if common and common not in by_common:
-                        by_common[common] = dirpath
+                    raw_common = _run_git(dirpath, ["rev-parse", "--path-format=absolute", "--git-common-dir"])
+                    if raw_common:
+                        try:
+                            common = os.path.normcase(str(Path(raw_common).resolve()))
+                        except OSError:
+                            common = os.path.normcase(raw_common)
+                        if common not in by_common:
+                            by_common[common] = dirpath
                 except (subprocess.SubprocessError, OSError):
                     pass
             dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS and rel_depth < 3]
@@ -565,6 +580,12 @@ def _probe_telemetry_db(
     if lag < TELEMETRY_LAG_WARN_S:
         return None
     health_info["telemetry_db_ok"], lag_str = False, fmt_age(lag)
+    if sys.platform == "darwin":
+        service_label = "com.agyis.sync LaunchAgent"
+    elif sys.platform == "win32":
+        service_label = "agyis telemetry sync task"
+    else:
+        service_label = "agyis-sync.service"
     return {
         "id": "health:telemetry_db_stall", "kind": "health", "tier": "p0", "badge": "P0 · HEALTH",
         "title": "agyis telemetry.db ingestion stalled", "sub": f"Last session row {lag_str} behind latest transcript",
@@ -573,14 +594,33 @@ def _probe_telemetry_db(
             "eligible": True, "target_project": default_target_project, "role": "investigator",
             "title": "Auto-Heal: agyis telemetry.db ingestion stalled",
             "summary": f"Watchtower v2 detected telemetry.db MAX(end_time) lagging {lag_str} behind active transcripts.",
-            "task": "Investigate why agyis-sync.service is not ingesting recent transcripts into local telemetry.db; preserve dirty WIP and verify fresh ingestion.",
+            "task": f"Investigate why {service_label} is not ingesting recent transcripts into local telemetry.db; preserve dirty WIP and verify fresh ingestion.",
         },
     }
 
 
 def _probe_systemd_units(default_target_project: str, health_info: dict[str, Any]) -> list[dict[str, Any]]:
-    """Inspect failed critical systemd --user service units."""
+    """Inspect failed critical systemd --user service units (Linux) or LaunchAgents (macOS)."""
     items: list[dict[str, Any]] = []
+    if sys.platform == "win32":
+        return items
+    if sys.platform == "darwin":
+        from harness.utils.launchd import CRITICAL_LAUNCHD_PREFIXES, list_failed_launchd_agents
+        for label, code in list_failed_launchd_agents(CRITICAL_LAUNCHD_PREFIXES):
+            health_info["failed_critical_units"].append(label)
+            items.append({
+                "id": f"env:launchd_failed:{label}", "kind": "env", "tier": "p0", "badge": "P0 · ENV",
+                "title": f"launchd agent failed: {label} (exit {code})",
+                "sub": "Critical macOS LaunchAgent exited non-zero — auto-heal eligible",
+                "age_s": 0, "age": "now", "href": "",
+                "remediation": {
+                    "eligible": True, "target_project": default_target_project,
+                    "role": "investigator", "title": f"Auto-Heal: failed macOS LaunchAgent {label}",
+                    "summary": f"Watchtower v2 detected critical LaunchAgent {label} exited with status {code}.",
+                    "task": f"Inspect `launchctl print gui/$(id -u)/{label}` and ~/Library/Logs/agyis/, remediate non-destructively, restart and verify healthy state.",
+                },
+            })
+        return items
     try:
         failed_raw = subprocess.check_output(
             ["systemctl", "--user", "list-units", "--type=service", "--state=failed", "--no-pager", "--no-legend"],
@@ -617,14 +657,37 @@ def _probe_systemd_units(default_target_project: str, health_info: dict[str, Any
 def _probe_disk_pressure(home_dir: Path | None, default_target_project: str, health_info: dict[str, Any]) -> dict[str, Any] | None:
     """Check free space on the home filesystem against Watchtower thresholds."""
     try:
-        vfs = os.statvfs(str(home_dir or Path.home()))
+        usage = shutil.disk_usage(str(home_dir or Path.home()))
     except OSError:
         return None
-    total_b, free_b = vfs.f_blocks * vfs.f_frsize, vfs.f_bavail * vfs.f_frsize
+    total_b, free_b = usage.total, usage.free
     free_gb, free_pct = round(free_b / (1024**3), 1), (round((free_b / total_b) * 100.0, 1) if total_b else 100.0)
     health_info["disk_free_gb"], health_info["disk_free_pct"] = free_gb, free_pct
     if free_gb >= DISK_MIN_FREE_GB and free_pct >= DISK_MIN_FREE_PCT:
         return None
+    if sys.platform == "darwin":
+        cache_hint = (
+            "Run bounded storage-ops triage (Homebrew cache `brew cleanup`, ~/Library/Caches, docker/podman/build caches) "
+            "and perform safe non-destructive cache hygiene."
+        )
+    elif sys.platform == "win32":
+        cache_hint = (
+            "Run bounded storage-ops triage (%TEMP%, uv/pip caches, Scoop/npm/build caches) "
+            "and perform safe non-destructive cache hygiene."
+        )
+    else:
+        if shutil.which("pacman"):
+            pkg_hint = "pacman cache"
+        elif shutil.which("apt-get") or shutil.which("apt"):
+            pkg_hint = "apt cache"
+        elif shutil.which("dnf"):
+            pkg_hint = "dnf cache"
+        else:
+            pkg_hint = "package manager cache"
+        cache_hint = (
+            f"Run bounded storage-ops triage ({pkg_hint}, journald size, docker/build caches) "
+            "and perform safe non-destructive cache hygiene."
+        )
     return {
         "id": "env:disk_pressure", "kind": "env", "tier": "p0", "badge": "P0 · ENV",
         "title": f"Low disk space on home ({free_gb} GB / {free_pct}% free)",
@@ -634,7 +697,7 @@ def _probe_disk_pressure(home_dir: Path | None, default_target_project: str, hea
             "eligible": True, "target_project": default_target_project, "role": "investigator",
             "title": f"Auto-Heal: disk space triage ({free_gb} GB free)",
             "summary": f"Watchtower v2 detected low free disk space ({free_gb} GB / {free_pct}% free).",
-            "task": "Run bounded storage-ops triage (pacman cache, journald size, docker/build caches) and perform safe non-destructive cache hygiene.",
+            "task": cache_hint,
         },
     }
 
@@ -642,7 +705,7 @@ def _probe_disk_pressure(home_dir: Path | None, default_target_project: str, hea
 def scan_health(
     now_ts: float, newest_tx_ts: float, telemetry_db: Path | None, errors: list[str], *,
     enable_systemd_probe: bool = True, enable_disk_probe: bool = True,
-    home_dir: Path | None = None, default_target_project: str = "agyis-harness",
+    home_dir: Path | None = None, default_target_project: str = "",
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Run telemetry DB freshness, systemd unit, and home disk pressure probes."""
     del now_ts

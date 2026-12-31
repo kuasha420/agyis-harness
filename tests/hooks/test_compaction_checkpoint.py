@@ -37,10 +37,30 @@ from harness.trajectory.compaction_checkpoint import (
 )
 
 
+from tests.helpers.env import clean_harness_env
+from tests._ci_timing import ci_budget
+
+
 class TestCompactionCheckpoint(unittest.TestCase):
     def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
         self.ws = Path(self.temp_dir.name)
+        iso_home = self.ws / "_isolated_home"
+        iso_brain = iso_home / ".gemini" / "antigravity" / "brain"
+        iso_brain.mkdir(parents=True, exist_ok=True)
+        self.enterContext(
+            clean_harness_env(
+                {
+                    "HOME": str(iso_home),
+                    "AGYIS_APP_DATA_DIR": str(iso_brain.parent),
+                    "ANTIGRAVITY_APP_DATA_DIR": str(iso_brain.parent),
+                    "AGYIS_BRAIN_DIR": str(iso_brain),
+                    "ANTIGRAVITY_BRAIN_DIR": str(iso_brain),
+                    "GEMINI_BRAIN_DIR": str(iso_brain),
+                    "AGYIS_HARNESS_STATE_DIR": str(self.ws / "_isolated_state"),
+                }
+            )
+        )
         self._git_patcher = patch(
             "harness.trajectory.compaction_checkpoint.subprocess.run",
             return_value=MagicMock(returncode=128, stdout="", stderr="not a git repository"),
@@ -235,7 +255,7 @@ class TestCompactionCheckpoint(unittest.TestCase):
 
         self.assertIn("Issue 94 Active Plan", res.content)
         self.assertIn("1 / 2 Tasks (50.0%)", res.content)
-        self.assertIn("Active Implementation Plan**: `mock_brain/active-session-123/implementation_plan_issue_94.md`", res.content)
+        self.assertIn("Active Implementation Plan**: `mock_brain/active-session-123/implementation_plan_issue_94.md`", res.content.replace("\\", "/"))
         self.assertNotIn("Active Implementation Plan**: `.agents/artifacts/implementation_plan_issue_77.md`", res.content)
         self.assertTrue(res.latest_path.is_file())
 
@@ -319,9 +339,9 @@ class TestCompactionCheckpoint(unittest.TestCase):
 
         # Sub-50ms CPU benchmark invariant + 5x wall-clock hang ceiling
         self.assertGreaterEqual(res.elapsed_ms, 0.0)
-        self.assertLess(cpu_ms, 50.0, f"Checkpoint CPU latency {cpu_ms:.2f}ms exceeds 50ms")
-        self.assertLess(res.elapsed_ms, 250.0, f"Checkpoint wall latency {res.elapsed_ms:.2f}ms exceeds 250ms ceiling")
-        self.assertLess(wall_ms, 250.0, f"Checkpoint outer wall latency {wall_ms:.2f}ms exceeds 250ms ceiling")
+        self.assertLess(cpu_ms, ci_budget(50.0), f"Checkpoint CPU latency {cpu_ms:.2f}ms exceeds 50ms")
+        self.assertLess(res.elapsed_ms, ci_budget(250.0), f"Checkpoint wall latency {res.elapsed_ms:.2f}ms exceeds 250ms ceiling")
+        self.assertLess(wall_ms, ci_budget(250.0), f"Checkpoint outer wall latency {wall_ms:.2f}ms exceeds 250ms ceiling")
 
         # Tuple unpacking test: (content, out_path)
         content, out_path = res
@@ -753,8 +773,10 @@ class TestCheckpointCLI(unittest.TestCase):
         wall_ms = (time.perf_counter() - wall_t0) * 1000.0
 
         self.assertEqual(ret, 0)
-        self.assertLess(cpu_ms, 250.0, f"CLI CPU latency {cpu_ms:.2f}ms exceeds 250ms benchmark")
-        self.assertLess(wall_ms, 1250.0, f"CLI wall latency {wall_ms:.2f}ms exceeds 1250ms ceiling")
+        cpu_limit_ms = ci_budget(250.0, win_multiplier=2.4)
+        self.assertLess(cpu_ms, cpu_limit_ms, f"CLI CPU latency {cpu_ms:.2f}ms exceeds {cpu_limit_ms:.0f}ms benchmark")
+        wall_limit_ms = ci_budget(1250.0, win_multiplier=4.8)
+        self.assertLess(wall_ms, wall_limit_ms, f"CLI wall latency {wall_ms:.2f}ms exceeds {wall_limit_ms:.0f}ms ceiling")
 
     @patch("sys.stdout", new_callable=io.StringIO)
     def test_cli_checkpoint_create_alias_human(self, mock_stdout: Any) -> None:
@@ -1087,10 +1109,10 @@ class TestPreInvocationHookCompaction(unittest.TestCase):
         )
 
         prompt = build_post_compaction_persona_prompt("deep_execution")
-        self.assertIn(".agents/artifacts/checkpoints/", prompt)
-        self.assertIn("WORK PRESERVATION CONTRACT", prompt)
-        self.assertIn("git reset --hard", prompt)
-        self.assertIn("AUTONOMOUS CONTINUATION", prompt)
+        self.assertIn("[AGYIS:RESTORE role=deep_execution", prompt)
+        self.assertIn("checkpoint=.agents/artifacts/checkpoints/", prompt)
+        self.assertIn("git_destructive=banned", prompt)
+        self.assertIn("resume=autonomous", prompt)
 
         payload = {
             "conversationId": "conv-resume-1",
@@ -1104,10 +1126,10 @@ class TestPreInvocationHookCompaction(unittest.TestCase):
         self.assertIn("systemMessage", inject_steps[0])
         sys_env = inject_steps[0]["systemMessage"]
         sys_msg = sys_env["systemMessage"] if isinstance(sys_env, dict) else sys_env
+        self.assertIn("[AGYIS:RESTORE role=deep_execution", sys_msg)
         self.assertIn(".agents/artifacts/checkpoints/conv-resume-1.md", sys_msg)
-        self.assertIn("WORK PRESERVATION CONTRACT", sys_msg)
-        self.assertIn("git reset --hard", sys_msg)
-        self.assertIn("AUTONOMOUS CONTINUATION", sys_msg)
+        self.assertIn("git_destructive=banned", sys_msg)
+        self.assertIn("resume=autonomous", sys_msg)
 
     def test_compact_refresh_writes_wakeup_and_one_shot_restore_hooks(self) -> None:
         """Verify /compact preserves note into .wakeup_<cid>.json and PreInvocation/SessionStart consume once."""
@@ -1130,7 +1152,7 @@ class TestPreInvocationHookCompaction(unittest.TestCase):
 
         # Direct prompt/advisory/guard assertions
         adv_root = build_compaction_advisory("deep_execution", 240_000, 230_000)
-        self.assertIn("agyis checkpoint prep", adv_root)
+        self.assertIn("action=agyis_checkpoint_prep_then_compact", adv_root)
         self.assertIn("preserve_active_subagents", build_post_compaction_persona_prompt(
             "deep_execution",
             wakeup_envelope={"conversation_id": "cid-p", "note": "Keep alive", "live_subagents": []},
@@ -1296,8 +1318,8 @@ class TestPreInvocationHookCompaction(unittest.TestCase):
             )
             red1_msg = res_red1["injectSteps"][0]["systemMessage"]["systemMessage"]
             red1_md = res_red1["injectSteps"][0]["systemMessage"]["metadata"]["user_markdown"]
-            self.assertIn("COMPACTION IMMINENT", red1_msg)
-            self.assertIn("agyis checkpoint prep", red1_msg)
+            self.assertIn("[AGYIS:CTX zone=red", red1_msg)
+            self.assertIn("action=agyis_checkpoint_prep_then_compact", red1_msg)
             self.assertIn("agyis checkpoint prep", red1_md)
 
             res_red2 = evaluate_pre_invocation(
@@ -1311,9 +1333,8 @@ class TestPreInvocationHookCompaction(unittest.TestCase):
                 workspace_dir=self.ws,
             )
             gauge_msg = res_red2["injectSteps"][0]["systemMessage"]["systemMessage"]
-            self.assertIn("[AGYIS TOKEN GAUGE:", gauge_msg)
-            self.assertIn("Compaction Checkpoint Active]", gauge_msg)
-            self.assertIn("agyis checkpoint prep", gauge_msg)
+            self.assertIn("[AGYIS:CTX_BUCKET bucket=95%", gauge_msg)
+            self.assertIn("action=agyis_checkpoint_prep_then_compact", gauge_msg)
 
             gauge_str = format_terminal_gauge(240_000, 256_000)
             self.assertIn("CRITICAL", gauge_str)

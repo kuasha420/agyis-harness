@@ -41,33 +41,49 @@ def get_db_connection(
     if read_only and path_str != ":memory:":
         resolved = Path(path_str).resolve()
         wal_path = Path(f"{resolved}-wal")
-        has_nonempty_wal = wal_path.exists() and wal_path.stat().st_size > 0
-        db_unwritable = resolved.exists() and (
-            (resolved.stat().st_mode & 0o222) == 0 or not os.access(resolved, os.W_OK)
-        )
+        try:
+            has_nonempty_wal = wal_path.stat().st_size > 0
+        except OSError:
+            has_nonempty_wal = False
+        try:
+            db_stat = resolved.stat()
+        except OSError:
+            db_exists = False
+            db_unwritable = False
+        else:
+            db_exists = True
+            db_unwritable = (db_stat.st_mode & 0o222) == 0 or not os.access(resolved, os.W_OK)
         dir_unwritable = not os.access(resolved.parent, os.W_OK)
-        is_immutable = resolved.exists() and (db_unwritable or dir_unwritable) and not has_nonempty_wal
+        is_immutable = db_exists and (db_unwritable or dir_unwritable) and not has_nonempty_wal
         query = "?mode=ro&immutable=1" if is_immutable else "?mode=ro"
         uri = f"{resolved.as_uri()}{query}"
         connect_kwargs["uri"] = True
         conn = sqlite3.connect(uri, **connect_kwargs)
-        if row_factory:
-            conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA query_only = ON")
-        conn.execute(f"PRAGMA busy_timeout = {int(timeout * 1000)}")
+        try:
+            if row_factory:
+                conn.row_factory = sqlite3.Row
+            conn.execute("PRAGMA query_only = ON")
+            conn.execute(f"PRAGMA busy_timeout = {int(timeout * 1000)}")
+        except BaseException:
+            conn.close()
+            raise
         return conn
 
     if path_str != ":memory:":
         Path(path_str).parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path_str, **connect_kwargs)
-    if row_factory:
-        conn.row_factory = sqlite3.Row
-    if wal_mode:
-        conn.execute("PRAGMA journal_mode = WAL")
-    conn.execute(f"PRAGMA busy_timeout = {int(timeout * 1000)}")
-    if wal_mode:
-        conn.execute("PRAGMA synchronous = NORMAL")
-    conn.execute("PRAGMA foreign_keys = ON")
+    try:
+        if row_factory:
+            conn.row_factory = sqlite3.Row
+        if wal_mode:
+            conn.execute("PRAGMA journal_mode = WAL")
+        conn.execute(f"PRAGMA busy_timeout = {int(timeout * 1000)}")
+        if wal_mode:
+            conn.execute("PRAGMA synchronous = NORMAL")
+        conn.execute("PRAGMA foreign_keys = ON")
+    except BaseException:
+        conn.close()
+        raise
     return conn
 
 

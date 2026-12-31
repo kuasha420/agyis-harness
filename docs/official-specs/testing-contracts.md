@@ -9,13 +9,13 @@
 **Publisher**: Purrfect Software Limited (PSL)  
 **License**: Apache-2.0  
 **Scope**: Project-Internal Test Standards & Product-Delivered Testing Invariants  
-**Last Updated**: 2026-12-25 (`v2.1.6`)  
+**Last Updated**: 2027-01-01 (`v2.2.0`)  
 
 ---
 
 ## 1. Executive Summary
 
-Empirical telemetry in [`../taxonomy/empirical-baselines.md`](../taxonomy/empirical-baselines.md) (`1,734` classified sessions / `2,875` pre-GA DB / `3,856` canonical corpus sessions) demonstrates that **explicit verification contracts decide whether autonomous sessions stay anchored or require operator rescues**:
+Empirical telemetry in [`../taxonomy/empirical-baselines.md`](../taxonomy/empirical-baselines.md) (`4,815` canonical corpus sessions across `15 eras`) demonstrates that **explicit verification contracts decide whether autonomous sessions stay anchored or require operator rescues**:
 
 - Workspaces with explicit, deterministic testing commands and gates (e.g., `<client-repo-ts>`, `<client-repo-rn>`) achieved **1.67–1.91 operator interventions/session**.
 - Workspaces with ambiguous or implicit verification rules suffered **18.2–36.0 interventions/session** (a 10x–20x degradation).
@@ -37,7 +37,7 @@ All unit, integration, and replay tests inside `tests/` must adhere to five inva
 - Fixtures must allocate isolated temporary directories (`tempfile.TemporaryDirectory()`) and clean up on teardown.
 
 ### B. The Sub-Second Benchmark Invariant (`PSL-INV-001`)
-- Individual component test modules must execute cleanly in **under 1.0 second**, while the macro repository suite across **209** `tests/<domain>/test_*.py` + **9** `tests/e2e/test_*.py` modules (`218` total, **3,313** tests) executes hermetically (`./agyis test` or `python3 -m harness.cli test`) with zero external service dependencies.
+- Individual component test modules must execute cleanly in **under 1.0 second**, while the macro repository suite across **<!-- agyis:fact:live_modules -->317<!-- /agyis:fact -->** recursive `tests/<domain>/test_*.py` modules (**<!-- agyis:fact:live_tests -->4,060<!-- /agyis:fact -->** tests) executes hermetically (`./agyis test` or `python3 -m harness.cli test`) with zero external service dependencies.
 - Unbounded sleeps, slow model invocations, and whole-filesystem sweeps are strictly prohibited in unit and integration tests.
 - Hook dispatch overhead remains sub-millisecond in steady state (verified at `<0.25 ms` / `241.3 us` on `50 KB` payloads for the 2 KB output compactor).
 
@@ -51,17 +51,17 @@ Every lifecycle hook must be validated against Antigravity's camelCase protojson
 - Defensive hooks include regression replay cases derived from historical failure trajectories recorded in `data/telemetry.db` (e.g., [test_command_safety.py](../../tests/hooks/test_command_safety.py) replays the PEP 701 f-string syntax trap to guarantee CPython >= 3.12 sanitization).
 
 ### E. Suite Layout & Execution Commands
-The `tests/` tree comprises **209** `tests/<domain>/test_*.py` + **9** `tests/e2e/test_*.py` hermetic modules (`218` total, **3,313** tests) covering hooks, CLI commands, subagent contracts, delivery, cleanroom verification, and empirical pipeline stages (representative suites):
+The `tests/` tree comprises **<!-- agyis:fact:live_modules -->317<!-- /agyis:fact -->** recursive `tests/<domain>/test_*.py` hermetic modules (**<!-- agyis:fact:live_tests -->4,060<!-- /agyis:fact -->** tests) covering hooks, CLI commands, subagent contracts, delivery, cleanroom verification, and empirical pipeline stages (representative suites):
 ```text
 tests/
 ├── cleanroom/
 │   ├── test_redaction.py                    # Private key scrub, API tokens, path anonymization
 │   └── test_verify.py                       # Cleanroom spec check & obligation_ledger.json schema verification
 ├── cli/
-│   └── test_cli.py                          # 32-command CLI dispatcher, 32 subparsers, lazy pipeline loading
+│   └── test_cli.py                          # 34-command CLI dispatcher, 34 subparsers, lazy pipeline loading
 ├── delivery/
 │   ├── test_delivery.py                     # Global plugin installer, 3-tier precedence, zero git pollution
-│   └── test_skills.py                       # Skill discovery, <=130 L, <24,576 B cap, >100 L ToC, specialist-roles (35 skills)
+│   └── test_skills.py                       # Skill discovery, <=130 L, <24,576 B cap, >100 L ToC, specialist-roles (31 skills)
 ├── hooks/
 │   ├── test_anti_drift.py                   # Plan boundary enforcement, native plan-mode lock, exemptions
 │   ├── test_anti_loop.py                    # Repeat thresholds, reactive wait invariant, Issue #41 manage_task advisory
@@ -119,7 +119,7 @@ In Antigravity's lifecycle, the `Stop` event fires when the agent finishes its t
 - This deterministically prevents "Premature Convergence" where models hallucinate that their changes work without running verification.
 
 ### C. Standardized Test Runner Skills
-Agyis Harness supplies modular on-demand testing skills (`agyis-test-python`, `agyis-test-node`, `agyis-test-cargo`, `agyis-test-go`, `agyis-test-harmonize`) that:
+Agyis Harness supplies modular on-demand testing skills (`agyis-test-contracts`, `agyis-test-harmonize`) that:
 - Enforce hermetic execution contracts and diff-aware targeted runs (`test:diff`, `test:affected`, `test:full`).
 - Extract failing test cases, stack traces, and assertions cleanly.
 - Work alongside `output_compactor` hooks to keep test output compact before the agent processes it.

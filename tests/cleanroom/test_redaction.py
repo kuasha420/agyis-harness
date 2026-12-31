@@ -23,6 +23,7 @@ from harness.telemetry.redaction import (
     sanitize_tool_call,
     strip_secrets,
 )
+from tests._ci_timing import ci_budget
 
 
 class TestSecretRedaction(unittest.TestCase):
@@ -431,10 +432,11 @@ class TestRedactionMicroBenchmark(unittest.TestCase):
         for _ in range(iterations):
             strip_secrets(benign_10kb)
         benign_avg_ms = ((time.perf_counter() - t0) / iterations) * 1000
+        budget_ms = ci_budget(10.0)
         self.assertLess(
             benign_avg_ms,
-            10.0,
-            f"Benign payload latency {benign_avg_ms:.4f}ms exceeds 10.0ms limit",
+            budget_ms,
+            f"Benign payload latency {benign_avg_ms:.4f}ms exceeds {budget_ms:.1f}ms limit",
         )
 
         t0 = time.perf_counter()
@@ -443,8 +445,8 @@ class TestRedactionMicroBenchmark(unittest.TestCase):
         secrets_avg_ms = ((time.perf_counter() - t0) / iterations) * 1000
         self.assertLess(
             secrets_avg_ms,
-            10.0,
-            f"Secrets payload latency {secrets_avg_ms:.4f}ms exceeds 10.0ms limit",
+            budget_ms,
+            f"Secrets payload latency {secrets_avg_ms:.4f}ms exceeds {budget_ms:.1f}ms limit",
         )
 
 

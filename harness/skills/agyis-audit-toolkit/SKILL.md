@@ -27,7 +27,7 @@ for Antigravity developer sessions across workstations and multi-node fleets.
 ## 1. Quick Capabilities
 
 - **Customization Inventory**: Scans active plugins, skills, MCP servers, hooks, and rules.
-- **Transcript Harvester**: Parses `~/.gemini/antigravity/brain/*/transcript.jsonl` into SQLite (`data/telemetry.db`).
+- **Transcript Harvester**: Parses `~/.gemini/antigravity/brain/*/transcript.jsonl` into SQLite (`~/.local/share/agyis/telemetry.db`).
 - **Failure Taxonomy Classifier**: Categorizes trajectories into:
   - 🟢 `WHAT_WORKED`
   - 🔴 `WHAT_FAILED`
@@ -39,47 +39,42 @@ for Antigravity developer sessions across workstations and multi-node fleets.
 
 ## 2. Command Reference
 
-### Run the Full Audit Pipeline via Unified CLI
+### Run Portable Audit Stages via Unified CLI
+Registered stages on `agyis audit` (`aff` default): `aff`, `macro`, `fitness`, `certify`, `verdict`, `prune`, `db-integrity`, `deduplicate`, `sync-check`, `extract`, `fleet-tokens`, `inventory`, `prefix`, `score`.
+
 ```bash
-agyis audit all
+agyis audit aff --tests                 # Architectural fitness + MDI (aliases: macro, fitness)
+agyis audit extract                     # Ingest local sessions into ~/.local/share/agyis/telemetry.db
+agyis audit inventory                   # Scan active plugins, skills, MCP servers, and hooks
+agyis audit prefix && agyis audit fleet-tokens   # Turn-0 rule prefix & fleet token ROI
+agyis audit score --target <cid>        # Score a transcript/CID (local or opt-in Gemma)
+agyis audit certify && agyis audit verdict       # Gate 2 certification & verdict readout
+agyis audit sync-check --include-site   # SSOT & static site sync verification
+agyis audit db-integrity && agyis audit deduplicate && agyis audit prune --days 90
+agyis subagents --liveness              # Subagent safety retry streaks vs liveness
 ```
 
-### Run Specific Audit Stages
+### Repository Laboratory Scripts (`pipeline/`)
+Deep empirical scripts live under `pipeline/` (not portable `agyis audit` subcommands):
 ```bash
-# Ingest local developer sessions into data/telemetry.db
-agyis audit extract
-
-# Classify failure taxonomy and generate metrics
-agyis audit classify
-
-# Scan active plugins, skills, MCP servers, and hooks
-agyis audit inventory
-
-# Analyze token cliff and context dynamics
-agyis audit dynamics
-
-# Summarize operator interventions and drift halts
-agyis audit interventions
-
-# Inspect live session error & safety classifier breakdown
-agyis audit session
-
-# Check active subagents for safety retry streaks vs liveness
-agyis subagents --liveness
+python3 -m pipeline.classify_failures        # Failure taxonomy & metrics
+python3 -m pipeline.analyze_context_dynamics # Token cliff & context dynamics
+python3 -m pipeline.summarize_interventions  # Operator interventions & drift halts
+python3 -m pipeline.analyze_live_session     # Live session error & safety breakdown
 ```
 
 ### Error & Output Safety Classifier Taxonomy
-`agyis audit classify` and `agyis audit session` separate model/hook failures into distinct buckets rather than conflating them:
+`pipeline/classify_failures.py` and `pipeline/analyze_live_session.py` separate model/hook failures into distinct buckets rather than conflating them:
 - **Output Safety Classifier**: `safety_filter_blocks`, `safety_filter_episodes`, `safety_max_consecutive_streak`, `safety_retries_exhausted_episodes`, `safety_discarded_output_tokens` (and `safety_discarded_thinking_tokens`).
 - **Quota / Rate Limits**: `quota_429_errors` (`RESOURCE_EXHAUSTED`, HTTP `429`, rate limits).
 - **Pre-Tool Hook Denials**: `pre_tool_hook_denials` (excluding benign argument rewrites).
 
 ### Inspect Specific Session Telemetry
-To examine a specific session ID from `data/telemetry.db`:
+To examine a specific session ID from `~/.local/share/agyis/telemetry.db`:
 ```bash
 python3 -c "
-import sqlite3
-conn = sqlite3.connect('data/telemetry.db')
+import os, sqlite3
+conn = sqlite3.connect(os.path.expanduser('~/.local/share/agyis/telemetry.db'))
 c = conn.cursor()
 c.execute('SELECT step_index, tool_name, status, exit_code FROM tool_calls WHERE session_id = ?', ('<session-id>',))
 for row in c.fetchall():
@@ -90,8 +85,8 @@ for row in c.fetchall():
 ### Query Top Failing Commands
 ```bash
 python3 -c "
-import sqlite3
-conn = sqlite3.connect('data/telemetry.db')
+import os, sqlite3
+conn = sqlite3.connect(os.path.expanduser('~/.local/share/agyis/telemetry.db'))
 c = conn.cursor()
 c.execute('''
     SELECT command_line, COUNT(*) as cnt

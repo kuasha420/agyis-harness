@@ -6,7 +6,7 @@
 """
 Workspace SSOT Documentation, Manifest, Tool-Registry & Telemetry Sync Validator (Task 1.2D).
 
-Pure `harness.release` validator with zero coupling to `pipeline/` or `harness.commands`.
+Pure `harness.release` validator with zero coupling to `pipeline/` (lazily imports `register_code_parser` and `register_fleet_parser` from `harness.commands`).
 """
 
 from __future__ import annotations
@@ -57,8 +57,9 @@ _TOTAL_TEST_RE = re.compile(
     re.I,
 )
 _MODULE_COUNT_RE = re.compile(
-    r"(?:\b(?P<mods>\d{3})\s+(?:total\s+)?test\s+(?:files|modules)\b"
-    r"|\((?P<tot>\d{3})\s+total(?:,\s*`python3|\)))",
+    r"(?:(?<![\d.])(?P<mods>\d{3})[`*]*\s+(?:total\s+)?(?:recursive\s+`[^`]+`\s+modules\b|test\s+(?:files|modules)\b)"
+    r"|\bacross\s+[`*]*(?P<across>\d{3})[`*]*\s+(?:(?:recursive|total|hermetic)\s+)?(?:`[^`]+`\s+)?(?:test\s+)?(?:files|modules)\b"
+    r"|(?:=|\()\s*[`*]*(?P<tot>\d{3})[`*]*\s+total\b)",
     re.I,
 )
 _HISTORICAL_LINE_MARKERS = (
@@ -113,6 +114,10 @@ def _is_historical_line(line: str, current_ver: Optional[str]) -> bool:
     return False
 _SEMVER_PATTERN = r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?"
 _OG_OVERLAY_VER_RE = re.compile(rf"\bVersion\s+(?P<ver>{_SEMVER_PATTERN})\b")
+_ASSET_QUERY_VER_RE = re.compile(
+    rf'(?:href|src)=["\'][^"\']+\.(?:css|js)\?v=(?P<ver>{_SEMVER_PATTERN})["\']'
+)
+_FROZEN_MARKER = 'data-historical-freeze="true"'
 _SITE_RELEASE_VERSION_PATTERNS: Tuple[Tuple[str, re.Pattern[str]], ...] = (
     ("title/brand release version", re.compile(rf"\bAgyis(?:\s+Harness)?\s+(?P<ver>{_SEMVER_PATTERN})\b")),
     ("release tag URL", re.compile(rf"/releases/tag/v(?P<ver>{_SEMVER_PATTERN})\b")),
@@ -122,6 +127,18 @@ _SITE_RELEASE_VERSION_PATTERNS: Tuple[Tuple[str, re.Pattern[str]], ...] = (
     ("release link CTA version", re.compile(rf"\bView\s+v(?P<ver>{_SEMVER_PATTERN})\s+release\b")),
     ("brand card release version", re.compile(rf"\bfor\s+v(?P<ver>{_SEMVER_PATTERN})\s+release\s+links\b")),
 )
+_FLEET_MCP_CLAIM_RE = re.compile(r"(?:\*\*)?(?P<count>\d+)(?:\*\*)?\s+`?fleet_\*`?(?:\s+MCP)?\s+tools?\b", re.I)
+_RE_CMD_CLAIM_RE = re.compile(r"(?:\*\*)?(?P<count>\d+)(?:\*\*)?\s+(?:RE|`agyis\s+re`)\s+(?:sub)?commands?\b", re.I)
+
+
+def is_historically_frozen_html(rel_html: str, content: str) -> bool:
+    """Return True for archived/frozen Field Notes exempt from live metric & prose checks."""
+    norm = rel_html.replace("\\", "/").lstrip("./")
+    if _FROZEN_MARKER in content:
+        return True
+    if norm.startswith("website/blog/") and norm != "website/blog/index.html" and norm.endswith("/index.html"):
+        return True
+    return False
 
 
 def count_live_tests_and_modules(tests_dir: Path, workspace_root: Path) -> Tuple[int, int]:
@@ -163,6 +180,11 @@ def count_surface_inventory(workspace_root: Path) -> Dict[str, int]:
     subparsers = parser.add_subparsers(dest="command")
     register_core_parsers(subparsers)
     register_ops_parsers(subparsers)
+    from harness.commands.code import register_code_parser
+    from harness.commands.fleet import register_fleet_parser
+
+    register_code_parser(subparsers)
+    register_fleet_parser(subparsers)
     name_parser_map = getattr(subparsers, "_name_parser_map", {})
     cli_subparsers = len(name_parser_map)
     cli_logical_subcommands = len({id(p) for p in name_parser_map.values()})
@@ -385,7 +407,7 @@ def _check_doc_test_parity(
                     if claimed >= 1500 and claimed != live_tests:
                         mismatches.append(f"{rel_path}:{idx} claims {claimed:,} tests (live discovered: {live_tests:,})")
             for mm in _MODULE_COUNT_RE.finditer(line):
-                raw_mod = (mm.group("mods") or mm.group("tot") or "").strip()
+                raw_mod = (mm.group("mods") or mm.group("across") or mm.group("tot") or "").strip()
                 if raw_mod.isdigit() and int(raw_mod) >= 50 and int(raw_mod) != live_modules:
                     mismatches.append(f"{rel_path}:{idx} claims {raw_mod} test modules (live discovered: {live_modules})")
 
@@ -447,16 +469,26 @@ def _check_site_html_parity(
     live_tests: int,
     py_ver: Optional[str],
     mismatches: List[str],
+    *,
+    check_asset_versions: bool = False,
 ) -> None:
-    """Verify static website HTML routes match live test count and pyproject.toml version."""
+    """Verify static website HTML routes match live test count, version, and `?v=` cache-busters."""
     site_dir = root / "website"
     if not site_dir.is_dir():
         return
     for html_file in sorted(site_dir.rglob("*.html")):
         rel_html = html_file.relative_to(root).as_posix()
         htxt = html_file.read_text(encoding="utf-8", errors="replace")
+        frozen = is_historically_frozen_html(rel_html, htxt)
         for idx, line in enumerate(htxt.splitlines(), 1):
-            if _is_historical_line(line, py_ver):
+            if py_ver and check_asset_versions:
+                for am in _ASSET_QUERY_VER_RE.finditer(line):
+                    found_av = am.group("ver").strip()
+                    if found_av != py_ver:
+                        mismatches.append(
+                            f"{rel_html}:{idx} asset query '?v={found_av}' != pyproject.toml '{py_ver}'"
+                        )
+            if frozen or _is_historical_line(line, py_ver):
                 continue
             if live_tests > 0:
                 for tm in _TOTAL_TEST_RE.finditer(line):
@@ -473,6 +505,49 @@ def _check_site_html_parity(
                             )
 
 
+def _check_extended_tool_and_re_parity(
+    root: Path,
+    py_ver: Optional[str],
+    mismatches: List[str],
+) -> None:
+    """Verify SSOT docs match live `FLEET_MCP_TOOL_NAMES` and `agyis re` subcommand counts."""
+    from harness.release.sync_check_site import count_fleet_mcp_tools, extract_re_commands
+
+    live_fleet_tools = count_fleet_mcp_tools()
+    live_re_cmds = len(extract_re_commands())
+    for rel_path in _SURFACE_PARITY_DOCS:
+        fpath = root / rel_path
+        if not fpath.is_file():
+            continue
+        for idx, line in enumerate(fpath.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+            if _is_historical_line(line, py_ver):
+                continue
+            for fm in _FLEET_MCP_CLAIM_RE.finditer(line):
+                claimed = int(fm.group("count"))
+                if claimed != live_fleet_tools:
+                    mismatches.append(
+                        f"{rel_path}:{idx} claims {claimed} fleet_* MCP tools (live: {live_fleet_tools})"
+                    )
+            for rm in _RE_CMD_CLAIM_RE.finditer(line):
+                claimed = int(rm.group("count"))
+                if claimed >= 10 and claimed != live_re_cmds:
+                    mismatches.append(
+                        f"{rel_path}:{idx} claims {claimed} RE commands (live: {live_re_cmds})"
+                    )
+
+
+def _surfaces_has_release_schema(root: Path) -> bool:
+    """Return True once website/data/surfaces.json adopts the v2.2 expanded schema (`release`)."""
+    surfaces_file = root / "website" / "data" / "surfaces.json"
+    if not surfaces_file.is_file():
+        return False
+    try:
+        data = json.loads(surfaces_file.read_text(encoding="utf-8"))
+        return isinstance(data, dict) and "release" in data
+    except (OSError, json.JSONDecodeError, ValueError):
+        return False
+
+
 def _check_test_and_empirical_parity(
     root: Path,
     live_tests: int,
@@ -481,12 +556,19 @@ def _check_test_and_empirical_parity(
     include_site: bool,
     mismatches: List[str],
     py_ver: Optional[str] = None,
+    *,
+    strict_v22: Optional[bool] = None,
 ) -> Dict[str, Any]:
     """Verify SSOT docs against live test counts and Gate 0 empirical telemetry JSON bundles."""
     _check_doc_test_parity(root, live_tests, live_modules, py_ver, mismatches)
     empirical = _check_empirical_json_baselines(root, surface, mismatches)
+    enforce_v22 = _surfaces_has_release_schema(root) if strict_v22 is None else bool(strict_v22)
+    if enforce_v22:
+        _check_extended_tool_and_re_parity(root, py_ver, mismatches)
     if include_site:
-        _check_site_html_parity(root, live_tests, py_ver, mismatches)
+        _check_site_html_parity(
+            root, live_tests, py_ver, mismatches, check_asset_versions=enforce_v22
+        )
     return empirical
 
 
@@ -569,6 +651,7 @@ def run_sync_check(
     workspace_root: Optional[Path] = None,
     *,
     include_site: bool = False,
+    strict_v22: Optional[bool] = None,
 ) -> Dict[str, Any]:
     """Run all Wave 1.2 SSOT parity checks and return a structured report."""
     root = Path(workspace_root).resolve() if workspace_root is not None else Path.cwd().resolve()
@@ -589,11 +672,12 @@ def run_sync_check(
         include_site,
         mismatches,
         py_ver=manifests.get("pyproject_version"),
+        strict_v22=strict_v22,
     )
     if include_site:
         from harness.release.sync_check_site import check_website_bundles
 
-        check_website_bundles(root, mismatches)
+        check_website_bundles(root, mismatches, live_tests=live_tests, live_modules=live_modules)
 
     return {
         "status": "PASS" if not mismatches else "FAIL",

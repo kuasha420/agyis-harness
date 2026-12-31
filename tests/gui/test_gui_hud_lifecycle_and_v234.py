@@ -432,7 +432,7 @@ async function fetch(url, opts) {
         self.assertNotIn("Cache: 48.0k", out["s6_cp0_html"])
         self.assertNotIn("~est", out["s6_cp1_html"])
         self.assertIn("Cache: 48.0k", out["s6_cp1_html"])
-        self.assertIn("Active Context: <b style=\"color: #FDA4AF;\">56,000</b>", out["s6_cp1_html"])
+        self.assertIn("Active Context: <b class=\"agyis-context-active-count\">56,000</b>", out["s6_cp1_html"])
 
     def test_extract_hud_focused_convo_id_precedence_in_node(self) -> None:
         import importlib.resources
@@ -508,7 +508,13 @@ if (res4 !== "b5796a47-98bf-499f-b185-2d2f5f7977e0") {
 
 console.log("PASS");
 """
-        proc = subprocess.run(["node", "-e", node_script], capture_output=True, text=True)
+        proc = subprocess.run(
+            ["node", "-"],
+            input=node_script,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
         self.assertEqual(proc.returncode, 0, f"Node extraction failed: {proc.stderr}")
         self.assertIn("PASS", proc.stdout)
 
@@ -559,7 +565,13 @@ if (parentFromHud !== "parent-1111") {
 
 console.log("PASS");
 """
-        proc = subprocess.run(["node", "-e", node_script], capture_output=True, text=True)
+        proc = subprocess.run(
+            ["node", "-"],
+            input=node_script,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
         self.assertEqual(proc.returncode, 0, f"Node subagent extraction failed: {proc.stderr}")
         self.assertIn("PASS", proc.stdout)
 
@@ -606,7 +618,13 @@ if (client2.baseUrl !== "https://localhost:49999") {
 
 console.log("PASS");
 """
-        proc = subprocess.run(["node", "-e", node_script], capture_output=True, text=True)
+        proc = subprocess.run(
+            ["node", "-"],
+            input=node_script,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
         self.assertEqual(proc.returncode, 0, f"Dynamic port fallback test failed: {proc.stderr}")
         self.assertIn("PASS", proc.stdout)
 
@@ -676,7 +694,13 @@ if (!lastRenderedState || lastRenderedState.stepsInSlice.length !== 5) {
 
 console.log("PASS");
 """
-        proc = subprocess.run(["node", "-e", node_script], capture_output=True, text=True)
+        proc = subprocess.run(
+            ["node", "-"],
+            input=node_script,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
         self.assertEqual(proc.returncode, 0, f"StreamRenderCoordinator test failed: {proc.stderr}")
         self.assertIn("PASS", proc.stdout)
 

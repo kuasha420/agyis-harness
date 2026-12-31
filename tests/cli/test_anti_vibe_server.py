@@ -12,6 +12,7 @@ Validates dynamic Trajectory HTTP server endpoints, strict CORS allowlist + Vary
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import socket
 import tempfile
@@ -36,6 +37,7 @@ from harness.gui.trajectory_hud import (
     get_recent_conversations,
     load_conversation_trajectory,
 )
+from tests._ci_timing import ci_budget
 
 
 def _get_free_port() -> int:
@@ -222,7 +224,7 @@ class TestTrajectoryServerEndpoints(unittest.TestCase):
         data2 = get_cached_trajectory(self.convo_a, brain_dir=self.brain_dir)
         d2_time = time.perf_counter() - t1
         self.assertIs(data1, data2)
-        self.assertLess(d2_time, 0.001)
+        self.assertLess(d2_time, ci_budget(0.001, win_multiplier=10.0))
 
         # 3. Cache invalidation on transcript modification
         time.sleep(0.01)

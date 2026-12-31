@@ -75,6 +75,10 @@ def render_watchtower_unit(
     )
 
     env_lines = [format_systemd_env("PYTHONUNBUFFERED", "1")]
+    if not using_agyis_bin:
+        from harness.utils.pythonpath import resolve_harness_root
+
+        env_lines.append(format_systemd_env("PYTHONPATH", str(resolve_harness_root())))
     if state_dir is not None and str(state_dir).strip():
         env_lines.append(
             format_systemd_env("WATCHTOWER_STATE_DIR", str(Path(state_dir).expanduser().resolve()))
@@ -221,7 +225,29 @@ def manage_watchtower_service(
     start_now: bool = False,
     state_dir: str | Path | None = None,
 ) -> dict[str, Any]:
-    """Central dispatcher for ``agyis gui --watchtower-service <action>``."""
+    """Central dispatcher for ``agyis gui --watchtower-service <action>`` (systemd, launchd, or schtasks)."""
+    if systemd_dir is None and not shutil.which("systemctl"):
+        if sys.platform == "win32":
+            from harness.utils.schtasks import is_schtasks_available
+            if is_schtasks_available():
+                from harness.utils.schtasks_services import manage_watchtower_schtasks_service
+                return manage_watchtower_schtasks_service(
+                    action,
+                    port=port,
+                    enable=enable,
+                    start_now=start_now,
+                    state_dir=state_dir,
+                )
+        from harness.utils.launchd import is_launchd_available
+        if is_launchd_available():
+            from harness.utils.launchd_services import manage_watchtower_launchd_service
+            return manage_watchtower_launchd_service(
+                action,
+                port=port,
+                enable=enable,
+                start_now=start_now,
+                state_dir=state_dir,
+            )
     norm = str(action or "").strip().lower()
     if norm == "install":
         return install_watchtower_service(

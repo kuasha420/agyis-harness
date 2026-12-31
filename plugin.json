@@ -1,9 +1,9 @@
 {
   "name": "agyis-harness",
   "displayName": "Agyis Harness for Google Antigravity™",
-  "version": "2.1.6",
+  "version": "2.2.0",
   "description": "Autonomous agent runtime harness, lossless MCP pruner, cleanroom RE toolkit, and Regent Cockpit for Google Antigravity™",
-  "logo": "https://lh3.googleusercontent.com/d/1PuW8R47EtC1nNVbm7L6_AlXkVChawRv9=w512",
+  "logo": "assets/logo.svg",
   "author": {
     "name": "Arafat Zahan (@kuasha420) & Purrfect Software Limited (PSL)",
     "url": "https://github.com/kuasha420"
@@ -16,6 +16,6 @@
   "suggestedPrompts": [
     "Open the Agyis Regent Cockpit to inspect live MCP token savings, context budget, and RE overlay state",
     "Run a cleanroom 4-vector verification and architectural fitness audit on this workspace",
-    "Inspect active subagent trajectories, teamwork barrier DAG, and compaction runway"
+    "Inspect active subagent trajectories, workflow barrier DAG, and compaction runway"
   ]
 }

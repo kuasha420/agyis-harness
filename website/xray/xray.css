@@ -1,0 +1,1241 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* Copyright (c) 2026 Arafat Zahan (@kuasha420) */
+/* Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL) */
+/* Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework) */
+
+/* v2.2 Horizon Interactive KV-Cache & 4-Ring Fleet X-Ray Showpiece Stylesheet */
+/* Inherits dual-polarity Phosphor X-Ray design tokens from ../styles.css */
+
+.xray-hero-stage {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-well);
+  aspect-ratio: 16 / 9;
+  --xray-px: 0;
+  --xray-py: 0;
+}
+
+.xray-plane {
+  position: absolute;
+  inset: -4%;
+  inline-size: 108%;
+  block-size: 108%;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.xray-plane > picture,
+.xray-plane > img,
+.xray-plane img,
+.xray-plane picture {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+}
+
+.xray-plane--scene {
+  z-index: 1;
+  transform: translate3d(calc(var(--xray-px) * -4px), calc(var(--xray-py) * -4px), 0) scale(1.02);
+}
+
+.xray-plane--mid {
+  z-index: 2;
+  transform: translate3d(calc(var(--xray-px) * 10px), calc(var(--xray-py) * 8px), 0);
+}
+
+.xray-plane--near {
+  z-index: 3;
+  transform: translate3d(calc(var(--xray-px) * -18px), calc(var(--xray-py) * -14px), 0);
+}
+
+.xray-hero-hud-badge {
+  position: absolute;
+  inset-inline: 0.85rem;
+  inset-block-end: 0.85rem;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem 0.75rem;
+  padding: 0.55rem 0.85rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--cinema-border-strong);
+  background: var(--cinema-glass-strong);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: var(--cinema-ink);
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.xray-hero-hud-dot {
+  display: inline-block;
+  inline-size: 0.5rem;
+  block-size: 0.5rem;
+  border-radius: 999px;
+  background: var(--semantic-pass);
+  margin-inline-end: 0.45rem;
+  vertical-align: middle;
+}
+
+.xray-subnav {
+  position: sticky;
+  inset-block-start: 4.1rem;
+  z-index: 20;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.xray-subnav .subnav-links a {
+  gap: 0.45rem;
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+}
+
+.xray-subnav .subnav-links a.is-current {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.xray-panel-lead {
+  max-inline-size: 66ch;
+  color: var(--ink-muted);
+  font-size: var(--text-body);
+  line-height: 1.55;
+}
+
+.xray-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.xray-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.25rem 0.65rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-elevated);
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.xray-pill.is-pass {
+  color: var(--semantic-pass);
+  border-color: color-mix(in srgb, var(--semantic-pass) 45%, transparent);
+  background: color-mix(in srgb, var(--semantic-pass) 12%, transparent);
+}
+
+.xray-pill.is-warn {
+  color: var(--semantic-warn);
+  border-color: color-mix(in srgb, var(--semantic-warn) 45%, transparent);
+  background: color-mix(in srgb, var(--semantic-warn) 12%, transparent);
+}
+
+.xray-pill.is-fail {
+  color: var(--semantic-fail);
+  border-color: color-mix(in srgb, var(--semantic-fail) 45%, transparent);
+  background: color-mix(in srgb, var(--semantic-fail) 12%, transparent);
+}
+
+.xray-pill.is-accent {
+  color: var(--accent);
+  border-color: var(--border-strong);
+  background: var(--accent-soft);
+}
+
+/* ==========================================================================
+   Panel 1: Turn-0 Byte-Prefix Map
+   ========================================================================== */
+.xray-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+  padding: 0.85rem 1rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-elevated);
+}
+
+.xray-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.48rem 0.85rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-card);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 140ms var(--ease-out), border-color 140ms var(--ease-out), color 140ms var(--ease-out);
+}
+
+.xray-toggle-btn:hover {
+  border-color: var(--accent);
+}
+
+.xray-toggle-btn[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--semantic-pass) 15%, var(--surface-card));
+  border-color: color-mix(in srgb, var(--semantic-pass) 55%, transparent);
+  color: var(--semantic-pass);
+}
+
+.xray-prefix-tracks {
+  display: grid;
+  gap: 1.1rem;
+}
+
+.xray-track-card {
+  display: grid;
+  gap: 0.65rem;
+  padding: 1rem 1.1rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-elevated);
+}
+
+.xray-track-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+
+.xray-track-title {
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.xray-track-meta {
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.xray-bar-shell {
+  position: relative;
+  padding-block-start: 1.35rem;
+}
+
+.xray-bar-track {
+  display: flex;
+  align-items: stretch;
+  block-size: 2.35rem;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-well);
+}
+
+.xray-bar-seg {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding-inline: 0.25rem;
+  border: 0;
+  border-inline-end: 1px solid color-mix(in srgb, var(--bg) 55%, transparent);
+  color: #fff9fa;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition: filter 140ms var(--ease-out), transform 140ms var(--ease-out), flex-grow 260ms var(--ease-out);
+}
+
+.xray-bar-seg:last-child {
+  border-inline-end: 0;
+}
+
+.xray-bar-seg:hover,
+.xray-bar-seg:focus-visible {
+  filter: brightness(1.12);
+  z-index: 2;
+}
+
+.xray-bar-seg.is-selected {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+  z-index: 3;
+}
+
+/* Prefix segment palette (distinct, accessible in both light & dark) */
+.xray-seg--tools { background: #b91032; }
+.xray-seg--skills { background: #e11d48; }
+.xray-seg--rules { background: #c2410c; }
+.xray-seg--system { background: #7c2d12; }
+.xray-seg--mcp { background: #0f766e; }
+.xray-seg--subagents { background: #4338ca; }
+.xray-seg--plugins { background: #6d28d9; }
+.xray-seg--cid { background: #b45309; }
+.xray-seg--history { background: #475569; }
+
+.xray-floor-marker {
+  position: absolute;
+  inset-block-start: 0;
+  inset-block-end: 0;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.xray-floor-line {
+  position: absolute;
+  inset-block-start: 1.25rem;
+  inset-block-end: 0;
+  inline-size: 2px;
+  background: var(--semantic-pass);
+}
+
+.xray-floor-label {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  transform: translateX(-12%);
+  padding: 0.1rem 0.4rem;
+  border-radius: 4px;
+  background: var(--semantic-pass);
+  color: #061b12;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.xray-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem 0.9rem;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  color: var(--ink-muted);
+}
+
+.xray-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.2rem 0.45rem;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.xray-legend-item:hover,
+.xray-legend-item.is-selected {
+  border-color: var(--border-strong);
+  background: var(--surface-card);
+  color: var(--ink);
+}
+
+.xray-legend-swatch {
+  inline-size: 0.7rem;
+  block-size: 0.7rem;
+  border-radius: 2px;
+  flex: none;
+}
+
+.xray-inspector-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+  gap: 1.1rem;
+  align-items: start;
+}
+
+.xray-detail-box {
+  display: grid;
+  gap: 0.7rem;
+  padding: 1rem 1.15rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-well);
+}
+
+.xray-detail-box h3 {
+  font-size: 1rem;
+  color: var(--ink);
+}
+
+.xray-detail-box p {
+  font-size: var(--text-sm);
+  color: var(--ink-muted);
+  line-height: 1.55;
+}
+
+.xray-fork-chain {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.xray-fork-node {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.65rem 0.7rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-card);
+  font-size: 0.75rem;
+}
+
+.xray-fork-node.is-hit {
+  border-color: color-mix(in srgb, var(--semantic-pass) 50%, transparent);
+}
+
+.xray-fork-node.is-break {
+  border-color: color-mix(in srgb, var(--semantic-fail) 60%, transparent);
+  background: color-mix(in srgb, var(--semantic-fail) 10%, var(--surface-card));
+}
+
+.xray-fork-node.is-cold {
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--semantic-warn) 55%, transparent);
+}
+
+.xray-fork-step {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--ink-muted);
+  text-transform: uppercase;
+}
+
+/* ==========================================================================
+   Panel 2: 300s TTL Cliff Curve, 3P $ Calculator & 2,050-Token Floor
+   ========================================================================== */
+.xray-slider-deck {
+  display: grid;
+  gap: 0.8rem;
+  padding: 1rem 1.15rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-elevated);
+}
+
+.xray-slider-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.xray-slider-readout {
+  font-family: var(--font-mono);
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.xray-range {
+  inline-size: 100%;
+  accent-color: var(--accent-solid);
+  cursor: pointer;
+}
+
+.xray-hud-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.35rem 0.75rem;
+  border-radius: 999px;
+  border: 1px solid var(--console-border-ui);
+  background: var(--console-bg);
+  color: var(--console-pass);
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.xray-hud-pill.is-warn {
+  color: var(--console-amber);
+  border-color: color-mix(in srgb, var(--console-amber) 55%, transparent);
+}
+
+.xray-hud-pill.is-cold {
+  color: var(--console-coral);
+  border-color: color-mix(in srgb, var(--console-coral) 60%, transparent);
+}
+
+.xray-preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.xray-preset-btn {
+  padding: 0.3rem 0.65rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-card);
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 140ms var(--ease-out), color 140ms var(--ease-out), background-color 140ms var(--ease-out);
+}
+
+.xray-preset-btn:hover,
+.xray-preset-btn.is-active {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.xray-chart-frame {
+  padding: 1rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-well);
+  overflow-x: auto;
+}
+
+.xray-ttl-svg {
+  display: block;
+  inline-size: 100%;
+  min-inline-size: 320px;
+  block-size: auto;
+}
+
+.xray-ttl-readout-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.85rem;
+}
+
+.xray-curve-stat {
+  display: grid;
+  gap: 0.35rem;
+  padding: 0.85rem 1rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-elevated);
+}
+
+.xray-curve-stat--claude {
+  border-inline-start: 3px solid var(--accent-solid);
+}
+
+.xray-curve-stat--gemini {
+  border-inline-start: 3px solid var(--semantic-pass);
+}
+
+.xray-curve-stat-val {
+  font-family: var(--font-mono);
+  font-size: 1.3rem;
+  font-weight: 700;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.xray-sub-card {
+  display: grid;
+  gap: 0.85rem;
+  padding: 1.05rem 1.15rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-elevated);
+}
+
+.xray-sub-card h3 {
+  font-size: 1rem;
+  color: var(--ink);
+}
+
+.xray-calc-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.7rem;
+}
+
+.xray-calc-cell {
+  display: grid;
+  gap: 0.2rem;
+  padding: 0.7rem 0.85rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-card);
+}
+
+.xray-calc-num {
+  font-family: var(--font-mono);
+  font-size: 1.1rem;
+  font-weight: 700;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.xray-calc-num.is-danger {
+  color: var(--semantic-fail);
+}
+
+.xray-calc-num.is-pass {
+  color: var(--semantic-pass);
+}
+
+.xray-calc-label {
+  font-size: 0.76rem;
+  color: var(--ink-muted);
+}
+
+.xray-batch-bars {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.xray-batch-row {
+  display: grid;
+  gap: 0.3rem;
+}
+
+.xray-batch-row-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: var(--ink-muted);
+}
+
+.xray-batch-track {
+  position: relative;
+  block-size: 1.15rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-well);
+  overflow: hidden;
+}
+
+.xray-batch-fill {
+  block-size: 100%;
+  border-radius: 999px;
+  transition: inline-size 220ms var(--ease-out);
+}
+
+.xray-batch-fill--penalty {
+  background: linear-gradient(90deg, var(--semantic-warn), var(--semantic-fail));
+}
+
+.xray-batch-fill--clean {
+  background: linear-gradient(90deg, var(--semantic-pass), var(--accent-solid));
+}
+
+/* ==========================================================================
+   Panel 3: Raw read_file vs. 3-Layer Compactor Comparator
+   ========================================================================== */
+.xray-dominance-strip {
+  display: grid;
+  gap: 0.6rem;
+  padding: 0.95rem 1.1rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-elevated);
+}
+
+.xray-dominance-bar {
+  display: flex;
+  block-size: 1.5rem;
+  border-radius: 999px;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-well);
+}
+
+.xray-dom-seg {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: #fff9fa;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.xray-dom-seg--read { background: #dc143c; }
+.xray-dom-seg--cmd { background: #9f1239; }
+.xray-dom-seg--board { background: #c2410c; }
+.xray-dom-seg--other { background: #64748b; }
+
+.xray-comp-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.7rem;
+}
+
+.xray-comp-metric {
+  display: grid;
+  gap: 0.2rem;
+  padding: 0.75rem 0.9rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-elevated);
+}
+
+.xray-comp-metric-val {
+  font-family: var(--font-mono);
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.xray-comp-metric-val.is-pass {
+  color: var(--semantic-pass);
+}
+
+.xray-hash-box {
+  display: grid;
+  gap: 0.75rem;
+  padding: 1rem 1.15rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-elevated);
+}
+
+/* ==========================================================================
+   Panel 4: 4-Ring cockpit-director Fleet & Cloud Topology Explorer
+   ========================================================================== */
+.xray-rings-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
+  gap: 1.25rem;
+  align-items: start;
+}
+
+.xray-rings-stage {
+  display: grid;
+  gap: 0.85rem;
+  padding: 1rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-well);
+}
+
+.xray-rings-svg {
+  display: block;
+  inline-size: 100%;
+  max-inline-size: 460px;
+  margin-inline: auto;
+  block-size: auto;
+}
+
+.xray-ring-circle {
+  cursor: pointer;
+  transition: opacity 180ms var(--ease-out), stroke-width 180ms var(--ease-out), fill-opacity 180ms var(--ease-out);
+}
+
+.xray-ring-circle:hover {
+  stroke-width: 3;
+}
+
+.xray-ring-circle.is-active {
+  stroke-width: 3.2;
+}
+
+.xray-ring-selector {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.xray-ring-btn {
+  display: grid;
+  gap: 0.15rem;
+  padding: 0.65rem 0.8rem;
+  text-align: start;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-card);
+  color: var(--ink);
+  cursor: pointer;
+  transition: border-color 140ms var(--ease-out), background-color 140ms var(--ease-out);
+}
+
+.xray-ring-btn:hover {
+  border-color: var(--accent);
+}
+
+.xray-ring-btn.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: var(--shadow-card);
+}
+
+.xray-ring-btn-kicker {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--accent);
+  text-transform: uppercase;
+}
+
+.xray-ring-btn-name {
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.xray-ring-inspector {
+  display: grid;
+  gap: 0.9rem;
+  padding: 1.15rem 1.25rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-elevated);
+}
+
+.xray-ring-spec-list {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.xray-ring-spec-list li {
+  display: grid;
+  gap: 0.15rem;
+  padding: 0.6rem 0.75rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-card);
+  font-size: var(--text-sm);
+  color: var(--ink-muted);
+  line-height: 1.45;
+}
+
+.xray-ring-spec-list strong {
+  color: var(--ink);
+}
+
+.xray-scenario-strip {
+  display: grid;
+  gap: 0.75rem;
+  padding: 1rem 1.15rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-well);
+}
+
+.xray-scenario-output {
+  display: grid;
+  gap: 0.55rem;
+  min-inline-size: 0;
+  padding: 0.85rem 1rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--console-border-ui);
+  background: var(--console-bg);
+  color: var(--console-ink);
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.xray-scenario-output code {
+  color: var(--console-ink);
+  overflow-wrap: anywhere;
+}
+
+.xray-scenario-output .xray-pill.is-pass {
+  color: var(--console-pass);
+  border-color: color-mix(in srgb, var(--console-pass) 55%, transparent);
+  background: color-mix(in srgb, var(--console-pass) 16%, transparent);
+}
+
+.xray-scenario-output .xray-pill.is-fail {
+  color: var(--console-coral);
+  border-color: color-mix(in srgb, var(--console-coral) 60%, transparent);
+  background: color-mix(in srgb, var(--console-coral) 16%, transparent);
+}
+
+/* Keep wide code panels, grid items, and segmented controls strictly inside mobile viewports */
+body[data-route="xray"] .regent-lab-card,
+body[data-route="xray"] .regent-lab-card > *,
+body[data-route="xray"] .regent-lab-grid > *,
+body[data-route="xray"] .xray-rings-grid > *,
+body[data-route="xray"] .xray-inspector-grid > *,
+body[data-route="xray"] .xray-prefix-tracks > *,
+body[data-route="xray"] .xray-ttl-readout-grid > *,
+body[data-route="xray"] .xray-soak-grid > *,
+body[data-route="xray"] .xray-comp-metrics > *,
+body[data-route="xray"] .xray-calc-grid > *,
+body[data-route="xray"] .xray-fork-chain > *,
+body[data-route="xray"] .xray-hash-box > * {
+  min-inline-size: 0;
+}
+
+body[data-route="xray"] .regent-code-panel {
+  max-inline-size: 100%;
+  overflow-x: auto;
+}
+
+body[data-route="xray"] .regent-segmented {
+  max-inline-size: 100%;
+  flex-wrap: wrap;
+}
+
+body[data-route="xray"] .regent-kpi-value {
+  font-size: clamp(1.2rem, 1.7vw, 1.6rem);
+  line-height: 1.2;
+}
+
+body[data-route="xray"] .xray-ring-group text {
+  paint-order: stroke;
+  stroke: var(--surface-well);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+}
+
+/* ==========================================================================
+   v2.2 Live Soak Scorecard Strip
+   ========================================================================== */
+.xray-soak-card {
+  display: grid;
+  gap: 1rem;
+  margin-block-start: 1.15rem;
+  padding: 1.15rem 1.25rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-elevated);
+}
+
+.xray-soak-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+}
+
+.xray-soak-head h2 {
+  font-size: 1.15rem;
+  color: var(--ink);
+  margin-block-start: 0.2rem;
+}
+
+.xray-soak-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.xray-soak-item {
+  display: grid;
+  gap: 0.3rem;
+  align-content: start;
+  padding: 0.85rem 0.95rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-card);
+}
+
+.xray-soak-kicker {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--ink-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.xray-soak-val {
+  font-family: var(--font-mono);
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--semantic-pass);
+}
+
+.xray-soak-note {
+  font-size: 0.8rem;
+  color: var(--ink-muted);
+  line-height: 1.48;
+}
+
+/* ==========================================================================
+   Responsive Breakpoints & Reduced Motion
+   ========================================================================== */
+@media (max-width: 960px) {
+  .xray-inspector-grid,
+  .xray-rings-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .xray-soak-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .xray-fork-chain {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .xray-comp-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .xray-subnav {
+    position: static;
+  }
+
+  .xray-soak-grid,
+  .xray-ttl-readout-grid,
+  .xray-calc-grid,
+  .xray-fork-chain,
+  .xray-comp-metrics,
+  .xray-ring-selector {
+    grid-template-columns: 1fr;
+  }
+
+  .xray-bar-seg {
+    font-size: 0.62rem;
+  }
+}
+
+.xray-fleet-plate {
+  margin: 0;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-well);
+  overflow: hidden;
+}
+
+.xray-fleet-media {
+  aspect-ratio: 16 / 9;
+  inline-size: 100%;
+  position: relative;
+}
+
+.xray-fleet-media > picture {
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+.xray-fleet-plate img {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.xray-fleet-caption {
+  padding: 0.65rem 1rem;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  color: var(--ink-muted);
+  border-block-start: 1px solid var(--border);
+  background: var(--surface-elevated);
+}
+
+@supports ((animation-timeline: view()) and (animation-range: entry)) {
+  @media (prefers-reduced-motion: no-preference) {
+    @keyframes xray-drift-mid {
+      from { translate: 0 -2%; }
+      to { translate: 0 3%; }
+    }
+
+    @keyframes xray-drift-near {
+      from { translate: 0 4%; }
+      to { translate: 0 -5%; }
+    }
+
+    .xray-plane--mid {
+      animation: xray-drift-mid linear both;
+      animation-timeline: view();
+      animation-range: entry 0% exit 100%;
+    }
+
+    .xray-plane--near {
+      animation: xray-drift-near linear both;
+      animation-timeline: view();
+      animation-range: entry 0% exit 100%;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .xray-bar-seg,
+  .xray-batch-fill,
+  .xray-ring-circle,
+  .xray-ring-btn,
+  .xray-preset-btn,
+  .xray-toggle-btn {
+    transition: none;
+  }
+
+  .xray-plane--scene,
+  .xray-plane--mid,
+  .xray-plane--near {
+    transform: none;
+    animation: none;
+  }
+}
+
+/* ==========================================================================
+   Builder Studio Harmonization for /xray/ (v2.2.0)
+   Crisp architectural framing, quiet labels, compositor-only motion.
+   ========================================================================== */
+
+body[data-route="xray"] .xray-hero-stage,
+body[data-route="xray"] .xray-soak-card,
+body[data-route="xray"] .xray-rings-stage,
+body[data-route="xray"] .xray-ring-inspector,
+body[data-route="xray"] .xray-fleet-plate {
+  border-radius: var(--studio-radius-card, 10px);
+  border-color: var(--border-strong);
+  box-shadow: none;
+}
+
+body[data-route="xray"] .xray-soak-kicker,
+body[data-route="xray"] .xray-ring-btn-kicker,
+body[data-route="xray"] .xray-fork-step {
+  font-size: 0.78rem;
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+body[data-route="xray"] .xray-pill {
+  border-radius: var(--studio-radius-control, 7px);
+  font-weight: 500;
+}
+
+body[data-route="xray"] .xray-fleet-plate {
+  background-color: var(--surface-card);
+}
+
+body[data-route="xray"] .xray-studio-frame {
+  border-radius: var(--studio-radius-frame, 14px);
+  border: 1px solid var(--border-strong);
+  background-color: var(--surface-card);
+  overflow: hidden;
+}
+
+/* Layer video & polarity fallback images cleanly inside 16:9 hero stage */
+.xray-stage-media {
+  position: relative;
+  inline-size: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: var(--studio-radius-frame, 14px);
+}
+
+.xray-stage-fallback {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  margin: 0;
+}
+
+.xray-stage-fallback img {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+}
+
+.xray-stage-media > .studio-video-frame,
+.xray-hero-stage > .studio-video-frame {
+  position: relative;
+  z-index: 1;
+  inline-size: 100%;
+  block-size: 100%;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.xray-stage-media > .studio-video-frame .studio-video,
+.xray-hero-stage > .studio-video-frame .studio-video {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+}
+
+.xray-stage-media > .studio-video-frame > .video-toggle-btn,
+.xray-hero-stage > .studio-video-frame > .video-toggle-btn {
+  inset-block-start: 0.75rem;
+  inset-inline-end: 0.75rem;
+  inset-block-end: auto;
+}
+
+.xray-hero-stage > picture {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  inline-size: 100%;
+  block-size: 100%;
+  margin: 0;
+}
+
+.xray-hero-stage > picture img {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+}
+
+.xray-hero-stage > figcaption {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: 0;
+  z-index: 4;
+  margin: 0;
+  padding: 0.55rem 0.9rem;
+  border-block-start: 1px solid var(--cinema-border);
+  background-color: var(--cinema-glass-strong);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: var(--cinema-ink);
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  line-height: 1.4;
+}
+
+.xray-subnav {
+  inset-block-start: 3.45rem;
+  z-index: 90;
+  background-color: var(--surface-glass);
+  border-block-end: 1px solid var(--border);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  body[data-route="xray"] .xray-ring-btn:hover {
+    transform: translate3d(0, -1px, 0);
+    transition-property: border-color, background-color, transform;
+    transition-duration: 140ms;
+    transition-timing-function: var(--ease-out);
+  }
+}

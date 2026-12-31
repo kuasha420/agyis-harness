@@ -12,7 +12,7 @@ on:
         description: JSON array of Python versions to verify
         required: false
         type: string
-        default: '["3.12", "3.14"]'
+        default: '["3.14"]'
       run_wheel_smoke:
         description: Whether to build and smoke-test the wheel in an isolated venv
         required: false
@@ -21,11 +21,12 @@ on:
 
 jobs:
   verify:
-    name: Verify (Python ${{ matrix.python-version }})
-    runs-on: ubuntu-latest
+    name: Verify (${{ matrix.os }}, Python ${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu-latest, macos-latest]
         python-version: ${{ fromJson(inputs.python_versions) }}
 
     steps:
@@ -68,7 +69,11 @@ jobs:
       - name: Run full hermetic test suite
         run: |
           set -euo pipefail
-          uv run --frozen python3 -m harness.cli test
+          if [ "${{ runner.os }}" = "macOS" ]; then
+            uv run --frozen pytest -n auto --dist loadfile
+          else
+            uv run --frozen python3 -m harness.cli test
+          fi
 
       - name: Build and smoke-test wheel in isolated environment
         if: ${{ inputs.run_wheel_smoke }}
@@ -103,6 +108,10 @@ jobs:
           assert (ir.files("harness") / "plugin.json").is_file()
           assert (ir.files("harness") / "assets" / "logo.svg").is_file()
           assert (ir.files("harness.assets") / "logo.svg").is_file()
+          assert (ir.files("harness") / "sidecars" / "fleet_board" / "sidecar.json").is_file()
+          assert (ir.files("harness") / "sidecars" / "fleet_board" / "launcher.py").is_file()
+          assert (ir.files("harness") / "themes" / "phosphor-xray-dark.json").is_file()
+          assert (ir.files("harness") / "assets" / "phosphor-xray-home-dark.svg").is_file()
           assert (ir.files("harness.rules") / "GLOBAL_AGENTS.md").is_file()
           print("Isolated wheel importlib.resources verification passed.")
           PY
@@ -134,16 +143,298 @@ jobs:
           export HOME="$TMP_SMOKE/home"
           export AGYIS_CONFIG_DIR="$TMP_SMOKE/cfg"
           export AGYIS_HARNESS_STATE_DIR="$TMP_SMOKE/state"
-          mkdir -p "$HOME" "$AGYIS_CONFIG_DIR" "$AGYIS_HARNESS_STATE_DIR"
+          export AGYIS_BIN_DIR="$TMP_SMOKE/bin"
+          mkdir -p "$HOME" "$AGYIS_CONFIG_DIR" "$AGYIS_HARNESS_STATE_DIR" "$AGYIS_BIN_DIR"
           cd "$SAMPLE_REPO"
           "$TMP_SMOKE/venv/bin/agyis" --version
-          "$TMP_SMOKE/venv/bin/agyis" audit aff
-          "$TMP_SMOKE/venv/bin/agyis" init --yes --stack python
-          "$TMP_SMOKE/venv/bin/agyis" test
-          "$TMP_SMOKE/venv/bin/agyis" audit inventory --json >/dev/null
-          if "$TMP_SMOKE/venv/bin/agyis" audit pipeline-only-stage 2>"$TMP_SMOKE/audit_err.log"; then
+          "$TMP_SMOKE/venv/bin/agyis" install --copy --target "$TMP_SMOKE/plugin-target" --bin-dir "$AGYIS_BIN_DIR" --no-restart
+          test -f "$TMP_SMOKE/plugin-target/sidecars/fleet_board/sidecar.json"
+          test -f "$TMP_SMOKE/plugin-target/sidecars/fleet_board/launcher.py"
+          test -f "$TMP_SMOKE/plugin-target/themes/phosphor-xray-dark.json"
+          test -x "$AGYIS_BIN_DIR/agyis"
+          env -i HOME="$TMP_SMOKE/home" PATH="$AGYIS_BIN_DIR:/usr/bin:/bin" TERM=dumb \
+            "$AGYIS_BIN_DIR/agyis" --version
+          env -i HOME="$TMP_SMOKE/home" PATH="$AGYIS_BIN_DIR:/usr/bin:/bin" TERM=dumb \
+            "$AGYIS_BIN_DIR/agyis" audit aff
+          env -i HOME="$TMP_SMOKE/home" PATH="$AGYIS_BIN_DIR:/usr/bin:/bin" TERM=dumb \
+            "$AGYIS_BIN_DIR/agyis" init --yes --stack python
+          env -i HOME="$TMP_SMOKE/home" PATH="$AGYIS_BIN_DIR:/usr/bin:/bin" TERM=dumb \
+            "$AGYIS_BIN_DIR/agyis" test
+          env -i HOME="$TMP_SMOKE/home" PATH="$AGYIS_BIN_DIR:/usr/bin:/bin" TERM=dumb \
+            "$AGYIS_BIN_DIR/agyis" audit inventory --json >/dev/null
+          if env -i HOME="$TMP_SMOKE/home" PATH="$AGYIS_BIN_DIR:/usr/bin:/bin" TERM=dumb \
+            "$AGYIS_BIN_DIR/agyis" audit pipeline-only-stage 2>"$TMP_SMOKE/audit_err.log"; then
             echo "::error::Expected pipeline-only audit stage to exit non-zero in wheel distribution"
             exit 1
           fi
           grep -q "invalid choice" "$TMP_SMOKE/audit_err.log"
           echo "Isolated wheel end-to-end smoke test passed."
+
+      - name: Run clean-room FTUE, upgrade/rollback, and quickstart parity suites
+        run: |
+          set -euo pipefail
+          uv run --frozen python3 -m unittest \
+            tests/cleanroom/test_ftue_cleanroom.py \
+            tests/cleanroom/test_upgrade_rollback_e2e.py \
+            tests/release/test_quickstart_parity.py
+
+      - name: Lint rendered LaunchAgent plists (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          TMP_PLIST="$(mktemp -d)"
+          trap 'rm -rf "$TMP_PLIST"' EXIT
+          uv run --frozen python3 - "$TMP_PLIST" <<'PY'
+          from pathlib import Path
+          import sys
+          from unittest.mock import patch
+
+          out = Path(sys.argv[1])
+          from harness.utils.launchd_services import (
+              manage_sync_launchd_service,
+              manage_upgrade_launchd_service,
+              manage_watchtower_launchd_service,
+          )
+
+          with patch("harness.utils.launchd_services.launchd_install_agent") as mock_inst:
+              captured = []
+              def _save(label, path, plist_bytes, **_kw):
+                  p = out / f"{label}.plist"
+                  p.write_bytes(plist_bytes)
+                  captured.append(p)
+                  return True, "ok"
+              mock_inst.side_effect = _save
+              manage_sync_launchd_service("install", launchagents_dir=out, start_now=False)
+              manage_watchtower_launchd_service("install", launchagents_dir=out, start_now=False)
+              manage_upgrade_launchd_service("install", launchagents_dir=out)
+          assert len(captured) == 3, f"Expected 3 plists, got {len(captured)}"
+          PY
+          for p in "$TMP_PLIST"/*.plist; do
+            plutil -lint "$p"
+          done
+
+      - name: Validate rendered systemd unit syntax (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          TMP_UNIT="$(mktemp -d)"
+          trap 'rm -rf "$TMP_UNIT"' EXIT
+          uv run --frozen python3 - "$TMP_UNIT" <<'PY'
+          from pathlib import Path
+          import sys
+          from harness.telemetry.sync.systemd import generate_systemd_service
+
+          unit_text = generate_systemd_service(python_bin="/usr/bin/python3", agyis_bin="")
+          for section in ("[Unit]", "[Service]", "[Install]"):
+              assert section in unit_text, f"Missing {section} in rendered systemd unit"
+          assert "Environment=" in unit_text and "PYTHONPATH=" in unit_text, (
+              "Missing Environment=PYTHONPATH= in rendered Python fallback systemd unit"
+          )
+          unit_path = Path(sys.argv[1]) / "agyis-sync.service"
+          unit_path.write_text(unit_text, encoding="utf-8")
+          print(f"Rendered {unit_path} ({len(unit_text)} bytes)")
+          PY
+          if command -v systemd-analyze >/dev/null 2>&1; then
+            set +e
+            systemd-analyze verify "$TMP_UNIT/agyis-sync.service" 2>&1
+            set -e
+          fi
+
+  verify-archlinux:
+    name: Verify (archlinux:latest, Python 3.14)
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:latest
+      options: --init
+    env:
+      LANG: C.UTF-8
+      LC_ALL: C.UTF-8
+      PYTHONUTF8: "1"
+
+    steps:
+      - name: Bootstrap Arch Linux toolchain and non-root CI user
+        run: |
+          set -euo pipefail
+          pacman -Syu --noconfirm --needed \
+            git curl ca-certificates nodejs python which procps-ng util-linux tar gzip uv
+          id -u ci >/dev/null 2>&1 || useradd -m -s /bin/bash ci
+
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Prepare non-root workspace ownership
+        run: |
+          set -euo pipefail
+          chown -R ci:ci "$GITHUB_WORKSPACE"
+          runuser -u ci -- env HOME=/home/ci git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Verify lockfile and install frozen dependencies on Arch Linux
+        run: |
+          set -euo pipefail
+          runuser -u ci -- env HOME=/home/ci USER=ci LOGNAME=ci PATH="$PATH" \
+            LANG=C.UTF-8 LC_ALL=C.UTF-8 PYTHONUTF8=1 \
+            bash -euo pipefail -c '
+              cd "$0"
+              uv python install 3.14
+              uv lock --check
+              uv sync --frozen --extra dev --python 3.14
+            ' "$GITHUB_WORKSPACE"
+
+      - name: Verify root symlinks, governance gates, and full suite on Arch Linux
+        run: |
+          set -euo pipefail
+          runuser -u ci -- env HOME=/home/ci USER=ci LOGNAME=ci PATH="$PATH" \
+            LANG=C.UTF-8 LC_ALL=C.UTF-8 PYTHONUTF8=1 \
+            bash -euo pipefail -c '
+              cd "$0"
+              test -L hooks.json
+              test "$(readlink hooks.json)" = "harness/hooks/hooks.json"
+              test -L matrix.json
+              test "$(readlink matrix.json)" = "harness/runtime/matrix.json"
+              uv run --frozen python3 -m harness.cli verify --spec
+              uv run --frozen python3 -m harness.cli agents validate --json
+              uv run --frozen python3 -m harness.cli rules --lint
+              uv run --frozen python3 -m harness.cli audit aff --tests
+              uv run --frozen python3 -m harness.cli verify --anti-synthetic
+              uv run --frozen python3 -m harness.cli audit sync-check --include-site
+              uv run --frozen python3 -m harness.cli test
+              uv run --frozen python3 -m unittest \
+                tests/cleanroom/test_ftue_cleanroom.py \
+                tests/cleanroom/test_upgrade_rollback_e2e.py \
+                tests/release/test_quickstart_parity.py
+            ' "$GITHUB_WORKSPACE"
+
+  verify-windows:
+    name: Verify (windows-latest, Python 3.14)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: "utf-8"
+
+    steps:
+      - name: Configure git symlinks and LF line endings
+        run: |
+          git config --global core.symlinks true
+          git config --global core.autocrlf input
+
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Set up Python 3.14 and uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.14"
+          enable-cache: true
+
+      - name: Set up Node.js LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: "lts/*"
+
+      - name: Verify lockfile and install dev dependencies
+        run: |
+          uv lock --check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          uv sync --frozen --extra dev --python 3.14
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Validate install.ps1, website/install.ps1, and win_node_probe.ps1 AST syntax and byte-identity
+        shell: powershell
+        run: |
+          $rootPath = "install.ps1"
+          $sitePath = "website/install.ps1"
+          $probePath = "harness/fleet/assets/win_node_probe.ps1"
+          if (-not (Test-Path -LiteralPath $rootPath -PathType Leaf)) {
+            Write-Error "install.ps1 missing"
+            exit 1
+          }
+          if (-not (Test-Path -LiteralPath $sitePath -PathType Leaf)) {
+            Write-Error "website/install.ps1 missing"
+            exit 1
+          }
+          if (-not (Test-Path -LiteralPath $probePath -PathType Leaf)) {
+            Write-Error "harness/fleet/assets/win_node_probe.ps1 missing"
+            exit 1
+          }
+          foreach ($psFile in @($rootPath, $sitePath, $probePath)) {
+            $errors = $null
+            $tokens = $null
+            $null = [System.Management.Automation.Language.Parser]::ParseFile(
+              (Resolve-Path -LiteralPath $psFile).Path,
+              [ref]$tokens,
+              [ref]$errors
+            )
+            if ($errors -and $errors.Count -gt 0) {
+              $errors | ForEach-Object { Write-Error ($psFile + ": " + $_.ToString()) }
+              exit 1
+            }
+          }
+          $rootHash = (Get-FileHash -LiteralPath $rootPath -Algorithm SHA256).Hash
+          $siteHash = (Get-FileHash -LiteralPath $sitePath -Algorithm SHA256).Hash
+          if ($rootHash -ne $siteHash) {
+            Write-Error ("install.ps1 (" + $rootHash + ") and website/install.ps1 (" + $siteHash + ") are not byte-identical")
+            exit 1
+          }
+          Write-Host ("install.ps1, website/install.ps1, and win_node_probe.ps1 AST valid and install.ps1 byte-identical (" + $rootHash + ").")
+
+      - name: Run Architectural Fitness Function (AFF) gate
+        run: |
+          uv run --frozen agyis audit aff --tests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run pytest suite on Windows
+        run: |
+          uv run --frozen pytest -n auto --dist loadfile
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Smoke-check global copy install on Windows
+        run: |
+          $tmpRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("agyis-win-smoke-" + [System.Guid]::NewGuid().ToString("N"))
+          New-Item -ItemType Directory -Force -Path $tmpRoot | Out-Null
+          try {
+            $env:HOME = Join-Path $tmpRoot "home"
+            $env:USERPROFILE = $env:HOME
+            $env:AGYIS_CONFIG_DIR = Join-Path $tmpRoot "cfg"
+            $env:AGYIS_HARNESS_STATE_DIR = Join-Path $tmpRoot "state"
+            $env:AGYIS_BIN_DIR = Join-Path $tmpRoot "bin"
+            New-Item -ItemType Directory -Force -Path $env:HOME, $env:AGYIS_CONFIG_DIR, $env:AGYIS_HARNESS_STATE_DIR, $env:AGYIS_BIN_DIR | Out-Null
+            uv run --frozen agyis install --global --copy --all-surfaces --no-restart --bin-dir $env:AGYIS_BIN_DIR
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $agyisCmd = Join-Path $env:AGYIS_BIN_DIR 'agyis.cmd'
+            if (-not (Test-Path -LiteralPath $agyisCmd -PathType Leaf)) {
+              Write-Error ("Missing Windows shim: " + $agyisCmd)
+              exit 1
+            }
+            & $agyisCmd --version
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $pluginHooks = Join-Path $env:USERPROFILE '.gemini\config\plugins\agyis-harness\hooks.json'
+            if (-not (Test-Path -LiteralPath $pluginHooks -PathType Leaf)) {
+              Write-Error ("Missing installed plugin hooks.json: " + $pluginHooks)
+              exit 1
+            }
+            $hooksContent = Get-Content -LiteralPath $pluginHooks -Raw -Encoding UTF8
+            if ($hooksContent -match 'PYTHONPATH=') {
+              Write-Error ("Installed hooks.json contains POSIX PYTHONPATH= prefix: " + $pluginHooks)
+              exit 1
+            }
+            # Default-CP1252 smoke test (without PYTHONUTF8 / PYTHONIOENCODING overrides)
+            Remove-Item Env:PYTHONUTF8, Env:PYTHONIOENCODING -ErrorAction SilentlyContinue
+            uv run --frozen agyis install --global --copy --all-surfaces --no-restart --bin-dir $env:AGYIS_BIN_DIR
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            & $agyisCmd --version
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            & $agyisCmd doctor
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            Write-Host "Windows smoke check passed (UTF-8 + default-CP1252 agyis.cmd --version/doctor exit 0, hooks.json clean)."
+          } finally {
+            Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $tmpRoot
+          }

@@ -68,6 +68,7 @@ class TestUpgradeWaveA2(unittest.TestCase):
             os.environ,
             {
                 "HOME": str(self.home),
+                "USERPROFILE": str(self.home),
                 "AGYIS_CONFIG_DIR": str(self.cfg_dir),
                 "AGYIS_PLUGINS_DIR": str(self.cfg_dir / "plugins" / "agyis-harness"),
                 "AGYIS_HARNESS_STATE_DIR": str(self.state_dir),
@@ -99,7 +100,9 @@ class TestUpgradeWaveA2(unittest.TestCase):
         with patch("shutil.which", return_value=str(stale_agyis)):
             self.assertEqual(upgrade_mod._resolve_agyis_binary(), str(fresh_agyis))
             svc = upgrade_systemd.generate_upgrade_service()
-            self.assertIn(f"ExecStart={fresh_agyis} upgrade --auto --plugins", svc)
+            from harness.utils.systemd import quote_systemd_token
+
+            self.assertIn(f"ExecStart={quote_systemd_token(str(fresh_agyis))} upgrade --auto --plugins", svc)
 
         custom_uv_bin = self.root / "custom_uv_bin"
         custom_uv_bin.mkdir()
@@ -316,6 +319,20 @@ class TestUpgradeWaveA2(unittest.TestCase):
         with self.assertLogs("harness.delivery.installer", level="WARNING") as logs_rm:
             installer._remove_from_config()
         self.assertTrue(any("Failed to remove plugin" in m for m in logs_rm.output))
+
+        # manage_upgrade_service dispatches to launchd only when systemd_dir is None
+        with (
+            patch("harness.delivery.upgrade_systemd.shutil.which", return_value=None),
+            patch("harness.utils.launchd.is_launchd_available", return_value=True),
+            patch("harness.utils.launchd_services.manage_upgrade_launchd_service", return_value=0) as mock_ld,
+        ):
+            self.assertEqual(upgrade_systemd.manage_upgrade_service("status", systemd_dir=None), 0)
+            mock_ld.assert_called_once()
+            mock_ld.reset_mock()
+            with patch("sys.stderr", new_callable=io.StringIO):
+                rc_custom = upgrade_systemd.manage_upgrade_service("status", systemd_dir=self.root / "sd")
+            self.assertNotEqual(rc_custom, 0)
+            mock_ld.assert_not_called()
 
     def test_p2_ci_8_https_url_guard_and_release_yml_prerelease_regex(self) -> None:
         bad_sums = {

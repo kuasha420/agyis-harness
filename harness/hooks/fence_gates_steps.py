@@ -393,7 +393,7 @@ def _is_recognized_code_project(
     except (ValueError, OSError):
         home_resolved = None
 
-    if cwd_path == Path("/"):
+    if cwd_path == cwd_path.parent:
         return False
     if home_resolved is not None and (
         cwd_path == home_resolved or cwd_path.is_relative_to(home_resolved / ".gemini")
@@ -402,7 +402,7 @@ def _is_recognized_code_project(
 
     git_root = find_git_root(cwd_path)
     if git_root is not None and (
-        git_root == Path("/") or (home_resolved is not None and git_root == home_resolved)
+        git_root == git_root.parent or (home_resolved is not None and git_root == home_resolved)
     ):
         return False
 

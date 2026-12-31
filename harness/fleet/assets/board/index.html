@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<meta http-equiv="Content-Security-Policy" content="frame-src 'none'; child-src 'none'">
+<title>Fleet Board</title>
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<div id="loading" class="loading" data-testid="fleet-loading" aria-live="polite" aria-busy="true">
+ <div class="skel-bar skel-lg"></div>
+ <div class="skel-tabs"><span class="skel-bar skel-tab"></span><span class="skel-bar skel-tab"></span><span class="skel-bar skel-tab"></span></div>
+ <p class="loading-caption">Connecting to Fleet Board...</p>
+</div>
+<section id="empty-state" class="empty-state hidden" data-testid="fleet-empty">
+ <div class="empty-card">
+  <div class="empty-badge">Fleet Board</div>
+  <h1 class="empty-title">No Active Multi-Host Fleet</h1>
+  <p class="empty-copy">Start a multi-device fleet across Ring 1 Coordinator, Ring 3 LAN workers, and Ring 4 Cloud.</p>
+  <div class="qs-blk"><div class="qs-lbl">Chat Slash Command</div><div class="qs-row"><code id="qs-slash">/fleet</code><button id="qs-copy-slash" type="button" class="btn btn-sm">Copy</button></div></div>
+  <div class="qs-blk"><div class="qs-lbl">CLI Quickstart</div><div class="qs-row"><code id="qs-cli">agyis fleet start --title "Wave Fleet"</code><button id="qs-copy-cli" type="button" class="btn btn-sm">Copy</button></div></div>
+  <div class="empty-actions"><button id="empty-retry" type="button" class="btn btn-primary">Check Again</button></div>
+ </div>
+</section>
+<div id="board" class="board hidden" data-testid="fleet-board">
+ <header class="header">
+  <div class="header-top">
+   <div class="fleet-picker-wrap"><select id="fleet-select" class="fleet-select" aria-label="Select fleet" data-testid="fleet-select"></select></div>
+   <div class="header-pills">
+    <span id="live-pill" class="live" role="status" data-testid="fleet-live"><span class="live-dot" aria-hidden="true"></span><span id="live-label">Live</span></span>
+    <span id="scope-pill" class="pill pill-warn hidden" title="No fleet bound to this conversation; showing active workspace fleet" data-testid="scope-fallback-pill">Workspace fallback</span>
+    <span id="quota-pill" class="pill pill-muted" data-testid="fleet-quota">Quota --</span>
+    <span id="nodes-pill" class="pill pill-muted" data-testid="fleet-nodes">0/0 nodes</span>
+    <button id="theme-toggle" type="button" class="btn btn-sm theme-btn" aria-label="Toggle color theme" aria-pressed="false" data-testid="theme-toggle">Light</button>
+    <button id="open-external" type="button" class="btn btn-sm icon-btn" aria-label="Open Fleet Board in browser" title="Open in external browser" data-testid="open-external"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 2.5h4v4M13.5 2.5 7 9M12.5 9.5v3a1 1 0 0 1-1 1h-8a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1h3"/></svg></button>
+   </div>
+  </div>
+  <div id="workspace-strip" class="ws-strip hidden" data-testid="fleet-workspace-strip">
+   <span id="workspace-label"></span>
+   <button id="workspace-clear" type="button" class="link-btn">All workspaces</button>
+  </div>
+  <nav class="tabs" role="tablist" aria-label="Fleet Board views" data-testid="fleet-tabs">
+   <button type="button" role="tab" id="tabbtn-overview" class="tab active" data-tab="overview" aria-controls="tab-overview" aria-selected="true">Overview<span id="tab-badge-overview" class="tab-count hidden"></span></button>
+   <button type="button" role="tab" id="tabbtn-board" class="tab" data-tab="board" aria-controls="tab-board" aria-selected="false" tabindex="-1">Board<span id="tab-count-board" class="tab-count">0</span></button>
+   <button type="button" role="tab" id="tabbtn-members" class="tab" data-tab="members" aria-controls="tab-members" aria-selected="false" tabindex="-1">Members<span id="tab-count-members" class="tab-count">0</span></button>
+   <button type="button" role="tab" id="tabbtn-graph" class="tab" data-tab="graph" aria-controls="tab-graph" aria-selected="false" tabindex="-1">Topology</button>
+   <button type="button" role="tab" id="tabbtn-raw" class="tab" data-tab="raw" aria-controls="tab-raw" aria-selected="false" tabindex="-1">Raw</button>
+  </nav>
+ </header>
+ <main class="main">
+  <section id="tab-overview" class="tab-body active" role="tabpanel" aria-labelledby="tabbtn-overview" data-testid="panel-overview">
+   <div id="ov-alerts" class="ov-alerts hidden" role="list" aria-label="System alerts" data-testid="overview-alerts"></div>
+   <div id="ov-goal" class="card" data-testid="overview-goal"></div>
+   <div class="ov-grid">
+    <div id="ov-threads" data-testid="overview-threads"></div>
+    <div id="ov-harvests" data-testid="overview-harvests"></div>
+   </div>
+   <div id="ov-shots" class="hidden" data-testid="overview-shots"></div>
+  </section>
+  <section id="tab-board" class="tab-body" role="tabpanel" aria-labelledby="tabbtn-board" data-testid="panel-board">
+   <div class="board-toolbar">
+    <div class="board-search-row">
+     <input id="f-search" class="input search-input" type="search" placeholder="Search messages, @member, #seq..." aria-label="Search messages" autocomplete="off" data-testid="board-search">
+     <button id="f-expand-msgs" type="button" class="btn btn-sm" aria-pressed="false" data-testid="board-expand-all">Expand all</button>
+     <label class="toggle-lbl"><input id="f-follow" type="checkbox" checked><span>Follow</span></label>
+    </div>
+    <div id="channel-pills" class="ch-pills" role="tablist" aria-label="Message channels" data-testid="channel-pills"></div>
+   </div>
+   <div id="feed" class="feed" aria-live="polite" aria-relevant="additions" data-testid="board-feed"></div>
+   <button id="btn-jump-latest" type="button" class="jump-btn hidden" data-testid="jump-latest">Latest</button>
+   <form id="composer" class="composer" data-testid="board-composer">
+    <select id="composer-channel" class="select comp-ch" aria-label="Post channel"></select>
+    <input id="composer-input" class="input comp-in" type="text" placeholder="Message fleet (@member, @#channel, @all)..." autocomplete="off" data-testid="composer-input">
+    <button id="composer-send" type="submit" class="btn btn-primary" data-testid="composer-send">Post</button>
+   </form>
+   <div id="composer-status" class="comp-status hidden" role="status"></div>
+  </section>
+  <section id="tab-members" class="tab-body" role="tabpanel" aria-labelledby="tabbtn-members" data-testid="panel-members">
+   <div class="mem-toolbar">
+    <span id="m-summary" class="muted"></span>
+    <label class="toggle-lbl"><input id="m-hide-killed" type="checkbox"><span>Hide killed</span></label>
+   </div>
+   <div id="members-list" role="list" data-testid="members-list"></div>
+  </section>
+  <section id="tab-graph" class="tab-body" role="tabpanel" aria-labelledby="tabbtn-graph" data-testid="panel-graph">
+   <div class="g-ctrls">
+    <div class="g-row g-top">
+     <div class="btn-grp" role="group" aria-label="Topology view switcher">
+      <button id="view-hive" type="button" class="btn btn-sm is-on" aria-pressed="true" data-topo-view="hive" data-testid="view-hive">Live Map</button>
+      <button id="view-graph" type="button" class="btn btn-sm" aria-pressed="false" data-topo-view="graph" data-testid="view-graph">Graph</button>
+     </div>
+     <div id="hive-zoom-controls" class="btn-grp" role="group" aria-label="Topology zoom controls">
+      <button id="h-zoom-out" type="button" class="btn btn-sm" aria-label="Zoom out">-</button>
+      <span id="h-zoom-pct" class="pill pill-muted">100%</span>
+      <button id="h-zoom-in" type="button" class="btn btn-sm" aria-label="Zoom in">+</button>
+      <button id="h-zoom-fit" type="button" class="btn btn-sm">Fit</button>
+      <button id="h-unfocus" type="button" class="btn btn-sm hidden">All Hosts</button>
+     </div>
+    </div>
+    <div class="g-row">
+     <div class="btn-grp" role="group" aria-label="Replay transport">
+      <button id="g-step-start" type="button" class="btn btn-sm">|&lt;</button>
+      <button id="g-step-back" type="button" class="btn btn-sm">&lt;</button>
+      <button id="g-play" type="button" class="btn btn-sm btn-primary">Play</button>
+      <button id="g-step-fwd" type="button" class="btn btn-sm">&gt;</button>
+     </div>
+     <input id="g-slider" class="slider" type="range" min="0" max="0" value="0" aria-label="Replay sequence">
+     <button id="g-live" type="button" class="btn btn-sm is-on" aria-pressed="true">Live</button>
+     <button id="g-pace" type="button" class="btn btn-sm" data-pace="even" aria-label="Replay pacing mode">Even</button>
+     <select id="g-speed" class="select g-speed" aria-label="Replay speed"><option value="1">1x</option><option value="2">2x</option><option value="4">4x</option></select>
+    </div>
+    <div class="g-row g-sub">
+     <span id="g-replay-label" class="muted"></span>
+     <div class="g-toggles">
+      <label class="toggle-lbl"><input id="g-expand-all" type="checkbox"><span>Expand @all</span></label>
+      <label class="toggle-lbl"><input id="g-hide-killed" type="checkbox"><span>Hide killed</span></label>
+     </div>
+    </div>
+   </div>
+   <div id="hive-shimmer-strip" class="hive-shimmer-strip hidden" aria-live="polite" data-testid="hive-shimmer-strip"></div>
+   <div id="hive-stage" class="g-stage hive-stage" data-testid="hive-stage"><div id="hive-viewport" class="hive-viewport"><svg id="hive-svg" class="fleet-hive" role="img" aria-label="Fleet and Swarm host topology" data-testid="fleet-hive"></svg></div></div>
+   <div id="graph-stage" class="g-stage hidden"><svg id="fleet-graph" class="fleet-graph" role="img" aria-label="Fleet ring topology and mentions" data-testid="fleet-graph"></svg></div>
+   <div id="g-caption" class="g-cap hidden" aria-live="polite"></div>
+  </section>
+  <section id="tab-raw" class="tab-body" role="tabpanel" aria-labelledby="tabbtn-raw" data-testid="panel-raw">
+   <div class="raw-toolbar">
+    <div class="raw-bar">
+     <input id="raw-search" class="input raw-search" type="search" placeholder="Filter keys/values..." aria-label="Search JSON" autocomplete="off" data-testid="raw-search">
+     <span id="raw-matches" class="pill pill-muted hidden"></span>
+     <label class="toggle-lbl"><input id="raw-diff-only" type="checkbox" data-testid="raw-diff-only"><span>Only diff</span></label>
+     <span id="raw-diff-badge" class="pill pill-muted hidden"></span>
+     <button id="raw-pin" type="button" class="btn btn-sm" aria-pressed="false" title="Pin diff baseline">Pin</button>
+    </div>
+    <div class="raw-bar raw-bar-sub">
+     <div id="raw-sections" class="ch-pills raw-sections" role="tablist" aria-label="JSON sections" data-testid="raw-sections"></div>
+     <div class="btn-grp">
+      <button id="raw-expand" type="button" class="btn btn-sm">Expand all</button>
+      <button id="raw-collapse" type="button" class="btn btn-sm">Collapse all</button>
+      <button id="raw-copy" type="button" class="btn btn-sm">Copy JSON</button>
+      <button id="raw-copy-full" type="button" class="btn btn-sm hidden">Copy Full</button>
+     </div>
+    </div>
+    <div class="raw-meta-row"><span id="raw-meta" class="muted"></span></div>
+   </div>
+   <div id="raw-json" class="raw-json" role="tree" aria-label="Raw fleet JSON" data-testid="raw-json"></div>
+  </section>
+ </main>
+ <aside id="inspector-drawer" class="inspector-drawer hidden" role="dialog" aria-label="Target inspector and direct steer" data-testid="inspector-drawer">
+  <div class="insp-head">
+   <div class="insp-title-wrap"><h2 id="insp-title" class="insp-title">Inspector</h2><div id="insp-badges" class="insp-badges"></div></div>
+   <button id="insp-close" type="button" class="btn btn-sm" aria-label="Close inspector">Close</button>
+  </div>
+  <div id="insp-meta" class="insp-meta muted"></div>
+  <div id="insp-shimmer" class="insp-shimmer"></div>
+  <div id="insp-actions" class="insp-actions"></div>
+  <form id="insp-model-form" class="insp-model-form hidden" aria-labelledby="insp-model-label" data-testid="inspector-model-form">
+   <label id="insp-model-label" for="insp-model-input" class="section-title">Model Switch</label>
+   <div class="insp-model-row">
+    <input id="insp-model-input" name="model" class="input comp-in" type="text" list="insp-model-presets" placeholder="e.g. gemini-4-neon" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" data-testid="inspector-model-input">
+    <datalist id="insp-model-presets"><option value="gemini-4-neon"><option value="gemini-4-helium"><option value="gemini-4-hydrogen"><option value="gemini-4-carbon"><option value="gemini-2.5-pro"><option value="gemini-2.5-flash"></datalist>
+    <select id="insp-model-effort" name="effort" class="select insp-effort-sel" aria-label="Reasoning effort" data-testid="inspector-model-effort"><option value="">Auto</option><option value="low">low</option><option value="medium">medium</option><option value="high">high</option></select>
+    <button id="insp-model-apply" type="submit" class="btn btn-sm btn-primary" data-testid="inspector-model-apply">Apply</button>
+   </div>
+   <div id="insp-model-status" class="comp-status hidden" role="status" aria-live="polite"></div>
+  </form>
+  <section id="insp-logs-section" class="insp-section insp-logs-section hidden" aria-label="Member diagnostic logs" data-testid="inspector-logs-section">
+   <div class="insp-logs-head"><h3 class="section-title">Member Logs</h3><div class="btn-grp"><span id="insp-logs-meta" class="pill pill-muted"></span><button id="insp-logs-refresh" type="button" class="btn btn-sm" data-testid="inspector-logs-refresh">Refresh</button></div></div>
+   <pre id="insp-logs-output" class="insp-logs-output" role="log" aria-live="polite" tabindex="0" data-testid="inspector-logs-output"></pre>
+  </section>
+  <div id="insp-subworkers" class="insp-subworkers hidden"></div>
+  <div class="insp-section"><h3 class="section-title">Recent Posts</h3><div id="insp-feed" class="insp-feed"></div></div>
+  <div id="insp-shots" class="insp-shots hidden"></div>
+  <form id="insp-steer-form" class="insp-steer-form" data-testid="inspector-steer-form">
+   <div class="insp-steer-head"><span id="insp-steer-target" class="muted">Direct Steer</span><span class="pill pill-muted">D6 · UI-Gated</span></div>
+   <div class="insp-steer-row">
+    <input id="insp-steer-input" class="input comp-in" type="text" placeholder="Steer target..." autocomplete="off" data-testid="inspector-steer-input">
+    <button id="insp-steer-send" type="submit" class="btn btn-sm btn-primary" data-testid="inspector-steer-send">Steer</button>
+   </div>
+   <label class="toggle-lbl"><input id="insp-steer-dryrun" type="checkbox" data-testid="inspector-steer-dryrun"><span>Dry-run</span></label>
+   <div id="insp-steer-status" class="comp-status hidden" role="status"></div>
+  </form>
+ </aside>
+</div>
+<div id="lightbox" class="lightbox hidden" role="dialog" aria-modal="true" aria-label="Screenshot preview" data-testid="fleet-lightbox">
+ <div class="lb-card">
+  <div class="lb-head">
+   <span id="lightbox-caption"></span>
+   <div class="btn-grp">
+    <button id="lb-prev" type="button" class="btn btn-sm hidden">&lt;</button>
+    <button id="lb-next" type="button" class="btn btn-sm hidden">&gt;</button>
+    <button id="lb-compare-btn" type="button" class="btn btn-sm hidden" aria-pressed="false" data-testid="lb-compare-toggle">Compare</button>
+    <button id="lightbox-seq" type="button" class="btn btn-sm hidden"></button>
+    <button id="lightbox-close" type="button" class="btn btn-sm">Close</button>
+   </div>
+  </div>
+  <img id="lightbox-img" class="lb-img" alt="Fleet screenshot preview">
+  <div id="lb-compare-stage" class="lb-compare-stage hidden" data-testid="lb-compare-stage">
+   <div class="lb-compare-frame">
+    <img id="lb-compare-before" class="lb-compare-img" alt="Before screenshot">
+    <img id="lb-compare-after" class="lb-compare-img lb-compare-after" alt="After screenshot">
+    <div id="lb-compare-line" class="lb-compare-line" aria-hidden="true"></div>
+   </div>
+   <input id="lb-compare-range" class="slider lb-compare-range" type="range" min="0" max="100" value="50" aria-label="Before and after compare position" data-testid="lb-compare-range">
+  </div>
+  <div id="lb-strip" class="lb-strip hidden"></div>
+ </div>
+</div>
+<div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+<script src="/bridge.js"></script>
+<script src="/dom.js"></script>
+<script src="/hive.js"></script>
+<script src="/graph.js"></script>
+<script src="/raw.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

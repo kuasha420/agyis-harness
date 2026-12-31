@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+from contextlib import closing
 import os
 from pathlib import Path
 import sqlite3
@@ -72,7 +73,7 @@ def has_preanalyzed_gpr(
         db_file = dr / "symbols" / "dirtyroom.db"
         if db_file.is_file():
             try:
-                with sqlite3.connect(str(db_file), timeout=1.0) as conn:
+                with closing(sqlite3.connect(str(db_file), timeout=1.0)) as conn:
                     row = conn.execute("SELECT 1 FROM binaries WHERE name = ? LIMIT 1", (binary_path.name,)).fetchone()
                     in_db = row is not None
             except sqlite3.Error:

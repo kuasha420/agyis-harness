@@ -21,6 +21,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from harness.telemetry.db import get_db_connection, iter_brain_transcripts
 from harness.telemetry.extractor import (
+    _infer_source_kind_rank,
     classify_command,
     ensure_telemetry_schema,
     extract_session,
@@ -179,11 +180,52 @@ def backfill_tool_volumes(
     return {"updated_tool_calls": total_updated, "sessions_processed": sessions_processed}
 
 
+def _preload_existing_sessions(
+    conn: Any,
+) -> Dict[str, Tuple[Optional[int], int]]:
+    """Preload `{session_id: (file_size_bytes, source_kind_rank)}` once."""
+    existing: Dict[str, Tuple[Optional[int], int]] = {}
+    cur = conn.cursor()
+    for sid, fsize, sk, tp in cur.execute(
+        "SELECT session_id, file_size_bytes, source_kind, transcript_path FROM sessions"
+    ).fetchall():
+        existing[str(sid)] = (
+            int(fsize) if fsize is not None else None,
+            _infer_source_kind_rank(sk, tp),
+        )
+    return existing
+
+
+def _should_skip_unchanged(
+    transcript_path: Path,
+    existing_sessions: Dict[str, Tuple[Optional[int], int]],
+) -> bool:
+    """Return True when append-only transcript matches already-ingested size and rank."""
+    if not existing_sessions:
+        return False
+    session_id = transcript_path.parts[-4] if len(transcript_path.parts) >= 4 else transcript_path.parent.name
+    entry = existing_sessions.get(session_id)
+    if entry is None:
+        return False
+    ex_size, ex_rank = entry
+    if ex_size is None or ex_size <= 0:
+        return False
+    inc_rank = _infer_source_kind_rank(None, str(transcript_path))
+    if inc_rank > ex_rank:
+        return False
+    try:
+        st = transcript_path.stat()
+    except OSError:
+        return False
+    return st.st_size == ex_size
+
+
 def run_jsonl_extract(
     db_path: Path,
     *,
     limit: Optional[int] = None,
     reset: bool = False,
+    force: bool = False,
     backfill_volumes: bool = False,
     brain_dir: Optional[Path] = None,
     verbose: bool = True,
@@ -204,6 +246,8 @@ def run_jsonl_extract(
         backfill_tool_volumes(db_path, verbose=verbose)
         return 0
 
+    existing_sessions = _preload_existing_sessions(conn) if (not reset and not force) else {}
+
     transcript_paths = [
         p
         for _, p, _, _ in sorted(iter_brain_transcripts(brain_dir=brain_dir), key=lambda item: item[2], reverse=True)
@@ -217,6 +261,7 @@ def run_jsonl_extract(
     t0 = time.time()
 
     total_sessions = 0
+    skipped_unchanged = 0
     total_steps = 0
     total_tools = 0
     total_interventions = 0
@@ -224,6 +269,9 @@ def run_jsonl_extract(
 
     try:
         for i, p in enumerate(transcript_paths, 1):
+            if existing_sessions and _should_skip_unchanged(p, existing_sessions):
+                skipped_unchanged += 1
+                continue
             res = extract_session(p)
             if not res:
                 continue
@@ -255,6 +303,8 @@ def run_jsonl_extract(
         print(f"Database:             {db_path}")
         print(f"Ingestion Duration:   {dt:.2f}s")
         print(f"Sessions Harvested:   {total_sessions}")
+        if skipped_unchanged:
+            print(f"Sessions Skipped:     {skipped_unchanged} (unchanged)")
         print(f"Steps Stored:         {total_steps}")
         print(f"Tool Calls Stored:    {total_tools}")
         print(f"Tool Errors Flagged:  {total_tool_errors}")

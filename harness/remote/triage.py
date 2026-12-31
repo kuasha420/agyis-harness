@@ -20,6 +20,7 @@ import subprocess
 from typing import Any, Dict, List, Optional
 
 from harness.remote.runner import RemoteRunner
+from harness.utils.macos_probes import build_macos_ram_probe_sh
 
 
 class RemoteTriage:
@@ -48,7 +49,12 @@ class RemoteTriage:
             parts.append("hostname 2>/dev/null || uname -n")
             parts.append("uptime 2>/dev/null")
             parts.append("echo '=== RESOURCES ==='")
-            parts.append("free -m 2>/dev/null || cat /proc/meminfo | head -n 4")
+            parts.append(
+                "free -m 2>/dev/null || "
+                "(test -r /proc/meminfo && head -n 4 /proc/meminfo) || "
+                "(command -v vm_stat >/dev/null 2>&1 && command -v sysctl >/dev/null 2>&1 && "
+                f"{build_macos_ram_probe_sh(format_human=True)}) || true"
+            )
             parts.append("df -h / 2>/dev/null")
 
         if profile in ("all", "ports"):
@@ -57,21 +63,27 @@ class RemoteTriage:
 
         if profile in ("all", "services"):
             parts.append("echo '=== SERVICES ==='")
-            parts.append("systemctl --failed --no-pager 2>/dev/null || true")
+            parts.append(
+                "systemctl --failed --no-pager 2>/dev/null || "
+                "(command -v launchctl >/dev/null 2>&1 && launchctl list 2>/dev/null | awk '$1 == \"-\" && $2 != \"0\" {print $3 \" (exit \" $2 \")\"}' | head -n 15) || true"
+            )
             parts.append("if command -v pm2 >/dev/null 2>&1; then pm2 jlist 2>/dev/null || pm2 list 2>/dev/null || true; fi")
             parts.append("if command -v docker >/dev/null 2>&1; then docker ps --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}' 2>/dev/null || true; fi")
 
         if profile in ("all", "logs") or service:
             parts.append("echo '=== LOGS ==='")
             if service:
+                pred = 'process == "' + service.replace("\\", "\\\\").replace('"', '\\"') + '"'
                 parts.append(
                     f"journalctl -u {shlex.quote(service)} -n {bounded_lines} --no-pager 2>/dev/null || "
+                    f"(command -v log >/dev/null 2>&1 && log show --last 5m --style compact --predicate {shlex.quote(pred)} 2>/dev/null | tail -n {bounded_lines}) || "
                     f"if command -v pm2 >/dev/null 2>&1; then pm2 logs {shlex.quote(service)} --lines {bounded_lines} --nostream 2>/dev/null || true; fi"
                 )
             elif profile == "logs":
                 parts.append(
                     f"journalctl -n {bounded_lines} -p err..emerg --no-pager 2>/dev/null || "
                     f"tail -n {bounded_lines} /var/log/syslog 2>/dev/null || "
+                    f"(command -v log >/dev/null 2>&1 && log show --last 5m --style compact 2>/dev/null | tail -n {bounded_lines}) || "
                     f"dmesg -T 2>/dev/null | tail -n {bounded_lines} || true"
                 )
 

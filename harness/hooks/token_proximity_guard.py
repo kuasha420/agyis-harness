@@ -18,7 +18,6 @@ Fail-open invariant:
 
 from __future__ import annotations
 
-import fcntl
 import json
 import os
 from pathlib import Path
@@ -27,6 +26,8 @@ import sqlite3
 import sys
 import time
 from typing import Any, Dict, Optional, TextIO, Tuple
+
+from harness.utils.file_lock import acquire_file_lock, release_file_lock
 
 from harness.hooks.role_lineage import resolve_hook_role_and_agent
 from harness.trajectory import (  # noqa: F401 - re-exported for CLI/test contracts
@@ -111,14 +112,13 @@ def _resolve_telemetry_db_fallback(conversation_id: str, db_dir: Optional[Path])
     if (base_dir / f"{norm}.db").is_file() or Path(conversation_id).is_file():
         return None
     try:
-        from harness.telemetry.config import get_data_dir
-        cand = get_data_dir() / "telemetry.db"
-        if cand.is_file():
-            return cand
+        from harness.telemetry.config import resolve_db_path
+
+        cand = resolve_db_path(must_exist=False)
+        return cand if cand.is_file() else None
     except Exception as exc:
         sys.stderr.write(f"[AGYIS TOKEN GUARD] Failed resolving telemetry DB path: {exc}\n")
-    repo_telem = Path(__file__).resolve().parent.parent.parent / "data" / "telemetry.db"
-    return repo_telem if repo_telem.is_file() else None
+        return None
 
 
 def get_active_conversation_context_window(
@@ -398,7 +398,7 @@ def _should_emit_token_gauge(
     try:
         target_dir.mkdir(parents=True, exist_ok=True)
         with lock_file.open("a+", encoding="utf-8") as lf:
-            fcntl.flock(lf.fileno(), fcntl.LOCK_EX)
+            acquire_file_lock(lf.fileno())
             try:
                 existing: Dict[str, Any] = {}
                 if gauge_file.is_file():
@@ -452,7 +452,7 @@ def _should_emit_token_gauge(
                 )
                 return True
             finally:
-                fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
+                release_file_lock(lf.fileno())
     except OSError:
         return True
 

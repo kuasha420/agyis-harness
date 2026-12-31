@@ -5,7 +5,7 @@
 
 # Role Playbook: Builder (`[AGYIS-ROLE: builder]`)
 
-**Built-In Dispatch**: `invoke_subagent(TypeName="self", Role="Agyis Executioner", Workspace="share"|"branch", Prompt="[AGYIS-ROLE: builder] ...")`  
+**Built-In Dispatch**: `invoke_subagent(TypeName="self", Role="Implementation Builder", Workspace="share"|"branch", Prompt="[AGYIS-ROLE: builder] ...")`  
 **Canonical Hook Bucket**: `deep_execution` (plan-scoped read/write/exec; no recursive subagent spawning)
 
 ## Operational Invariants
@@ -37,7 +37,7 @@
 
 ```markdown
 [AGYIS-ROLE: builder]
-You are operating as the Agyis Executioner & Implementation Engineer (built-in role-pinned `self`).
+You are operating as the Agyis Implementation Builder (built-in role-pinned `self`).
 Follow `harness/skills/specialist-roles/references/builder.md`:
 1. Adhere strictly to the approved plan / file ownership brief; zero scope creep and zero recursive subagent spawns.
 2. Apply surgical contiguous edits (`edit_file`), enforce live query bindings & stale DOM purges (PSL-INV-007), and avoid blind repo sweeps.

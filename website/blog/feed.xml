@@ -1,0 +1,155 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Agyis Harness | Field Notes</title>
+  <subtitle>Engineering dispatches and empirical field studies from Agyis Harness.</subtitle>
+  <id>https://kuasha420.github.io/agyis-harness/blog/feed.xml</id>
+  <link href="https://kuasha420.github.io/agyis-harness/blog/feed.xml" rel="self" />
+  <link href="https://kuasha420.github.io/agyis-harness/blog/" />
+  <updated>2026-12-30T00:00:00Z</updated>
+  <entry>
+    <title>Agyis Harness v2.2 X-Ray: Flagship /fleet and Zero-Waste Context</title>
+    <id>https://kuasha420.github.io/agyis-harness/blog/xray-v2-2-field-note/</id>
+    <link href="https://kuasha420.github.io/agyis-harness/blog/xray-v2-2-field-note/" />
+    <updated>2026-12-30T00:00:00Z</updated>
+    <published>2026-12-30T00:00:00Z</published>
+    <author>
+      <name>Arafat Zahan (@kuasha420)</name>
+    </author>
+    <summary>One /fleet control plane across Linux, macOS Apple Silicon, and Windows 11. Real Fleet Board UI, 95.69% KV cache hit, and -32.1% edit errors across 7,080 sessions.</summary>
+    <category term="Release" />
+    <category term="Architecture" />
+  </entry>
+  <entry>
+    <title>How Humans Actually Steer 1,164 Agent-Hours (Hint: Not in the Subagents)</title>
+    <id>https://kuasha420.github.io/agyis-harness/blog/steering-1164-agent-hours/</id>
+    <link href="https://kuasha420.github.io/agyis-harness/blog/steering-1164-agent-hours/" />
+    <updated>2026-12-30T00:00:00Z</updated>
+    <published>2026-12-30T00:00:00Z</published>
+    <author>
+      <name>Arafat Zahan (@kuasha420)</name>
+    </author>
+    <summary>587 real human interventions mapped across 173 roots and 826 subagents: 230.69 steps/nudge, why run_command still pulls you back, and a 60x prompt-length gap.</summary>
+    <category term="Field Study" />
+    <category term="Architecture" />
+  </entry>
+  <entry>
+    <title>The 274 Times Our Own Guardrails Said No (Including the 17 Times They Were Wrong)</title>
+    <id>https://kuasha420.github.io/agyis-harness/blog/guardrails-said-no-274-times/</id>
+    <link href="https://kuasha420.github.io/agyis-harness/blog/guardrails-said-no-274-times/" />
+    <updated>2026-12-30T00:00:00Z</updated>
+    <published>2026-12-30T00:00:00Z</published>
+    <author>
+      <name>Arafat Zahan (@kuasha420)</name>
+    </author>
+    <summary>Every single one of the 274 pre-tool hook denials across 81,464 calls: commit gates, anti-loop breakers, fleet_land saves, and 17 bugs we fixed mid-soak.</summary>
+    <category term="Field Study" />
+    <category term="Architecture" />
+  </entry>
+  <entry>
+    <title>5 Machines, 999 Sessions, 9 Rate Limits: Five Days Inside a Self-Hosted Fleet</title>
+    <id>https://kuasha420.github.io/agyis-harness/blog/fleet-five-days-five-machines/</id>
+    <link href="https://kuasha420.github.io/agyis-harness/blog/fleet-five-days-five-machines/" />
+    <updated>2026-12-30T00:00:00Z</updated>
+    <published>2026-12-30T00:00:00Z</published>
+    <author>
+      <name>Arafat Zahan (@kuasha420)</name>
+    </author>
+    <summary>Five real machines across Linux, macOS Apple Silicon, and Windows 11: 999 sessions, 95.69% KV cache hit, 0 rate limits on all 4 remotes, and the exact cross-OS bugs we fixed.</summary>
+    <category term="Field Study" />
+    <category term="Architecture" />
+  </entry>
+  <entry>
+    <title>Antigravity Quota &amp; Caching Decoded: Full 5-Tier Empirical Baseline</title>
+    <id>https://kuasha420.github.io/agyis-harness/blog/antigravity-quota-telemetry-benchmark/</id>
+    <link href="https://kuasha420.github.io/agyis-harness/blog/antigravity-quota-telemetry-benchmark/" />
+    <updated>2026-12-24T00:00:00Z</updated>
+    <published>2026-12-24T00:00:00Z</published>
+    <author>
+      <name>Arafat Zahan (@kuasha420)</name>
+    </author>
+    <summary>We stopped guessing at rounded percentage bars: exact dollar caps for Pro Trial, Paid Pro, and Ultra 20x, the 3x Carbon surcharge, and 75,544 steps of cache proof.</summary>
+    <category term="Field Study" />
+    <category term="Architecture" />
+    <category term="Release" />
+  </entry>
+  <entry>
+    <title>990.4M Tokens in 24 Hours: Agyis Regent in Action</title>
+    <id>https://kuasha420.github.io/agyis-harness/blog/regent-990m-field-study/</id>
+    <link href="https://kuasha420.github.io/agyis-harness/blog/regent-990m-field-study/" />
+    <updated>2026-12-23T00:00:00Z</updated>
+    <published>2026-12-23T00:00:00Z</published>
+    <author>
+      <name>Arafat Zahan (@kuasha420)</name>
+    </author>
+    <summary>76 hours pushing Agyis Regent to the redline: 1.341B sprint tokens at 92.27% KV hit, 36 cleanroom commits in 24h 15m, and 6 live bugs fixed in v2.1.3.</summary>
+    <category term="Field Study" />
+    <category term="Release" />
+    <category term="Reverse Engineering" />
+    <category term="Architecture" />
+  </entry>
+  <entry>
+    <title>Agyis Harness v2.1.0 Regent: What We Fixed After 2,437 Real RE Calls</title>
+    <id>https://kuasha420.github.io/agyis-harness/blog/regent-v2-1-field-note/</id>
+    <link href="https://kuasha420.github.io/agyis-harness/blog/regent-v2-1-field-note/" />
+    <updated>2026-12-21T00:00:00Z</updated>
+    <published>2026-12-21T00:00:00Z</published>
+    <author>
+      <name>Arafat Zahan (@kuasha420)</name>
+    </author>
+    <summary>We trimmed 60.2% of MCP bloat without losing a single caveat, deleted 4,157 lines of brittle CDP injection, and killed the compaction amnesia loop.</summary>
+    <category term="Release" />
+    <category term="Reverse Engineering" />
+    <category term="Architecture" />
+  </entry>
+  <entry>
+    <title>Agyis Harness v2.0.0 GA: Build at the speed of thought</title>
+    <id>https://kuasha420.github.io/agyis-harness/blog/agyis-v2-0-ga/</id>
+    <link href="https://kuasha420.github.io/agyis-harness/blog/agyis-v2-0-ga/" />
+    <updated>2026-12-17T00:00:00Z</updated>
+    <published>2026-12-17T00:00:00Z</published>
+    <author>
+      <name>Arafat Zahan (@kuasha420)</name>
+    </author>
+    <summary>Why polite markdown rules break under pressure, and how runtime hooks + separate verifiers held up across 4,815 real coding sessions.</summary>
+    <category term="Release" />
+    <category term="Architecture" />
+  </entry>
+  <entry>
+    <title>Agyis Self-Rehab: v1 to v2 in 7.5 Days</title>
+    <id>https://kuasha420.github.io/agyis-harness/blog/self-rehab-v1-to-v2/</id>
+    <link href="https://kuasha420.github.io/agyis-harness/blog/self-rehab-v1-to-v2/" />
+    <updated>2026-12-16T00:00:00Z</updated>
+    <published>2026-12-16T00:00:00Z</published>
+    <author>
+      <name>Arafat Zahan (@kuasha420)</name>
+    </author>
+    <summary>Eating our own cooking in public: 86 god-functions and 93 synthetic warnings burned down to zero across 47 commits while cache hit climbed to 94.57%.</summary>
+    <category term="Rehabilitation" />
+    <category term="Architecture" />
+  </entry>
+  <entry>
+    <title>35-Hour Next.js + Prisma Production Rescue</title>
+    <id>https://kuasha420.github.io/agyis-harness/blog/nextjs-production-rescue/</id>
+    <link href="https://kuasha420.github.io/agyis-harness/blog/nextjs-production-rescue/" />
+    <updated>2026-12-16T00:00:00Z</updated>
+    <published>2026-12-16T00:00:00Z</published>
+    <author>
+      <name>Arafat Zahan (@kuasha420)</name>
+    </author>
+    <summary>From zero tests and broken payment callbacks to 284 Vitest, 91 Playwright checks, and 17 pre-commit bug catches in 35 hours flat.</summary>
+    <category term="Rehabilitation" />
+  </entry>
+  <entry>
+    <title>Project Immortal: Cleanroom Reverse Engineering at Scale</title>
+    <id>https://kuasha420.github.io/agyis-harness/blog/project-immortal-cleanroom-re/</id>
+    <link href="https://kuasha420.github.io/agyis-harness/blog/project-immortal-cleanroom-re/" />
+    <updated>2026-12-15T00:00:00Z</updated>
+    <published>2026-12-15T00:00:00Z</published>
+    <author>
+      <name>Arafat Zahan (@kuasha420)</name>
+    </author>
+    <summary>Hard physical quarantine for a 66.9 MB binary: sub-5 ms SQLite lookups, 31 typed obligations, and 14,122/14,131 decoded oracle packets across 355 sessions.</summary>
+    <category term="Reverse Engineering" />
+    <category term="Architecture" />
+  </entry>
+</feed>

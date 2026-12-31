@@ -134,6 +134,7 @@ class TestSymlinkAndExternalRoot1A(unittest.TestCase):
 
 
 class TestWarmDaemonRouting1B(unittest.TestCase):
+    @unittest.skipUnless(hasattr(socket, "AF_UNIX"), "AF_UNIX sockets are not supported on this platform")
     def test_external_root_socket_and_cli_nondot_ghidra_fallback(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -166,7 +167,11 @@ class TestWarmDaemonRouting1B(unittest.TestCase):
             try:
                 out = io.StringIO()
                 args = argparse.Namespace(procedure="fn", binary=str(bin_p), no_cache=True, timeout=5.0)
-                with patch("sys.stdout", out), patch("subprocess.run") as mock_sub:
+                with (
+                    patch.dict(os.environ, {"AGYIS_DIRTYROOM_REGISTRY": str(root / "reg.json")}),
+                    patch("sys.stdout", out),
+                    patch("subprocess.run") as mock_sub,
+                ):
                     code = execute_cmd_decompile(args, conn=None, root=None)
                 th.join(timeout=2.0)
                 self.assertEqual(code, 0)
@@ -186,7 +191,8 @@ class TestWarmDaemonRouting1B(unittest.TestCase):
                 captured_env.update(env or {})
                 return MagicMock(returncode=0, stdout="void cli() {}", stderr="")
 
-            with patch("shutil.which", return_value="/usr/bin/rea"), \
+            with patch.dict(os.environ, {"AGYIS_DIRTYROOM_REGISTRY": str(root / "reg.json")}), \
+                 patch("shutil.which", return_value="/usr/bin/rea"), \
                  patch("subprocess.run", side_effect=_fake_run), \
                  patch("harness.re.decompile.resolve_nondot_ghidra_dir", return_value=nondot), \
                  patch("sys.stdout", io.StringIO()):
@@ -194,6 +200,7 @@ class TestWarmDaemonRouting1B(unittest.TestCase):
             self.assertEqual(code2, 0)
             self.assertEqual(captured_env.get("REA_GHIDRA_PROJECT_DIR"), str(nondot))
 
+    @unittest.skipUnless(hasattr(socket, "AF_UNIX"), "AF_UNIX sockets are not supported on this platform")
     def test_daemon_socket_skips_notifications_and_mismatched_ids(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             dr = Path(td) / ".dirtyroom"
@@ -290,8 +297,8 @@ class TestPostCompactionReReminder1D(unittest.TestCase):
                     is_fallback=False, defer_fallback_step0=False, state_dir=None,
                     alert_file=None, existing_alert={}, workspace_dir=re_ws,
                 )
-                self.assertNotIn("PSL-RE-001 RE WORKSPACE REMINDER", steps_norm[0]["systemMessage"]["systemMessage"])
-                self.assertIn("PSL-RE-001 RE WORKSPACE REMINDER", steps_re[0]["systemMessage"]["systemMessage"])
+                self.assertNotIn("[AGYIS:RE_TOOLS", steps_norm[0]["systemMessage"]["systemMessage"])
+                self.assertIn("[AGYIS:RE_TOOLS", steps_re[0]["systemMessage"]["systemMessage"])
 
 
 class TestScannerSubcommand1D(unittest.TestCase):

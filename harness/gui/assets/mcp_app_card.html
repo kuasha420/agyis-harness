@@ -1,8 +1,9 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-agyis-palette="crimson" data-agyis-version="__AGYIS_VERSION__">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="color-scheme" content="dark light" />
 <title>Agyis Regent Card</title>
 <style>
   :root {
@@ -18,11 +19,34 @@
     --accent-pass: #2ad089;
     --accent-warn: #f5b74f;
     --accent-fail: #ff6b6b;
+    --tint-pass: color-mix(in srgb, var(--accent-pass) 14%, var(--color-background-tertiary));
+    --tint-warn: color-mix(in srgb, var(--accent-warn) 14%, var(--color-background-tertiary));
+    --tint-fail: color-mix(in srgb, var(--accent-fail) 15%, var(--color-background-tertiary));
+    --scrollbar-thumb: color-mix(in srgb, var(--color-border-primary) 75%, var(--accent-rose));
+    --scrollbar-track: transparent;
     --font-sans: "Instrument Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    color-scheme: dark;
+  }
+
+  :root[data-theme="light"] {
+    --color-background-primary: #faf6f7;
+    --color-background-secondary: #ffffff;
+    --color-background-tertiary: #f5ecee;
+    --color-text-primary: #1e1217;
+    --color-text-secondary: #684c56;
+    --color-border-primary: #e5d2d8;
+    --color-ring-primary: #c21235;
+    --accent-rose: #be123c;
+    --accent-quartz: #9f1239;
+    --accent-pass: #168053;
+    --accent-warn: #a16207;
+    --accent-fail: #c81e32;
+    color-scheme: light;
   }
 
   * { box-sizing: border-box; }
+  :focus-visible { outline: 2px solid var(--color-ring-primary); outline-offset: 1px; }
 
   html, body {
     margin: 0;
@@ -45,11 +69,25 @@
     gap: 8px;
   }
 
+  .card.is-fleet {
+    padding: 8px 10px;
+    gap: 6px;
+  }
+
   .card-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
+    min-width: 0;
+  }
+
+  .card-title-wrap {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    flex: 1 1 auto;
   }
 
   .card-title {
@@ -58,6 +96,46 @@
     letter-spacing: 0.06em;
     text-transform: uppercase;
     color: var(--accent-rose);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .card.is-fleet .card-title {
+    text-transform: none;
+    letter-spacing: 0.01em;
+    font-size: 12px;
+    color: var(--color-text-primary);
+  }
+
+  .card-head-meta {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-shrink: 0;
+  }
+
+  .fleet-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    background: var(--color-text-secondary);
+  }
+
+  .fleet-dot.active {
+    background: var(--accent-pass);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-pass) 24%, transparent);
+    animation: fleet-pulse 2s ease-in-out infinite;
+  }
+
+  .fleet-dot.done {
+    background: var(--color-text-secondary);
+  }
+
+  @keyframes fleet-pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.45; }
   }
 
   .badge {
@@ -69,10 +147,22 @@
     border: 1px solid var(--color-border-primary);
     background: var(--color-background-tertiary);
     color: var(--accent-quartz);
+    white-space: nowrap;
   }
-  .badge.pass { border-color: var(--accent-pass); color: var(--accent-pass); }
-  .badge.warn { border-color: var(--accent-warn); color: var(--accent-warn); }
-  .badge.fail { border-color: var(--accent-fail); color: var(--accent-fail); }
+  .badge.pass { border-color: color-mix(in srgb, var(--accent-pass) 55%, var(--color-border-primary)); background: var(--tint-pass); color: var(--accent-pass); }
+  .badge.warn { border-color: color-mix(in srgb, var(--accent-warn) 55%, var(--color-border-primary)); background: var(--tint-warn); color: var(--accent-warn); }
+  .badge.fail { border-color: color-mix(in srgb, var(--accent-fail) 58%, var(--color-border-primary)); background: var(--tint-fail); color: var(--accent-fail); }
+
+  .seq-pill {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--color-text-secondary);
+    padding: 1px 5px;
+    border-radius: 5px;
+    background: var(--color-background-primary);
+    border: 1px solid var(--color-border-primary);
+    white-space: nowrap;
+  }
 
   .kpi-row {
     display: grid;
@@ -120,20 +210,115 @@
 
   .chip strong { color: var(--color-text-primary); }
 
+  .fleet-list {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    max-height: 112px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  }
+
+  @supports not (scrollbar-color: auto) {
+    .fleet-list { scrollbar-width: auto; }
+    .fleet-list::-webkit-scrollbar { width: 6px; height: 6px; }
+    .fleet-list::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb); border-radius: 3px; }
+    .fleet-list::-webkit-scrollbar-track { background: var(--scrollbar-track); }
+  }
+
+  .fleet-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.75fr) auto auto auto;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 6px;
+    border-radius: 5px;
+    background: var(--color-background-tertiary);
+    border: 1px solid var(--color-border-primary);
+    font-family: var(--font-mono);
+    font-size: 10px;
+    line-height: 1.25;
+  }
+
+  .fleet-name {
+    font-weight: 600;
+    color: var(--color-text-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .fleet-node {
+    color: var(--color-text-secondary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .fleet-pill {
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    padding: 1px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--color-border-primary);
+    background: var(--color-background-primary);
+    color: var(--color-text-secondary);
+    white-space: nowrap;
+  }
+  .fleet-pill.pass { border-color: color-mix(in srgb, var(--accent-pass) 55%, var(--color-border-primary)); background: var(--tint-pass); color: var(--accent-pass); }
+  .fleet-pill.warn { border-color: color-mix(in srgb, var(--accent-warn) 55%, var(--color-border-primary)); background: var(--tint-warn); color: var(--accent-warn); }
+  .fleet-pill.fail { border-color: color-mix(in srgb, var(--accent-fail) 58%, var(--color-border-primary)); background: var(--tint-fail); color: var(--accent-fail); }
+
+  .fleet-metric {
+    color: var(--color-text-secondary);
+    white-space: nowrap;
+    text-align: right;
+  }
+
+  .fleet-footer {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--color-text-secondary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    padding-top: 4px;
+    border-top: 1px solid var(--color-border-primary);
+  }
+
+  .fleet-footer strong {
+    color: var(--accent-quartz);
+  }
+
   .empty {
     font-size: 11px;
     color: var(--color-text-secondary);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; }
   }
 </style>
 </head>
 <body>
 <div id="card-root" class="card">
   <div class="card-head">
-    <span id="card-title" class="card-title">Agyis Regent</span>
-    <span id="card-badge" class="badge">v2.1.0</span>
+    <span class="card-title-wrap">
+      <span id="fleet-dot" class="fleet-dot" style="display:none;" aria-hidden="true"></span>
+      <span id="card-title" class="card-title">Agyis Regent</span>
+    </span>
+    <span class="card-head-meta">
+      <span id="card-badge" class="badge">v2.2</span>
+      <span id="fleet-seq" class="seq-pill" style="display:none;">#0</span>
+    </span>
   </div>
   <div id="card-kpis" class="kpi-row"></div>
   <div id="card-chips" class="chip-row"></div>
+  <div id="card-fleet-list" class="fleet-list" style="display:none;" role="list" aria-label="Fleet workers"></div>
+  <div id="card-fleet-footer" class="fleet-footer" style="display:none;" aria-live="polite"></div>
   <div id="card-empty" class="empty">Waiting for Regent card payload...</div>
 </div>
 
@@ -141,18 +326,80 @@
 (function () {
   "use strict";
 
+  var APP_VERSION = (function () {
+    var v = document.documentElement && document.documentElement.dataset && document.documentElement.dataset.agyisVersion;
+    return (v && v !== "__AGYIS_VERSION__") ? String(v) : "2.2";
+  })();
+
+  var DEFAULT_POLL_MS = 2500;
+  var MIN_POLL_MS = 1000;
+  var RPC_TIMEOUT_MS = 15000;
   var nextRpcId = 1;
   var initReqId = null;
+  var pendingCalls = {};
+  var fleetPollTimer = null;
+  var fleetPollInFlight = false;
+  var fleetState = { fleetId: "", status: "done", intervalMs: DEFAULT_POLL_MS };
+
+  var elRoot = document.getElementById("card-root");
+  var elDot = document.getElementById("fleet-dot");
   var elTitle = document.getElementById("card-title");
   var elBadge = document.getElementById("card-badge");
+  var elSeq = document.getElementById("fleet-seq");
   var elKpis = document.getElementById("card-kpis");
   var elChips = document.getElementById("card-chips");
+  var elFleetList = document.getElementById("card-fleet-list");
+  var elFleetFooter = document.getElementById("card-fleet-footer");
   var elEmpty = document.getElementById("card-empty");
+  if (elBadge) elBadge.textContent = "v" + APP_VERSION;
 
   function postToHost(payload) {
     if (window.parent && window.parent !== window) {
       window.parent.postMessage(payload, "*");
     }
+  }
+
+  function setVisible(node, visible) {
+    if (!node || !node.style) return;
+    node.style.display = visible ? "" : "none";
+  }
+
+  var app = {
+    callServerTool: function (name, args) {
+      return new Promise(function (resolve, reject) {
+        var id = nextRpcId++;
+        var timer = setTimeout(function () {
+          if (Object.prototype.hasOwnProperty.call(pendingCalls, id)) {
+            delete pendingCalls[id];
+            reject(new Error("Tool call timed out"));
+          }
+        }, RPC_TIMEOUT_MS);
+        pendingCalls[id] = { resolve: resolve, reject: reject, timer: timer };
+        postToHost({
+          jsonrpc: "2.0",
+          id: id,
+          method: "tools/call",
+          params: { name: name, arguments: args || {} }
+        });
+      });
+    }
+  };
+
+  function bgLum(raw) {
+    if (typeof raw !== "string") return null;
+    var s = raw.trim().toLowerCase();
+    if (!s) return null;
+    if (s.indexOf("#") === 0) {
+      var h = s.length === 4 ? (s[1] + s[1] + s[2] + s[2] + s[3] + s[3]) : s.slice(1);
+      if (h.length !== 6) return null;
+      var r = parseInt(h.slice(0, 2), 16) / 255, g = parseInt(h.slice(2, 4), 16) / 255, b = parseInt(h.slice(4, 6), 16) / 255;
+      return isFinite(r + g + b) ? 0.2126 * r + 0.7152 * g + 0.0722 * b : null;
+    }
+    var m = s.match(/[\d.]+/g);
+    if (!m || m.length < 3) return null;
+    var sc = s.indexOf("color(") === 0 ? 1 : 255;
+    var lum = 0.2126 * (Number(m[0]) / sc) + 0.7152 * (Number(m[1]) / sc) + 0.0722 * (Number(m[2]) / sc);
+    return isFinite(lum) ? lum : null;
   }
 
   function applyHostContext(ctx) {
@@ -167,11 +414,101 @@
           document.documentElement.style.setProperty(k, vars[k]);
         }
       });
+      if (!ctx.theme) {
+        var lum = bgLum(vars["--background"] || vars["--color-background-primary"]);
+        if (lum !== null) document.documentElement.dataset.theme = lum < 0.5 ? "dark" : "light";
+      }
     }
   }
 
   function clearEl(node) {
-    if (node) node.innerHTML = "";
+    if (!node) return;
+    if (typeof node.replaceChildren === "function") {
+      node.replaceChildren();
+      return;
+    }
+    while (node.firstChild && typeof node.removeChild === "function") node.removeChild(node.firstChild);
+    node.textContent = "";
+    if (Array.isArray(node.children)) node.children.length = 0;
+  }
+
+  function formatCompactTokens(raw) {
+    var n = Math.max(0, Number(raw || 0));
+    if (n >= 1000000) return (n / 1000000).toFixed(1) + "M";
+    if (n >= 1000) return (n / 1000).toFixed(1) + "k";
+    return String(Math.round(n));
+  }
+
+  function statePillTone(st) {
+    if (st === "working" || st === "starting" || st === "done") return "pass";
+    if (st === "waiting" || st === "stalled") return "warn";
+    if (st === "killed" || st === "failed") return "fail";
+    return "";
+  }
+
+  function stopFleetPolling() {
+    if (fleetPollTimer !== null) {
+      clearTimeout(fleetPollTimer);
+      fleetPollTimer = null;
+    }
+  }
+
+  function cleanupFleetLifecycle() {
+    stopFleetPolling();
+    fleetState.status = "done";
+    fleetPollInFlight = false;
+    Object.keys(pendingCalls).forEach(function (id) {
+      var entry = pendingCalls[id];
+      if (entry && entry.timer) clearTimeout(entry.timer);
+      delete pendingCalls[id];
+    });
+  }
+
+  function scheduleFleetPoll() {
+    stopFleetPolling();
+    if (fleetState.status !== "active" || !fleetState.fleetId) return;
+    if (document.hidden) return;
+    var delay = Math.max(MIN_POLL_MS, Number(fleetState.intervalMs) || DEFAULT_POLL_MS);
+    fleetPollTimer = setTimeout(runFleetPoll, delay);
+  }
+
+  function runFleetPoll() {
+    fleetPollTimer = null;
+    if (fleetState.status !== "active" || !fleetState.fleetId || document.hidden) return;
+    if (fleetPollInFlight) {
+      scheduleFleetPoll();
+      return;
+    }
+    fleetPollInFlight = true;
+    app.callServerTool("app_load_fleet_card", { fleet_id: fleetState.fleetId })
+      .then(function (res) {
+        fleetPollInFlight = false;
+        var nextSc = res && res.structuredContent;
+        if (nextSc && nextSc.card_type === "fleet_live") {
+          renderCard(nextSc);
+        } else {
+          scheduleFleetPoll();
+        }
+      })
+      .catch(function () {
+        fleetPollInFlight = false;
+        scheduleFleetPoll();
+      });
+  }
+
+  function setCardMode(mode) {
+    var isFleet = mode === "fleet_live";
+    if (elRoot) elRoot.className = isFleet ? "card is-fleet" : "card";
+    setVisible(elDot, isFleet);
+    setVisible(elSeq, isFleet);
+    setVisible(elFleetList, isFleet);
+    setVisible(elFleetFooter, isFleet);
+    setVisible(elKpis, !isFleet);
+    setVisible(elChips, !isFleet);
+    if (!isFleet) {
+      stopFleetPolling();
+      fleetState.status = "done";
+    }
   }
 
   function addKpi(label, value) {
@@ -201,6 +538,7 @@
   }
 
   function renderMcpSavings(sc) {
+    setCardMode("mcp_savings");
     elTitle.textContent = "MCP Pruning Savings";
     var pct = Number(sc.saved_pct || 0);
     elBadge.textContent = "-" + pct.toFixed(1) + "%";
@@ -217,9 +555,11 @@
       addChip(name, saved);
     });
     elEmpty.textContent = "";
+    setVisible(elEmpty, false);
   }
 
   function renderObligationVerdict(sc) {
+    setCardMode("obligation_verdict");
     elTitle.textContent = "Cleanroom Obligations";
     var pct = Number(sc.coverage_pct || 0);
     var openCount = Number(sc.open || 0);
@@ -236,6 +576,96 @@
     addChip("V3", String(Number(vec.v3_runtime || 0)));
     addChip("V4", String(Number(vec.v4_cleanroom || 0)));
     elEmpty.textContent = "";
+    setVisible(elEmpty, false);
+  }
+
+  function renderFleetLive(sc) {
+    setCardMode("fleet_live");
+    var fid = String(sc.fleet_id || "");
+    var status = String(sc.status || "done").toLowerCase() === "active" ? "active" : "done";
+    var activeWorkers = Math.max(0, Number(sc.active_workers || 0));
+    var totalWorkers = Math.max(0, Number(sc.total_workers || 0));
+    var headSeq = Math.max(0, Number(sc.head_seq || 0));
+
+    elTitle.textContent = String(sc.title || (fid ? fid : "No active fleet"));
+    if (elDot) {
+      elDot.className = "fleet-dot " + status;
+      elDot.title = status === "active" ? "ACTIVE" : "DONE";
+    }
+    elBadge.textContent = (status === "active" ? "ACTIVE · " : "DONE · ") + activeWorkers + "/" + totalWorkers;
+    elBadge.className = "badge " + (status === "active" ? "pass" : "");
+    if (elSeq) elSeq.textContent = "#" + headSeq;
+
+    clearEl(elFleetList);
+    var members = Array.isArray(sc.members) ? sc.members.slice(0, 16) : [];
+    if (members.length === 0) {
+      setVisible(elFleetList, false);
+      elEmpty.textContent = fid ? "No workers registered yet." : "No active fleet found.";
+      setVisible(elEmpty, true);
+    } else {
+      setVisible(elEmpty, false);
+      elEmpty.textContent = "";
+      members.forEach(function (m) {
+        var row = document.createElement("div");
+        row.className = "fleet-row";
+        if (m.activity) row.title = String(m.activity);
+
+        var nameEl = document.createElement("span");
+        nameEl.className = "fleet-name";
+        nameEl.textContent = String(m.name || "worker");
+
+        var nodeEl = document.createElement("span");
+        nodeEl.className = "fleet-node";
+        nodeEl.textContent = String(m.node || "-");
+
+        var st = String(m.state || "waiting").toLowerCase();
+        var pillEl = document.createElement("span");
+        var tone = statePillTone(st);
+        pillEl.className = "fleet-pill" + (tone ? " " + tone : "");
+        pillEl.textContent = st.toUpperCase();
+
+        var stepsEl = document.createElement("span");
+        stepsEl.className = "fleet-metric";
+        stepsEl.textContent = String(Math.max(0, Number(m.steps || 0))) + "st";
+
+        var tokEl = document.createElement("span");
+        tokEl.className = "fleet-metric";
+        tokEl.textContent = formatCompactTokens(m.tokens);
+
+        row.appendChild(nameEl);
+        row.appendChild(nodeEl);
+        row.appendChild(pillEl);
+        row.appendChild(stepsEl);
+        row.appendChild(tokEl);
+        elFleetList.appendChild(row);
+      });
+    }
+
+    clearEl(elFleetFooter);
+    var lp = sc.latest_post;
+    if (lp && typeof lp === "object") {
+      var seqB = document.createElement("strong");
+      seqB.textContent = "#" + String(Number(lp.seq || 0)) + " " + String(lp.agent || "system");
+      elFleetFooter.appendChild(seqB);
+      var kindTag = lp.kind ? " [" + String(lp.kind) + "]" : "";
+      var preview = String(lp.text_preview || "");
+      elFleetFooter.appendChild(document.createTextNode(kindTag + (preview ? ": " + preview : "")));
+      setVisible(elFleetFooter, true);
+    } else if (fid) {
+      elFleetFooter.textContent = "No board activity yet.";
+      setVisible(elFleetFooter, true);
+    } else {
+      setVisible(elFleetFooter, false);
+    }
+
+    fleetState.fleetId = fid;
+    fleetState.status = status;
+    fleetState.intervalMs = Math.max(MIN_POLL_MS, Number(sc.poll_interval_ms) || DEFAULT_POLL_MS);
+    if (status === "active" && fid && !document.hidden) {
+      scheduleFleetPoll();
+    } else {
+      stopFleetPolling();
+    }
   }
 
   function notifySizeChanged() {
@@ -253,7 +683,9 @@
 
   function renderCard(sc) {
     if (!sc || typeof sc !== "object") return;
-    if (sc.card_type === "obligation_verdict") {
+    if (sc.card_type === "fleet_live") {
+      renderFleetLive(sc);
+    } else if (sc.card_type === "obligation_verdict") {
       renderObligationVerdict(sc);
     } else if (sc.card_type === "mcp_savings") {
       renderMcpSavings(sc);
@@ -277,6 +709,17 @@
       postToHost({ jsonrpc: "2.0", method: "ui/notifications/initialized", params: {} });
       return;
     }
+    if (msg.id !== undefined && Object.prototype.hasOwnProperty.call(pendingCalls, msg.id)) {
+      var entry = pendingCalls[msg.id];
+      delete pendingCalls[msg.id];
+      if (entry.timer) clearTimeout(entry.timer);
+      if (msg.error) {
+        entry.reject(msg.error);
+      } else {
+        entry.resolve(msg.result || {});
+      }
+      return;
+    }
     if (msg.method === "ui/notifications/host-context-changed") {
       applyHostContext(msg.params || {});
     } else if (msg.method === "ui/notifications/tool-result") {
@@ -285,6 +728,21 @@
     }
   });
 
+  if (typeof document.addEventListener === "function") {
+    document.addEventListener("visibilitychange", function () {
+      if (document.hidden) {
+        stopFleetPolling();
+      } else if (fleetState.status === "active" && fleetState.fleetId) {
+        scheduleFleetPoll();
+      }
+    });
+  }
+
+  if (typeof window.addEventListener === "function") {
+    window.addEventListener("pagehide", cleanupFleetLifecycle);
+    window.addEventListener("beforeunload", cleanupFleetLifecycle);
+  }
+
   initReqId = nextRpcId++;
   postToHost({
     jsonrpc: "2.0",
@@ -292,7 +750,7 @@
     method: "ui/initialize",
     params: {
       protocolVersion: "2026-01-26",
-      appInfo: { name: "agyis-regent-card", version: "2.1.0" },
+      appInfo: { name: "agyis-regent-card", version: APP_VERSION },
       appCapabilities: {}
     }
   });

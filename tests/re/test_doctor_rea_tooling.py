@@ -75,6 +75,7 @@ class TestReaToolingDiagnostics(unittest.TestCase):
                 found = find_rea_binary()
                 self.assertEqual(found, fake_bin)
 
+    @unittest.skipIf(os.name == "nt", "POSIX chmod 0o644 non-executable semantics do not apply on Windows NTFS")
     def test_find_rea_binary_not_executable(self):
         """Verifies find_rea_binary ignores candidate file without executable permissions."""
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -191,7 +192,7 @@ class TestReaToolingDiagnostics(unittest.TestCase):
              patch("subprocess.run", side_effect=mock_subprocess_run):
             res = check_rea_tooling(rea=True)
             self.assertEqual(res["status"], "ok")
-            self.assertEqual(res["binary"], "/usr/local/bin/rea")
+            self.assertEqual(res["binary"], str(Path("/usr/local/bin/rea")))
             self.assertEqual(res["version"], "6.5.0")
             self.assertTrue(res["mcp_configured"])
             self.assertIsNone(res["remediation"])
@@ -411,6 +412,7 @@ class TestReaToolingDiagnostics(unittest.TestCase):
              patch("harness.runtime.doctor.check_stale_psl_shims", return_value={"status": "OK", "stale_shims": [], "count": 0}), \
              patch("harness.runtime.doctor.check_rea_tooling", return_value=mock_rea), \
              patch("harness.runtime.doctor.check_telemetry_daemon", return_value={"status": "OK"}), \
+             patch("harness.runtime.doctor.check_telemetry_db_split_brain", return_value={"status": "OK"}), \
              patch("harness.runtime.doctor.check_database_port_conflicts", return_value={"status": "PASS"}):
             audit = run_doctor(DEFAULT_MATRIX, workspace_root=Path(clean_ws), rea=True)
             self.assertIn("Update REA", audit["rea_tooling"]["remediation"])
@@ -720,10 +722,11 @@ class TestAdversarialReaDoctorProbing(unittest.TestCase):
             non_exec_cand.write_text("#!/bin/sh\necho rea\n")
             non_exec_cand.chmod(0o644)
 
-            with patch("shutil.which", return_value=None), \
-                 patch.dict(os.environ, {"PNPM_HOME": ""}), \
-                 patch("harness.runtime.tool_checks.Path.home", return_value=tmp_path):
-                self.assertIsNone(find_rea_binary())
+            if os.name != "nt":
+                with patch("shutil.which", return_value=None), \
+                     patch.dict(os.environ, {"PNPM_HOME": ""}), \
+                     patch("harness.runtime.tool_checks.Path.home", return_value=tmp_path):
+                    self.assertIsNone(find_rea_binary())
 
             non_exec_cand.unlink()
             cand_dir = pnpm_bin_dir / "rea"

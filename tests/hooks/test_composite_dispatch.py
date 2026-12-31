@@ -46,11 +46,11 @@ class TestCompositeHookDispatch(unittest.TestCase):
         self.assertEqual(post_entries, ["agyis-post-tool-use"])
         self.assertEqual(
             cfg["agyis-pre-tool-use"]["PreToolUse"][0]["hooks"][0]["command"],
-            "python3 -m harness.hooks.runner pre-tool-use",
+            'PYTHONPATH="${PLUGIN_ROOT:-.}${PYTHONPATH:+:$PYTHONPATH}" python3 -m harness.hooks.runner pre-tool-use',
         )
         self.assertEqual(
             cfg["agyis-post-tool-use"]["PostToolUse"][0]["hooks"][0]["command"],
-            "python3 -m harness.hooks.runner post-tool-use",
+            'PYTHONPATH="${PLUGIN_ROOT:-.}${PYTHONPATH:+:$PYTHONPATH}" python3 -m harness.hooks.runner post-tool-use',
         )
         self.assertIn("Stop", cfg["agyis-stop-verification-fence"])
         self.assertIn("PreInvocation", cfg["agyis-compaction-advisory"])
@@ -66,10 +66,12 @@ class TestCompositeHookDispatch(unittest.TestCase):
             "post-tool-use",
             "command-safety",
             "anti-drift",
+            "subagent-router",
             "anti-loop",
             "verification-fence",
             "token-proximity",
             "compactor",
+            "edit-guard",
             "post-verification-fence",
             "pre-invocation",
         ):
@@ -85,12 +87,15 @@ class TestCompositeHookDispatch(unittest.TestCase):
             ("anti-loop", "harness.hooks.anti_loop_hook"),
             ("command-safety", "harness.hooks.command_safety_hook"),
             ("compactor", "harness.hooks.output_compactor_hook"),
+            ("edit-guard", "harness.hooks.edit_guard"),
+            ("subagent-router", "harness.hooks.subagent_router_hook"),
             ("verification-fence", "harness.hooks.completion_fence_hook"),
             ("post-verification-fence", "harness.hooks.completion_fence_hook"),
             ("token-proximity", "harness.hooks.token_proximity_guard"),
             ("pre-invocation", "harness.hooks.pre_invocation_hook"),
         ):
             self.assertEqual(runner.resolve_hook_module(legacy), mod_path)
+        self.assertTrue(runner.is_post_tool_use_context("edit-guard", "{}"))
 
     def test_pre_tool_use_honors_matchers(self) -> None:
         called: list[str] = []
@@ -154,7 +159,7 @@ class TestCompositeHookDispatch(unittest.TestCase):
 
         self.assertEqual(res["decision"], "allow")
         self.assertEqual(res["overwrite"], {"CommandLine": "PAGER=cat git status"})
-        self.assertEqual(res["reason"], "enforced PAGER=cat; fence ok")
+        self.assertNotIn("reason", res)
         self.assertEqual(res["permissionOverrides"], ["command(git status)", "command(echo ok)"])
         self.assertIn("harness.hooks.anti_loop_hook:PAGER=cat git status", seen_cmds)
         self.assertIn("harness.hooks.completion_fence_hook:PAGER=cat git status", seen_cmds)
@@ -291,7 +296,7 @@ class TestCompositeHookDispatch(unittest.TestCase):
                 {"decision": "deny", "reason": "[AGYIS ASK] confirm; [AGYIS ANTI-LOOP] blocked"},
             )
 
-        with self.subTest("passthrough_rewrite_only_preserves_benign_reason"):
+        with self.subTest("passthrough_rewrite_only_strips_benign_reason"):
             def fake_passthrough_with_reason(mod_name: str):
                 def _main() -> None:
                     if mod_name == "harness.hooks.command_safety_hook":
@@ -306,7 +311,7 @@ class TestCompositeHookDispatch(unittest.TestCase):
             with patch("harness.hooks.composite_dispatch.importlib.import_module", side_effect=fake_passthrough_with_reason):
                 res_pt_reason = cd.run_pre_tool_use(payload)
             self.assertNotIn("decision", res_pt_reason)
-            self.assertEqual(res_pt_reason.get("reason"), "[AGYIS COMMAND SAFETY] enforced PAGER=cat")
+            self.assertNotIn("reason", res_pt_reason)
 
     def test_pre_tool_use_syncs_stripped_keys_and_hygiene_handles_composite_import_error(self) -> None:
         seen_downstream_args: list[dict] = []
@@ -401,7 +406,8 @@ class TestCompositeHookDispatch(unittest.TestCase):
             self.assertEqual(proc_pre.returncode, 0, proc_pre.stderr)
             pre_res = json.loads(proc_pre.stdout.strip())
             self.assertEqual(pre_res.get("decision"), "allow")
-            self.assertIn("PAGER=cat", pre_res.get("overwrite", {}).get("CommandLine", ""))
+            expected_pager = "$env:PAGER='cat'" if sys.platform == "win32" else "PAGER=cat"
+            self.assertIn(expected_pager, pre_res.get("overwrite", {}).get("CommandLine", ""))
 
             post_payload = json.dumps({
                 "conversationId": "comp-smoke",
@@ -504,7 +510,7 @@ class TestCompositeHookDispatch(unittest.TestCase):
             res = cd.run_pre_tool_use(payload)
         self.assertEqual(res.get("decision"), "auto_approve")
         self.assertEqual(res.get("overwrite"), {"CommandLine": "PAGER=cat git status"})
-        self.assertEqual(res.get("reason"), "read-only cmd")
+        self.assertNotIn("reason", res)
 
         # 2. auto_approve yields to ask, force_ask, deny_unless_prior_grant, deny and suppresses benign rewrite reasons
         for higher in ("ask", "force_ask", "deny_unless_prior_grant", "deny"):
@@ -547,6 +553,155 @@ class TestCompositeHookDispatch(unittest.TestCase):
                 res_bare_ask = cd.run_pre_tool_use(payload)
             self.assertEqual(res_bare_ask.get("decision"), "ask")
             self.assertNotIn("reason", res_bare_ask)
+
+    def test_v22_matchers_include_subagent_router_edit_guard_and_extended_compactor(self) -> None:
+        pre_specs = {name: pat for name, _, pat in cd.PRE_TOOL_HOOK_SPECS}
+        post_specs = {name: pat for name, _, pat in cd.POST_TOOL_HOOK_SPECS}
+
+        self.assertIn("subagent-router", pre_specs)
+        for tool in ("invoke_subagent", "send_message", "swarm"):
+            self.assertIsNotNone(pre_specs["subagent-router"].fullmatch(tool), tool)
+        self.assertIsNone(pre_specs["subagent-router"].fullmatch("read_file"))
+
+        self.assertIn("edit-guard", post_specs)
+        for tool in ("edit_file", "write_file", "replace_file_content", "write_to_file"):
+            self.assertIsNotNone(post_specs["edit-guard"].fullmatch(tool), tool)
+        self.assertIsNone(post_specs["edit-guard"].fullmatch("read_file"))
+
+        for tool in (
+            "run_command",
+            "read_file",
+            "grep_search",
+            "find_by_name",
+            "list_dir",
+            "read_board",
+            "search_web",
+            "mcp_cua-driver_get_window_state",
+            "mcp_chrome-devtools_list_pages",
+            "mcp_google_workspace_gmail_search",
+        ):
+            self.assertIsNotNone(post_specs["compactor"].fullmatch(tool), tool)
+
+    def test_composite_end_to_end_subagent_router_and_edit_guard(self) -> None:
+        from harness.hooks.wire_compat import drain_pending_advisories
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sdir = root / "state"
+            with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": str(sdir)}, clear=False):
+                # 1. PreToolUse invoke_subagent routes auditor -> Neon High via composite_dispatch
+                inv_payload = json.dumps({
+                    "conversationId": "comp-e2e-route",
+                    "workspacePaths": [str(root)],
+                    "toolCall": {
+                        "name": "invoke_subagent",
+                        "args": {"TypeName": "self", "Prompt": "[AGYIS-ROLE: auditor] Check invariants"},
+                    },
+                })
+                inv_res = cd.run_pre_tool_use(inv_payload)
+                self.assertEqual(inv_res.get("overwrite"), {"Model": "Gemini Neon (High)"})
+
+                # 2. PostToolUse edit_file valid syntax -> 0-token {}
+                good_py = root / "good.py"
+                good_py.write_text("x = 1 + 2\n", encoding="utf-8")
+                ok_post = json.dumps({
+                    "conversationId": "comp-e2e-edit",
+                    "workspacePaths": [str(root)],
+                    "toolCall": {"name": "edit_file", "args": {"Path": str(good_py)}},
+                    "result": "Made 1 replacement.",
+                    "error": "",
+                })
+                self.assertEqual(cd.run_post_tool_use(ok_post), {})
+
+                # 3. PostToolUse edit_file mismatch error -> {} + queued [AGYIS:EDIT_HINT ...]
+                miss_post = json.dumps({
+                    "conversationId": "comp-e2e-edit",
+                    "workspacePaths": [str(root)],
+                    "toolCall": {"name": "edit_file", "args": {"Path": str(good_py), "Target": "x = 1 + 3"}},
+                    "error": "Target not found",
+                })
+                self.assertEqual(cd.run_post_tool_use(miss_post), {})
+                advs = drain_pending_advisories("comp-e2e-edit", state_dir=sdir)
+                self.assertEqual(len(advs), 1)
+                self.assertIn("[AGYIS:EDIT_HINT ", advs[0])
+
+    def test_composite_end_to_end_swarm_routing_and_mcp_readonly_antiloop(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sdir = root / "state"
+            with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": str(sdir)}, clear=False):
+                # 1. swarm{action:"add"} routes worker/monitor -> Helium (Medium), auditor/verifier -> Neon (High)
+                for cid_suffix, args, expected_model in (
+                    ("worker", {"action": "add", "name": "s2-worker", "brief": "Implement change"}, "Gemini Helium (Medium)"),
+                    ("monitor", {"action": "add", "name": "monitor", "brief": "Watch swarm"}, "Gemini Helium (Medium)"),
+                    ("auditor", {"action": "add", "name": "s2-auditor", "brief": "Audit Track A"}, "Gemini Neon (High)"),
+                    ("role", {"action": "add", "name": "s2-task", "brief": "[AGYIS-ROLE: verifier] Verify"}, "Gemini Neon (High)"),
+                ):
+                    with self.subTest(swarm_case=cid_suffix):
+                        payload = json.dumps({
+                            "conversationId": f"comp-swarm-{cid_suffix}",
+                            "workspacePaths": [str(root)],
+                            "toolCall": {"name": "swarm", "args": args},
+                        })
+                        res = cd.run_pre_tool_use(payload)
+                        self.assertEqual(res.get("overwrite"), {"model": expected_model})
+                        self.assertNotIn("Model", res.get("overwrite", {}))
+
+                # 2. Explicit model and non-add swarm actions pass through unmodified
+                for cid_suffix, args in (
+                    ("explicit", {"action": "add", "name": "s2-worker", "model": "Gemini 4 Carbon", "brief": "Pinned"}),
+                    ("status", {"action": "status"}),
+                    ("switch", {"action": "model", "name": "s2-worker"}),
+                ):
+                    with self.subTest(swarm_passthrough=cid_suffix):
+                        payload = json.dumps({
+                            "conversationId": f"comp-swarm-pt-{cid_suffix}",
+                            "workspacePaths": [str(root)],
+                            "toolCall": {"name": "swarm", "args": args},
+                        })
+                        res = cd.run_pre_tool_use(payload)
+                        self.assertEqual(res.get("decision"), "allow")
+                        self.assertNotIn("overwrite", res)
+
+                # 3. Invalid swarm worker name still short-circuits with command-safety deny
+                bad_payload = json.dumps({
+                    "conversationId": "comp-swarm-bad",
+                    "workspacePaths": [str(root)],
+                    "toolCall": {"name": "swarm", "args": {"action": "add", "name": "bad worker name", "brief": "x"}},
+                })
+                bad_res = cd.run_pre_tool_use(bad_payload)
+                self.assertEqual(bad_res.get("decision"), "deny")
+                self.assertNotIn("overwrite", bad_res)
+
+                # 4. E2E call_mcp_tool read-only observation avoids false sliding-window deny at call 4..6,
+                #    while 4th consecutive identical call is still denied
+                for i in range(6):
+                    ro_payload = json.dumps({
+                        "conversationId": "comp-mcp-ro",
+                        "workspacePaths": [str(root)],
+                        "toolCall": {"name": "call_mcp_tool", "args": {"ServerName": "agyis", "ToolName": "fleet_status", "Arguments": {}}},
+                    })
+                    self.assertEqual(cd.run_pre_tool_use(ro_payload).get("decision"), "allow", f"ro call {i+1}")
+                    sep_payload = json.dumps({
+                        "conversationId": "comp-mcp-ro",
+                        "workspacePaths": [str(root)],
+                        "toolCall": {"name": "run_command", "args": {"CommandLine": f"echo step-{i}"}},
+                    })
+                    self.assertEqual(cd.run_pre_tool_use(sep_payload).get("decision"), "allow")
+
+                for _ in range(3):
+                    p = json.dumps({
+                        "conversationId": "comp-mcp-consec",
+                        "workspacePaths": [str(root)],
+                        "toolCall": {"name": "call_mcp_tool", "args": {"ServerName": "agyis", "ToolName": "fleet_status", "Arguments": {}}},
+                    })
+                    self.assertEqual(cd.run_pre_tool_use(p).get("decision"), "allow")
+                p4 = json.dumps({
+                    "conversationId": "comp-mcp-consec",
+                    "workspacePaths": [str(root)],
+                    "toolCall": {"name": "call_mcp_tool", "args": {"ServerName": "agyis", "ToolName": "fleet_status", "Arguments": {}}},
+                })
+                self.assertEqual(cd.run_pre_tool_use(p4).get("decision"), "deny")
 
 
 if __name__ == "__main__":

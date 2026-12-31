@@ -28,9 +28,15 @@ def _print_upgrade_report(result: Dict[str, Any]) -> None:
     print(theme.badge(badge_kind, msg))
 
     if result.get("mode") == "dev_symlink":
-        print(f"  • Checkout: {result.get('checkout_dir')} (dirty={result.get('dirty')})")
+        branch = result.get("branch") or "detached"
+        print(f"  • Checkout: {result.get('checkout_dir')} (branch={branch}, dirty={result.get('dirty')})")
     elif result.get("channel"):
         print(f"  • Channel:  {result.get('channel')} (installed={result.get('installed_version')})")
+
+    if result.get("channel_warning"):
+        print(f"  • Warning:  {result['channel_warning']}")
+    if result.get("branch_warning"):
+        print(f"  • Warning:  {result['branch_warning']}")
 
     if result.get("sha256"):
         print(f"  • SHA256:   {result['sha256']}")
@@ -52,6 +58,13 @@ def _print_upgrade_report(result: Dict[str, Any]) -> None:
         for item in plugins.get("results", []):
             err = f" ({item['error']})" if item.get("error") else ""
             print(f"    - {item.get('name')}: {item.get('action')}{err}")
+
+    if ok and result.get("status") in ("upgraded", "rolled_back"):
+        print(
+            "  • Next Step: Reload Antigravity Desktop "
+            "(Cmd/Ctrl+Shift+P -> Reload Window, or restart Desktop) "
+            "so updated hooks, skills, themes, sidecar, and MCP tools activate."
+        )
 
 
 def cmd_upgrade(args: argparse.Namespace) -> int:

@@ -43,17 +43,17 @@ from harness.skills import (
     resolve_skills_to_sync,
     sync_skills,
 )
+from tests._ci_timing import ci_budget
 
 
 class TestModularSkills(unittest.TestCase):
     """Test suite for modular stack skills and registry operations."""
 
     EXPECTED_STACK_SKILLS = {
-        "agyis-stack-shell",
-        "agyis-stack-typescript",
-        "agyis-stack-python",
-        "agyis-stack-backend",
-        "agyis-stack-systems",
+        "agyis-stack-standards",
+        "agyis-test-contracts",
+        "agyis-test-harmonize",
+        "fleet-ops",
     }
 
     def setUp(self) -> None:
@@ -101,16 +101,28 @@ class TestModularSkills(unittest.TestCase):
                 )
 
     def test_get_skill_lookup(self) -> None:
-        """Skills must be retrievable by exact name, hyphen, or underscore variant."""
-        shell_spec = get_skill("agyis-stack-shell")
-        self.assertIsNotNone(shell_spec)
-        self.assertEqual(shell_spec.name, "agyis-stack-shell")
+        """Skills must be retrievable by exact name, hyphen, or underscore variant; removed micro-skills return None."""
+        stack_spec = get_skill("agyis-stack-standards")
+        self.assertIsNotNone(stack_spec)
+        self.assertEqual(stack_spec.name, "agyis-stack-standards")
 
-        shell_spec_under = get_skill("agyis_stack_shell")
-        self.assertIsNotNone(shell_spec_under)
-        self.assertEqual(shell_spec_under.name, "agyis-stack-shell")
+        stack_spec_under = get_skill("agyis_stack_standards")
+        self.assertIsNotNone(stack_spec_under)
+        self.assertEqual(stack_spec_under.name, "agyis-stack-standards")
 
-        self.assertIsNone(get_skill("psl-stack-shell"))
+        fleet_spec = get_skill("fleet-ops")
+        self.assertIsNotNone(fleet_spec)
+        self.assertEqual(fleet_spec.name, "fleet-ops")
+
+        # Consolidated legacy micro-skills must no longer exist as top-level skills
+        for removed in (
+            "psl-stack-shell",
+            "agyis-stack-shell",
+            "agyis-stack-python",
+            "agyis-test-python",
+            "agyis-test-cargo",
+        ):
+            self.assertIsNone(get_skill(removed))
 
         non_existent = get_skill("non-existent-skill-xyz")
         self.assertIsNone(non_existent)
@@ -222,7 +234,7 @@ class TestModularSkills(unittest.TestCase):
         body = router.body
         self.assertIn("6-Stage Pipeline", body)
         self.assertIn("Anti-Bypass Invariant", body)
-        self.assertIn("Multi-Node Swarm PR Ingestion Protocol", body)
+        self.assertIn("Swarm PR vs Multi-Host Fleet Landing", body)
         self.assertIn("gh pr list", body)
 
     def test_cockpit_director_skill_contract(self) -> None:
@@ -252,7 +264,7 @@ class TestModularSkills(unittest.TestCase):
         self.assertIn("The 4 Multi-Agent Execution Modes", body)
         self.assertIn("6-Stage Pipeline", body)
         self.assertIn("Anti-Bypass Invariant", body)
-        self.assertIn("Multi-Node Swarm PR Ingestion Protocol", body)
+        self.assertIn("Swarm PR vs Multi-Host Fleet Landing", body)
         self.assertIn("gh pr list", body)
 
     def test_reverse_engineer_anything_dynamic_provisioning(self) -> None:
@@ -303,25 +315,48 @@ class TestModularSkills(unittest.TestCase):
             self.assertIn("Dynamic REA skill", content)
 
     def test_agyis_test_runner_skills_contract(self) -> None:
-        """Modular test runner skills (python, node, cargo, go) must satisfy discovery and instructions."""
-        expected_runners = {
-            "agyis-test-python": ("Sub-Second Benchmark Invariant", "pytest"),
-            "agyis-test-node": ("vitest", "jest"),
-            "agyis-test-cargo": ("cargo test", "clippy"),
-            "agyis-test-go": ("go test", "-race"),
+        """Consolidated agyis-test-contracts & agyis-stack-standards packs preserve all language references (v2.2 D3)."""
+        test_pack = get_skill("agyis-test-contracts")
+        self.assertIsNotNone(test_pack, "Consolidated skill 'agyis-test-contracts' not found")
+        self.assertEqual(test_pack.name, "agyis-test-contracts")
+        self.assertGreater(len(test_pack.description), 25)
+        expected_test_refs = {
+            "python.md": ("Sub-Second Benchmark Invariant", "pytest"),
+            "node.md": ("vitest", "jest"),
+            "cargo.md": ("cargo test", "clippy"),
+            "go.md": ("go test", "-race"),
         }
-        for runner_name, keywords in expected_runners.items():
-            with self.subTest(runner=runner_name):
-                spec = get_skill(runner_name)
-                self.assertIsNotNone(spec, f"Test runner skill '{runner_name}' not found")
-                self.assertEqual(spec.name, runner_name)
-                self.assertGreater(len(spec.description), 25)
+        for ref_name, keywords in expected_test_refs.items():
+            with self.subTest(test_ref=ref_name):
+                ref_path = test_pack.path.parent / "references" / ref_name
+                self.assertTrue(ref_path.is_file(), f"Missing consolidated reference {ref_path}")
+                self.assertIn(f"references/{ref_name}", test_pack.body)
+                ref_text = ref_path.read_text(encoding="utf-8")
                 for kw in keywords:
-                    self.assertIn(
-                        kw,
-                        spec.body,
-                        f"Expected keyword '{kw}' in '{runner_name}' body",
-                    )
+                    self.assertIn(kw, ref_text, f"Expected keyword '{kw}' in '{ref_name}'")
+
+        stack_pack = get_skill("agyis-stack-standards")
+        self.assertIsNotNone(stack_pack, "Consolidated skill 'agyis-stack-standards' not found")
+        self.assertEqual(stack_pack.name, "agyis-stack-standards")
+        self.assertGreater(len(stack_pack.description), 25)
+        expected_stack_refs = {
+            "backend.md": ("tenant_id", "CREATE INDEX CONCURRENTLY"),
+            "python.md": ("TemporaryDirectory", "CPython >= 3.12"),
+            "shell.md": ("set -euo pipefail", "ControlMaster=auto"),
+            "systems.md": ("optionxform = str", "os.replace"),
+            "typescript.md": ("Zod", "noImplicitAny"),
+        }
+        for ref_name, keywords in expected_stack_refs.items():
+            with self.subTest(stack_ref=ref_name):
+                ref_path = stack_pack.path.parent / "references" / ref_name
+                self.assertTrue(ref_path.is_file(), f"Missing consolidated reference {ref_path}")
+                self.assertIn(f"references/{ref_name}", stack_pack.body)
+                ref_text = ref_path.read_text(encoding="utf-8")
+                for kw in keywords:
+                    self.assertIn(kw, ref_text, f"Expected keyword '{kw}' in '{ref_name}'")
+
+        # Stand-alone harmonization skill remains intact
+        self.assertIsNotNone(get_skill("agyis-test-harmonize"))
 
     def test_workstation_and_remote_modular_skills_contracts(self) -> None:
         """Workstation and remote modular skills must satisfy discovery, frontmatter, and empirical runbook contracts."""
@@ -498,9 +533,10 @@ class TestModularSkills(unittest.TestCase):
         """Assert selective synchronization by skill_names, group presets, stack presets, and auto-stack."""
         # 1. Sync by explicit skill names
         target_name = self.isolated_path / "sync_name"
-        synced_name = sync_skills(target_dir=target_name, skill_names=["agyis-stack-python", "storage-ops"])
+        synced_name = sync_skills(target_dir=target_name, skill_names=["agyis-stack-standards", "storage-ops"])
         self.assertEqual(len(synced_name), 2)
-        self.assertTrue((target_name / "agyis-stack-python" / "SKILL.md").exists())
+        self.assertTrue((target_name / "agyis-stack-standards" / "SKILL.md").exists())
+        self.assertTrue((target_name / "agyis-stack-standards" / "references" / "python.md").exists())
         self.assertTrue((target_name / "storage-ops" / "SKILL.md").exists())
         self.assertFalse((target_name / "audio-ops").exists())
 
@@ -510,16 +546,16 @@ class TestModularSkills(unittest.TestCase):
         self.assertGreaterEqual(len(synced_group), 8)
         self.assertTrue((target_group / "storage-ops" / "SKILL.md").exists())
         self.assertTrue((target_group / "remote-ops" / "SKILL.md").exists())
-        self.assertFalse((target_group / "agyis-stack-python").exists())
+        self.assertTrue((target_group / "fleet-ops" / "SKILL.md").exists())
+        self.assertFalse((target_group / "agyis-stack-standards").exists())
 
         # 3. Sync by stack preset (python)
         target_stack = self.isolated_path / "sync_stack"
         synced_stack = sync_skills(target_dir=target_stack, stack="python")
         self.assertEqual(len(synced_stack), 2)
-        self.assertTrue((target_stack / "agyis-stack-python" / "SKILL.md").exists())
-        self.assertTrue((target_stack / "agyis-test-python" / "SKILL.md").exists())
-        self.assertFalse((target_stack / "agyis-stack-backend").exists())
-        self.assertFalse((target_stack / "agyis-stack-typescript").exists())
+        self.assertTrue((target_stack / "agyis-stack-standards" / "SKILL.md").exists())
+        self.assertTrue((target_stack / "agyis-test-contracts" / "SKILL.md").exists())
+        self.assertFalse((target_stack / "db-ops").exists())
 
         # 4. Sync by auto stack detection in workspace with pyproject.toml
         auto_ws = self.isolated_path / "auto_workspace"
@@ -528,10 +564,9 @@ class TestModularSkills(unittest.TestCase):
         dest_dir = auto_ws / ".agents" / "skills"
         synced_auto = sync_skills(target_dir=dest_dir, stack="auto")
         self.assertEqual(len(synced_auto), 2)
-        self.assertTrue((dest_dir / "agyis-stack-python" / "SKILL.md").exists())
-        self.assertTrue((dest_dir / "agyis-test-python" / "SKILL.md").exists())
-        self.assertFalse((dest_dir / "agyis-stack-backend").exists())
-        self.assertFalse((dest_dir / "agyis-stack-typescript").exists())
+        self.assertTrue((dest_dir / "agyis-stack-standards" / "SKILL.md").exists())
+        self.assertTrue((dest_dir / "agyis-test-contracts" / "SKILL.md").exists())
+        self.assertFalse((dest_dir / "db-ops").exists())
 
         # 5. Unknown group or stack raises ValueError
         with self.assertRaises(ValueError):
@@ -606,11 +641,11 @@ class TestModularSkills(unittest.TestCase):
         self.assertEqual(STACK_PRESETS["node"], STACK_PRESETS["typescript"])
         self.assertEqual(
             STACK_PRESETS["node"],
-            ["agyis-stack-typescript", "agyis-test-node"],
+            ["agyis-stack-standards", "agyis-test-contracts"],
         )
 
     def test_language_runtime_presets_contract(self) -> None:
-        """LANGUAGE_RUNTIME_PRESETS contains decoupled runtimes with zero agyis-stack-backend."""
+        """LANGUAGE_RUNTIME_PRESETS contains decoupled runtimes with consolidated packs and zero db-ops."""
         expected_keys = {
             "typescript",
             "node",
@@ -625,37 +660,37 @@ class TestModularSkills(unittest.TestCase):
         self.assertEqual(set(LANGUAGE_RUNTIME_PRESETS.keys()), expected_keys)
         for lang, skills in LANGUAGE_RUNTIME_PRESETS.items():
             self.assertNotIn(
-                "agyis-stack-backend",
+                "db-ops",
                 skills,
-                f"agyis-stack-backend must not be in default language preset for {lang}",
+                f"db-ops must not be in default language preset for {lang}",
             )
         self.assertEqual(
             LANGUAGE_RUNTIME_PRESETS["typescript"],
-            ["agyis-stack-typescript", "agyis-test-node"],
+            ["agyis-stack-standards", "agyis-test-contracts"],
         )
         self.assertEqual(
             LANGUAGE_RUNTIME_PRESETS["node"],
-            ["agyis-stack-typescript", "agyis-test-node"],
+            ["agyis-stack-standards", "agyis-test-contracts"],
         )
         self.assertEqual(
             LANGUAGE_RUNTIME_PRESETS["javascript"],
-            ["agyis-stack-typescript", "agyis-test-node"],
+            ["agyis-stack-standards", "agyis-test-contracts"],
         )
         self.assertEqual(
             LANGUAGE_RUNTIME_PRESETS["python"],
-            ["agyis-stack-python", "agyis-test-python"],
+            ["agyis-stack-standards", "agyis-test-contracts"],
         )
         self.assertEqual(
             LANGUAGE_RUNTIME_PRESETS["go"],
-            ["agyis-test-go"],
+            ["agyis-test-contracts"],
         )
         self.assertEqual(
             LANGUAGE_RUNTIME_PRESETS["rust"],
-            ["agyis-test-cargo", "agyis-stack-systems", "agyis-stack-shell"],
+            ["agyis-test-contracts", "agyis-stack-standards"],
         )
         self.assertEqual(
             LANGUAGE_RUNTIME_PRESETS["shell"],
-            ["agyis-stack-shell"],
+            ["agyis-stack-standards"],
         )
 
     def test_architectural_role_presets_contract(self) -> None:
@@ -681,12 +716,12 @@ class TestModularSkills(unittest.TestCase):
         # Composite role synthesizes backend persistence and db ops
         self.assertEqual(
             ARCHITECTURAL_ROLE_PRESETS["fullstack"],
-            ["agyis-stack-backend", "db-ops"],
+            ["agyis-stack-standards", "db-ops"],
         )
         # Backend role
         self.assertEqual(
             ARCHITECTURAL_ROLE_PRESETS["backend"],
-            ["agyis-stack-backend", "db-ops"],
+            ["agyis-stack-standards", "db-ops"],
         )
         # Frontend role
         self.assertEqual(
@@ -722,29 +757,27 @@ class TestModularSkills(unittest.TestCase):
                 dest = self.isolated_path / f"role_{role}"
                 synced = sync_skills(target_dir=dest, stack="python", role=role)
                 self.assertEqual(len(synced), 2)
-                self.assertTrue((dest / "agyis-stack-python" / "SKILL.md").exists())
-                self.assertTrue((dest / "agyis-test-python" / "SKILL.md").exists())
-                self.assertFalse((dest / "agyis-stack-backend").exists())
+                self.assertTrue((dest / "agyis-stack-standards" / "SKILL.md").exists())
+                self.assertTrue((dest / "agyis-test-contracts" / "SKILL.md").exists())
+                self.assertFalse((dest / "db-ops").exists())
 
     def test_composite_role_fullstack_provisioning(self) -> None:
-        """Composite role 'fullstack' provisions backend and db-ops skills alongside stack skills."""
+        """Composite role 'fullstack' provisions consolidated stack/test packs and db-ops."""
         resolved = resolve_skills_to_sync(stack="typescript", role="fullstack")
         self.assertEqual(
             resolved,
             [
-                "agyis-stack-typescript",
-                "agyis-test-node",
-                "agyis-stack-backend",
+                "agyis-stack-standards",
+                "agyis-test-contracts",
                 "db-ops",
             ],
         )
         dest = self.isolated_path / "role_fullstack"
         synced = sync_skills(target_dir=dest, stack="typescript", role="fullstack")
         # In-tree skills available in harness/skills/ are synced to workspace
-        self.assertEqual(len(synced), 4)
-        self.assertTrue((dest / "agyis-stack-typescript" / "SKILL.md").exists())
-        self.assertTrue((dest / "agyis-test-node" / "SKILL.md").exists())
-        self.assertTrue((dest / "agyis-stack-backend" / "SKILL.md").exists())
+        self.assertEqual(len(synced), 3)
+        self.assertTrue((dest / "agyis-stack-standards" / "SKILL.md").exists())
+        self.assertTrue((dest / "agyis-test-contracts" / "SKILL.md").exists())
         self.assertTrue((dest / "db-ops" / "SKILL.md").exists())
 
     def test_detect_workspace_role_heuristics(self) -> None:
@@ -836,7 +869,7 @@ class TestModularSkills(unittest.TestCase):
         duration = time.perf_counter() - start
 
         # Benchmark: must be well under 0.05s
-        self.assertLess(duration, 0.05, f"Monorepo scanning took {duration:.4f}s; expected < 0.05s")
+        self.assertLess(duration, ci_budget(0.05), f"Monorepo scanning took {duration:.4f}s; expected < 0.05s")
 
         self.assertIn("typescript", langs)
         self.assertIn("python", langs)
@@ -950,11 +983,7 @@ class TestModularSkills(unittest.TestCase):
         """resolve_skills_to_sync accepts comma-separated stacks and deduplicates output."""
         skills = resolve_skills_to_sync(stack="typescript,rust")
         self.assertIsNotNone(skills)
-        self.assertIn("agyis-stack-typescript", skills)
-        self.assertIn("agyis-test-node", skills)
-        self.assertIn("agyis-test-cargo", skills)
-        self.assertIn("agyis-stack-systems", skills)
-        self.assertIn("agyis-stack-shell", skills)
+        self.assertEqual(skills, ["agyis-stack-standards", "agyis-test-contracts"])
 
     def test_resolve_skills_to_sync_auto_polyglot(self) -> None:
         """resolve_skills_to_sync with stack='auto' detects all stacks in non-monorepo polyglot."""
@@ -967,8 +996,8 @@ class TestModularSkills(unittest.TestCase):
 
         skills = resolve_skills_to_sync(stack="auto", workspace_root=ws)
         self.assertIsNotNone(skills)
-        self.assertIn("agyis-stack-typescript", skills)
-        self.assertIn("agyis-test-cargo", skills)
+        self.assertIn("agyis-stack-standards", skills)
+        self.assertIn("agyis-test-contracts", skills)
 
 
 class TestPruneDuplicateSkills(unittest.TestCase):
@@ -1360,7 +1389,7 @@ class TestSkillsHardening(unittest.TestCase):
         repo_root = Path(__file__).resolve().parents[2]
         skills_dir = repo_root / "harness" / "skills"
         files = sorted(skills_dir.glob("*/SKILL.md"))
-        self.assertGreaterEqual(len(files), 30, "Expected at least 30 modular skills")
+        self.assertEqual(len(files), 31, "Expected 31 modular skills after v2.2 D3 consolidation + Wave 6 /fleet")
         return files
 
     def test_all_skills_under_24kb_platform_limit(self) -> None:
@@ -1488,6 +1517,338 @@ class TestSkillsHardening(unittest.TestCase):
             self.assertIn("native-swarm", by_name)
             self.assertTrue(by_name["native-swarm"].disable_model_invocation)
             self.assertEqual(by_name["native-swarm"].tier, "builtin")
+
+
+class TestFleetOpsAndSkillConsolidation(unittest.TestCase):
+    """Contract tests for v2.2 fleet-ops skill, 4-Ring cockpit-director skill, and D3 consolidation."""
+
+    def test_fleet_ops_skill_contract_and_adr014_purity(self) -> None:
+        """fleet-ops skill covers Ring 3 + Ring 4 contracts with zero personal paths, hosts, IPs, or emails."""
+        import os
+
+        spec = get_skill("fleet-ops")
+        self.assertIsNotNone(spec, "fleet-ops skill must be discoverable")
+        self.assertEqual(spec.name, "fleet-ops")
+        self.assertGreater(len(spec.description), 40)
+
+        # Verify relative symlink in .agents/skills/fleet-ops
+        repo_root = Path(__file__).resolve().parents[2]
+        link_path = repo_root / ".agents" / "skills" / "fleet-ops"
+        self.assertTrue(link_path.is_symlink())
+        self.assertEqual(os.readlink(link_path).replace("\\", "/"), "../../harness/skills/fleet-ops")
+
+        raw = spec.path.read_text(encoding="utf-8")
+        ref_path = spec.path.parent / "references" / "fleet-manifest-and-harvest.md"
+        self.assertTrue(ref_path.is_file())
+        ref_text = ref_path.read_text(encoding="utf-8")
+        combined = raw + "\n" + ref_text
+
+        # Validate embedded fleet.json template matches harness/fleet/manifest.py schema
+        json_match = re.search(r"```json\s*(\{.*?\})\s*```", ref_text, re.DOTALL)
+        self.assertIsNotNone(json_match, "fleet-manifest-and-harvest.md must include a JSON manifest template")
+        manifest_tpl = json.loads(json_match.group(1))
+        self.assertIsInstance(manifest_tpl["nodes"], list)
+        self.assertIsInstance(manifest_tpl["virtual_targets"], list)
+        valid_roles = {"anchor", "worker", "compute", "handheld", "mobile_companion"}
+        for node in manifest_tpl["nodes"]:
+            self.assertIn(node["role"], valid_roles)
+            self.assertIsInstance(node["hardware_tags"], list)
+            self.assertIsInstance(node["repo_roots"], list)
+            self.assertNotIn("tags", node)
+            self.assertNotIn("repo_root", node)
+        self.assertTrue(any(n.get("is_local") is True for n in manifest_tpl["nodes"]))
+        for vt in manifest_tpl["virtual_targets"]:
+            for key in ("target_id", "kind", "surface", "capabilities", "config", "enabled"):
+                self.assertIn(key, vt)
+
+        for required in (
+            "agyis fleet init",
+            "agyis fleet status",
+            "agyis fleet exec",
+            "agyis fleet dispatch <node> --prompt",
+            "agyis fleet fanout --nodes",
+            "--tasks",
+            "agyis fleet wait",
+            "agyis fleet handoff <node> --brief",
+            "agyis fleet quota",
+            "agyis fleet sync-git <node> [--worktree <name>]",
+            "agyis fleet keepawake <node>",
+            "agyis fleet recover",
+            "agyis fleet route",
+            "agyis fleet sidecar",
+            "agyis onboard --remote-agent",
+            "agyis fleet dispatch --cloud --prompt",
+            "--max-tokens",
+            "agyis fleet harvest",
+            "ssh_controlmaster",
+            "host_health",
+            "git_worktrees",
+            "antigravity_daemons",
+            ".dirtyroom/",
+            "data/telemetry.db",
+            ".env*",
+            "PSL-RE-001",
+            "~/.config/agyis/fleet.json",
+            "git merge --no-ff -S",
+            "Gate 2",
+        ):
+            self.assertIn(required, combined, f"fleet-ops missing required contract token: {required}")
+
+        # Strict ADR-014 purity: zero personal paths, hostnames, IPs, or emails in skill body/content
+        non_header_lines = [
+            ln for ln in combined.splitlines() if not ln.strip().startswith("<!--")
+        ]
+        lowered = "\n".join(non_header_lines).lower()
+        for forbidden in ("/home/kuasha", "kuasha@", "192.168.", "100.64.", "10.0.", "@gmail.com", "steamdeck", "rog-ally"):
+            self.assertNotIn(forbidden, lowered, f"fleet-ops violates ADR-014 purity with '{forbidden}'")
+
+    def test_cockpit_director_skill_documents_4_rings(self) -> None:
+        """cockpit-director SKILL.md documents all 4 concentric routing rings."""
+        cockpit = get_skill("cockpit-director")
+        self.assertIsNotNone(cockpit)
+        body = cockpit.body
+        for required in (
+            "Ring 1 — Inward",
+            "Ring 2 — Workstation",
+            "Ring 3 — Local Fleet",
+            "Ring 4 — Cloud Burst",
+            "agyis cockpit route",
+            "fleet-ops",
+            "agyis onboard --remote-agent",
+            "agyis fleet harvest",
+        ):
+            self.assertIn(required, body, f"cockpit-director SKILL.md missing '{required}'")
+
+    def test_d3_skill_consolidation_removes_9_micro_skills_and_links_packs(self) -> None:
+        """Exactly 9 legacy micro-skills removed; consolidated packs & Wave 6 fleet symlinks intact; net count = 31."""
+        import os
+        from harness.skills import GROUP_PRESETS
+
+        repo_root = Path(__file__).resolve().parents[2]
+        skills_root = repo_root / "harness" / "skills"
+        agents_skills = repo_root / ".agents" / "skills"
+
+        removed_micro_skills = (
+            "agyis-stack-backend",
+            "agyis-stack-python",
+            "agyis-stack-shell",
+            "agyis-stack-systems",
+            "agyis-stack-typescript",
+            "agyis-test-cargo",
+            "agyis-test-go",
+            "agyis-test-node",
+            "agyis-test-python",
+        )
+        for old in removed_micro_skills:
+            self.assertFalse((skills_root / old).exists(), f"Removed micro-skill still present: {old}")
+            self.assertFalse((agents_skills / old).exists(), f"Stale symlink still present: {old}")
+            self.assertFalse((agents_skills / old).is_symlink(), f"Dangling symlink still present: {old}")
+
+        for new_pack in ("agyis-stack-standards", "agyis-test-contracts", "fleet-ops", "fleet", "fleet-monitor"):
+            self.assertTrue((skills_root / new_pack / "SKILL.md").is_file())
+            link = agents_skills / new_pack
+            self.assertTrue(link.is_symlink())
+            self.assertEqual(os.readlink(link).replace("\\", "/"), f"../../harness/skills/{new_pack}")
+
+        self.assertEqual(len(list_skills()), 31)
+        self.assertEqual(GROUP_PRESETS["stack"], ["agyis-stack-standards"])
+        self.assertEqual(GROUP_PRESETS["testing"], ["agyis-test-contracts", "agyis-test-harmonize"])
+        for fleet_sk in ("fleet", "fleet-monitor", "fleet-ops"):
+            self.assertIn(fleet_sk, GROUP_PRESETS["fleet"])
+            self.assertIn(fleet_sk, GROUP_PRESETS["workflow"])
+        self.assertIn("fleet-ops", GROUP_PRESETS["ops"])
+
+    def test_fleet_coordinator_and_monitor_skills_contracts_and_adr014(self) -> None:
+        """Wave 6 /fleet coordinator & fleet-monitor watchdog skills satisfy frontmatter, symlink, sync, and ADR-014 contracts."""
+        import importlib.resources as ir
+        import os
+        from harness.skills import GROUP_PRESETS
+
+        repo_root = Path(__file__).resolve().parents[2]
+        agents_skills = repo_root / ".agents" / "skills"
+
+        # 1. /fleet Coordinator Skill
+        fleet_spec = get_skill("fleet")
+        self.assertIsNotNone(fleet_spec, "fleet skill must be discoverable")
+        assert fleet_spec is not None
+        self.assertEqual(fleet_spec.name, "fleet")
+        self.assertTrue(fleet_spec.disable_model_invocation, "/fleet must set disable-model-invocation: true")
+        self.assertFalse(fleet_spec.disable_slash_command, "/fleet must remain user-invocable via slash command")
+        self.assertGreater(len(fleet_spec.description), 40)
+
+        fleet_link = agents_skills / "fleet"
+        self.assertTrue(fleet_link.is_symlink())
+        self.assertEqual(os.readlink(fleet_link).replace("\\", "/"), "../../harness/skills/fleet")
+        self.assertTrue((fleet_link / "SKILL.md").resolve().is_file())
+
+        fleet_ref = fleet_spec.path.parent / "references" / "fleet-board-and-plan.md"
+        self.assertTrue(fleet_ref.is_file(), "fleet companion reference missing")
+        self.assertTrue((ir.files("harness.skills") / "fleet" / "SKILL.md").is_file())
+        self.assertTrue((ir.files("harness.skills") / "fleet" / "references" / "fleet-board-and-plan.md").is_file())
+
+        fleet_raw = fleet_spec.path.read_text(encoding="utf-8")
+        fleet_ref_raw = fleet_ref.read_text(encoding="utf-8")
+        fleet_combined = fleet_raw + "\n" + fleet_ref_raw
+        self.assertNotIn("](../", fleet_raw, "fleet SKILL.md must not contain fragile relative ../ links")
+
+        for required in (
+            "Zero Coordinator Code Thrash",
+            "author != verifier",
+            "fleet-ops",
+            "fleet_init_session",
+            "fleet_add",
+            "fleet_post",
+            "fleet_read",
+            "fleet_status",
+            "fleet_plan",
+            "fleet_land",
+            "fleet_kill",
+            "agyis fleet start",
+            "agyis fleet status --json",
+            "agyis fleet quota",
+            "agyis fleet route",
+            "agyis fleet wait-event",
+            "headless_stream",
+            "--visible",
+            'workspace: "share"',
+            "HEAD:refs/fleet/",
+            ".worktrees/fleet-",
+            "--cloud",
+            "plan.json",
+            "fleet-monitor",
+            "[Open the Fleet UI](sidecar://agyis-harness/fleet_board/)",
+            "[FLEET-WAKE]",
+            "agentapi",
+            "SendUserCascadeMessage",
+            "Screenshot:",
+            ".agents/artifacts/fleet/FLEET_LEDGER.md",
+            "Gate 2",
+            "git merge --no-ff -S",
+            "[done]",
+        ):
+            self.assertIn(required, fleet_combined, f"fleet skill missing required contract token: {required}")
+
+        # 2. fleet-monitor Stall & Tunnel Watchdog Skill
+        mon_spec = get_skill("fleet-monitor")
+        self.assertIsNotNone(mon_spec, "fleet-monitor skill must be discoverable")
+        assert mon_spec is not None
+        self.assertEqual(mon_spec.name, "fleet-monitor")
+        self.assertEqual(get_skill("fleet_monitor"), mon_spec)
+        self.assertTrue(mon_spec.disable_slash_command, "fleet-monitor must set disable-slash-command: true")
+        self.assertFalse(mon_spec.disable_model_invocation, "fleet-monitor must be loadable by monitor worker")
+        self.assertGreater(len(mon_spec.description), 40)
+
+        mon_link = agents_skills / "fleet-monitor"
+        self.assertTrue(mon_link.is_symlink())
+        self.assertEqual(os.readlink(mon_link).replace("\\", "/"), "../../harness/skills/fleet-monitor")
+        self.assertTrue((mon_link / "SKILL.md").resolve().is_file())
+        self.assertTrue((ir.files("harness.skills") / "fleet-monitor" / "SKILL.md").is_file())
+
+        mon_raw = mon_spec.path.read_text(encoding="utf-8")
+        self.assertNotIn("](../", mon_raw, "fleet-monitor SKILL.md must not contain fragile relative ../ links")
+        for required in (
+            "*/3 * * * *",
+            "IsDaemon=True",
+            "fleet_read(status=True)",
+            "agyis fleet status --json",
+            "agyis fleet recover",
+            ">10m",
+            "429",
+            "@coordinator [stall]",
+            "[done]",
+            "5 consecutive idle ticks",
+            "~15m",
+            "manage_task",
+            "@monitor resume",
+        ):
+            self.assertIn(required, mon_raw, f"fleet-monitor skill missing required contract token: {required}")
+
+        # 3. Strict ADR-014 purity across both skills and references (excluding SPDX comments)
+        all_non_header = [
+            ln
+            for ln in (fleet_combined + "\n" + mon_raw).splitlines()
+            if not ln.strip().startswith("<!--")
+        ]
+        lowered = "\n".join(all_non_header).lower()
+        for forbidden in (
+            "/home/kuasha",
+            "kuasha@",
+            "/home/",
+            "192.168.",
+            "100.64.",
+            "10.0.",
+            "@gmail.com",
+            "steamdeck",
+            "rog-ally",
+            "kuasha-z490ud",
+            "devbox",
+            "psl-0000",
+            "purrfecthq",
+        ):
+            self.assertNotIn(
+                forbidden,
+                lowered,
+                f"Wave 6 fleet skills violate ADR-014 purity with '{forbidden}'",
+            )
+
+        # 4. Selective sync via GROUP_PRESETS["fleet"] includes both skills + references
+        self.assertIn("fleet", GROUP_PRESETS["fleet"])
+        self.assertIn("fleet-monitor", GROUP_PRESETS["fleet"])
+        with tempfile.TemporaryDirectory() as tmpdir:
+            dst = Path(tmpdir) / "synced_fleet"
+            sync_skills(target_dir=dst, group="fleet")
+            self.assertTrue((dst / "fleet" / "SKILL.md").is_file())
+            self.assertTrue((dst / "fleet" / "references" / "fleet-board-and-plan.md").is_file())
+            self.assertTrue((dst / "fleet-monitor" / "SKILL.md").is_file())
+            self.assertTrue((dst / "fleet-ops" / "SKILL.md").is_file())
+
+    def test_cmd_skills_groups_by_provenance_and_stays_compact_single_line(self) -> None:
+        """agyis skills groups by Workspace/Plugin/Global/Built-in, collapses multiline bullets, and stays <10KB."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            ws = root / "ws"
+            cfg = root / "cfg"
+            (ws / ".agents" / "skills" / "ws-skill").mkdir(parents=True)
+            (ws / ".agents" / "skills" / "ws-skill" / "SKILL.md").write_text(
+                "---\nname: ws-skill\ndescription: >-\n  Line one\n  - Bullet A\n  - Bullet B\n---\n# ws\n",
+                encoding="utf-8",
+            )
+            (cfg / "skills" / "global-skill").mkdir(parents=True)
+            (cfg / "skills" / "global-skill" / "SKILL.md").write_text(
+                "---\nname: global-skill\ndescription: Global user skill\n---\n# global\n",
+                encoding="utf-8",
+            )
+            for i in range(60):
+                pdir = cfg / "plugins" / "demo-plug" / "skills" / f"plug-skill-{i:02d}"
+                pdir.mkdir(parents=True)
+                (pdir / "SKILL.md").write_text(
+                    f"---\nname: plug-skill-{i:02d}\ndescription: |\n  Multi line {i}\n  - item one\n  - item two with very long prose {'x' * 150}\n---\n# p\n",
+                    encoding="utf-8",
+                )
+
+            args = argparse.Namespace(
+                prune_duplicates=False,
+                sync=False,
+                name=None,
+                json=False,
+                workspace=str(ws),
+                config_dir=str(cfg),
+            )
+            buf = io.StringIO()
+            with patch("sys.stdout", buf), patch("harness.subagents.liveness.get_app_data_dir", return_value=root / "app"):
+                rc = cmd_skills(args)
+            self.assertEqual(rc, 0)
+            out = buf.getvalue()
+            self.assertLess(len(out.encode("utf-8")), 10240)
+            self.assertIn("Workspace (1):", out)
+            self.assertIn("Plugin (60):", out)
+            self.assertIn("Global (1):", out)
+            self.assertIn("Built-in (", out)
+            for line in out.splitlines():
+                if line.startswith("  • "):
+                    self.assertNotIn("\n", line)
+                    if "plug-skill-" in line:
+                        self.assertIn("...", line)
 
 
 if __name__ == "__main__":

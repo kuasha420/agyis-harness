@@ -85,6 +85,8 @@ def _fast_doctor_probes():
         check_package_engines=MagicMock(return_value={"status": "SKIPPED", "checks": [], "issues": [], "fix_hints": []}),
         check_rea_tooling=MagicMock(return_value={"status": "optional_missing", "fast_path": True}),
         check_telemetry_daemon=MagicMock(return_value={"status": "OK", "message": "ok"}),
+        check_telemetry_db_split_brain=MagicMock(return_value={"status": "OK", "divergent_dbs": [], "details": "ok"}),
+        check_telemetry_hub_capabilities=MagicMock(return_value={"status": "SKIPPED", "details": "hermetic"}),
     )
 
 
@@ -106,18 +108,35 @@ class TestDoctorDiagnostics(unittest.TestCase):
             "duplicate_agents": {"status": "OK", "details": "none"},
             "node_script_hygiene": {"status": "OK", "details": "clean"},
             "hooks_health": {"status": "OK", "checked_hooks": ["anti-drift"], "hooks_path": "hooks.json"},
-            "tiers": {},
+            "tiers": {
+                "tier_1_languages": {
+                    "description": "Core Languages",
+                    "tools": [
+                        {
+                            "name": "python",
+                            "status": "OK",
+                            "version": "3.14.2",
+                            "min_version": "3.12.0",
+                            "path": "/fake/uv/python3",
+                            "is_shim": False,
+                            "note": "hermetic uv Python active",
+                        }
+                    ],
+                }
+            },
             "summary": {"ok": 5, "warning": 0, "outdated": 0, "missing": 0, "total_tools": 5},
         }
         with patch("sys.stdout", new_callable=io.StringIO) as mock_out:
             print_cli_report(sample_audit)
             output = mock_out.getvalue()
 
-        # Assert subtle backronym and header presence
+        # Assert subtle backronym, bracketed [INFO] note badge (Mutant #8: doctor_report.py:341), and header presence
         self.assertIn("Antigravity Immune System", output)
         self.assertIn("AGYIS WORKSTATION DOCTOR", output)
         self.assertIn("Agyis Launcher", output)
         self.assertIn("Summary: 5 OK", output)
+        self.assertIn("[INFO]", output)
+        self.assertIn("hermetic uv Python active", output)
 
     def test_run_doctor_audit_structure(self):
         """Verifies run_doctor returns all expected keys including cli_binary and stale_psl_shims."""
@@ -547,18 +566,23 @@ class TestTelemetryDaemonDoctor(unittest.TestCase):
     def test_check_telemetry_daemon_inactive(self):
         """Returns WARNING with remediation guidance when agyis-sync.service is inactive."""
         proc = MagicMock(stdout="inactive\n", stderr="", returncode=3)
-        with patch("shutil.which", return_value="/usr/bin/systemctl"), \
-             patch("subprocess.run", return_value=proc), \
-             patch("harness.telemetry.sync.daemon.read_sync_status", return_value={}), \
-             patch("harness.telemetry.sync.daemon.compute_telemetry_lag", return_value={}):
-            result = check_telemetry_daemon()
-            self.assertIsNotNone(result)
-            self.assertEqual(result["status"], "WARNING")
-            self.assertEqual(result["state"], "inactive")
-            self.assertEqual(
-                result["remediation"],
-                "agyis-sync.service is inactive. Run 'agyis sync --service install' / 'start' to enable background sync.",
-            )
+        with tempfile.TemporaryDirectory() as td:
+            unit_path = Path(td) / "agyis-sync.service"
+            unit_path.write_text("[Unit]\nDescription=test\n", encoding="utf-8")
+            with patch("sys.platform", "linux"), \
+                 patch("shutil.which", return_value="/usr/bin/systemctl"), \
+                 patch("subprocess.run", return_value=proc), \
+                 patch("harness.telemetry.sync.systemd.get_service_unit_path", return_value=unit_path), \
+                 patch("harness.telemetry.sync.daemon.read_sync_status", return_value={}), \
+                 patch("harness.telemetry.sync.daemon.compute_telemetry_lag", return_value={}):
+                result = check_telemetry_daemon()
+                self.assertIsNotNone(result)
+                self.assertEqual(result["status"], "WARNING")
+                self.assertEqual(result["state"], "inactive")
+                self.assertEqual(
+                    result["remediation"],
+                    "agyis-sync.service is inactive. Run 'agyis sync --service start' to enable background sync.",
+                )
 
     def test_check_telemetry_daemon_failed(self):
         """Returns WARNING with status inspection guidance when agyis-sync.service is failed."""
@@ -579,25 +603,35 @@ class TestTelemetryDaemonDoctor(unittest.TestCase):
     def test_check_telemetry_daemon_unknown(self):
         """Returns WARNING when state is unknown or command times out."""
         proc = MagicMock(stdout="unknown\n", stderr="", returncode=4)
-        with patch("shutil.which", return_value="/usr/bin/systemctl"), \
-             patch("subprocess.run", return_value=proc), \
-             patch("harness.telemetry.sync.daemon.read_sync_status", return_value={}), \
-             patch("harness.telemetry.sync.daemon.compute_telemetry_lag", return_value={}):
-            result = check_telemetry_daemon()
-            self.assertIsNotNone(result)
-            self.assertEqual(result["status"], "WARNING")
-            self.assertEqual(result["state"], "unknown")
-            self.assertIn("Run 'agyis sync --service install' / 'start'", result["remediation"])
+        with tempfile.TemporaryDirectory() as td:
+            unit_path = Path(td) / "agyis-sync.service"
+            unit_path.write_text("[Unit]\nDescription=test\n", encoding="utf-8")
+            with patch("sys.platform", "linux"), \
+                 patch("shutil.which", return_value="/usr/bin/systemctl"), \
+                 patch("subprocess.run", return_value=proc), \
+                 patch("harness.telemetry.sync.systemd.get_service_unit_path", return_value=unit_path), \
+                 patch("harness.telemetry.sync.daemon.read_sync_status", return_value={}), \
+                 patch("harness.telemetry.sync.daemon.compute_telemetry_lag", return_value={}):
+                result = check_telemetry_daemon()
+                self.assertIsNotNone(result)
+                self.assertEqual(result["status"], "WARNING")
+                self.assertEqual(result["state"], "unknown")
+                self.assertIn("Run 'agyis sync --service install' / 'start'", result["remediation"])
 
     def test_check_telemetry_daemon_timeout_exception(self):
         """Handles subprocess TimeoutExpired safely returning WARNING."""
-        with patch("shutil.which", return_value="/usr/bin/systemctl"), \
-             patch("subprocess.run", side_effect=subprocess.TimeoutExpired(cmd="systemctl", timeout=0.5)), \
-             patch("harness.telemetry.sync.daemon.read_sync_status", return_value={}), \
-             patch("harness.telemetry.sync.daemon.compute_telemetry_lag", return_value={}):
-            result = check_telemetry_daemon()
-            self.assertIsNotNone(result)
-            self.assertEqual(result["status"], "WARNING")
+        with tempfile.TemporaryDirectory() as td:
+            unit_path = Path(td) / "agyis-sync.service"
+            unit_path.write_text("[Unit]\nDescription=test\n", encoding="utf-8")
+            with patch("sys.platform", "linux"), \
+                 patch("shutil.which", return_value="/usr/bin/systemctl"), \
+                 patch("subprocess.run", side_effect=subprocess.TimeoutExpired(cmd="systemctl", timeout=0.5)), \
+                 patch("harness.telemetry.sync.systemd.get_service_unit_path", return_value=unit_path), \
+                 patch("harness.telemetry.sync.daemon.read_sync_status", return_value={}), \
+                 patch("harness.telemetry.sync.daemon.compute_telemetry_lag", return_value={}):
+                result = check_telemetry_daemon()
+                self.assertIsNotNone(result)
+                self.assertEqual(result["status"], "WARNING")
 
     def test_run_doctor_checks_includes_telemetry_daemon(self):
         """Verifies run_doctor_checks registers telemetry_daemon in output."""
@@ -895,7 +929,7 @@ class TestPslDoctor(unittest.TestCase):
 
     def test_detect_os_family(self):
         os_fam = detect_os_family()
-        self.assertIn(os_fam, ("arch", "debian", "fedora", "darwin", "linux"))
+        self.assertIn(os_fam, ("arch", "debian", "fedora", "darwin", "linux", "windows"))
 
     def test_check_tool_missing(self):
         spec = {
@@ -931,7 +965,7 @@ class TestPslDoctor(unittest.TestCase):
         herm = find_hermetic_uv_python()
         if herm is not None:
             self.assertTrue(herm.exists())
-            self.assertTrue(str(herm).endswith("python3"))
+            self.assertTrue(herm.name.lower().startswith("python"))
 
     def test_run_doctor_with_canonical_matrix(self):
         matrix_path = REPO_ROOT / "harness/runtime/matrix.json"
@@ -1069,10 +1103,13 @@ class TestPslDoctor(unittest.TestCase):
             s2 = aux_bin / "psl-inventory"
             s2.write_text("#!/usr/bin/env python3\n# agyis-harness\n", encoding="utf-8")
 
-            with patch.dict(os.environ, {"AGYIS_BIN_DIR": str(env_bin), "AGYIS_AUX_BIN_DIRS": f"{aux_bin}:{env_bin}:/usr/bin"}):
+            with patch.dict(os.environ, {"AGYIS_BIN_DIR": str(env_bin), "AGYIS_AUX_BIN_DIRS": os.pathsep.join([str(aux_bin), str(env_bin), "/usr/bin"])}):
                 from harness.runtime.tool_checks import _default_user_bin_dirs
                 dirs = _default_user_bin_dirs()
-                self.assertEqual(dirs, [env_bin, aux_bin])
+                if os.name == "nt":
+                    self.assertEqual(dirs[:2], [env_bin, aux_bin])
+                else:
+                    self.assertEqual(dirs, [env_bin, aux_bin])
                 res = check_stale_psl_shims()
             self.assertEqual(res["status"], "WARNING")
             self.assertEqual(sorted(res["stale_shims"]), sorted([str(s1), str(s2)]))
@@ -1165,6 +1202,88 @@ class TestPslDoctor(unittest.TestCase):
             self.assertEqual(len(res["violations"]), 1)
             self.assertIn("broken.js", res["violations"][0]["file"])
             self.assertIsNotNone(res["remediation"])
+
+    def test_check_node_script_hygiene_guarded_umd_ok_and_unguarded_cjs_warn(self):
+        """ESM package allows typeof-guarded UMD browser scripts while catching unguarded CommonJS lines."""
+        board_dir = REPO_ROOT / "harness" / "fleet" / "assets" / "board"
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            ws = Path(tmp_dir)
+            (ws / "package.json").write_text(json.dumps({"name": "esm-umd-pkg", "type": "module"}), encoding="utf-8")
+            # Copy actual guarded UMD Fleet Board assets + synthetic exports-guarded UMD file
+            for fname in ("app.js", "bridge.js", "graph.js"):
+                (ws / fname).write_text((board_dir / fname).read_text(encoding="utf-8"), encoding="utf-8")
+            (ws / "umd_exports.js").write_text(
+                "(function (root, factory) {\n"
+                "  const url = 'https://example.com';\n"
+                "  const dep = typeof require === 'function' ? require('./dep.js') : null;\n"
+                "  const api = factory(dep);\n"
+                "  if (typeof exports === 'object') exports.api = api;\n"
+                "  if (typeof module === 'object' && module.exports) module.exports = api;\n"
+                "  if (typeof module === 'object' && module.exports) module.exports.api = api;\n"
+                "})(globalThis, function () { return {}; });\n",
+                encoding="utf-8",
+            )
+            (ws / "url_before_guard.js").write_text(
+                "const u = 'https://example.com'; if (typeof require === 'function') require('./dep.js');\n",
+                encoding="utf-8",
+            )
+
+            ok_res = check_node_script_hygiene(workspace_root=ws)
+            self.assertEqual(ok_res["status"], "OK")
+            self.assertTrue(ok_res["is_esm"])
+            self.assertEqual(ok_res["violations"], [])
+
+            # Unguarded require(, module.exports, exports., mixed line, comment/string bypasses, and mismatched guards must trigger WARNING
+            (ws / "unguarded_req.js").write_text("const fs = require('fs');\n", encoding="utf-8")
+            (ws / "unguarded_mod.js").write_text(
+                "if (typeof module === 'object' && module.exports) module.exports = {};\n"
+                "module.exports = { leaked: true };\n",
+                encoding="utf-8",
+            )
+            (ws / "unguarded_exp.js").write_text("exports.helper = () => 1;\n", encoding="utf-8")
+            (ws / "mixed_line.js").write_text(
+                "if (typeof module === 'object' && module.exports) module.exports = require('./x.js');\n",
+                encoding="utf-8",
+            )
+            (ws / "comment_bypass.js").write_text(
+                "/* typeof require */ const fs = require('fs');\n",
+                encoding="utf-8",
+            )
+            (ws / "line_comment_bypass.js").write_text(
+                "// typeof require && require('fs');\n",
+                encoding="utf-8",
+            )
+            (ws / "string_bypass.js").write_text(
+                "const s = 'typeof require'; require('fs');\n",
+                encoding="utf-8",
+            )
+            (ws / "mismatched_mod_guard.js").write_text(
+                "if (typeof exports === 'object') module.exports = {};\n",
+                encoding="utf-8",
+            )
+            (ws / "mismatched_exp_guard.js").write_text(
+                "if (typeof module === 'object') exports.foo = 1;\n",
+                encoding="utf-8",
+            )
+
+            warn_res = check_node_script_hygiene(workspace_root=ws)
+            self.assertEqual(warn_res["status"], "WARNING")
+            self.assertTrue(warn_res["is_esm"])
+            by_file = {v["file"]: v["patterns"] for v in warn_res["violations"]}
+            self.assertEqual(
+                by_file,
+                {
+                    "unguarded_req.js": ["require("],
+                    "unguarded_mod.js": ["module.exports"],
+                    "unguarded_exp.js": ["exports."],
+                    "mixed_line.js": ["require("],
+                    "comment_bypass.js": ["require("],
+                    "line_comment_bypass.js": ["require("],
+                    "string_bypass.js": ["require("],
+                    "mismatched_mod_guard.js": ["module.exports"],
+                    "mismatched_exp_guard.js": ["exports."],
+                },
+            )
 
     def test_check_node_script_hygiene_ignores_rust_target_and_build_artifacts(self):
         """ESM package ignores CJS scripts generated in target/doc, .turbo, out, etc."""
@@ -1308,7 +1427,7 @@ class TestPslDoctor(unittest.TestCase):
             temp_path.unlink(missing_ok=True)
 
     def test_check_hooks_health_empty_hooks(self):
-        """hooks.json with no hook commands yields WARNING."""
+        """hooks.json with no hook commands yields WARNING, except empty standalone user config when active hooks exist."""
         with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as tf:
             tf.write("{}")
             tf.flush()
@@ -1322,6 +1441,115 @@ class TestPslDoctor(unittest.TestCase):
             self.assertIsNotNone(res["remediation"])
         finally:
             temp_path.unlink(missing_ok=True)
+
+        with tempfile.TemporaryDirectory() as td:
+            fake_home = Path(td)
+            user_cfg_hooks = fake_home / ".gemini" / "config" / "hooks.json"
+            plugin_hooks = fake_home / ".gemini" / "config" / "plugins" / "agyis-harness" / "hooks.json"
+            user_cfg_hooks.parent.mkdir(parents=True, exist_ok=True)
+            plugin_hooks.parent.mkdir(parents=True, exist_ok=True)
+
+            valid_plugin_payload = json.dumps({
+                "anti-drift": {
+                    "PreToolUse": [{
+                        "hooks": [{"command": "python3 -m harness.hooks.runner anti-drift"}]
+                    }]
+                }
+            })
+
+            # Case 2: empty standalone ~/.gemini/config/hooks.json + valid plugin hooks -> OK
+            user_cfg_hooks.write_text('{"hooks": {}}', encoding="utf-8")
+            plugin_hooks.write_text(valid_plugin_payload, encoding="utf-8")
+            with patch("harness.runtime.hygiene_checks.Path.home", return_value=fake_home), \
+                 patch("harness.runtime.hygiene_checks._collect_hooks_targets", return_value=[user_cfg_hooks, plugin_hooks]):
+                ok_res = check_hooks_health(hooks_path=None)
+            self.assertEqual(ok_res["status"], "OK")
+            self.assertEqual(ok_res["failures"], [])
+            self.assertIsNone(ok_res["remediation"])
+            self.assertIn("anti-drift", ok_res["checked_hooks"])
+
+            # Case 3: malformed standalone ~/.gemini/config/hooks.json + valid plugin hooks -> WARNING
+            user_cfg_hooks.write_text("{broken json", encoding="utf-8")
+            with patch("harness.runtime.hygiene_checks.Path.home", return_value=fake_home), \
+                 patch("harness.runtime.hygiene_checks._collect_hooks_targets", return_value=[user_cfg_hooks, plugin_hooks]):
+                bad_json_res = check_hooks_health(hooks_path=None)
+            self.assertEqual(bad_json_res["status"], "WARNING")
+            self.assertTrue(any("Malformed hooks.json" in f for f in bad_json_res["failures"]))
+
+            # Case 4: empty standalone ~/.gemini/config/hooks.json and NO other hooks -> WARNING
+            user_cfg_hooks.write_text('{"hooks": {}}', encoding="utf-8")
+            with patch("harness.runtime.hygiene_checks.Path.home", return_value=fake_home), \
+                 patch("harness.runtime.hygiene_checks._collect_hooks_targets", return_value=[user_cfg_hooks]):
+                only_empty_res = check_hooks_health(hooks_path=None)
+            self.assertEqual(only_empty_res["status"], "WARNING")
+            self.assertTrue(any("No hook commands found" in f for f in only_empty_res["failures"]))
+
+            # Case 5: empty plugin hooks.json (even when another target has valid hooks) -> WARNING
+            plugin_hooks.write_text('{"hooks": {}}', encoding="utf-8")
+            alt_hooks = fake_home / "workspace_hooks.json"
+            alt_hooks.write_text(valid_plugin_payload, encoding="utf-8")
+            with patch("harness.runtime.hygiene_checks.Path.home", return_value=fake_home), \
+                 patch("harness.runtime.hygiene_checks._collect_hooks_targets", return_value=[plugin_hooks, alt_hooks]):
+                empty_plugin_res = check_hooks_health(hooks_path=None)
+            self.assertEqual(empty_plugin_res["status"], "WARNING")
+            self.assertTrue(any("No hook commands found" in f and str(plugin_hooks) in f for f in empty_plugin_res["failures"]))
+
+            # Case 6: symlinked ~/.gemini/config/hooks.json -> empty plugin hooks.json (with valid alt hooks) -> WARNING
+            user_cfg_hooks.unlink()
+            user_cfg_hooks.symlink_to(plugin_hooks)
+            with patch("harness.runtime.hygiene_checks.Path.home", return_value=fake_home), \
+                 patch("harness.runtime.hygiene_checks._collect_hooks_targets", return_value=[user_cfg_hooks, alt_hooks]):
+                symlink_empty_res = check_hooks_health(hooks_path=None)
+            self.assertEqual(symlink_empty_res["status"], "WARNING")
+            self.assertTrue(any("No hook commands found" in f for f in symlink_empty_res["failures"]))
+            user_cfg_hooks.unlink()
+
+            # Case 7: explicit check_hooks_health(hooks_path=user_cfg_hooks) on empty user config -> WARNING
+            user_cfg_hooks.write_text('{"hooks": {}}', encoding="utf-8")
+            explicit_user_res = check_hooks_health(hooks_path=user_cfg_hooks)
+            self.assertEqual(explicit_user_res["status"], "WARNING")
+            self.assertTrue(any("No hook commands found" in f for f in explicit_user_res["failures"]))
+
+            # Case 8: empty user_cfg_hooks + broken -m module in plugin hooks -> WARNING with BOTH errors
+            plugin_hooks.write_text(
+                json.dumps({
+                    "broken": {
+                        "PreToolUse": [{
+                            "hooks": [{"command": "python3 -m totally_missing_mod_xyz"}]
+                        }]
+                    }
+                }),
+                encoding="utf-8",
+            )
+            with patch("harness.runtime.hygiene_checks.Path.home", return_value=fake_home), \
+                 patch("harness.runtime.hygiene_checks._collect_hooks_targets", return_value=[user_cfg_hooks, plugin_hooks]):
+                broken_mod_res = check_hooks_health(hooks_path=None)
+            self.assertEqual(broken_mod_res["status"], "WARNING")
+            self.assertTrue(any("Failed to load hook module" in f for f in broken_mod_res["failures"]))
+            self.assertTrue(any("No hook commands found" in f for f in broken_mod_res["failures"]))
+
+            # Case 9: cwd/hooks.json symlinks to real non-symlink empty user_cfg_hooks -> WARNING (non_user_resolved check)
+            fake_cwd = fake_home / "ws_cwd"
+            fake_cwd.mkdir(parents=True, exist_ok=True)
+            cwd_hooks_link = fake_cwd / "hooks.json"
+            cwd_hooks_link.symlink_to(user_cfg_hooks)
+            with patch("harness.runtime.hygiene_checks.Path.home", return_value=fake_home), \
+                 patch("harness.runtime.hygiene_checks.Path.cwd", return_value=fake_cwd), \
+                 patch("harness.runtime.hygiene_checks._collect_hooks_targets", return_value=[user_cfg_hooks, alt_hooks]):
+                cwd_alias_res = check_hooks_health(hooks_path=None)
+            self.assertEqual(cwd_alias_res["status"], "WARNING")
+            self.assertTrue(any("No hook commands found" in f for f in cwd_alias_res["failures"]))
+
+            # Case 10: user_cfg_hooks symlinks to unrelated empty file (outside non_user_resolved) -> WARNING
+            other_empty = fake_home / "other_empty.json"
+            other_empty.write_text('{"hooks": {}}', encoding="utf-8")
+            user_cfg_hooks.unlink()
+            user_cfg_hooks.symlink_to(other_empty)
+            with patch("harness.runtime.hygiene_checks.Path.home", return_value=fake_home), \
+                 patch("harness.runtime.hygiene_checks._collect_hooks_targets", return_value=[user_cfg_hooks, alt_hooks]):
+                sym_other_res = check_hooks_health(hooks_path=None)
+            self.assertEqual(sym_other_res["status"], "WARNING")
+            self.assertTrue(any("No hook commands found" in f for f in sym_other_res["failures"]))
 
     def test_check_hooks_health_unknown_hook(self):
         """hooks.json referencing unknown hook runner argument yields WARNING."""
@@ -1562,6 +1790,22 @@ class TestPslDoctor(unittest.TestCase):
             self.assertEqual(res_surfaces["desktop_version"], "9.7.6")
             self.assertIsNone(res_surfaces["cli_version"])
 
+        # check_telemetry_daemon delegates to LaunchAgent check when systemctl is absent
+        from harness.runtime.doctor import check_telemetry_daemon
+
+        sentinel_doc = {"status": "OK", "backend": "launchd", "service": "com.agyis.sync"}
+        with (
+            patch("harness.runtime.doctor.shutil.which", return_value=None),
+            patch("harness.utils.launchd.is_launchd_available", return_value=True),
+            patch(
+                "harness.utils.launchd_services.check_sync_launchd_daemon",
+                return_value=sentinel_doc,
+            ) as mock_ld_check,
+        ):
+            ld_res = check_telemetry_daemon()
+        mock_ld_check.assert_called_once()
+        self.assertIs(ld_res, sentinel_doc)
+
         # _render_antigravity_surfaces returns None cleanly on missing/non-dict surfaces and renders dict surfaces
         buf_empty = io.StringIO()
         with contextlib.redirect_stdout(buf_empty):
@@ -1573,6 +1817,86 @@ class TestPslDoctor(unittest.TestCase):
         with contextlib.redirect_stdout(buf_none):
             self.assertIsNone(_render_antigravity_surfaces({"antigravity_surfaces": {}}))
         self.assertIn("No Antigravity binaries detected on PATH", buf_none.getvalue())
+
+    def test_windows_uninstall_version_excludes_ide_and_prefers_exact_match(self):
+        """P2-4: exclude_prefixes skips Antigravity IDE and prefers exact DisplayName match."""
+        import sys
+        import types
+        from harness.runtime.surface_checks import _read_windows_uninstall_version
+
+        entries = [
+            ("item0", {"DisplayName": "Antigravity IDE", "DisplayVersion": "9.9.9"}),
+            ("item1", {"DisplayName": "Antigravity Helper", "DisplayVersion": "8.8.8"}),
+            ("item2", {"DisplayName": "Antigravity", "DisplayVersion": "2.4.1"}),
+        ]
+
+        class _FakeKey:
+            def __init__(self, payload):
+                self._payload = payload
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_exc):
+                return False
+
+        fake_winreg = types.ModuleType("winreg")
+        fake_winreg.HKEY_CURRENT_USER = 1
+        fake_winreg.HKEY_LOCAL_MACHINE = 2
+
+        def _open_key(hive, path):
+            if hive == 1 and path.endswith("Uninstall"):
+                return _FakeKey(entries)
+            for name, meta in entries:
+                if path == name:
+                    return _FakeKey(meta)
+            raise OSError("not found")
+
+        def _enum_key(key, idx):
+            if isinstance(key._payload, list) and idx < len(key._payload):
+                return key._payload[idx][0]
+            raise OSError("no more")
+
+        def _query_value_ex(key, val_name):
+            if isinstance(key._payload, dict) and val_name in key._payload:
+                return key._payload[val_name], 1
+            raise OSError("missing value")
+
+        fake_winreg.OpenKey = _open_key
+        fake_winreg.EnumKey = _enum_key
+        fake_winreg.QueryValueEx = _query_value_ex
+
+        with patch.dict(sys.modules, {"winreg": fake_winreg}), \
+             patch("harness.runtime.surface_checks.sys.platform", "win32"):
+            ver = _read_windows_uninstall_version("Antigravity", exclude_prefixes=("Antigravity IDE",))
+            self.assertEqual(ver, "2.4.1")
+            ver_ide = _read_windows_uninstall_version("Antigravity IDE")
+            self.assertEqual(ver_ide, "9.9.9")
+
+    def test_windows_hygiene_and_store_stub_normalization(self):
+        """Covers .exe/.cmd hook CLI stem matching and normalized WindowsApps stub path check."""
+        from harness.runtime.hygiene_checks import _classify_hook_command
+        from harness.runtime.tool_checks import _is_windows_store_python_stub
+
+        for cmd in ("agyis.cmd hook anti-drift", "agyis.exe hook anti-drift", "C:/bin/psl.cmd hook anti-drift"):
+            hooks_found = {}
+            scripts_found = {}
+            failures = []
+            _classify_hook_command(
+                cmd,
+                Path("hooks.json"),
+                lambda name: f"harness.hooks.{name}",
+                hooks_found,
+                scripts_found,
+                failures,
+            )
+            self.assertIn("anti-drift", hooks_found, f"Failed to match hook CLI for: {cmd}")
+            self.assertEqual(failures, [])
+
+        with patch("harness.runtime.tool_checks.sys.platform", "win32"):
+            self.assertTrue(_is_windows_store_python_stub(r"C:\Users\u\AppData\Local\Microsoft\WindowsApps\python3.exe"))
+            self.assertTrue(_is_windows_store_python_stub("C:/Users/u/AppData/Local/Microsoft/WindowsApps/python3.exe"))
+            self.assertFalse(_is_windows_store_python_stub(r"C:\Python314\python.exe"))
 
 
 if __name__ == "__main__":

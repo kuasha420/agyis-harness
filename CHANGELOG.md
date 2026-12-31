@@ -17,6 +17,435 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.2.0] - 2027-01-01
+
+Curated General Availability release of **Agyis Harness `v2.2.0` "X-Ray"** — **400+ commits** since `v2.1.6`, delivering flagship multi-machine `/fleet` orchestration, surgical KV-cache & code-index efficiency, full 3-OS native parity, the **Phosphor X-Ray** release-era theme (`ADR-036`), a completely revamped builder-first website, and a SHA-256 verified `7,080`-session empirical telemetry SSOT. (Historical `v2.2.0-rc0`–`rc16` entries are preserved below.)
+
+### Flagship Multi-Machine `/fleet` & Native `/swarm` Parity
+- Pure-stdlib `sidecar://agyis-harness/fleet_board/` server backed by WAL `board.db` and `9` `fleet_*` MCP tools, with zero-RAM suspend/revive and nested `/swarm` leads.
+- Interactive Hive, Board, Members, Overview, and Raw UI with external browser pop-out (`#197`) and SSE pool + `/btw` fallback hardening (`#196`).
+- Ultra-low-latency `PeerWakeupRelay`, stale monitor cursor watchdog & silent burn cap (`#198`), requested vs. effective model fidelity tracking (`#199`), and coordinator/board `relay_latency_ms` telemetry with `--fleet`/`--fleet-id` CLI parity (`#200`).
+- Standalone `agyis fleet onboard` / `agyis fleet node` discovery (`#190`) and `agy`/optional binary preflight checks (`#187`).
+
+### Surgical Token Efficiency & `agyis code` Index
+- 3-layer `read_file` compactor (`-83.19%` / `-97.79%` / `-99.52%`) and silent nominal hooks (`0` hook-caused KV-cache busts across `10,945` soak calls).
+- Skills diet (`35 -> 31` modular skills `<=130` L, `audit prefix` `71.2ms`) and Gemini-first pool-aware quota gating.
+- Zero-dependency SQLite + FTS5 `agyis code` index (`22.66ms` warm lookup) across `34` CLI subcommands.
+
+### Full 3-OS Native Parity & 30-Second Guided FTUE
+- Fail-closed SHA-256 `install.sh`, native PowerShell 5.1+/7+ `install.ps1`, and `INSTALL.md` agentic setup contract.
+- Native macOS `arm64` `launchd` + CPython bootstrap (`PR #188`), native Windows 10/11 OpenSSH + Task Scheduler + CP1252 hardening (`PR #191`), and 4-OS Python 3.14 CI matrix (`ubuntu-latest`, `archlinux:latest`, `macos-latest`, `windows-latest`).
+- Telemetry Hub v2 (`idx_tool_calls_uniq` 250,000x index, incremental size/rank transcript extraction, `--pull-self`).
+
+### Phosphor X-Ray Theme (`ADR-036`), Website Revamp & `7,080`-Session Telemetry SSOT
+- `6` paired Desktop themes across `3` eras (`Orbital Aegis`, `Crimson Regent`, `Phosphor X-Ray`).
+- Revamped builder-first website with real Fleet Board & HUD UI captures, studio hardware photography, Omni 1.2 Flash studio loops, and pure-stdlib microblog (`11` Field Notes).
+- SHA-256 verified `7,080`-session telemetry SSOT (`1,168,351` steps / `636,416` tool calls / `2.86%` adjusted error rate).
+
+### Verification
+- `4,060` hermetic tests across `317` modules, `AFF 100.0/100` (`403` Py / `24` JS, `0` cycles, `0` baseline entries), `0` anti-synthetic warnings/rejections, and `agy plugin validate --strict` `0` findings.
+
+---
+
+## [2.2.0-rc16] - 2026-12-31
+
+### Fixed
+- Fix cross-OS `test_fleet_peer_relay.py` async telemetry write race (`_wait_until` waiting on persisted `relay_latency_ms` + `ci_budget` scaling for macOS/Windows runners).
+
+---
+
+## [2.2.0-rc15] - 2026-12-31
+
+### Features & Architecture
+- feat(fleet): stale monitor cursor watchdog & silent burn cap (#198)
+- feat(fleet): requested vs. effective model fidelity tracking (#199)
+- feat(fleet): coordinator/board `relay_latency_ms` telemetry & `--fleet`/`--fleet-id` CLI parity (#200)
+
+---
+
+## [2.2.0-rc14] - 2026-12-31
+
+### Fixed
+- Fix macOS SSE keepalive CI timing margin and cross-OS fleet test CI timing budgets (`78792c58`, `tests/fleet/test_dual_mode_wait_wakeup.py`).
+
+---
+
+## [2.2.0-rc13] - 2026-12-31
+
+### Features & Architecture
+- feat(site): unify Wave 2 live hydration, shared partials, copy cohesion & doc SSOT parity
+- feat(blog): publish 3 v2.2.0 GA companion field studies with paired X-Ray art and inline SVGs
+- feat(blog): add pure-stdlib microblog engine, shared partials, and migrate all 8 Field Notes
+- feat(ssot): add xray exporter, sync_ssot, corpus coherence & historical freeze
+
+### Bug Fixes & Hardening
+- fix(fleet,gui,hooks): harden Fleet Board SSE & /btw fallback (#196), add external browser pop-out (#197), and raise fleet read compactor cap
+- fix(gate2): protect inline code spans, de-overlap SVG footer, externalize SVG styles, and sync tests
+- fix(blog): replace em-dash in Atom feed title with pipe for sync-test compliance
+- fix(blog): match landed incremental extract key (file_size_bytes, source_kind)
+- fix(telemetry): skip unchanged append-only transcripts by size and rank
+- fix(p0-core): address verifier feedback (disjoint false-error buckets, zero SM004 warnings)
+- fix(p0-core): resolve fleet exec quoting, schtasks 72h limit, win python PATH, incremental extract, model sanitizer, truncated errors, and hub v2.2
+
+### Maintenance & Release
+- chore(data): export fresh 6,978-session post-backfill v2.2 corpus, surfaces, and xray.json
+- refactor(microblog): move nav_keys and era_switcher config into blog.toml
+
+---
+
+## [2.2.0-rc12] - 2026-12-30
+
+### Bug Fixes & Hardening
+- fix(fleet): address Windows CI review feedback in db_sig and WAL test
+- fix(fleet): use fstat and shm wal-index counters in db_sig for Windows NTFS
+- fix(fleet-board): drop stale inflight poll on conversation switch and sync lastCfgCid
+- fix(telemetry): guard Darwin SSLContext fallback on missing cafile and accept context in mocks
+- fix(fleet-board): scope sidecar UI and API strictly to active conversation
+- fix(fleet): raise Windows probe timeouts, parallelize win_node_probe, enrich OpenSSH auth error
+- fix(soak): inject macOS SSL_CERT_FILE/SSLContext and resolve Windows WORKGROUP SID
+
+### Documentation & Usability
+- docs(ssot): reconcile unified test count (4,012 tests / 309 modules)
+- docs(ssot): reconcile unified test count (4,011 tests / 309 modules)
+- docs(ssot): reconcile unified test count (4,009 tests / 309 modules)
+- docs(skills): add project-scoped agyis-release-rollout skill
+
+### Maintenance & Release
+- test(macos): use Path.as_posix() for Windows compatibility in SSL mock
+
+---
+
+## [2.2.0-rc11] - 2026-12-30
+
+### Maintenance & Release
+- test(ci): migrate remaining hardcoded wall-clock budgets to ci_budget
+
+---
+
+## [2.2.0-rc10] - 2026-12-30
+
+### Features & Architecture
+- feat(fleet): add full Windows OpenSSH PowerShell parity across fleet and remote runner
+
+### Bug Fixes & Hardening
+- fix(fleet): raise PeerWakeupRelay.stop default timeout to 2.0s and retry Win32 temp cleanup
+- fix(fleet): compact zero-dollar PS launchers, UTF-8 Python bridge, untagged onboarding discovery, and win32 test parity
+- fix(fleet): cast DeflateStream CompressionMode and gate --version on exit 0 for PS 5.1
+- fix(fleet): address Stage 3 review findings for probe size, zero-iex URL, python stub, and git guards
+- fix(stdio,mcp,theme): reconfigure MCP stdin, sanitize unmapped ASCII fallbacks, expand CP1252 tests
+- fix(stdio,theme,install): harden Windows CP1252 console encoding and UTF-8 fallback
+- fix(install): address Stage 3 review findings for PS 5.1 fallback, POSIX -f/-x, and XDG_BIN_HOME
+- fix(install): unwrap PS 5.1 RC release arrays and prefer uv agyis binary over stale PATH shims
+
+### Documentation & Usability
+- docs(ssot): reconcile unified test and module counts (4,006 tests / 309 modules / 399 Py)
+
+### Maintenance & Release
+- test(windows): add macos tags to mac-mini fixture and scale install subprocess timeouts via ci_budget
+- test(xdist): widen xdist_multiplier=4.0 on two 5ms/50ms micro-SLAs under 24-worker load
+- test(telemetry): give TestAuditPrune Win CI xdist 4.0s headroom
+- test(ci): fix Windows CI /tmp chdir, stat-skip window, and migrate remaining SLA assertions
+- test(fleet): isolate test_capabilities_preflight_windows from live fleet_nodes.json snapshot
+- test(fleet): poll newline-terminated NDJSON after fleet_post under xdist load
+- ci(tests): add ci_budget helper, enable pytest-xdist, fix APFS cache flake, and retire Python 3.12 CI
+
+---
+
+## [2.2.0-rc9] - 2026-12-30
+
+### Native Windows 10/11 Compatibility & Parity (PR #191)
+- Pure-stdlib `msvcrt`/`fcntl` file locking (`file_lock.py`) and 64-bit Win32 process liveness (`proc.py`)
+- NTFS junction-safe delivery & Git symlink-stub support (`fs_links.py`, `installer.py`, `surfaces.py`, `surface_merge.py`)
+- Windows `hooks.json` direct+nested entry adaptation (`copy_install.py`), PowerShell `command_safety_hook`, and `cmd.exe`-safe quoting (`discovery_py_imports.py`)
+- Win32 pipe/LSP/Watchtower/registry parity (`board_stream.py`, `fleet_board.py`, `lsp_bridge.py`, `surface_checks.py`, `projects.py`)
+
+### Native PowerShell Installer & Task Scheduler
+- Fail-closed UTF-8 BOM PowerShell 5.1+/7+ `install.ps1` + byte-identical `website/install.ps1` mirror with `-Channel <stable|rc|dev>`, download-then-execute All-OS Quickstart (`website/index.html`, `README.md`, `INSTALL.md`), and acyclic Windows Task Scheduler lifecycle (`schtasks.py` + `schtasks_services.py`)
+
+### 4-OS CI Matrix & Reliability Hardening
+- Added `windows-latest` (PS 5.1 AST + byte-identity + `pytest` + live `agyis.cmd --version` & clean `hooks.json` smoke check) and `archlinux:latest` CI jobs alongside Ubuntu (`3.12`/`3.14`) and macOS (`3.12`/`3.14`)
+- Hardened `subswarm_watcher.py` with SQLite file change-counter/WAL-salt detection & busy-retry guard
+- Eliminated Git 2.56 `maintenance.lock` `copytree` races & shared-CI timing flakes (including CI jitter budgets in `test_e2e_safety_net.py`)
+
+### Verification
+- `3,976` hermetic tests across `306` modules, `AFF 100.0/100` (`396` Py / `24` JS, `0` defects), `0` anti-synthetic rejections/warnings, `agy plugin validate --strict` `0` findings
+
+---
+
+## [2.2.0-rc8] - 2026-12-28
+
+### Maintenance & Release
+- test(ci): stabilize macOS APFS timing & racy-mtime checks
+
+---
+
+## [2.2.0-rc7] - 2026-12-28
+
+### Bug Fixes & Hardening
+- fix(macos): skip HTTPServer getfqdn stall & harden cross-platform CI tests
+
+### Maintenance & Release
+- test(fleet): add CI runner jitter budget to wake sentinel latency test
+
+---
+
+## [2.2.0-rc6] - 2026-12-28
+
+### Features & Architecture
+- feat(ftue): guided 30s install, cold-start hardening & clean-room CI pyramid
+  - Phase A: non-destructive surface merge + .bak backups (0600), --wheel packaged fallback, uninstall libpsl/self-plugin safety, persistent upgrade rollback history, dev-symlink branch/channel/dirty hygiene, PYTHONPATH propagation & hook hardening, AGYIS_GEMINI_CONFIG_DIR separation, Desktop reload guidance.
+  - Phase B: blood-lang.org-style Agent | Terminal dual-tab quickstart (website/index.html, README.md), root INSTALL.md agentic setup contract, fail-closed POSIX SHA-256 install.sh + website/install.sh mirror, docs/package parity fixes.
+  - Phase C: optionalized non-core matrix.json tools, hermetic uv Python doctor recognition, opt-in agyis-sync.service heal, local-only sync default, macOS launchd user/<uid> fallback + PYTHONPATH, Watchtower/Cockpit de-hardcoding, POSIX $1 SSH login-shell wrapper, fail-open LAN mDNS/Bonjour + SSH failure diagnostics.
+  - Phase D: Tier-1 env -i clean-room FTUE subprocess suite, real loopback HTTP upgrade/rollback E2E, quickstart parity gate, macos-latest CI matrix + plutil -lint + systemd check, E2E HOME & ANTIGRAVITY_* isolation.
+
+### Documentation & Usability
+- docs(website): unify onboarding guides, README, specs & v2.2 website copy
+  - Onboarding & Docs: add non-TTY --yes guidance to INSTALL.md; add missing §§31-34 (automation, workflow, code, fleet) and live flags/stages to cli-palette.md; document standalone agyis fleet onboard/node, local-only sync, macOS LaunchAgents (com.agyis.sync user/<uid> fallback, com.agyis.upgrade), core-vs-optional doctor, AGYIS_GEMINI_CONFIG_DIR/AGYIS_TELEMETRY_CONFIG_DIR, and non-destructive merge across README.md, user_guide.md, onboard/SKILL.md, and runbooks; retire stale Drive logo mirror in platform-surface-mapping.md; fix broken links in v2_1_0_plan.md.
+  - Website: bump ?v=2.1.0 -> ?v=2.2.0-rc5 across all 16 HTML pages; wire dynamic #qs-mode-hint + WAI-ARIA aria-controls + reload notice + v2.2 Field Note link in #quickstart; fix hud-re copy payload & expand RE_SUBCOMMANDS (16 -> 26); update 8 -> 9 fleet_* MCP tools, 34/29 -> 31 skills (+ dynamic cognitive search placeholder), 3-Device Fleet -> Multi-Node Fleet with agyis fleet onboard, 3,125 -> 3,906 in app.js, Phosphor X-Ray emblem & manifest colors, and synced noscript fallbacks.
+
+---
+
+## [2.2.0-rc5] - 2026-12-28
+
+### Standalone Automated Fleet Node Onboarding (Issue #190)
+- Added pure-stdlib `harness/fleet/node_onboarding.py` with `Include`-safe `~/.ssh/config` and fail-open `tailscale status --json` peer discovery, parallel hardware/capability probing, deterministic Linux/macOS Apple Silicon/CUDA/handheld auto-tagging, shallow git repo discovery, auto-anchor `0600` manifest bootstrap, non-destructive CRUD, and shell-quoted read-only `next_steps`/`bootstrap_command` guidance (`65cb3017`)
+- Added dual-surface CLI (`harness/commands/fleet_nodes.py`): interactive TTY wizard `agyis fleet onboard` and `agyis fleet node {discover,add,list,remove,enable,disable,refresh}` with strict non-blocking `--json`/`--yes`/`--dry-run` agent compatibility (`65cb3017`)
+- Extended `harness/fleet/status.py` host probes with `OS`, `ARCH`, and `AGYIS_CLI` version detection across Linux and macOS (`65cb3017`)
+
+### Verification
+- `3,846` hermetic tests across `294` modules (`20/20` staged micro-mutants killed), `AFF 100.0/100` (`387` Py / `24` JS, `MDI 0.105`)
+
+---
+
+## [2.2.0-rc4] - 2026-12-28
+
+### macOS / Apple Silicon Parity (PR #188)
+- Native macOS `launchd` LaunchAgent lifecycle (`com.agyis.sync`, `com.agyis.watchtower`, `com.agyis.upgrade`) via pure-stdlib `plistlib`/`launchctl` (`0226ffcb`)
+- Apple Python 3.9 -> CPython `>=3.12` re-exec bootstrap (`harness/py_bootstrap.py`) across CLI, hooks, launchers, and Fleet Board sidecar (`0226ffcb`)
+- Apple Silicon hardware probes (`vm_stat`+`sysctl` RAM, `AGXAccelerator`/`system_profiler` GPU, `caffeinate` keepawake, `/Applications/Antigravity.app` bundle version, `/private/{tmp,var}` drift alias defense, and non-overlapping `vm_stat` memory guard) (`0226ffcb`, `3f8ac7b9`)
+- Execution-time pure-stdlib `unittest` fallback for hosts without `pytest`, plus `/opt/homebrew/bin` & `/usr/local/bin` in remote SSH `REMOTE_PATH_EXPORT` (`0226ffcb`, `3f8ac7b9`)
+
+### Governance Gates, Telemetry & CLI UX Hardening (PR #189)
+- Remediated false-green governance gates (`agyis cockpit verify` exit gating & subagent parity, `agyis audit aff --tests` `.agents/` scan, `agyis audit db-integrity` non-zero exit on `NEEDS_REPAIR`) (`de334cb8`)
+- Added per-command extension `timeout` support, sanitized `workspace_slug` + `quota_429_count` telemetry across client/hub (including stale-pull `MAX` merge), grouped compact `agyis skills` provenance output, and workspace-generic `agyis cockpit route` templates (`de334cb8`, `3f8ac7b9`)
+- Fixed Python 3.14 SQLite `EXPLAIN QUERY PLAN` `INDEX idx_tool_calls_uniq` compatibility (`af91e42e`)
+
+### Fleet Capability Preflight & Doctor Readiness (Issue #187)
+- Added per-node POSIX `sh` `agy`/`agentapi` probes and derived `supported_transports` in `agyis fleet status --json` (`3f8ac7b9`)
+- Added transport-aware routing (`--transport` on `agyis fleet route`, `route_task`, `resolve_auto_node`) and fail-fast preflight before worktree provisioning/member upsert across MCP `fleet_add`, CLI `agyis fleet add`, `FleetBoardDriver`, and `dispatch_task` (suggesting `--visible` on Desktop-only hosts) (`3f8ac7b9`)
+- Added `~/.gemini/antigravity/bin/agentapi` + `~/.local/bin/agentapi` fallbacks across `crosstalk`, `board_server_routes`, `visible_dispatch`, and `surface_checks` (`3f8ac7b9`)
+- Added `Fleet Readiness` (`agy` Desktop-only notice / fleet-configured warning) and `Optional Runtimes` (`agentapi`, `gemini-api`, `litert-lm`, `gpg`) probes to `agyis doctor` (`3f8ac7b9`)
+
+### Verification
+- `3,829` hermetic tests across `293` modules (`20/20` staged micro-mutants killed), `AFF 100.0/100` (`385` Py / `24` JS, `MDI 0.105`)
+
+---
+
+## [2.2.0-rc3] - 2026-12-28
+
+### Telemetry Hub v2 & SQLite Performance
+- O(N log N) Postgres `ROW_NUMBER()` dedup (`a5bffe93`)
+- Full elimination of legacy `DEFAULT_DB` split-brain defaults (`569a161b`)
+- 250,000× `idx_tool_calls_uniq` covering-index fix in `upsert_tool_call_rows` (`17d59710`)
+- `PLUGIN_DATA` ↔ `/tmp` sync status bridge (`4498cfc4`)
+- `migrate_db` UTC timestamp normalization & post-merge auto-repair (`afb95c6e`)
+- Bounded `--pull-self --pull-interval 60.0` cross-device watch daemon (`824a9303`)
+
+### Ring 3 Lifecycle, Isolation & Watchtower Signal Hygiene
+- Fail-closed cross-repo worktree guard & repo-basename resolution (`83b168c5`)
+- P0 `[done]` driver/SSH/process-group teardown + `agyis fleet close` CLI + silent worker EOF `[stall]` escalation (`4fac5642`)
+- Watchtower completed native sub-swarm detection, 30-min live 3P Cache TTL cutoff, and stale empty-fleet filtering (`cebf9c21`)
+
+### Native `/swarm` Parity (Phases 1–3)
+- Dual-mode zero-token `wait-event --register-lease` + atomic `last_woken_seq` CAS + real coalescer timer & `SendAgentMessage` fallback (`1304b186`)
+- Self-polling inline MCP App Fleet card `show_fleet_card` / `app_load_fleet_card` (`0d2879dc`)
+- Multi-worker `0 st` watcher disambiguation + wired Sidecar UI `Kill`/`Steer` + Overview auto-threads + `250ms` SSE debounce (`e287c0f7`)
+- Zero-RAM `--resume` worker suspend/revive + `fleet_model` MCP/CLI + Sidecar UI Model/Suspend/Revive/Logs controls (`c4d88000`..`69e0c565`)
+
+### Verification
+- `3,810` hermetic tests across `291` modules, `AFF 100.0/100` (`379` Py / `24` JS, `MDI 0.102`)
+
+---
+
+## [2.2.0-rc2] - 2026-12-27
+
+### Features & Architecture
+- feat(quota): enforce Gemini-first pool-aware quota gating and router advisories
+- feat(telemetry-hub): harden ADR-030 v2 schema, subagent lineage sync, --backfill, and hub capability probe
+- feat(telemetry): unify default telemetry.db on canonical XDG path (P1-2)
+
+### Bug Fixes & Hardening
+- fix(skills): tighten agyis-audit-toolkit SKILL.md under 120-line budget
+- fix(p1): anti-loop precision and state dir TTL/GC retention (P1-4, P1-7)
+- fix(telemetry): upgrade in-flight NULL tool_calls in place to prevent duplicates
+- fix(fleet,skills): stop live members on coordinator closeout (P1-3) and sync audit-toolkit CLI stages (P1-6)
+- fix(doctor): gate hub HTTP probe off in fast path and isolate REA doctor tests
+- fix(telemetry): support v2 capabilities list, preserve local origin_developer, stub doctor probes
+- fix(fleet): use LOCAL_NODE_ALIASES case-insensitively in mcp_tools is_local
+- fix(hooks): never emit wire reason on non-blocking PreToolUse decisions
+- fix(fleet): resolve local sentinel aliases, guard deleted CWD, add HTTP 400 guardrail
+
+### Maintenance & Release
+- chore(docs,tests): sync SSOT test counts to 3,728 across 279 modules
+- style(hive): omit bare trailing 0 when tokens_used is 0 and append tok unit
+- style(ui): AAA scrollbar, focus-ring, dual-pool quota, workspace, and hive polish
+- chore(docs,tests): sync SSOT test counts to 3,694 across 272 modules
+- test(telemetry-hub): make ADR-030 sync tests stdlib-hermetic and guard Starlette imports
+- test(crosstalk): align allow+reason wire assertion with P0-3 fix
+- test(telemetry-hub): exercise cmd_sync against in-process hub to eliminate SM004 echo assertion
+
+---
+
+## [2.2.0-rc1] - 2026-12-27
+
+### Bug Fixes & Hardening
+- fix(packaging,doctor,hooks): bundle sidecars in wheel, quiet empty hooks.json warn, preserve inline_exec CWD
+
+---
+
+## [2.2.0-rc0] - 2026-12-27
+
+### Features & Architecture
+- feat(theme,website,docs): ship Phosphor X-Ray release-era theme, ADR-036, art suite & /fleet-first X-Ray launch polish
+  - Codify ADR-036 (Release-Era Theme Lifecycle & Permanent Route Locks) in docs/adr/README.md, docs/plans/v2_2_0_xray_theme_plan.md, roadmap.md, and project-ledger.md
+  - Ship 6 paired Desktop themes (Orbital Aegis, Crimson Regent, Phosphor X-Ray), 8 SVG wallpapers (incl. <6% chatColumn radiograph hairlines), 3 CLI templates, and updated wheel force-include
+  - Switch Watchtower v2, Trajectory HUD, MCP App HUD, and Fleet Board fallbacks to Phosphor X-Ray default while keeping Crimson Regent & Orbital Aegis switchable and .re-accent-scope permanently Crimson Regent
+  - Generate and integrate bespoke Nano Banana X-Ray art suite (dark/light optical tomography, dark/light 4-Ring Fleet beamline, translucent fluorite 3D shield emblem, 2.5D parallax SVGs), archived era marks, and updated Phosphor X-Ray OG card
+  - Launch multi-era website default (Phosphor X-Ray), permanent Crimson Regent locks (/regent/, Regent Field Notes), permanent Phosphor X-Ray locks (/xray/ Panel 01 /fleet + 2.5D parallax, /fleet-first v2.2 Field Note), Brand Multi-Era Archive, and universal X-Ray nav parity
+- feat(website): refresh X-Ray with v2.2 soak data, Fleet-of-Swarms preset, and mobile QA fixes
+- feat(cockpit): align 4-Ring cockpit-director and rings.py with v2.2 parity
+- feat(fleet-board): fix Overview done-while-waiting UX, alert auto-resolution, and blocker surfacing
+- feat(fleet): add bounded auto-resume nudge controller and stall escalation
+- feat(hooks): extend subagent router to swarm add and relax readonly MCP anti-loop
+- feat(fleet): stream live mid-turn tokens & step activity via multi-pod isolated watcher
+- feat(fleet): harden Ring 4 Gate 2 harvest cleanroom, tarball/patch safety, and jobs.db verdict persistence
+- feat(fleet-board): upgrade Raw tab into interactive JSON inspector
+- feat(fleet): Wave 14 live-telemetry routing, A-L workflow planner, auto-node & offload CLI
+- feat(fleet): ultra-low-latency adaptive peer relay, direct peer observability, and fast-path coalescer
+- feat(fleet): add leaf PeerWakeupRelay for direct sidecar-to-MCP peer wakeups
+- feat(fleet): wire PeerWakeupRelay into FleetBoardDriver and MCP fleet_post
+- feat(watchtower): holistic Watchtower refresh (Pulse & DAG, live Fleet-of-Swarms summary, Light theme, zero-innerHTML cohesion)
+- feat(fleet): enable nested /swarm leads (--mode auto, subswarm_watcher -R push, agyis fleet swarms) and fix PATH append
+- feat(fleet): build zero-token animated Fleet-of-Swarms Hive UI, SSE live ticks, keyed DOM diff, and steer drawer
+- feat(fleet): add subswarm reader, SSE /api/events, /api/crosstalk/{swarms,create}, UI steer action, and synthetic snapshot guard
+- feat(fleet): extend sidecar bridge for /api/crosstalk/{swarms,create} and sidecar-first --visible dispatch
+- feat(fleet): add cross-host steering (agyis fleet send/threads/handoff --to-cid) via sidecar bridge
+- feat(fleet): add operator-token /api/crosstalk/{send,threads} on sidecar and anchor hw lookup
+- feat(v2.2-w6): native pure-Python sidecar://agyis-harness/fleet_board/ server
+- feat(v2.2-w6): stream-json SSH driver, reactive wakeups & 8 fleet_* MCP tools
+- feat(v2.2-w6): native Fleet Board UI assets, Watchtower link, sidecar installer & local logo
+- feat(v2.2-w6): WAL fleet_board, mentions, LAN worktree landing and CLI
+- feat(v2.2-w6): add /fleet coordinator and fleet-monitor watchdog skills
+- feat(v2.2-w4): Watchtower Fleet & Cloud MCP App tab and mobile text fallback
+- feat(v2.2-w5): interactive KV-Cache and 4-Ring Fleet X-Ray web showpiece
+- feat(v2.2-w4): 4-Ring cockpit-director, fleet-ops skill & stack/test skill consolidation
+- feat(v2.2-w2): prefix audit, swarm barrier, 3P 300s-TTL HUD & opt-in LiteRT
+- feat(v2.2-w1): subagent model router, edit guard, 4B wire_compat & hooks dispatch
+- feat(v2.2-w1): 3-layer read compactor, AST folder, tool & MCP pruners
+- feat(v2.2-w4): Ring 3 local fleet and Ring 4 dual-surface remote agents
+- feat(v2.2-w3): pure-stdlib SQLite+FTS5 agyis code index and CLI
+- feat(v2.2-w0): silence nominal hooks, explicit Turn-0 role pinning, strict RE gating
+- feat(v2.2-w0): policy v2 schema and skill duplication fix
+
+### Bug Fixes & Hardening
+- fix(website): align Ring 3 CLI and fleet MCP syntax in xray.js
+- fix(ux): guard lineage graph hops/prototype keys/cap and preserve host body theme
+- fix(cockpit): use positional message syntax for agyis fleet send
+- fix(code): reject internal dir symlinks pre-resolve, guard killpg pid>0, and parse generic Rust trait impls
+- fix(llm): address audit blockers for NUL bytes, JSON scan, tag escape, and error anonymization
+- fix(ux): harden light-mode detection, WCAG contrast, compact height, and lineage SVG
+- fix(llm): match real litert-lm 0.21 CLI contract and harden opt-in D9 summarizers
+- fix(code): harden slice/patch symlink traversal, Rust lifetime/raw-string parsing, and LSP pgid cleanup
+- fix(fleet,harvest): harden base_branch SHA resolution, double-slash normalization, and split gate tests
+- fix(fleet-board): eliminate ledger parser ReDoS, guard brief @all and traversal
+- fix(hooks): reject mutating tokens inside readonly-prefixed MCP subtools
+- fix(fleet): guard blocker kinds, quote stall tags, and exempt canonical role names in auto_resume
+- fix(fleet,harvest): make Gate 2 AFF diff-aware and add concise failure summaries
+- fix(fleet): harden claimed_cids isolation, activity int64 bounds, pb caps, and watcher retry
+- fix(fleet-ui): eliminate quadratic backtracking in stripMdInline link regex
+- fix(fleet): remediate Ring 4 harvest audit defects (symlinks, non-ASCII cleanroom, .git, patch modes, shlex)
+- fix(fleet,onboard): harden Ring 4 cleanroom quoting, 4B input validation, symlink bounds, and int64 parsing
+- fix(fleet,onboard): align Ring 4B gemini-api contract, headless 4A discovery, and Turn-0 cloud budget
+- fix(fleet-ui): resolve live soak shimmer clip, dual-GPU wrap, markdown & live tokens
+- fix(gui): isolate HUD from host Tailwind cascade, detect Antigravity Light/Dark theme, and harden MCP App SEP-1865 contrast
+- fix(hooks): restore subst paren/case depth, denylist exec wrappers, and tighten sed/perl -i regex
+- fix(hooks): harden drift shell guard against audit bypasses and cap parser recursion
+- fix(hooks): polish inline python promotion, coordinator shell guard, and swarm anti-loop cycles
+- fix(gui): polish Trajectory HUD 3P TTL & Fork bar wrap, Light/Dark WCAG AA+, pure DOM tooltip, and reinject timer
+- fix(prefix,skills): audit active plugin rules and transparent skill dedup breakdown
+  - Scan active (non-disabled) global plugin rules (<cfg>/plugins/<plugin>/rules/*.md
+  - Harden skill_dedup.detect_duplicate_skills and enforce_single_source_skills:
+  - Expose self_repo_dual_load_count, plugin_collision_count, and
+- fix(fleet): raise lspci probe timeout to 0.6s, boost explicit offload bonus to +40, and populate offload reasons
+- perf(tests): keep test_fleet_board_assets strictly under 0.70s
+- fix(fleet): wave 15 audit fixes - relay safety-net/drain-cap/lstat, :memory: guard, quota_fut fail-open
+- fix(fleet): guard NaN/Inf/corrupt nodes, bare exclude_nodes, and virtual-only offload cloud routing
+- fix(fleet): seed lastHostBg before manual theme writes to prevent MutationObserver revert
+- fix(fleet): resolve Wave 13 Fleet Board UI QA bugs and eliminate /api/fleet sub-swarm duplication
+- perf(fleet): wave 15 quota TTL cache, concurrent status, bg node refresh, WAL stat fast-skip
+- fix(watchtower): resolve Wave 13 P0-P2 visual/UX QA defects and standalone Fleet HTTP fallback
+- fix(fleet-ui): wave 12.1 hive ring1 routing, pod liveness, collapsed board cards, hot asset reload
+- fix(hooks,test): enforce ASCII hex tree_sig validation and exclude --branch from pkg receipts
+- fix(fleet-ui): gate direct_peer edge classification on non-coordinator endpoints and explicit targets
+- fix(fleet): exclude @all broadcasts from direct_peer targets and relay telemetry
+- fix(onboard,hooks): make corepack hint hermetic and add tree-sig commit test receipts
+- fix(fleet-ui): fix blank Hive SVG patchClass, active fleet auto-follow, GPU liveness, and direct peer comms
+- fix(fleet): fix P1-1 cursor-seed/Turn-1 ordering and P1-2 durable cursor advancement
+- fix(fleet): auto-stop PeerWakeupRelay when backing DB vanishes and log errors at debug
+- fix(fleet): harden subswarm_reader with O_NOFOLLOW, S_ISREG, and 256 KiB JSON cap
+- fix(fleet): harden subswarm_watcher against symlink/unbounded reads and tighten driver test wall time
+- fix(watchtower): preserve active tab on refresh, close home_dir=None board.db isolation, keep convo selector on global Trajectory
+- fix(fleet,doctor): wire anchor hw fallback in Members UI and harden broker/hygiene checks
+- fix(fleet): harden sidecar_crosstalk_bridge and remote_steer against symlink, token-header, timeout, and subdir ledger edges
+- fix(fleet,doctor): normalize plan.json objects in board UI and allow guarded UMD in node hygiene
+- fix(fleet): resolve wake_targets in detached supervisor and terminate on readiness timeout
+- fix(fleet): address audit findings — ControlMaster bypass, detached CLI supervisor, tilde cd, spawn cleanup, and EOF shutdown
+- fix(fleet): enforce DB-bound coordinator_cid on /api/board/wake and suppress brief [done] pill
+- fix(fleet): wire auto-launch, broker discovery, tunnel port, stream reader, remote HTTP client, and MCP wakeups
+- fix(fleet): add board_client/wakeups, sidecar LS wake, unified fleet_nodes, and board UX polish
+- fix(fleet): keep remote .worktrees clean, prepend remote SSH PATH, and fix LAN harvest title
+- fix(fleet): convert board UI assets to classic scripts and swarm_board CSP (P0-1)
+- fix(tests): isolate TestReaDoctorFastPath with hermetic config_dir
+- fix(v2.2-w6): fail-closed UI-only auth on /api/action & /api/frame and surface 422 error
+- fix(v2.2-w6): address auditor findings (DESC unread scan, visible error propagation, remote_bind_port URL)
+- fix(v2.2-w6): dedup stall alerts, harden SSH attach quoting & guard null theme/mentions_json
+- fix(v2.2-w6): address auditor findings (since=0 paging, cross-channel @all, plan --json, UTF-8 ledger cap)
+- fix(v2.2-soak): address verifier audit (ADR-015 timing, leading --, lspci gsub)
+- fix(v2.2-soak): AMD/DRM GPU probe fallback and fleet exec trailing flag parsing
+- fix(v2.2-soak): read_board small-fetch passthrough and fleet status probe accuracy/latency
+- fix(v2.2-w5): align xray.js CLI flags and edit_guard wire tags with merged v2.2
+- fix(v2.2-w4): align fleet manifest schema, 4-stage recover & fleet/code CLI flags (#109)
+- fix(v2.2-w4): resolve all 7 auditor-2 defects in visible dispatch, quota, 4B hooks, handoff, wait, and harvest
+- fix(v2.2-w0): align reverse-symlink & alt-agents dedup parity and --target-dir sync
+
+### Documentation & Usability
+- docs(fleet): bring fleet-board-and-plan to Wave 8-10 parity
+- docs(watchtower): bring Watchtower skill and user guide to Wave 8-10 parity
+
+### Maintenance & Release
+- docs,refactor(cognitive,brand): align Swarm x Fleet terminology and v2.2 Agyis brand guide
+  - Benchmark all 31 skills, rules, docs, manifests, CLI help, Fleet Board UI,
+  - Establish conflict-free Swarm (Ring 1) x Fleet (Ring 3/4) cohesion across
+  - Remove legacy knot-mesh/adjacent-project prose jargon (Anchor, Hive, Pod,
+  - Fix sync_check.py CLI subparser inventory (32 -> 34 including code & fleet),
+- chore(ssot): sync Track C test and module counts
+- chore(ssot): sync Stage 2 test and module counts
+- chore(ssot): reconcile cloud harvest gate assertion and Track B test counts
+- chore(ssot,tests): sync Track A test/module counts and isolate TestCLIDiffIntegration from host code_index.db
+- chore(v2.2-w13-w15): sync SSOT test counts
+- chore(v2.2-w12.1): sync SSOT test counts
+- chore(v2.2-w12): sync SSOT test counts
+- test(fleet): add hermetic Wave 8-10 docs-parity contract test
+- test(fleet): add hermetic PeerWakeupRelay unit & integration suite
+- chore(v2.2-w9-w10): sync SSOT test counts
+- test(fleet): verify handoff --to-cid preserves role_hint, artifacts, and hop lineage
+- chore(v2.2-w8): sync SSOT test counts (3,512 tests / 250 modules)
+- chore(v2.2-w7): sync SSOT test counts (3,502 tests / 249 modules)
+- chore(v2.2-w6): reconcile Wave 6 SSOT sync-check parity for flagship /fleet
+- chore(v2.2-w5): reconcile SSOT sync-check parity, website routes & empirical baselines
+
+---
+
 ## [2.1.6] - 2026-12-25
 
 ### Bug Fixes & Hardening
@@ -1109,7 +1538,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial release candidate for Agyis Harness for Google Antigravity™.
 - Autonomous agent runtime harness, empirical audit telemetry pipeline, and lifecycle hooks immune system.
 
-[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.1.6...HEAD
+[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0...HEAD
+[2.2.0]: https://github.com/kuasha420/agyis-harness/compare/v2.1.6...v2.2.0
+[2.2.0-rc16]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc15...v2.2.0-rc16
+[2.2.0-rc15]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc14...v2.2.0-rc15
+[2.2.0-rc14]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc13...v2.2.0-rc14
+[2.2.0-rc13]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc12...v2.2.0-rc13
+[2.2.0-rc12]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc11...v2.2.0-rc12
+[2.2.0-rc11]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc10...v2.2.0-rc11
+[2.2.0-rc10]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc9...v2.2.0-rc10
+[2.2.0-rc9]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc8...v2.2.0-rc9
+[2.2.0-rc8]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc7...v2.2.0-rc8
+[2.2.0-rc7]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc6...v2.2.0-rc7
+[2.2.0-rc6]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc5...v2.2.0-rc6
+[2.2.0-rc5]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc4...v2.2.0-rc5
+[2.2.0-rc4]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc3...v2.2.0-rc4
+[2.2.0-rc3]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc2...v2.2.0-rc3
+[2.2.0-rc2]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc1...v2.2.0-rc2
+[2.2.0-rc1]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc0...v2.2.0-rc1
+[2.2.0-rc0]: https://github.com/kuasha420/agyis-harness/compare/v2.1.6...v2.2.0-rc0
 [2.1.6]: https://github.com/kuasha420/agyis-harness/compare/v2.1.5...v2.1.6
 [2.1.5]: https://github.com/kuasha420/agyis-harness/compare/v2.1.4...v2.1.5
 [2.1.4]: https://github.com/kuasha420/agyis-harness/compare/v2.1.3...v2.1.4

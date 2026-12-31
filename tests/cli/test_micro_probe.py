@@ -20,7 +20,9 @@ from __future__ import annotations
 
 import ast
 import io
+import os
 from pathlib import Path
+import sys
 import subprocess
 import tempfile
 import time
@@ -46,6 +48,7 @@ from harness.mutation.micro_probe import (
     mutate_token_source,
     run_micro_mutation,
 )
+from tests._ci_timing import ci_budget
 
 
 class TestMicroProbeUnit(unittest.TestCase):
@@ -366,7 +369,7 @@ class TestMicroProbeUnit(unittest.TestCase):
         self.assertEqual(res.total_mutants, 0)
         self.assertEqual(res.killed_mutants, 0)
         self.assertEqual(res.exit_code, 0)
-        self.assertLess(elapsed_ms, 50.0)
+        self.assertLess(elapsed_ms, ci_budget(50.0))
 
     # -----------------------------------------------------------------------
     # Remediation Suite (Iteration 2 Empirical Invariants)

@@ -139,12 +139,12 @@ def _collect_scoped_runtime_path_hints(
     """Collect non-invasive scoped runtime path hints (`nvm`, `corepack`, `.venv`) for diagnostics."""
     hints: List[str] = []
     eng_status = str(engine_check.get("status") or "").upper()
-    pm_str = engine_check.get("package_manager")
+    pm_str = str(engine_check.get("package_manager") or "").strip()
     has_nvm_cfg = any((d / name).is_file() for d in (subproject_path, ws) for name in (".nvmrc", ".node-version"))
     nvm_dir = Path(os.environ.get("NVM_DIR") or (Path.home() / ".nvm")).expanduser()
     if has_nvm_cfg or (eng_status in ("WARNING", "ERROR") and (nvm_dir / "versions" / "node").is_dir()):
         hints.append("nvm scope: run 'nvm use' (or prepend ~/.nvm/versions/node/<ver>/bin to PATH) for scoped Node.")
-    if pm_str and (eng_status in ("WARNING", "ERROR") or shutil.which("corepack")):
+    if pm_str:
         hints.append(f"corepack scope: run 'corepack enable' or 'corepack prepare {pm_str} --activate'.")
     active_venv = os.environ.get("VIRTUAL_ENV", "").strip()
     for base in (subproject_path, ws):
@@ -271,6 +271,8 @@ def cmd_onboard(
     surface: Optional[str] = None,
     artifact_dir: Optional[Union[Path, str]] = None,
     refresh: bool = False,
+    remote_agent: bool = False,
+    emit_4b_hooks: bool = False,
 ) -> int:
     """
     Onboards a repository to the Agyis harness runtime.
@@ -279,6 +281,15 @@ def cmd_onboard(
     provisions decoupled stack & role modular skills, configures exclusions,
     and optionally opens a GitHub Pull Request against the active base branch.
     """
+    if remote_agent or (isinstance(workspace, argparse.Namespace) and getattr(workspace, "remote_agent", False)):
+        from harness.commands.onboard_remote import cmd_onboard_remote
+
+        return cmd_onboard_remote(
+            workspace,
+            emit_4b_hooks=emit_4b_hooks,
+            dry_run=dry_run,
+            json_output=json_output,
+        )
     opts = parse_onboard_options(
         workspace,
         lang=lang, role=role, subproject=subproject, skills=skills,

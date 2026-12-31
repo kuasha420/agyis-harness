@@ -16,6 +16,7 @@ from pathlib import Path
 import re
 import shlex
 import sys
+import time
 from typing import Any, Dict, List, Optional
 
 import harness
@@ -23,9 +24,10 @@ from harness.commands.subagents import format_subagents_table
 from harness.runtime import doctor
 from harness.trajectory.health import resolve_display_velocity_tier
 from harness.utils import theme
+from harness.watchtower.metrics import compute_3p_cache_ttl, estimate_fork_cold_prefill
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
-DEFAULT_DB = REPO_ROOT / "data" / "telemetry.db"
+DEFAULT_DB: Optional[Path] = None
 _logger = logging.getLogger(__name__)
 
 _HOOK_DESCRIPTIONS: Dict[str, str] = {
@@ -143,6 +145,50 @@ def _discover_status_artifacts(workspace_dir: Optional[Path] = None) -> List[Dic
     return found
 
 
+def _resolve_session_cache_context(conv_id: Optional[str], db_dir: Path) -> tuple[str, Optional[float]]:
+    """Read active session model ID and latest step epoch timestamp strictly read-only."""
+    norm_cid = str(conv_id or "").strip()
+    if not norm_cid:
+        return "", None
+    db_path = db_dir / f"{norm_cid}.db"
+    model_name = ""
+    last_epoch_s: Optional[float] = None
+    try:
+        from harness.trajectory.sqlite_reader import read_db_trajectory_state
+
+        metrics = read_db_trajectory_state(norm_cid, db_dir=db_dir)
+        model_name = str(metrics.model_name or "").strip()
+    except (OSError, ValueError, RuntimeError):
+        model_name = ""
+    if db_path.is_file():
+        try:
+            import sqlite3
+            from harness.trajectory.protobuf import extract_timestamp_from_protobuf
+            from harness.utils.sqlite import open_readonly_sqlite
+
+            conn = open_readonly_sqlite(db_path, timeout=0.25)
+            try:
+                rows = conn.execute(
+                    "SELECT metadata FROM steps WHERE metadata IS NOT NULL ORDER BY rowid DESC LIMIT 3"
+                ).fetchall()
+                for (meta,) in rows:
+                    if isinstance(meta, (bytes, bytearray, memoryview)):
+                        ts = extract_timestamp_from_protobuf(bytes(meta))
+                        if ts is not None:
+                            last_epoch_s = float(ts)
+                            break
+            finally:
+                conn.close()
+        except (OSError, sqlite3.Error, ValueError):
+            last_epoch_s = None
+        if last_epoch_s is None:
+            try:
+                last_epoch_s = float(db_path.stat().st_mtime)
+            except OSError:
+                last_epoch_s = None
+    return model_name, last_epoch_s
+
+
 def _collect_status_report(args: argparse.Namespace) -> tuple[Dict[str, Any], List[Any]]:
     """Collects live harness status metrics and active subagent objects."""
     herm_py = doctor.find_hermetic_uv_python()
@@ -157,7 +203,7 @@ def _collect_status_report(args: argparse.Namespace) -> tuple[Dict[str, Any], Li
     from harness.telemetry.config import resolve_db_path
     from harness.telemetry.sync.daemon import compute_telemetry_lag, read_sync_status
 
-    db_target = DEFAULT_DB if DEFAULT_DB.exists() else resolve_db_path(must_exist=False)
+    db_target = DEFAULT_DB if (DEFAULT_DB is not None and DEFAULT_DB.exists()) else resolve_db_path(must_exist=False)
     sync_payload: Dict[str, Any] = {
         "status": "not_initialized",
         "db_present": db_target.exists(),
@@ -273,6 +319,10 @@ def _collect_status_report(args: argparse.Namespace) -> tuple[Dict[str, Any], Li
         _logger.debug("Cache-health summary unavailable: %s", exc)
         cache_health = None
 
+    active_model, last_step_epoch_s = _resolve_session_cache_context(conv_id, get_conversations_dir())
+    cache_ttl_3p = compute_3p_cache_ttl(active_model, last_step_epoch_s, time.time(), int(tokens or 0))
+    fork_cold_prefill = estimate_fork_cold_prefill(active_model, int(tokens or 0)) if conv_id else None
+
     try:
         from harness.subagents.heartbeat import read_stage_heartbeat
         workspace_dir = getattr(args, "workspace_dir", None)
@@ -301,6 +351,8 @@ def _collect_status_report(args: argparse.Namespace) -> tuple[Dict[str, Any], Li
         "hook_blocks": live_hook_blocks,
         "token_metrics": token_metrics,
         "cache_health": cache_health,
+        "cache_ttl_3p": cache_ttl_3p,
+        "fork_cold_prefill": fork_cold_prefill,
         "tokens": tokens,
         "max_context_tokens": max_ctx,
         "active_subagents_count": len(active_subagents),
@@ -473,45 +525,66 @@ def _print_hooks_section(live_hook_checks: List[str], live_hook_blocks: List[Dic
         print(f"   {theme.badge('WARN', 'No hooks loaded from hooks.json')}")
 
 
-def _print_cache_health_diagnostics(cache_health: Optional[Dict[str, Any]]) -> None:
-    """Print MCP eager-fallback warning and short_gap attribution split when present."""
-    if not isinstance(cache_health, dict):
-        return
-    if cache_health.get("mcp_eager_fallback_warning"):
-        mx = int(cache_health.get("max_mcp_tool_tokens") or cache_health.get("mcp_tool_tokens") or 0)
-        thr = int(cache_health.get("mcp_eager_fallback_threshold") or 5000)
+def _print_cache_health_diagnostics(
+    cache_health: Optional[Dict[str, Any]],
+    *,
+    cache_ttl_3p: Optional[Dict[str, Any]] = None,
+    fork_cold_prefill: Optional[Dict[str, Any]] = None,
+) -> None:
+    """Print MCP eager-fallback warning, short_gap split, 3P 300s-TTL, and fork cold-prefill estimate."""
+    if isinstance(cache_health, dict):
+        if cache_health.get("mcp_eager_fallback_warning"):
+            mx = int(cache_health.get("max_mcp_tool_tokens") or cache_health.get("mcp_tool_tokens") or 0)
+            thr = int(cache_health.get("mcp_eager_fallback_threshold") or 5000)
+            print(
+                f"   {theme.badge('WARN')} MCP Eager Fallback: mcp_tool_tokens={mx:,} (>{thr:,}) "
+                "— verify lazy MCP schema caching in mcp_config.json"
+            )
+        sg_total = int((cache_health.get("cold_causes") or {}).get("short_gap") or 0)
+        if sg_total > 0:
+            sg_bd = cache_health.get("short_gap_breakdown") or {}
+            print(
+                f"   {theme.badge('BRAND')} Cache Health: hit={float(cache_health.get('cache_hit_pct') or 0.0):.1f}% · "
+                f"short_gap={sg_total} "
+                f"(swarm_message={int(sg_bd.get('short_gap_swarm_message', 0))}, "
+                f"hook={int(sg_bd.get('short_gap_hook', 0))}, "
+                f"pure_tool={int(sg_bd.get('short_gap_pure_tool', 0))})"
+            )
+        est_cost = float(cache_health.get("estimated_cost_usd") or 0.0)
+        if est_cost > 0.0:
+            tier_pcts = cache_health.get("est_tier_5h_pct")
+            pcts = tier_pcts if isinstance(tier_pcts, dict) and tier_pcts else (cache_health.get("est_paid_pro_5h_pct") or {})
+            tier_key = str(pcts.get("tier") or "paid_pro")
+            tier_tag = f" {tier_key}" if tier_key != "paid_pro" else ""
+            ratio = cache_health.get("est_to_actual_ratio")
+            ratio_part = f" · est/act={ratio:.2f}x" if isinstance(ratio, (int, float)) else ""
+            flags = cache_health.get("flags") or []
+            surcharge_part = " [CARBON_3X_SURCHARGE]" if "CARBON_3X_SURCHARGE" in flags else ""
+            print(
+                f"   {theme.badge('BRAND')} Quota Burn:   ${est_cost:.4f} "
+                f"(gem={float(pcts.get('gemini', 0.0)):.2f}%{tier_tag} 5h, 3p={float(pcts.get('3p', 0.0)):.2f}%{tier_tag} 5h)"
+                f"{ratio_part}{surcharge_part}"
+            )
+    if isinstance(cache_ttl_3p, dict) and cache_ttl_3p.get("active"):
+        ttl_state = str(cache_ttl_3p.get("state") or "warm")
+        ttl_badge = "FAIL" if ttl_state == "cold" else ("WARN" if ttl_state == "warning" else "PASS")
         print(
-            f"   {theme.badge('WARN')} MCP Eager Fallback: mcp_tool_tokens={mx:,} (>{thr:,}) "
-            "— verify lazy MCP schema caching in mcp_config.json"
+            f"   {theme.badge(ttl_badge)} 3P Cache TTL: {cache_ttl_3p.get('label', '')} "
+            f"(model={cache_ttl_3p.get('model', 'claude')}, ctx={int(cache_ttl_3p.get('context_tokens') or 0):,} tok)"
         )
-    sg_total = int((cache_health.get("cold_causes") or {}).get("short_gap") or 0)
-    if sg_total > 0:
-        sg_bd = cache_health.get("short_gap_breakdown") or {}
+    if isinstance(fork_cold_prefill, dict) and int(fork_cold_prefill.get("context_tokens") or 0) > 0:
         print(
-            f"   {theme.badge('BRAND')} Cache Health: hit={float(cache_health.get('cache_hit_pct') or 0.0):.1f}% · "
-            f"short_gap={sg_total} "
-            f"(swarm_message={int(sg_bd.get('short_gap_swarm_message', 0))}, "
-            f"hook={int(sg_bd.get('short_gap_hook', 0))}, "
-            f"pure_tool={int(sg_bd.get('short_gap_pure_tool', 0))})"
-        )
-    est_cost = float(cache_health.get("estimated_cost_usd") or 0.0)
-    if est_cost > 0.0:
-        tier_pcts = cache_health.get("est_tier_5h_pct")
-        pcts = tier_pcts if isinstance(tier_pcts, dict) and tier_pcts else (cache_health.get("est_paid_pro_5h_pct") or {})
-        tier_key = str(pcts.get("tier") or "paid_pro")
-        tier_tag = f" {tier_key}" if tier_key != "paid_pro" else ""
-        ratio = cache_health.get("est_to_actual_ratio")
-        ratio_part = f" · est/act={ratio:.2f}x" if isinstance(ratio, (int, float)) else ""
-        flags = cache_health.get("flags") or []
-        surcharge_part = " [CARBON_3X_SURCHARGE]" if "CARBON_3X_SURCHARGE" in flags else ""
-        print(
-            f"   {theme.badge('BRAND')} Quota Burn:   ${est_cost:.4f} "
-            f"(gem={float(pcts.get('gemini', 0.0)):.2f}%{tier_tag} 5h, 3p={float(pcts.get('3p', 0.0)):.2f}%{tier_tag} 5h)"
-            f"{ratio_part}{surcharge_part}"
+            f"   {theme.badge('BRAND')} Fork Cold Est: {fork_cold_prefill.get('label', '')} "
+            "(0% KV cache inherited on fork)"
         )
 
 
-def _print_attention_gauge(cache_health: Optional[Dict[str, Any]] = None) -> None:
+def _print_attention_gauge(
+    cache_health: Optional[Dict[str, Any]] = None,
+    *,
+    cache_ttl_3p: Optional[Dict[str, Any]] = None,
+    fork_cold_prefill: Optional[Dict[str, Any]] = None,
+) -> None:
     """Print cognitive attention horizon gauge and active session telemetry."""
     print(theme.rule())
     try:
@@ -587,7 +660,11 @@ def _print_attention_gauge(cache_health: Optional[Dict[str, Any]] = None) -> Non
         print(f"   {theme.badge('HEALTHY')} {theme.pad_display('Healthy Zone:', 13)} <{amber_k}k tokens (Nominal / High Attention Aperture)")
         print(f"   {theme.badge('AMBER')} {theme.pad_display('Amber Zone:', 13)} {amber_k}k–{red_k}k tokens (Attention Compaction Advised)")
         print(f"   {theme.badge('RED_ALERT')} {theme.pad_display('Red Alert:', 13)} >={red_k}k tokens (Compaction Imminent, {win_k}k Default Window)")
-    _print_cache_health_diagnostics(cache_health)
+    _print_cache_health_diagnostics(
+        cache_health,
+        cache_ttl_3p=cache_ttl_3p,
+        fork_cold_prefill=fork_cold_prefill,
+    )
 
 
 def _print_subagents_and_skills(
@@ -624,8 +701,8 @@ def _print_active_stage_heartbeat(heartbeat: Optional[Dict[str, Any]]) -> None:
     subagent_role = heartbeat.get("subagent_role", "")
     stage_map = {
         "coordinator": "Stage 0: Coordinator",
-        "executioner": "Stage 1: Executioner",
-        "hammer": "Stage 2: The Hammer",
+        "executioner": "Stage 1: Implementation Builder",
+        "hammer": "Stage 2: Independent Reviewer",
         "custodian": "Stage 3: Workspace Custodian",
         "auditor": "Stage 4: Victory Auditor",
     }
@@ -663,7 +740,11 @@ def cmd_status(args: argparse.Namespace) -> int:
 
     _print_status_header(report)
     _print_hooks_section(report.get("active_hooks") or [], report.get("hook_blocks") or [])
-    _print_attention_gauge(report.get("cache_health"))
+    _print_attention_gauge(
+        report.get("cache_health"),
+        cache_ttl_3p=report.get("cache_ttl_3p"),
+        fork_cold_prefill=report.get("fork_cold_prefill"),
+    )
     _print_subagents_and_skills(
         list_role_playbooks(),
         list_skills(),

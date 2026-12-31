@@ -6,7 +6,7 @@
 
 """
 Agyis Harness for Google Antigravity™ (Unified Developer CLI).
-Antigravity Immune System (Autonomous Agent Runtime).
+Agyis Harness runtime for Google Antigravity™.
 
 Primary console entrypoint for the Agyis Harness runtime:
 - agyis doctor: Workstation runtime diagnostic & auto-healing
@@ -20,17 +20,25 @@ Primary console entrypoint for the Agyis Harness runtime:
 
 from __future__ import annotations
 
+import sys
+
+if __name__ == "__main__" and sys.version_info < (3, 12):  # agyis: no-mutant py39 bootstrap guard unreachable on CPython >=3.12
+    from harness.py_bootstrap import maybe_reexec_python312
+
+    maybe_reexec_python312(module_name="harness.cli")  # agyis: no-mutant py39 bootstrap guard unreachable on CPython >=3.12
+
 import argparse
 import importlib
 import io
 import os
 from pathlib import Path
-import sys
 from typing import Any, Dict, List, Optional, Tuple
 
 import harness
 from harness.cli_parsers_core import register_core_parsers
 from harness.cli_parsers_ops import register_ops_parsers
+from harness.commands.code import register_code_parser
+from harness.utils.stdio import ensure_utf8_stdio
 
 _LAZY_EXPORTS: Dict[str, Tuple[str, str]] = {
     "cmd_doctor": ("harness.commands.doctor", "cmd_doctor"),
@@ -61,8 +69,10 @@ _LAZY_EXPORTS: Dict[str, Tuple[str, str]] = {
     "cmd_summarize": ("harness.commands.summarize", "cmd_summarize"),
     "cmd_project": ("harness.commands.project", "cmd_project"),
     "cmd_flags": ("harness.commands.flags", "cmd_flags"),
+    "cmd_fleet": ("harness.commands.fleet", "cmd_fleet"),
     "cmd_automation": ("harness.commands.automation", "cmd_automation"),
     "cmd_workflow": ("harness.commands.workflow", "cmd_workflow"),
+    "cmd_code": ("harness.commands.code", "cmd_code"),
     "cmd_re": ("harness.commands.re", "main"),
     "cmd_ext": ("harness.commands.ext", "main"),
     "discover_workspace_commands": ("harness.runtime.extensions", "discover_workspace_commands"),
@@ -98,8 +108,10 @@ _SUBCOMMAND_ATTRS: Dict[str, str] = {
     "summarize": "cmd_summarize",
     "project": "cmd_project",
     "flags": "cmd_flags",
+    "fleet": "cmd_fleet",
     "automation": "cmd_automation",
     "workflow": "cmd_workflow",
+    "code": "cmd_code",
 }
 
 
@@ -125,7 +137,7 @@ def _resolve_export(name: str) -> Any:
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_MATRIX = Path(__file__).resolve().parent / "runtime" / "matrix.json"
-DEFAULT_DB = REPO_ROOT / "data" / "telemetry.db"
+DEFAULT_DB: Optional[Path] = None
 _TEST_WORKSPACE_ROOT: Optional[Path] = None
 
 
@@ -142,6 +154,13 @@ def build_parser(prog: str = "agyis") -> argparse.ArgumentParser:
     subparsers = parser.add_subparsers(dest="subcommand", help="Available subcommands")
     register_core_parsers(subparsers)
     register_ops_parsers(subparsers)
+    register_code_parser(subparsers)
+    from harness.commands.fleet import register_fleet_parser
+    from harness.commands.onboard_remote import register_onboard_remote_flags
+
+    register_fleet_parser(subparsers)
+    if "onboard" in subparsers.choices:
+        register_onboard_remote_flags(subparsers.choices["onboard"])
     return parser
 
 
@@ -166,6 +185,7 @@ def main(
     prog: Optional[str] = None,
 ) -> int:
     """Main CLI dispatch entrypoint for Agyis harness."""
+    ensure_utf8_stdio()
     if prog is None:
         prog = "agyis"
 

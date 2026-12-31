@@ -13,51 +13,48 @@ from typing import Dict, List
 
 LANGUAGE_RUNTIME_PRESETS: Dict[str, List[str]] = {
     "typescript": [
-        "agyis-stack-typescript",
-        "agyis-test-node",
+        "agyis-stack-standards",
+        "agyis-test-contracts",
     ],
     "node": [
-        "agyis-stack-typescript",
-        "agyis-test-node",
+        "agyis-stack-standards",
+        "agyis-test-contracts",
     ],
     "javascript": [
-        "agyis-stack-typescript",
-        "agyis-test-node",
+        "agyis-stack-standards",
+        "agyis-test-contracts",
     ],
     "python": [
-        "agyis-stack-python",
-        "agyis-test-python",
+        "agyis-stack-standards",
+        "agyis-test-contracts",
     ],
     "rust": [
-        "agyis-test-cargo",
-        "agyis-stack-systems",
-        "agyis-stack-shell",
+        "agyis-test-contracts",
+        "agyis-stack-standards",
     ],
     "cargo": [
-        "agyis-test-cargo",
-        "agyis-stack-systems",
-        "agyis-stack-shell",
+        "agyis-test-contracts",
+        "agyis-stack-standards",
     ],
     "go": [
-        "agyis-test-go",
+        "agyis-test-contracts",
     ],
     "systems": [
-        "agyis-stack-systems",
-        "agyis-stack-shell",
+        "agyis-stack-standards",
     ],
     "shell": [
-        "agyis-stack-shell",
+        "agyis-stack-standards",
     ],
 }
 
 ARCHITECTURAL_ROLE_PRESETS: Dict[str, List[str]] = {
     "backend": [
-        "agyis-stack-backend",
+        "agyis-stack-standards",
         "db-ops",
     ],
     "frontend": [],
     "fullstack": [
-        "agyis-stack-backend",
+        "agyis-stack-standards",
         "db-ops",
     ],
     "mobile": [],
@@ -89,31 +86,21 @@ ARCHITECTURAL_ROLE_PRESETS: Dict[str, List[str]] = {
 STACK_PRESETS: Dict[str, List[str]] = {
     **LANGUAGE_RUNTIME_PRESETS,
     "backend": [
-        "agyis-stack-backend",
+        "agyis-stack-standards",
         "db-ops",
     ],
 }
 
 GROUP_PRESETS: Dict[str, List[str]] = {
     "stack": [
-        "agyis-stack-python",
-        "agyis-stack-typescript",
-        "agyis-stack-shell",
-        "agyis-stack-systems",
-        "agyis-stack-backend",
+        "agyis-stack-standards",
     ],
     "testing": [
-        "agyis-test-python",
-        "agyis-test-node",
-        "agyis-test-cargo",
-        "agyis-test-go",
+        "agyis-test-contracts",
         "agyis-test-harmonize",
     ],
     "runners": [
-        "agyis-test-python",
-        "agyis-test-node",
-        "agyis-test-cargo",
-        "agyis-test-go",
+        "agyis-test-contracts",
         "agyis-test-harmonize",
     ],
     "ops": [
@@ -125,10 +112,18 @@ GROUP_PRESETS: Dict[str, List[str]] = {
         "db-ops",
         "git-worktree-ops",
         "remote-ops",
+        "fleet-ops",
         "re-ops",
         "telemetry-sync",
         "computer-use-ops",
         "watchtower",
+    ],
+    "fleet": [
+        "fleet",
+        "fleet-monitor",
+        "fleet-ops",
+        "remote-ops",
+        "crosstalk",
     ],
     "workstation": [
         "storage-ops",
@@ -151,6 +146,9 @@ GROUP_PRESETS: Dict[str, List[str]] = {
         "agyis-harmonize",
         "summarize",
         "crosstalk",
+        "fleet",
+        "fleet-monitor",
+        "fleet-ops",
         "onboard",
         "watchtower",
     ],

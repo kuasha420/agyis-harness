@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 from typing import Any, Dict, List, Optional, Tuple
@@ -138,6 +139,24 @@ def run_onboard_test_manifest_sync(
         "tiers": new_manifest.get("tiers") if isinstance(new_manifest, dict) else None,
         "scripts": new_manifest.get("scripts") if isinstance(new_manifest, dict) else None,
     }
+
+
+def _is_windows_platform() -> bool:
+    """Return True when running on Windows."""
+    return sys.platform == "win32"
+
+
+def _resolve_win32_token_if_needed(
+    run_tokens: Optional[List[str]],
+    cmd_env: Optional[Dict[str, str]],
+    use_shell: bool,
+) -> Optional[List[str]]:
+    if not use_shell and run_tokens and _is_windows_platform():
+        search_path = cmd_env.get("PATH") if cmd_env is not None and "PATH" in cmd_env else None
+        resolved = shutil.which(run_tokens[0], path=search_path)
+        if resolved:
+            return [resolved, *run_tokens[1:]]
+    return run_tokens
 
 
 def _guard_npx_no_download(
@@ -286,9 +305,11 @@ def run_onboard_verification(
     if dry_run:
         return {"ran": False, "passed": True, "skipped": True, "command": runner, "reason": "dry-run"}
 
+    run_tokens = _resolve_win32_token_if_needed(cmd_tokens, cmd_env, use_shell)
+
     try:
         proc = subprocess.run(
-            clean_cmd if use_shell else cmd_tokens,
+            clean_cmd if use_shell else run_tokens,
             shell=use_shell,
             cwd=subproject_path,
             env=cmd_env,

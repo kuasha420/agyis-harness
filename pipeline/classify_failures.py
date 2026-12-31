@@ -37,6 +37,12 @@ from pipeline.audit_v2_helpers import (
 )
 
 
+_QUOTA_TOKS = (
+    "resource_exhausted", "http 429", "code 429", "status 429",
+    "quota exceeded", "individual quota", "exhausted your capacity", "rate limit",
+)
+
+
 def _compute_db_error_classification(c: sqlite3.Cursor) -> Dict[str, Any]:
     """Computes separated safety filter, 429 quota, and pre-tool hook denial metrics from telemetry.db."""
     c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='steps'")
@@ -47,6 +53,8 @@ def _compute_db_error_classification(c: sqlite3.Cursor) -> Dict[str, Any]:
     safety_max_streak = 0
     safety_exhausted_episodes = 0
     quota_429_errors = 0
+    quota_step_sids: set[str] = set()
+    quota_step_turns: set[Tuple[str, int]] = set()
 
     if has_steps:
         c.execute("""
@@ -63,6 +71,7 @@ def _compute_db_error_classification(c: sqlite3.Cursor) -> Dict[str, Any]:
         cur_saw_zero = False
         cur_exhausted = False
         pending_safety_planner = False
+        cur_turn_idx = 0
 
         def _flush_ep(recovered: bool) -> None:
             nonlocal cur_streak, cur_saw_zero, cur_exhausted, safety_exhausted_episodes, pending_safety_planner
@@ -73,15 +82,17 @@ def _compute_db_error_classification(c: sqlite3.Cursor) -> Dict[str, Any]:
             cur_exhausted = False
             pending_safety_planner = False
 
-        for sid, _sidx, stype, status, snippet in c.fetchall():
+        for sid, sidx, stype, status, snippet in c.fetchall():
             if sid != cur_sid:
                 _flush_ep(recovered=False)
                 cur_sid = sid
+                cur_turn_idx = 0
             low = snippet.lower()
             stype_u = str(stype or "").upper()
             status_u = str(status or "").upper()
             if stype_u == "USER_INPUT":
                 _flush_ep(recovered=False)
+                cur_turn_idx = int(sidx or 0)
                 continue
             if stype_u == "PLANNER_RESPONSE" and status_u != "ERROR":
                 _flush_ep(recovered=True)
@@ -103,14 +114,43 @@ def _compute_db_error_classification(c: sqlite3.Cursor) -> Dict[str, Any]:
                         cur_saw_zero = True
                     continue
                 pending_safety_planner = False
-                if any(tok in low for tok in ("resource_exhausted", "http 429", "code 429", "status 429", "quota exceeded", "individual quota", "exhausted your capacity", "rate limit")):
+                if any(tok in low for tok in _QUOTA_TOKS):
                     quota_429_errors += 1
+                    quota_step_sids.add(str(sid))
+                    quota_step_turns.add((str(sid), cur_turn_idx))
                     continue
                 if cur_streak > 0 and cur_saw_zero:
                     cur_exhausted = True
             else:
                 _flush_ep(recovered=True)
         _flush_ep(recovered=False)
+
+    # Also capture HTTP 429 quota events surfaced via QUOTA_RECOVERY interventions when no
+    # explicit 429 error step was recorded in that preceding turn.
+    c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='user_interventions'")
+    if c.fetchone() is not None:
+        ui_cols = {r[1] for r in c.execute("PRAGMA table_info(user_interventions)").fetchall()}
+        has_step = "step_index" in ui_cols
+        step_expr = "step_index" if has_step else "0"
+        order_expr = "step_index" if has_step else "rowid"
+        c.execute(
+            f"SELECT session_id, {step_expr} FROM user_interventions "
+            f"WHERE intervention_type = 'QUOTA_RECOVERY' ORDER BY session_id, {order_expr}"
+        )
+        ui_rows = c.fetchall()
+        if ui_rows:
+            prev_ui_turn_by_sid: Dict[str, int] = {}
+            for sid, ui_sidx in ui_rows:
+                sid_s = str(sid)
+                ui_step = int(ui_sidx or 0)
+                prev_turn = prev_ui_turn_by_sid.get(sid_s, 0)
+                has_step_429 = any(
+                    t_sid == sid_s and prev_turn <= t_turn <= ui_step
+                    for (t_sid, t_turn) in quota_step_turns
+                )
+                if not has_step_429 and (sid_s not in quota_step_sids or prev_turn > 0):
+                    quota_429_errors += 1
+                prev_ui_turn_by_sid[sid_s] = ui_step
 
     c.execute("""
         SELECT COUNT(*) FROM tool_calls
@@ -328,6 +368,22 @@ def run_classification_audit(db_path: Path) -> Dict[str, Any]:
         exit_code_1_breakdown = _compute_exit_code_1_breakdown(c, has_cmd_cat)
         ec1_grep_diff = exit_code_1_breakdown["benign_exit_1_count"]
 
+        # Keep truncated_output_false_errors strictly disjoint from benign_exit_1_count
+        # so overlapping rows are never double-subtracted from adjusted_tool_errors.
+        benign_pred = build_benign_exit_1_predicate(has_cmd_cat)
+        c.execute(f"""
+            SELECT COUNT(*) FROM tool_calls
+            WHERE (status != 'SUCCESS' OR (exit_code IS NOT NULL AND exit_code != 0))
+              AND error_snippet LIKE 'The tool''s output was truncated%'
+              AND NOT (
+                  tool_name = 'run_command' AND exit_code = 1
+                  AND COALESCE(error_snippet, '') NOT LIKE '%SyntaxError%'
+                  AND COALESCE(error_snippet, '') NOT LIKE '%Traceback%'
+                  AND {benign_pred}
+              )
+        """)
+        truncated_false_errors = c.fetchone()[0] or 0
+
         # Loop candidates by tool
         c.execute("""
             SELECT tool_name, COUNT(*) as cnt
@@ -421,7 +477,7 @@ def run_classification_audit(db_path: Path) -> Dict[str, Any]:
     finally:
         conn.close()
 
-    adjusted_errors = max(0, total_errors - ec1_grep_diff)
+    adjusted_errors = max(0, total_errors - ec1_grep_diff - truncated_false_errors)
     return {
         "overview": {
             "total_sessions": sess_cnt,
@@ -429,6 +485,7 @@ def run_classification_audit(db_path: Path) -> Dict[str, Any]:
             "total_tool_calls": total_tools,
             "total_tool_errors": total_errors,
             "benign_exit_1_count": ec1_grep_diff,
+            "truncated_output_false_errors": truncated_false_errors,
             "adjusted_tool_errors": adjusted_errors,
             "adjusted_fail_rate_pct": round((adjusted_errors / total_tools) * 100, 2) if total_tools else 0,
             "total_interventions": total_interventions,
@@ -540,7 +597,7 @@ An empirical audit of **{overview['total_sessions']:,} developer sessions** was 
 | **Total Sessions Audited** | **{overview['total_sessions']:,}** | Reconciled empirical baseline across IDE and CLI surfaces. |
 | **Total Trajectory Steps** | **{overview['total_steps']:,}** | Deep step-by-step telemetry covering planning, coding, and debugging. |
 | **Total Tool Executions** | **{overview['total_tool_calls']:,}** | Deduplicated tool executions across file systems, terminals, and MCP. |
-| **Tool Failures Encountered** | **{total_err:,}** ({overview['overall_tool_error_rate_pct']}%) | Reconciled directly from `tool_calls` failure and exit-code status (Adjusted excluding {overview.get('benign_exit_1_count', 0):,} benign exit-1: **{overview.get('adjusted_tool_errors', total_err):,}** / {overview.get('adjusted_fail_rate_pct', overview['overall_tool_error_rate_pct'])}%). |
+| **Tool Failures Encountered** | **{total_err:,}** ({overview['overall_tool_error_rate_pct']}%) | Reconciled directly from `tool_calls` failure and exit-code status (Adjusted excluding {overview.get('benign_exit_1_count', 0):,} benign exit-1 and {overview.get('truncated_output_false_errors', 0):,} truncated-output false errors: **{overview.get('adjusted_tool_errors', total_err):,}** / {overview.get('adjusted_fail_rate_pct', overview['overall_tool_error_rate_pct'])}%). |
 | **Human Operator Interventions** | **{total_int:,}** ({overview['overall_session_intervention_rate']} / session) | Direct steering, confirmations, corrections, or rescue prompts. |
 | **Repeated Tool Loop Calls** | **{sum(l['loop_calls'] for l in loops):,}** | Redundant consecutive identical tool calls consuming context. |
 
@@ -656,8 +713,10 @@ Across **{overview['total_sessions']:,} sessions**, human operators intervened *
 
 
 def main(argv: Optional[List[str]] = None) -> None:
+    from harness.telemetry.config import resolve_db_path
+
     parser = argparse.ArgumentParser(description="Classify failure modes and generate audit report.")
-    parser.add_argument("--db", default="data/telemetry.db", help="Path to SQLite database")
+    parser.add_argument("--db", default=str(resolve_db_path(must_exist=False)), help="Path to SQLite database")
     parser.add_argument("--output", "-o", default="data/reports/workstation-audit-report.md", help="Path to output markdown report")
     parser.add_argument("--json-out", default="data/classified_failures.json", help="Path to output structured JSON")
     args = parser.parse_args(argv)

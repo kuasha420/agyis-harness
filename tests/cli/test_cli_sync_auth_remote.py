@@ -36,7 +36,9 @@ class TestCliSyncAuthRemote(unittest.TestCase):
         self.orig_agyis_state_dir = os.environ.get("AGYIS_HARNESS_STATE_DIR")
         self.orig_brain_dir = os.environ.get("ANTIGRAVITY_BRAIN_DIR")
         self.orig_gemini_brain_dir = os.environ.get("GEMINI_BRAIN_DIR")
+        self.orig_sync_endpoint = os.environ.get("AGYIS_SYNC_ENDPOINT")
         os.environ["AGYIS_HARNESS_STATE_DIR"] = self.temp_dir.name
+        os.environ["AGYIS_SYNC_ENDPOINT"] = "http://localhost:8000"
         default_brain = Path(self.temp_dir.name) / "default_brain"
         default_brain.mkdir(parents=True, exist_ok=True)
         os.environ["ANTIGRAVITY_BRAIN_DIR"] = str(default_brain)
@@ -61,6 +63,10 @@ class TestCliSyncAuthRemote(unittest.TestCase):
             os.environ["GEMINI_BRAIN_DIR"] = self.orig_gemini_brain_dir
         else:
             os.environ.pop("GEMINI_BRAIN_DIR", None)
+        if self.orig_sync_endpoint is not None:
+            os.environ["AGYIS_SYNC_ENDPOINT"] = self.orig_sync_endpoint
+        else:
+            os.environ.pop("AGYIS_SYNC_ENDPOINT", None)
         self.temp_dir.cleanup()
 
     def test_cli_auth_login(self):
@@ -86,7 +92,7 @@ class TestCliSyncAuthRemote(unittest.TestCase):
         with patch("harness.telemetry.config.get_gh_cli_token", return_value="gho_cli_token_999") as mock_gh, \
              patch("harness.telemetry.sync.verify_auth_token", return_value={"status": "ok", "authenticated": True, "username": "gh-alice", "org": "mesh"}), \
              contextlib.redirect_stdout(buf):
-            code = main(["auth", "login", "--gh"])
+            code = main(["auth", "login", "--gh", "--endpoint", "https://hub.example.com"])
             self.assertEqual(code, 0)
             self.assertEqual(mock_gh.call_count, 1)
             self.assertIn("Successfully authenticated as gh-alice", buf.getvalue())
@@ -234,7 +240,7 @@ class TestCliSyncAuthRemote(unittest.TestCase):
             code = main(["sync", "--session-id", "test-sess-123", "--db", str(db_file)])
             self.assertEqual(code, 0)
             self.assertTrue(db_file.exists())
-            with sqlite3.connect(db_file) as conn:
+            with contextlib.closing(sqlite3.connect(db_file)) as conn:
                 tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
             self.assertIn("sessions", tables)
             self.assertIn("Telemetry sync completed", buf.getvalue())
@@ -622,7 +628,7 @@ class TestCliSyncAuthRemote(unittest.TestCase):
             self.assertNotIn("daemon_restart", json.loads(mock_out.getvalue()))
             self.assertEqual(mock_run.call_count, 0)
 
-        with patch("harness.commands.install.sys.platform", "darwin"), \
+        with patch("harness.commands.install.sys.platform", "win32"), \
              patch.dict(os.environ, clean_env, clear=True), \
              patch("harness.delivery.PluginInstaller.install", return_value=ok_res), \
              patch("subprocess.run") as mock_run, \

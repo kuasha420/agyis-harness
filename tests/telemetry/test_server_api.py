@@ -738,6 +738,7 @@ class TestServerHardeningUnit(unittest.TestCase):
             self.assertFalse(res.authenticated)
             self.assertEqual(res.status_code, 503)
 
+    @unittest.skipUnless(HAS_SERVER_DEPS, "Starlette or server dependencies not installed")  # agyis: no-smell SM006
     def test_legacy_psl_env_vars_fail_fast_without_fallback(self):
         """P1-CI-5: legacy PSL_* variables fail fast with explicit AGYIS_* migration error."""
         from server.auth import LEGACY_ENV_RENAMES, _resolve_max_token_cache_entries, verify_github_token

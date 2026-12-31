@@ -14,7 +14,6 @@ import os
 from pathlib import Path
 import subprocess
 import threading
-import time
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 
@@ -168,7 +167,6 @@ MAX_SCANNED_FILES = 10_000
 MAX_JS_ASSETS = 2_000
 _AFF_CACHE_VERSION = 2
 _EXTRA_IGNORED_DIRS = {"public", "dist-scripts", "out", ".out", "coverage"}
-_RACY_IGNORE_MTIME_NS = 50_000_000
 _GITIGNORE_CACHE_LOCK = threading.Lock()
 _GITIGNORE_CACHE: OrderedDict[
     Tuple[str, Tuple[Tuple[str, int, int, int, int, str], ...], Tuple[str, ...]],
@@ -187,7 +185,12 @@ def _stat_ignore_files(
     git_root: Path,
     extra_ignore_files: Optional[Iterable[Path]] = None,
 ) -> Tuple[Tuple[str, int, int, int, int, str], ...]:
-    """Compute stat signature over repo ignore files (with digest guard for <50ms racy mtimes)."""
+    """Compute stat signature over repo ignore files with content hash for small files.
+
+    Hashing small ignore files (<= 64 KiB) catches rapid same-length rewrites on
+    coarse-mtime filesystems AND avoids spurious cache misses when a subsequent
+    check crosses a racy-mtime time boundary without modifying the file.
+    """
     candidates: List[str] = [
         str(git_root / ".gitignore"),
         str(git_root / ".git" / "info" / "exclude"),
@@ -198,19 +201,18 @@ def _stat_ignore_files(
             if ig_str not in seen:
                 seen.add(ig_str)
                 candidates.append(ig_str)
-    now_ns = time.time_ns()
     sig: List[Tuple[str, int, int, int, int, str]] = []
     for ig_str in candidates:
         try:
             st = os.stat(ig_str)
-            recent_dg = ""
-            if (now_ns - st.st_mtime_ns) <= _RACY_IGNORE_MTIME_NS and st.st_size <= 65_536:
+            digest = ""
+            if st.st_size <= 65_536:
                 try:
                     with open(ig_str, "rb") as fh:
-                        recent_dg = hashlib.blake2b(fh.read(), digest_size=8).hexdigest()
+                        digest = hashlib.blake2b(fh.read(), digest_size=8).hexdigest()
                 except OSError:
-                    recent_dg = ""
-            sig.append((ig_str, st.st_ino, st.st_mtime_ns, st.st_ctime_ns, st.st_size, recent_dg))
+                    digest = ""
+            sig.append((ig_str, st.st_ino, st.st_mtime_ns, st.st_ctime_ns, st.st_size, digest))
         except OSError:
             sig.append((ig_str, 0, -1, -1, -1, ""))
     return tuple(sig)
@@ -302,7 +304,7 @@ def filter_gitignored_paths(
             capture_output=True,
             text=True,
             errors="replace",
-            timeout=2.0,
+            timeout=10.0,
             check=False,
         )
     except (OSError, subprocess.SubprocessError):

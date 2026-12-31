@@ -116,6 +116,7 @@ class TestWatchtowerSystemdAndGuiCli(unittest.TestCase):
             systemd_dir = Path(tmp) / "systemd" / "user"
             buf = io.StringIO()
             with (
+                patch("harness.gui.systemd.shutil.which", return_value="/usr/bin/systemctl"),
                 patch("harness.gui.systemd.get_user_systemd_dir", return_value=systemd_dir),
                 patch("harness.gui.systemd.run_user_systemctl", return_value=_ok_proc(returncode=0)),
             ):
