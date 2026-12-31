@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <script>try{const s=localStorage.getItem("color-scheme");if(s==="light"||s==="dark"){document.querySelector('meta[name="color-scheme"]').content=s;}}catch{}</script>
-  <title>Trajectory HUD &amp; Cleanroom RE | Agyis Harness 2.2.0-rc16</title>
-  <meta name="description" content="Inspect live context pressure with Trajectory HUD (agyis gui), 26 cleanroom reverse-engineering commands, an 18-key obligation ledger, and 100.0/100 architectural fitness.">
-  <meta property="og:title" content="Trajectory HUD &amp; Cleanroom RE | Agyis Harness 2.2.0-rc16">
-  <meta property="og:description" content="See every token. Sandbox every binary. Live context inspection, 26 cleanroom RE commands, 18-key ledger, and 100.0/100 architectural fitness.">
+  <title>Live UI &amp; Tools | Agyis Harness 2.2.0-rc16</title>
+  <meta name="description" content="See real shipping UIs: Trajectory HUD (agyis gui), Fleet Board sidecar, Watchtower v2 MCP, 26 cleanroom RE commands, and 100.0/100 architectural fitness checks.">
+  <meta property="og:title" content="Live UI &amp; Tools | Agyis Harness 2.2.0-rc16">
+  <meta property="og:description" content="Inspect live context pressure, run Watchtower v2 over MCP, and sandbox untrusted binaries with 26 agyis re commands.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://kuasha420.github.io/agyis-harness/hud-re/">
   <link rel="canonical" href="https://kuasha420.github.io/agyis-harness/hud-re/">
@@ -16,8 +16,8 @@
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Trajectory HUD &amp; Cleanroom RE | Agyis Harness 2.2.0-rc16">
-  <meta name="twitter:description" content="Live context inspection (agyis gui), 26 cleanroom RE commands, 18-key obligation ledger, and 100.0/100 AFF.">
+  <meta name="twitter:title" content="Live UI &amp; Tools | Agyis Harness 2.2.0-rc16">
+  <meta name="twitter:description" content="Real Trajectory HUD captures, Fleet Board sidecar, Watchtower v2 MCP, and 26 cleanroom RE commands.">
   <meta name="twitter:image" content="https://kuasha420.github.io/agyis-harness/assets/og-image.png">
   <meta name="theme-color" content="#f3faf9" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#050b0c" media="(prefers-color-scheme: dark)">
@@ -46,13 +46,10 @@
     <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav-links" aria-label="Toggle navigation menu">Menu</button>
     <ul id="site-nav-links" class="nav-links">
       <li><a href="../" class="nav-link">Home</a></li>
-      <li><a href="../regent/" class="nav-link">Regent</a></li>
-      <li><a href="../xray/" class="nav-link">X-Ray</a></li>
-      <li><a href="../telemetry/" class="nav-link">Proof</a></li>
-      <li><a href="../cognitive/" class="nav-link">Pilot's Seat</a></li>
-      <li><a href="../hud-re/" class="nav-link is-active" aria-current="page">HUD &amp; RE</a></li>
+      <li><a href="../xray/" class="nav-link">Fleet &amp; X-Ray</a></li>
+      <li><a href="../hud-re/" class="nav-link is-active" aria-current="page">Live UI &amp; Tools</a></li>
+      <li><a href="../telemetry/" class="nav-link">Stories &amp; Proof</a></li>
       <li><a href="../blog/" class="nav-link">Field Notes</a></li>
-      <li><a href="../brand/" class="nav-link">Brand</a></li>
       <li><a href="https://github.com/kuasha420/agyis-harness/tree/main/docs" class="nav-link" target="_blank" rel="noopener noreferrer">Docs<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
       <li><a href="https://github.com/kuasha420/agyis-harness" class="nav-link" target="_blank" rel="noopener noreferrer">GitHub<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
     </ul>
@@ -73,19 +70,23 @@
 <!-- /agyis:partial:nav -->
 
   <main>
-    <section class="subpage-banner subpage-banner--dual depth-stage depth-stage--banner" aria-labelledby="main-content">
-      <picture class="depth-layer depth-layer--scene polarity-dark">
-        <source srcset="../assets/art/art-trajectory-optics.webp" type="image/webp">
-        <img src="../assets/art/art-trajectory-optics.jpg" alt="Dark optical bench framing three proportional glass context bars in cobalt, cyan, emerald, and amber" width="1344" height="756" fetchpriority="high">
-      </picture>
-      <img class="depth-layer depth-layer--scene polarity-light" src="../assets/art/art-trajectory-optics-light.webp" alt="Sunlit porcelain optical bench framing three proportional glass context bars in sapphire, teal, emerald, and amber" width="1344" height="756">
-      <img class="depth-layer depth-layer--mid polarity-dark" src="../assets/art/art-trajectory-mid.svg" alt="" aria-hidden="true" width="3840" height="2160">
-      <img class="depth-layer depth-layer--mid polarity-light" src="../assets/art/art-trajectory-mid-light.svg" alt="" aria-hidden="true" width="3840" height="2160">
-      <img class="depth-layer depth-layer--beam" src="../assets/art/art-trajectory-beam.svg" alt="" aria-hidden="true" width="1000" height="2160">
-      <div class="depth-scrim" aria-hidden="true"></div>
-      <div class="subpage-banner-inner container depth-content">
-        <h1 id="main-content" tabindex="-1">See every token. Sandbox every binary.</h1>
-        <p>Live context inspection, quarantined cleanroom reverse engineering, and instant fitness checks.</p>
+    <section class="regent-hero" aria-labelledby="main-content">
+      <div class="container builder-split">
+        <div class="stack-md">
+          <h1 id="main-content" tabindex="-1">See every token. Sandbox every binary.</h1>
+          <p>Real shipping interfaces straight from Agyis Harness: Trajectory HUD, the Fleet Board sidecar, Watchtower v2 over MCP, and 26 cleanroom reverse-engineering commands.</p>
+          <div class="hero-actions">
+            <a href="#trajectory-hud" class="btn-primary">Inspect Live UI</a>
+            <a href="../cognitive/" class="btn-secondary">Workflows &amp; Crew</a>
+          </div>
+        </div>
+        <figure class="studio-figure">
+          <picture>
+            <source srcset="../assets/ui/hud-real-overview.webp" type="image/webp">
+            <img src="../assets/ui/hud-real-overview.jpg" alt="Real Trajectory HUD overview showing context pressure bars, step table, and step inspector" width="1920" height="1086" fetchpriority="high">
+          </picture>
+          <figcaption>Real <code>agyis gui</code> capture showing live token pressure and step inspection.</figcaption>
+        </figure>
       </div>
     </section>
 
@@ -110,14 +111,15 @@
       </div>
     </div>
 
-    <nav class="subnav" aria-label="HUD, RE, and operations sections">
+    <nav class="subnav" aria-label="Live UI, RE, and operations sections">
       <div class="container subnav-inner">
         <ul class="subnav-links">
           <li><a href="#trajectory-hud">Trajectory HUD</a></li>
-          <li><a href="#mcp-hud-preview">MCP preview</a></li>
+          <li><a href="#fleet-sidecar">Fleet Board Sidecar</a></li>
+          <li><a href="#mcp-hud-preview">Watchtower v2 MCP</a></li>
           <li><a href="#cleanroom-re">Cleanroom RE</a></li>
           <li><a href="#obligation-ledger">Ledger</a></li>
-          <li><a href="#operations">Operations</a></li>
+          <li><a href="#operations">Fitness Checks</a></li>
         </ul>
       </div>
     </nav>
@@ -144,13 +146,13 @@
                 type="button"
                 class="hud-capture-btn"
                 id="hud-capture-overview-btn"
-                data-lightbox-src="../assets/art/hud-real-overview.webp"
+                data-lightbox-src="../assets/ui/hud-real-overview.webp"
                 data-lightbox-alt="Trajectory Debug View full overview showing live context window pressure, multi-row proportional allocation bars, step table, and Step Inspector"
                 aria-label="Zoom Trajectory Debug View overview capture"
               >
                 <img
                   class="hud-capture-img"
-                  src="../assets/art/hud-real-overview.webp"
+                  src="../assets/ui/hud-real-overview.webp"
                   alt="Trajectory Debug View full overview showing live context window pressure, multi-row proportional allocation bars, step table, and Step Inspector"
                   width="1920"
                   height="1086"
@@ -163,13 +165,13 @@
                 type="button"
                 class="hud-capture-btn"
                 id="hud-capture-bars-btn"
-                data-lightbox-src="../assets/art/hud-real-bars.webp"
+                data-lightbox-src="../assets/ui/hud-real-bars.webp"
                 data-lightbox-alt="Proportional 3-row token allocation bars (0k / 128k / 256k), Active Context, Cache, and tok/m chips, and 8-color legend"
                 aria-label="Zoom 3-row proportional context bars capture"
               >
                 <img
                   class="hud-capture-img"
-                  src="../assets/art/hud-real-bars.webp"
+                  src="../assets/ui/hud-real-bars.webp"
                   alt="Proportional 3-row token allocation bars (0k / 128k / 256k), Active Context, Cache, and tok/m chips, and 8-color legend"
                   width="1296"
                   height="304"
@@ -229,7 +231,31 @@
       </div>
     </section>
 
-    <section id="mcp-hud-preview" class="ops-band" aria-labelledby="mcp-hud-heading">
+    <section id="fleet-sidecar" class="ops-band" aria-labelledby="sidecar-heading">
+      <div class="container builder-split">
+        <div class="stack-md">
+          <h2 id="sidecar-heading">Fleet Board sidecar inside your editor</h2>
+          <p>See every worker's messages, topology, and host assignment without leaving your IDE. Runs locally alongside Antigravity and mirrors your active <code>/fleet</code> session.</p>
+          <div class="hero-actions">
+            <a href="../xray/" class="btn-secondary">Explore Fleet &amp; X-Ray</a>
+            <a href="../cognitive/" class="text-link">Workflows &amp; Crew &rarr;</a>
+          </div>
+        </div>
+        <figure class="studio-figure">
+          <picture class="polarity-dark">
+            <source srcset="../assets/ui/fleet-board-board-dark.webp" type="image/webp">
+            <img src="../assets/ui/fleet-board-board-dark.jpg" alt="Real Fleet Board sidecar message feed in dark mode" width="1440" height="900" loading="lazy">
+          </picture>
+          <picture class="polarity-light">
+            <source srcset="../assets/ui/fleet-board-board-light.webp" type="image/webp">
+            <img src="../assets/ui/fleet-board-board-light.jpg" alt="Real Fleet Board sidecar message feed in light mode" width="1440" height="900" loading="lazy">
+          </picture>
+          <figcaption>Real Fleet Board sidecar capture in dark and light mode.</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section id="mcp-hud-preview" class="ops-band ops-band--tint" aria-labelledby="mcp-hud-heading">
       <div class="container">
         <div class="split-grid reveal-up">
           <div class="stack-md">
@@ -270,12 +296,11 @@ agyis gui --mcp
       </div>
     </section>
 
-    <section id="cleanroom-re" class="ops-band ops-band--tint backdrop-band backdrop-band--dual" aria-labelledby="re-heading">
-      <img class="backdrop-band-img" src="../assets/art/cleanroom-vault-bg.webp" alt="" aria-hidden="true" width="1344" height="756" loading="lazy">
+    <section id="cleanroom-re" class="ops-band" aria-labelledby="re-heading">
       <div class="container">
         <div class="section-header">
           <h2 id="re-heading">Quarantine every untrusted binary</h2>
-          <p>Isolate raw binaries from git while keeping indexed decompilation under 5 ms.</p>
+          <p>Keep raw binaries isolated outside git while keeping indexed decompilation under 5 ms.</p>
         </div>
 
         <div class="quarantine-flow reveal-up" aria-label="Cleanroom quarantine boundary">
@@ -297,10 +322,10 @@ agyis gui --mcp
 
         <article class="immortal-banner section-block-gap reveal-up" aria-labelledby="immortal-heading">
           <div class="flex-row-between">
-            <h3 id="immortal-heading">Flagship cleanroom proof: Project Immortal</h3>
+            <h3 id="immortal-heading">Flagship proof: Project Immortal</h3>
             <a class="immortal-link" href="https://github.com/project-immortal" target="_blank" rel="noopener noreferrer">project-immortal<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
           </div>
-          <p>Quarantined a 66.9 MB 64-bit Unreal Engine 3 binary (~357k Ghidra functions, 817k strings, 848 RTTI classes) and reconstructed an acyclic 5-crate Rust DAG (<code>immortal-core</code>, <code>immortal-entities</code>, <code>immortal-extract</code>, <code>immortal-net</code>, <code>immortal-server</code>; 181 commits) replicating input, 12 device channels, combat/damage, shield, mount, and ultimate flows. <a href="../blog/project-immortal-cleanroom-re/" class="text-link">Read the full Project Immortal case study</a></p>
+          <p>Quarantined a 66.9 MB 64-bit Unreal Engine 3 binary (~357k Ghidra functions, 817k strings, 848 RTTI classes) and rebuilt an acyclic 5-crate Rust workspace (181 commits) replicating input, 12 device channels, combat/damage, shield, mount, and ultimate flows. <a href="../blog/project-immortal-cleanroom-re/" class="text-link">Read the full Project Immortal case study</a></p>
           <div class="immortal-stats" aria-label="Project Immortal verified telemetry and cleanroom outputs">
             <div class="metric-cell">
               <span class="metric-figure tabular-num">355</span>
@@ -315,7 +340,7 @@ agyis gui --mcp
             <div class="metric-cell">
               <span class="metric-figure tabular-num">14,122 / 14,131</span>
               <span class="metric-label">Decoded oracle packets</span>
-              <span class="metric-sub">0 leftover bytes &middot; 106 actor channels &middot; 413 world-space SAT convex hulls across 6 UPKs</span>
+              <span class="metric-sub">0 leftover bytes &middot; 106 actor channels &middot; 413 convex hulls across 6 UPKs</span>
             </div>
             <div class="metric-cell">
               <span class="metric-figure tabular-num">249</span>
@@ -334,7 +359,7 @@ agyis gui --mcp
             </div>
             <div class="immortal-sla-tier">
               <strong>Tier 3 &middot; &lt;6 s</strong>
-              <span>Cold direct-mount via <code>agyis re patch-rea --apply</code> (<code>-noanalysis -readOnly</code>, replacing &gt;1.5 GB <code>.rep/</code> clones and 8-15 s stalls)</span>
+              <span>Cold direct-mount via <code>agyis re patch-rea --apply</code> (<code>-noanalysis -readOnly</code>)</span>
             </div>
           </div>
         </article>
@@ -378,11 +403,11 @@ agyis gui --mcp
       </div>
     </section>
 
-    <section id="obligation-ledger" class="ops-band" aria-labelledby="ledger-heading">
+    <section id="obligation-ledger" class="ops-band ops-band--tint" aria-labelledby="ledger-heading">
       <div class="container">
         <div class="section-header">
           <h2 id="ledger-heading">Verified cleanroom obligation ledger</h2>
-          <p>Every reconstructed behavior binds to cryptographic evidence and strict REA 6.9.0 schema validation before certification passes.</p>
+          <p>Every reconstructed behavior binds to SHA-256 evidence and strict REA 6.9.0 schema validation before certification passes.</p>
           <div class="flex-row-between">
             <a href="https://github.com/kuasha420/agyis-harness/blob/main/docs/official-specs/rea-antigravity-architecture.md" class="text-link" target="_blank" rel="noopener noreferrer">Read schema spec</a>
             <a class="immortal-link" href="https://github.com/project-immortal" target="_blank" rel="noopener noreferrer">Project Immortal ledger<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
@@ -425,7 +450,7 @@ agyis gui --mcp
       </div>
     </section>
 
-    <section id="operations" class="ops-band ops-band--tint" aria-labelledby="ops-heading">
+    <section id="operations" class="ops-band" aria-labelledby="ops-heading">
       <div class="container">
         <div class="section-header">
           <h2 id="ops-heading">Architectural fitness on every run</h2>
@@ -444,7 +469,7 @@ agyis gui --mcp
                 <span class="aff-gauge-sub" id="aff-status">PASS</span>
               </div>
             </div>
-            <p class="mono-status" id="aff-summary"><span id="aff-files" data-metric="aff_files">399</span> files &middot; <span id="aff-assets">21</span> assets &middot; <span id="aff-defects">0</span> defects &middot; &lt;0.25s</p>
+            <p class="mono-status" id="aff-summary"><span id="aff-files" data-metric="aff_files">403</span> files &middot; <span id="aff-assets">24</span> assets &middot; <span id="aff-defects">0</span> defects &middot; &lt;0.25s</p>
 
             <div class="drawer-stack" role="group" aria-label="Architectural fitness guarantees">
               <details class="drawer-details">
@@ -525,7 +550,7 @@ agyis sync --service install</code></pre>
     <div id="hud-bar-tooltip" class="bar-tooltip" role="tooltip" aria-hidden="true"></div>
     <dialog id="hud-lightbox" class="hud-lightbox" aria-label="Trajectory Debug View full-resolution capture">
       <button type="button" class="hud-lightbox-close" id="hud-lightbox-close" aria-label="Close zoomed capture">Close</button>
-      <img class="hud-lightbox-img" id="hud-lightbox-img" src="../assets/art/hud-real-overview.webp" alt="" width="1920" height="1086">
+      <img class="hud-lightbox-img" id="hud-lightbox-img" src="../assets/ui/hud-real-overview.webp" alt="" width="1920" height="1086">
     </dialog>
   </main>
 
@@ -561,11 +586,11 @@ agyis sync --service install</code></pre>
           <h3>Navigate</h3>
           <ul class="footer-col-list">
             <li><a href="../">Home</a></li>
+            <li><a href="../xray/">Fleet &amp; X-Ray</a></li>
+            <li><a href="../hud-re/" aria-current="page">Live UI &amp; Tools</a></li>
+            <li><a href="../cognitive/">Workflows</a></li>
+            <li><a href="../telemetry/">Stories &amp; Proof</a></li>
             <li><a href="../regent/">Regent</a></li>
-            <li><a href="../xray/">X-Ray</a></li>
-            <li><a href="../telemetry/">Proof</a></li>
-            <li><a href="../cognitive/">Pilot's Seat</a></li>
-            <li><a href="../hud-re/" aria-current="page">HUD &amp; RE</a></li>
             <li><a href="../blog/">Field Notes</a></li>
             <li><a href="../brand/">Brand</a></li>
           </ul>
