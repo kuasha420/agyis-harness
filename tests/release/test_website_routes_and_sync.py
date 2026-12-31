@@ -27,17 +27,21 @@ PAGES_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "pages.yml"
 
 PRIMARY_NAV_ROUTES: Tuple[str, ...] = (
     "index.html",
-    "regent/index.html",
-    "telemetry/index.html",
-    "cognitive/index.html",
+    "xray/index.html",
     "hud-re/index.html",
+    "telemetry/index.html",
     "blog/index.html",
+)
+
+TOP_LEVEL_SECTION_ROUTES: Tuple[str, ...] = (
+    *PRIMARY_NAV_ROUTES,
+    "regent/index.html",
+    "cognitive/index.html",
     "brand/index.html",
 )
 
 EXPECTED_ROUTES: Tuple[str, ...] = (
-    *PRIMARY_NAV_ROUTES,
-    "xray/index.html",
+    *TOP_LEVEL_SECTION_ROUTES,
     "blog/xray-v2-2-field-note/index.html",
     "blog/agyis-v2-0-ga/index.html",
     "blog/self-rehab-v1-to-v2/index.html",
@@ -72,6 +76,12 @@ _HTML_SECRET_TOKEN_RE = re.compile(
 )
 
 
+_HTML_VOID_TAGS: Set[str] = {
+    "area", "base", "br", "col", "embed", "hr", "img", "input",
+    "link", "meta", "param", "source", "track", "wbr",
+}
+
+
 class _RouteDocumentParser(HTMLParser):
     """Collects head metadata, IDs, local references, primary nav links, and footer text."""
 
@@ -89,6 +99,7 @@ class _RouteDocumentParser(HTMLParser):
         self.site_nav_hrefs: List[str] = []
         self._footer_depth: int = 0
         self.footer_text_parts: List[str] = []
+        self.footer_hrefs: List[str] = []
         self.input_attrs_by_id: Dict[str, Dict[str, Optional[str]]] = {}
         self._capture_tabpanel_id: Optional[str] = None
         self._tabpanel_depth: int = 0
@@ -101,6 +112,9 @@ class _RouteDocumentParser(HTMLParser):
         self._nav_actions_div_depth: int = 0
         self.has_theme_toggle_in_nav_actions: bool = False
         self.img_attrs: List[Dict[str, Optional[str]]] = []
+        self.videos: List[Dict[str, object]] = []
+        self._current_video: Optional[Dict[str, object]] = None
+        self._video_depth: int = 0
 
     def handle_starttag(self, tag: str, attrs: List[Tuple[str, Optional[str]]]) -> None:
         attr_map: Dict[str, Optional[str]] = {k.lower(): v for k, v in attrs}
@@ -152,8 +166,23 @@ class _RouteDocumentParser(HTMLParser):
         if tag == "footer":
             self._footer_depth += 1
 
+        if tag == "video":
+            if self._current_video is None:
+                self._current_video = {"attrs": attr_map, "sources": []}
+                self._video_depth = 1
+                self.videos.append(self._current_video)
+            else:
+                self._video_depth += 1
+        elif tag == "source" and self._current_video is not None:
+            src_val = (attr_map.get("src") or "").strip()
+            if src_val:
+                sources = self._current_video["sources"]
+                assert isinstance(sources, list)
+                sources.append(src_val)
+
         if self._capture_tabpanel_id is not None:
-            self._tabpanel_depth += 1
+            if tag not in _HTML_VOID_TAGS:
+                self._tabpanel_depth += 1
         elif tag == "div" and attr_map.get("role") == "tabpanel":
             labelled = attr_map.get("aria-labelledby")
             if labelled:
@@ -166,7 +195,12 @@ class _RouteDocumentParser(HTMLParser):
             if href:
                 self.site_nav_hrefs.append(href)
 
-        for ref_attr in ("href", "src"):
+        if self._footer_depth > 0 and tag == "a":
+            href = (attr_map.get("href") or "").strip()
+            if href:
+                self.footer_hrefs.append(href)
+
+        for ref_attr in ("href", "src", "poster"):
             val = (attr_map.get(ref_attr) or "").strip()
             if val:
                 self.local_refs.append((tag, ref_attr, val))
@@ -183,7 +217,7 @@ class _RouteDocumentParser(HTMLParser):
     ) -> None:
         self.handle_starttag(tag, attrs)
         if (
-            tag in ("nav", "footer")
+            tag in ("nav", "footer", "video")
             or self._capture_tabpanel_id is not None
             or (tag == "div" and self._nav_actions_div_depth > 0)
             or (tag == "script" and self._in_fouc_script)
@@ -204,6 +238,10 @@ class _RouteDocumentParser(HTMLParser):
             self._nav_depth -= 1
         if tag == "footer" and self._footer_depth > 0:
             self._footer_depth -= 1
+        if tag == "video" and self._video_depth > 0:
+            self._video_depth -= 1
+            if self._video_depth <= 0:
+                self._current_video = None
         if self._capture_tabpanel_id is not None:
             self._tabpanel_depth -= 1
             if self._tabpanel_depth <= 0:
@@ -302,6 +340,7 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
 
     def test_primary_site_nav_links_to_all_five_routes_via_relative_paths(self) -> None:
         expected_targets = {(WEBSITE_DIR / r).resolve() for r in PRIMARY_NAV_ROUTES}
+        expected_footer_targets = {(WEBSITE_DIR / r).resolve() for r in TOP_LEVEL_SECTION_ROUTES}
         for rel_route in EXPECTED_ROUTES:
             source_html = WEBSITE_DIR / rel_route
             parsed = self.parsed_routes[rel_route]
@@ -320,6 +359,19 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
                 missing,
                 set(),
                 f"{rel_route} <nav id='site-nav'> missing route links: {sorted(str(p) for p in missing)}",
+            )
+
+            resolved_footer_targets: Set[Path] = set()
+            for href in parsed.footer_hrefs:
+                if href.startswith(EXTERNAL_SCHEMES):
+                    continue
+                target, _fragment = _resolve_relative_target(source_html, href)
+                resolved_footer_targets.add(target)
+            missing_footer = expected_footer_targets - resolved_footer_targets
+            self.assertEqual(
+                missing_footer,
+                set(),
+                f"{rel_route} <footer> missing top-level section links: {sorted(str(p) for p in missing_footer)}",
             )
 
     def test_all_local_links_assets_and_fragments_resolve_without_root_absolute_paths(self) -> None:
@@ -368,23 +420,51 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
             "xray/xray.css",
             "xray/xray.js",
             "blog/blog.js",
-            "assets/art/hero-v2-orbital.webp",
-            "assets/art/hero-v2-orbital.jpg",
-            "assets/art/art-cockpit-director.webp",
-            "assets/art/art-cockpit-director.jpg",
-            "assets/art/art-rehab-prism.webp",
-            "assets/art/art-rehab-prism.jpg",
-            "assets/art/art-trajectory-optics.webp",
-            "assets/art/art-trajectory-optics.jpg",
-            "assets/art/art-ecosystem-constellation.webp",
-            "assets/art/art-ecosystem-constellation.jpg",
-            "assets/art/art-regent-showcase.webp",
-            "assets/art/art-regent-showcase.jpg",
-            "assets/art/art-regent-showcase-light.webp",
-            "assets/art/art-regent-endurance.webp",
-            "assets/art/art-regent-endurance.jpg",
-            "assets/art/art-regent-endurance-light.webp",
-            "assets/art/art-regent-endurance-light.jpg",
+            "assets/studio/hero-desk-dark.webp",
+            "assets/studio/hero-desk-dark.jpg",
+            "assets/studio/hero-desk-light.webp",
+            "assets/studio/hero-desk-light.jpg",
+            "assets/studio/fleet-workstation-dark.webp",
+            "assets/studio/fleet-workstation-dark.jpg",
+            "assets/studio/fleet-workstation-light.webp",
+            "assets/studio/fleet-workstation-light.jpg",
+            "assets/studio/pilot-desk-dark.webp",
+            "assets/studio/pilot-desk-dark.jpg",
+            "assets/studio/pilot-desk-light.webp",
+            "assets/studio/pilot-desk-light.jpg",
+            "assets/studio/regent-forge-dark.webp",
+            "assets/studio/regent-forge-dark.jpg",
+            "assets/studio/regent-forge-light.webp",
+            "assets/studio/regent-forge-light.jpg",
+            "assets/studio/regent-endurance-dark.webp",
+            "assets/studio/regent-endurance-dark.jpg",
+            "assets/studio/regent-endurance-light.webp",
+            "assets/studio/regent-endurance-light.jpg",
+            "assets/studio/rehab-before.webp",
+            "assets/studio/rehab-after.webp",
+            "assets/studio/rescue-before.webp",
+            "assets/studio/rescue-after.webp",
+            "assets/studio/cover-guardrails-274.webp",
+            "assets/studio/cover-human-steering.webp",
+            "assets/ui/fleet-board-overview-dark.webp",
+            "assets/ui/fleet-board-overview-light.webp",
+            "assets/ui/fleet-board-board-dark.webp",
+            "assets/ui/fleet-board-board-light.webp",
+            "assets/ui/fleet-board-members-dark.webp",
+            "assets/ui/fleet-board-members-light.webp",
+            "assets/ui/fleet-board-topology-dark.webp",
+            "assets/ui/fleet-board-topology-light.webp",
+            "assets/ui/hud-real-overview.webp",
+            "assets/ui/hud-real-bars.webp",
+            "assets/media/hero-studio-loop.mp4",
+            "assets/media/hero-studio-loop.webm",
+            "assets/media/fleet-overhead-loop.mp4",
+            "assets/media/fleet-overhead-loop.webm",
+            "assets/media/fleet-board-demo-dark.mp4",
+            "assets/media/fleet-board-demo-dark.webm",
+            "assets/media/fleet-board-demo-light.mp4",
+            "assets/media/fleet-board-demo-light.webm",
+            "assets/art/og-backdrop-1-0.png",
             "data/manifest.json",
             "data/overview.json",
             "data/surfaces.json",
@@ -393,6 +473,7 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
             "data/fleet_and_team.json",
             "data/deep_metrics.json",
             "data/regent.json",
+            "data/xray.json",
         )
         for rel_asset in required_files:
             asset_path = WEBSITE_DIR / rel_asset
@@ -433,6 +514,45 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
                 [],
                 f"Orphaned unreferenced files in website/assets/art/: {orphans}",
             )
+            art_refs = re.findall(r"assets/art/[A-Za-z0-9._-]+", corpus)
+            prism_refs = [ref for ref in art_refs if ref != "assets/art/og-backdrop-1-0.png"]
+            self.assertEqual(
+                prism_refs,
+                [],
+                f"Forbidden legacy assets/art/ prism refs found in website/: {prism_refs}",
+            )
+
+        with self.subTest("video_media_integrity"):
+            total_videos = 0
+            for rel_route in EXPECTED_ROUTES:
+                source_html = WEBSITE_DIR / rel_route
+                for vid in self.parsed_routes[rel_route].videos:
+                    total_videos += 1
+                    attrs = vid["attrs"]
+                    assert isinstance(attrs, dict)
+                    for dim in ("width", "height"):
+                        raw_dim = (attrs.get(dim) or "").strip()
+                        self.assertTrue(
+                            raw_dim.isdigit() and int(raw_dim) > 0,
+                            f"{rel_route} <video> missing positive integer {dim}={raw_dim!r}",
+                        )
+                    poster = (attrs.get("poster") or "").strip()
+                    self.assertTrue(poster, f"{rel_route} <video> missing poster attribute")
+                    poster_path, _ = _resolve_relative_target(source_html, poster)
+                    self.assertTrue(
+                        poster_path.is_file(),
+                        f"{rel_route} <video poster='{poster}'> does not exist: {poster_path}",
+                    )
+                    sources = vid["sources"]
+                    assert isinstance(sources, list)
+                    self.assertGreater(len(sources), 0, f"{rel_route} <video> has no <source> children")
+                    for src_url in sources:
+                        src_path, _ = _resolve_relative_target(source_html, src_url)
+                        self.assertTrue(
+                            src_path.is_file(),
+                            f"{rel_route} <video> <source src='{src_url}'> does not exist: {src_path}",
+                        )
+            self.assertGreater(total_videos, 0, "Expected at least one <video> across EXPECTED_ROUTES")
 
     def test_json_bundles_schema_and_manifest_integrity(self) -> None:
         manifest = json.loads((DATA_DIR / "manifest.json").read_text(encoding="utf-8"))
@@ -471,20 +591,20 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
             )
 
         overview = json.loads((DATA_DIR / "overview.json").read_text(encoding="utf-8"))
-        self.assertEqual(overview["totals"]["total_sessions"], 6978)
+        self.assertEqual(overview["totals"]["total_sessions"], 7080)
         self.assertIn("compaction_highlights", overview)
         inv = overview["workspace_inventory"]
         for key in ("skills", "agents", "hooks", "aff"):
             self.assertIn(key, inv)
         self.assertEqual(inv["skills"]["count"], 31)
-        self.assertEqual(inv["aff"]["scanned_files"], 399)
+        self.assertEqual(inv["aff"]["scanned_files"], 403)
         self.assertEqual(inv["aff"]["scanned_assets"], 24)
         sidecar_manifests = sorted((REPO_ROOT / "sidecars").glob("*/sidecar.json"))
         self.assertEqual(len(sidecar_manifests), 1)
 
         eras = json.loads((DATA_DIR / "eras.json").read_text(encoding="utf-8"))
         self.assertIsInstance(eras["eras"], list)
-        self.assertEqual(len(eras["eras"]), 17)
+        self.assertEqual(len(eras["eras"]), 16)
         self.assertIn("model_controlled_comparison", eras)
         self.assertIn("summary", eras)
 
@@ -726,12 +846,12 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
             )
 
         for rel_route, image_name in (
-            ("index.html", "hero-v2-orbital.jpg"),
-            ("regent/index.html", "art-regent-showcase.jpg"),
-            ("xray/index.html", "art-xray-showcase.jpg"),
-            ("telemetry/index.html", "art-rehab-prism.jpg"),
-            ("cognitive/index.html", "art-cockpit-director.jpg"),
-            ("hud-re/index.html", "art-trajectory-optics.jpg"),
+            ("index.html", "hero-desk-dark.jpg"),
+            ("regent/index.html", "regent-forge-dark.jpg"),
+            ("xray/index.html", "fleet-workstation-dark.jpg"),
+            ("telemetry/index.html", "rehab-after.jpg"),
+            ("cognitive/index.html", "pilot-desk-dark.jpg"),
+            ("hud-re/index.html", "hud-real-overview.jpg"),
         ):
             img_matches = [
                 attrs
@@ -932,8 +1052,8 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
                 "1.341B",
                 "990,427,815",
                 "1,001,392,065",
-                "art-regent-endurance.webp",
-                "art-regent-endurance-light.webp",
+                "regent-endurance-dark.webp",
+                "regent-endurance-light.webp",
                 "burn-curve-svg",
                 "Hi-Rez Studios / Evil Mojo Games",
             ):
@@ -961,7 +1081,7 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
 
             brand_html = self._read_cached(WEBSITE_DIR / "brand" / "index.html")
             self.assertIn("Endurance chronometer", brand_html)
-            self.assertIn("art-regent-endurance-light.jpg", brand_html)
+            self.assertIn("regent-endurance-light.jpg", brand_html)
 
             pages_wf = PAGES_WORKFLOW.read_text(encoding="utf-8")
             self.assertIn("test -f website/xray/index.html", pages_wf)
