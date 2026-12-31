@@ -75,8 +75,8 @@
         <div class="container">
           <div class="article-cover-stage article-cover-stage--dual xray-art-native" data-no-era-filter>
             <div class="article-cover-bg" aria-hidden="true">
-              <img class="polarity-dark" src="../../assets/ui/fleet-board-board-dark.webp" alt="Live Agyis Harness Fleet Board sidecar in dark mode showing active workers and message board" width="1344" height="756" fetchpriority="high">
-              <img class="polarity-light" src="../../assets/ui/fleet-board-board-light.webp" alt="Live Agyis Harness Fleet Board sidecar in light mode showing active workers and message board" width="1344" height="756" fetchpriority="high">
+              <img class="polarity-dark" src="../../assets/studio/fleet-workstation-dark.webp" alt="Multi-machine engineering desk at night running Linux, macOS Apple Silicon, and Windows 11 nodes" width="1344" height="756" fetchpriority="high">
+              <img class="polarity-light" src="../../assets/studio/fleet-workstation-light.webp" alt="Daylight multi-machine engineering desk running Linux, macOS Apple Silicon, and Windows 11 nodes" width="1344" height="756" fetchpriority="high">
             </div>
             <div class="article-cover-scrim" aria-hidden="true"></div>
             <div class="article-cover-inner">
@@ -137,6 +137,17 @@
 <p>Workers can spin up nested <code>/swarm</code> teams, sleep at <strong>$0 idle tokens</strong>, and wake peers in <strong>40 ms</strong> through <code>PeerWakeupRelay</code>. Authors edit inside isolated remote worktrees (<code>workspace: "share"</code>). When their branch is green, <code>fleet_land</code> ships it back to your desk for Gate 2 verification and a GPG-signed merge. Remote hosts and cloud sandboxes never touch your keys.</p>
 <figure class="xray-art-native" data-no-era-filter>
   <picture class="polarity-dark">
+    <source srcset="../../assets/ui/fleet-board-board-dark.webp" type="image/webp">
+    <img src="../../assets/ui/fleet-board-board-dark.jpg" alt="Live Agyis Harness Fleet Board sidecar in dark mode showing active workers and message board" width="1344" height="756" loading="lazy">
+  </picture>
+  <picture class="polarity-light">
+    <source srcset="../../assets/ui/fleet-board-board-light.webp" type="image/webp">
+    <img src="../../assets/ui/fleet-board-board-light.jpg" alt="Live Agyis Harness Fleet Board sidecar in light mode showing active workers and message board" width="1344" height="756" loading="lazy">
+  </picture>
+  <figcaption>Live Fleet Board message board: every active worker, host assignment, and handoff thread unobstructed inside the sidecar pane.</figcaption>
+</figure>
+<figure class="xray-art-native" data-no-era-filter>
+  <picture class="polarity-dark">
     <source srcset="../../assets/ui/fleet-board-topology-dark.webp" type="image/webp">
     <img src="../../assets/ui/fleet-board-topology-dark.jpg" alt="Real Fleet Board Topology view in dark mode connecting Linux, macOS Apple Silicon, and Windows 11 nodes" width="1344" height="756" loading="lazy">
   </picture>
@@ -151,17 +162,6 @@
   <h2 id="empirical-proof-heading">Receipts from 7,080 real sessions</h2>
 <p>We do not run toy benchmarks and call it a day. The freshly exported post-backfill corpus covers <strong><code>7,080</code> sessions</strong>, <strong><code>1,168,351</code> steps</strong>, <strong><code>636,416</code> tool calls</strong> (<code>2.86%</code> adjusted error rate after separating <code>1,796</code> benign exit-1 probes and <code>526</code> truncated-output false errors), <strong><code>9,382</code> interventions</strong>, and <strong><code>138</code> Titans</strong> (<code>29.01B+</code> tokens, <code>93.59%</code> all-time KV cache hit).</p>
 <p>During the 5-day post-<code>v2.1.6</code> soak (<code>999</code> sessions across 5 live machines), fleetwide KV cache hit stayed at <strong><code>95.69%</code></strong> (<code>&gt;95.1%</code> on every single box), autonomy jumped to <strong><code>230.69</code> steps/intervention</strong> (<code>+33.8%</code> vs Regent), <strong><code>edit_file</code> error rate dropped <code>-32.1%</code></strong>, and <code>98.2%</code> Gemini-first routing kept quota 429s down to <strong><code>9</code></strong> (<code>0</code> on all 4 remote machines). Repeat <code>agyis audit extract</code> runs also plunged from <code>2m25s</code> to <strong><code>0.38s</code> (381x faster)</strong>.</p>
-<figure class="article-hero-media">
-  <picture class="polarity-dark">
-    <source srcset="../../assets/studio/fleet-workstation-dark.webp" type="image/webp">
-    <img src="../../assets/studio/fleet-workstation-dark.jpg" alt="Multi-machine engineering desk at night running Linux, macOS Apple Silicon, and Windows 11 nodes" width="1344" height="756" loading="lazy">
-  </picture>
-  <picture class="polarity-light">
-    <source srcset="../../assets/studio/fleet-workstation-light.webp" type="image/webp">
-    <img src="../../assets/studio/fleet-workstation-light.jpg" alt="Daylight multi-machine engineering desk running Linux, macOS Apple Silicon, and Windows 11 nodes" width="1344" height="756" loading="lazy">
-  </picture>
-  <figcaption>Real hardware, not synthetic containers: five machines sharing one worktree-isolated queue for five straight days.</figcaption>
-</figure>
 </section>
 <section id="read-and-code" aria-labelledby="read-and-code-heading">
   <h2 id="read-and-code-heading">Stop paying to re-read files that never changed</h2>

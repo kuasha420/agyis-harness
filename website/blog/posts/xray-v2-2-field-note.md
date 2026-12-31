@@ -18,10 +18,10 @@ card_excerpt = "One /fleet control plane across Linux, macOS Apple Silicon, and 
 card_cta = "Read field note"
 
 [cover]
-dark = "assets/ui/fleet-board-board-dark.webp"
-light = "assets/ui/fleet-board-board-light.webp"
-alt_dark = "Live Agyis Harness Fleet Board sidecar in dark mode showing active workers and message board"
-alt_light = "Live Agyis Harness Fleet Board sidecar in light mode showing active workers and message board"
+dark = "assets/studio/fleet-workstation-dark.webp"
+light = "assets/studio/fleet-workstation-light.webp"
+alt_dark = "Multi-machine engineering desk at night running Linux, macOS Apple Silicon, and Windows 11 nodes"
+alt_light = "Daylight multi-machine engineering desk running Linux, macOS Apple Silicon, and Windows 11 nodes"
 xray_native = true
 
 [[stats]]
@@ -77,6 +77,10 @@ We built **`/fleet`** because we got sick of doing that manually. Type `/fleet` 
 
 Workers can spin up nested `/swarm` teams, sleep at **$0 idle tokens**, and wake peers in **40 ms** through `PeerWakeupRelay`. Authors edit inside isolated remote worktrees (`workspace: "share"`). When their branch is green, `fleet_land` ships it back to your desk for Gate 2 verification and a GPG-signed merge. Remote hosts and cloud sandboxes never touch your keys.
 
+:::figure dual xray-native dark="../../assets/ui/fleet-board-board-dark.webp" dark_fallback="../../assets/ui/fleet-board-board-dark.jpg" light="../../assets/ui/fleet-board-board-light.webp" light_fallback="../../assets/ui/fleet-board-board-light.jpg" alt_dark="Live Agyis Harness Fleet Board sidecar in dark mode showing active workers and message board" alt_light="Live Agyis Harness Fleet Board sidecar in light mode showing active workers and message board" width="1344" height="756" loading="lazy"
+Live Fleet Board message board: every active worker, host assignment, and handoff thread unobstructed inside the sidecar pane.
+:::
+
 :::figure dual xray-native dark="../../assets/ui/fleet-board-topology-dark.webp" dark_fallback="../../assets/ui/fleet-board-topology-dark.jpg" light="../../assets/ui/fleet-board-topology-light.webp" light_fallback="../../assets/ui/fleet-board-topology-light.jpg" alt_dark="Real Fleet Board Topology view in dark mode connecting Linux, macOS Apple Silicon, and Windows 11 nodes" alt_light="Real Fleet Board Topology view in light mode connecting Linux, macOS Apple Silicon, and Windows 11 nodes" width="1344" height="756" loading="lazy"
 Live Fleet Board Topology: every machine, role, and peer link visible inside one sidecar pane.
 :::
@@ -86,10 +90,6 @@ Live Fleet Board Topology: every machine, role, and peer link visible inside one
 We do not run toy benchmarks and call it a day. The freshly exported post-backfill corpus covers **`7,080` sessions**, **`1,168,351` steps**, **`636,416` tool calls** (`2.86%` adjusted error rate after separating `1,796` benign exit-1 probes and `526` truncated-output false errors), **`9,382` interventions**, and **`138` Titans** (`29.01B+` tokens, `93.59%` all-time KV cache hit).
 
 During the 5-day post-`v2.1.6` soak (`999` sessions across 5 live machines), fleetwide KV cache hit stayed at **`95.69%`** (`>95.1%` on every single box), autonomy jumped to **`230.69` steps/intervention** (`+33.8%` vs Regent), **`edit_file` error rate dropped `-32.1%`**, and `98.2%` Gemini-first routing kept quota 429s down to **`9`** (`0` on all 4 remote machines). Repeat `agyis audit extract` runs also plunged from `2m25s` to **`0.38s` (381x faster)**.
-
-:::figure dual dark="../../assets/studio/fleet-workstation-dark.webp" dark_fallback="../../assets/studio/fleet-workstation-dark.jpg" light="../../assets/studio/fleet-workstation-light.webp" light_fallback="../../assets/studio/fleet-workstation-light.jpg" alt_dark="Multi-machine engineering desk at night running Linux, macOS Apple Silicon, and Windows 11 nodes" alt_light="Daylight multi-machine engineering desk running Linux, macOS Apple Silicon, and Windows 11 nodes" width="1344" height="756" loading="lazy"
-Real hardware, not synthetic containers: five machines sharing one worktree-isolated queue for five straight days.
-:::
 
 ## Stop paying to re-read files that never changed {#read-and-code}
 
