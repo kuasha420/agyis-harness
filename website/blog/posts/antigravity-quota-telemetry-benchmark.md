@@ -10,18 +10,18 @@ featured = false
 era_lock = "none"
 immortal_relic = false
 historical_freeze = true
-lead = "Why opaque percentage bars fuel community confusion, what 30 controlled live arms across Pro Trial, Paid Pro, and Ultra 20x actually cost down to the sixth decimal place, and how 75,544 real steps separate true cache behavior from idle TTL myths."
+lead = "Everyone guesses why their quota bar vanished after three prompts. So we ran 30 controlled arms across Pro Trial, Paid Pro, and Ultra 20x, solved the dollar caps to the sixth decimal place, and checked 75,544 real steps to kill the worst cache myths."
 description = "Full empirical transparency on Google Antigravity account limits and quota burn: exact measured dollar caps for Pro Trial ($15/$60), Paid Pro ($30/$120 Gemini, $2.50/$5 3P), and Ultra 20x ($600/$2,400 Gemini, $25/$50 3P), inferred Ultra 5x, unbenchmarked Starter (Free/Plus), the silent 3x Carbon surcharge, and 75,544-step KV cache telemetry."
 og_description = "Exact measured dollar quota buckets across Pro Trial, Paid Pro, and Ultra 20x (asymmetric 20x Gemini vs 10x 3P Claude), the 3.0x Carbon surcharge, and 75,544-step prompt-cache telemetry."
 twitter_description = "Hard numbers for Antigravity quotas: Pro Trial ($15/$60), Paid Pro ($30/$120 Gem, $2.50/$5 3P), Ultra 20x ($600/$2,400 Gem, $25/$50 3P), Carbon 3x surcharge, and 5-min cache TTL."
-card_excerpt = "Hard numbers across Pro Trial ($15/$60), Paid Pro ($30/$120 Gem, $2.50/$5 3P), inferred Ultra 5x, and Ultra 20x ($600/$2,400 Gem, $25/$50 3P), plus the 3.0x Carbon surcharge and 75,544-step cache audit."
+card_excerpt = "We stopped guessing at rounded percentage bars: exact dollar caps for Pro Trial, Paid Pro, and Ultra 20x, the 3x Carbon surcharge, and 75,544 steps of cache proof."
 card_cta = "Read field study"
 
 [cover]
-dark = "assets/art/art-trajectory-optics.webp"
-light = "assets/art/art-trajectory-optics-light.webp"
-alt_dark = "Obsidian and crimson optical spectrum metering rings representing full-spectrum Antigravity quota telemetry"
-alt_light = "Porcelain and carmine optical spectrum metering rings representing full-spectrum Antigravity quota telemetry"
+dark = "assets/studio/pilot-desk-dark.webp"
+light = "assets/studio/pilot-desk-light.webp"
+alt_dark = "Pilot engineering desk at night representing Antigravity quota metering and cache telemetry"
+alt_light = "Pilot engineering desk in daylight representing Antigravity quota metering and cache telemetry"
 xray_native = false
 
 [[stats]]

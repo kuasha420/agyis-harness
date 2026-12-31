@@ -6,9 +6,9 @@
   <meta name="color-scheme" content="light dark">
   <script>try{const s=localStorage.getItem("color-scheme");if(s==="light"||s==="dark"){document.querySelector('meta[name="color-scheme"]').content=s;}}catch{}</script>
   <title>Field Notes | Agyis Harness 2.2.0-rc16</title>
-  <meta name="description" content="Field Notes from Agyis Harness: release dispatches and audited case studies covering v2.2 X-Ray, v2.1.0 Regent, v2.0.0 GA, Python self-rehabilitation, Next.js production rescue, and cleanroom reverse engineering.">
+  <meta name="description" content="Field Notes from Agyis Harness: honest war stories, release dispatches, and audited case studies covering v2.2 X-Ray, v2.1.0 Regent, v2.0.0 GA, Python self-rehab, Next.js rescue, and cleanroom RE.">
   <meta property="og:title" content="Field Notes | Agyis Harness 2.2.0-rc16">
-  <meta property="og:description" content="Engineering dispatches and empirical case studies from building and operating Agyis Harness v2.2 X-Ray, v2.1.0 Regent, and v2.0.0 GA.">
+  <meta property="og:description" content="Honest builder war stories and empirical case studies from operating Agyis Harness v2.2 X-Ray, v2.1.0 Regent, and v2.0.0 GA.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://kuasha420.github.io/agyis-harness/blog/">
   <link rel="canonical" href="https://kuasha420.github.io/agyis-harness/blog/">
@@ -18,7 +18,7 @@
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Field Notes | Agyis Harness 2.2.0-rc16">
-  <meta name="twitter:description" content="Release dispatches and empirical case studies from audited AI engineering sessions.">
+  <meta name="twitter:description" content="Real telemetry, broken assumptions, and lessons learned from 7,080 audited AI engineering sessions.">
   <meta name="twitter:image" content="https://kuasha420.github.io/agyis-harness/assets/og-image.png">
   <meta name="theme-color" content="#f3faf9" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#050b0c" media="(prefers-color-scheme: dark)">
@@ -72,23 +72,18 @@
 </header>
 
   <main>
-    <section class="blog-banner subpage-banner subpage-banner--dual depth-stage depth-stage--compact" aria-labelledby="main-content">
-      <img src="../assets/art/hero-v2-orbital.webp" alt="" class="depth-layer depth-layer--scene polarity-dark" width="1344" height="756" aria-hidden="true">
-      <img src="../assets/art/hero-v2-orbital-light.webp" alt="" class="depth-layer depth-layer--scene polarity-light" width="1344" height="756" aria-hidden="true">
-      <div class="depth-scrim" aria-hidden="true"></div>
-      <div class="container depth-content">
-        <div class="subpage-banner-inner">
-          <h1 id="main-content" tabindex="-1">Field Notes</h1>
-          <p>Dispatches and audited case studies from building, rescuing, and verifying real software with Agyis Harness.</p>
-        </div>
+    <header class="blog-masthead" aria-labelledby="main-content">
+      <div class="container stack-sm">
+        <h1 id="main-content" tabindex="-1">Field Notes</h1>
+        <p class="blog-masthead-lead">War stories, real telemetry, and post-mortems from shipping software with a multi-machine AI fleet.</p>
       </div>
-    </section>
+    </header>
 
     <section class="telemetry-band" aria-labelledby="blog-dispatch-heading">
       <div class="container stack-md">
         <div class="flex-row-between">
           <div>
-            <h2 id="blog-dispatch-heading">Latest dispatches</h2>
+            <h2 id="blog-dispatch-heading">Dispatches &amp; war stories</h2>
             <p class="table-caption-meta" id="blog-filter-count" aria-live="polite">Showing all 11 field notes</p>
           </div>
           <div class="blog-filter-bar" role="group" aria-label="Filter field notes by topic">
@@ -104,8 +99,8 @@
         <div class="blog-grid">
           <article class="blog-card blog-card--featured" data-tags="Release,Architecture">
             <div class="blog-card-media polarity-swap xray-art-native" data-no-era-filter>
-              <img class="polarity-dark" src="../assets/art/art-xray-showcase.webp" alt="Radiographic optical tomography plate representing Agyis Harness v2.2 X-Ray" width="1344" height="756" fetchpriority="high">
-              <img class="polarity-light" src="../assets/art/art-xray-showcase-light.webp" alt="Clinical lightbox optical tomography plate representing Agyis Harness v2.2 X-Ray" width="1344" height="756" fetchpriority="high">
+              <img class="polarity-dark" src="../assets/ui/fleet-board-board-dark.webp" alt="Live Agyis Harness Fleet Board sidecar in dark mode showing active workers and message board" width="1344" height="756" fetchpriority="high">
+              <img class="polarity-light" src="../assets/ui/fleet-board-board-light.webp" alt="Live Agyis Harness Fleet Board sidecar in light mode showing active workers and message board" width="1344" height="756" fetchpriority="high">
             </div>
             <div class="blog-card-body">
               <div class="blog-meta">
@@ -115,15 +110,14 @@
                 <span>By Arafat Zahan (@kuasha420)</span>
               </div>
               <h3><a href="./xray-v2-2-field-note/">Agyis Harness v2.2 X-Ray: Flagship /fleet and Zero-Waste Context</a></h3>
-              <p>Coordinate Linux, macOS Apple Silicon, and Windows 11 through /fleet and 9 fleet_* MCP tools, proven across 6,978 sessions at 95.69% KV cache hit.</p>
+              <p>One /fleet control plane across Linux, macOS Apple Silicon, and Windows 11. Real Fleet Board UI, 95.69% KV cache hit, and -32.1% edit errors across 7,080 sessions.</p>
               <a href="./xray-v2-2-field-note/" class="blog-read-link">Read field note</a>
             </div>
           </article>
 
           <article class="blog-card" data-tags="Field Study,Architecture">
-            <div class="blog-card-media polarity-swap xray-art-native" data-no-era-filter>
-              <img class="polarity-dark" src="../assets/art/art-human-steering.webp" alt="Single luminous central crystal helm prism directing dozens of radiating phosphor cyan beams along a dark radiographic rail" width="1344" height="756">
-              <img class="polarity-light" src="../assets/art/art-human-steering-light.webp" alt="Central faceted glass helm prism on a graduated steel plate fanning coherent cyan-teal optical beams across a white lightbox" width="1344" height="756">
+            <div class="blog-card-media xray-art-native" data-no-era-filter>
+              <img src="../assets/studio/cover-human-steering.webp" alt="Editorial studio plate representing human-in-command steering across a fleet of autonomous agents" width="1344" height="756">
             </div>
             <div class="blog-card-body">
               <div class="blog-meta">
@@ -133,15 +127,14 @@
                 <span>By Arafat Zahan (@kuasha420)</span>
               </div>
               <h3><a href="./steering-1164-agent-hours/">How Humans Actually Steer 1,164 Agent-Hours (Hint: Not in the Subagents)</a></h3>
-              <p>587 real human interventions mapped across 173 roots and 826 subagents: 230.69 steps/nudge, run_command triggers, and 1,201-char defect reviews.</p>
+              <p>587 real human interventions mapped across 173 roots and 826 subagents: 230.69 steps/nudge, why run_command still pulls you back, and a 60x prompt-length gap.</p>
               <a href="./steering-1164-agent-hours/" class="blog-read-link">Read field study</a>
             </div>
           </article>
 
           <article class="blog-card" data-tags="Field Study,Architecture">
-            <div class="blog-card-media polarity-swap xray-art-native" data-no-era-filter>
-              <img class="polarity-dark" src="../assets/art/art-guardrails-274.webp" alt="Layered dark glass optical diffraction gate intercepting a stray amber ray while allowing coherent phosphor cyan beams to pass cleanly" width="1344" height="756">
-              <img class="polarity-light" src="../assets/art/art-guardrails-274-light.webp" alt="Translucent aperture blades on a white clinical lightbox filtering out a stray warm ray while letting crisp cyan-teal beams pass" width="1344" height="756">
+            <div class="blog-card-media xray-art-native" data-no-era-filter>
+              <img src="../assets/studio/cover-guardrails-274.webp" alt="Editorial studio plate illustrating deterministic guardrail gates halting stray tool calls" width="1344" height="756">
             </div>
             <div class="blog-card-body">
               <div class="blog-meta">
@@ -151,15 +144,15 @@
                 <span>By Arafat Zahan (@kuasha420)</span>
               </div>
               <h3><a href="./guardrails-said-no-274-times/">The 274 Times Our Own Guardrails Said No (Including the 17 Times They Were Wrong)</a></h3>
-              <p>Full taxonomy of 274 pre-tool hook denials across 81,464 tool calls: commit gates, anti-loop breakers, fleet_land saves, and 17 false denials fixed mid-soak.</p>
+              <p>Every single one of the 274 pre-tool hook denials across 81,464 calls: commit gates, anti-loop breakers, fleet_land saves, and 17 bugs we fixed mid-soak.</p>
               <a href="./guardrails-said-no-274-times/" class="blog-read-link">Read field study</a>
             </div>
           </article>
 
           <article class="blog-card" data-tags="Field Study,Architecture">
             <div class="blog-card-media polarity-swap xray-art-native" data-no-era-filter>
-              <img class="polarity-dark" src="../assets/art/art-fleet-soak.webp" alt="Five optical prism nodes linked by phosphor cyan laser filaments on a dark radiographic rail representing the 5-machine fleet soak" width="1344" height="756">
-              <img class="polarity-light" src="../assets/art/art-fleet-soak-light.webp" alt="Five translucent optical glass prisms linked by teal refracted beams on a white clinical lightbox representing the 5-machine fleet soak" width="1344" height="756">
+              <img class="polarity-dark" src="../assets/studio/fleet-workstation-dark.webp" alt="Five-machine engineering workstation at night spanning Linux, macOS Apple Silicon, and Windows 11" width="1344" height="756">
+              <img class="polarity-light" src="../assets/studio/fleet-workstation-light.webp" alt="Five-machine engineering workstation in daylight spanning Linux, macOS Apple Silicon, and Windows 11" width="1344" height="756">
             </div>
             <div class="blog-card-body">
               <div class="blog-meta">
@@ -169,15 +162,15 @@
                 <span>By Arafat Zahan (@kuasha420)</span>
               </div>
               <h3><a href="./fleet-five-days-five-machines/">5 Machines, 999 Sessions, 9 Rate Limits: Five Days Inside a Self-Hosted Fleet</a></h3>
-              <p>Empirical telemetry from 5 machines across Linux, macOS Apple Silicon, and Windows 11: 999 sessions, 95.69% KV cache hit, and 0 rate limits on all 4 remotes.</p>
+              <p>Five real machines across Linux, macOS Apple Silicon, and Windows 11: 999 sessions, 95.69% KV cache hit, 0 rate limits on all 4 remotes, and the exact cross-OS bugs we fixed.</p>
               <a href="./fleet-five-days-five-machines/" class="blog-read-link">Read field study</a>
             </div>
           </article>
 
           <article class="blog-card" data-tags="Field Study,Architecture,Release">
             <div class="blog-card-media polarity-swap">
-              <img class="polarity-dark" src="../assets/art/art-trajectory-optics.webp" alt="Obsidian and crimson optical spectrum metering rings representing full-spectrum Antigravity quota telemetry" width="1344" height="756">
-              <img class="polarity-light" src="../assets/art/art-trajectory-optics-light.webp" alt="Porcelain and carmine optical spectrum metering rings representing full-spectrum Antigravity quota telemetry" width="1344" height="756">
+              <img class="polarity-dark" src="../assets/studio/pilot-desk-dark.webp" alt="Pilot engineering desk at night representing Antigravity quota metering and cache telemetry" width="1344" height="756">
+              <img class="polarity-light" src="../assets/studio/pilot-desk-light.webp" alt="Pilot engineering desk in daylight representing Antigravity quota metering and cache telemetry" width="1344" height="756">
             </div>
             <div class="blog-card-body">
               <div class="blog-meta">
@@ -187,15 +180,15 @@
                 <span>By Arafat Zahan (@kuasha420)</span>
               </div>
               <h3><a href="./antigravity-quota-telemetry-benchmark/">Antigravity Quota &amp; Caching Decoded: Full 5-Tier Empirical Baseline</a></h3>
-              <p>Hard numbers across Pro Trial ($15/$60), Paid Pro ($30/$120 Gem, $2.50/$5 3P), inferred Ultra 5x, and Ultra 20x ($600/$2,400 Gem, $25/$50 3P), plus the 3.0x Carbon surcharge and 75,544-step cache audit.</p>
+              <p>We stopped guessing at rounded percentage bars: exact dollar caps for Pro Trial, Paid Pro, and Ultra 20x, the 3x Carbon surcharge, and 75,544 steps of cache proof.</p>
               <a href="./antigravity-quota-telemetry-benchmark/" class="blog-read-link">Read field study</a>
             </div>
           </article>
 
           <article class="blog-card" data-tags="Field Study,Release,Reverse Engineering,Architecture">
             <div class="blog-card-media polarity-swap">
-              <img class="polarity-dark" src="../assets/art/art-regent-endurance.webp" alt="Obsidian and crimson precision chronometer optical rings representing the 990.4M-token Agyis Regent endurance study" width="1344" height="756">
-              <img class="polarity-light" src="../assets/art/art-regent-endurance-light.webp" alt="Porcelain and carmine precision chronometer optical rings representing the 990.4M-token Agyis Regent endurance study" width="1344" height="756">
+              <img class="polarity-dark" src="../assets/studio/regent-endurance-dark.webp" alt="Editorial studio endurance scene representing the 990.4M-token Agyis Regent 24-hour run" width="1344" height="756">
+              <img class="polarity-light" src="../assets/studio/regent-endurance-light.webp" alt="Daylight studio endurance scene representing the 990.4M-token Agyis Regent 24-hour run" width="1344" height="756">
             </div>
             <div class="blog-card-body">
               <div class="blog-meta">
@@ -205,15 +198,15 @@
                 <span>By Arafat Zahan (@kuasha420)</span>
               </div>
               <h3><a href="./regent-990m-field-study/">990.4M Tokens in 24 Hours: Agyis Regent in Action</a></h3>
-              <p>76-hour endurance audit: 1.341B combined sprint tokens at 92.27% KV cache hit, 36 cleanroom commits in 24h 15m, 0.00% RE MCP error rate, and 6 live bugs shipped in v2.1.3.</p>
+              <p>76 hours pushing Agyis Regent to the redline: 1.341B sprint tokens at 92.27% KV hit, 36 cleanroom commits in 24h 15m, and 6 live bugs fixed in v2.1.3.</p>
               <a href="./regent-990m-field-study/" class="blog-read-link">Read field study</a>
             </div>
           </article>
 
           <article class="blog-card" data-tags="Release,Reverse Engineering,Architecture">
             <div class="blog-card-media polarity-swap">
-              <img class="polarity-dark" src="../assets/art/art-regent-showcase.webp" alt="Obsidian and crimson four-tier optical filtration chamber representing Agyis Harness v2.1.0 Regent" width="1344" height="756">
-              <img class="polarity-light" src="../assets/art/art-regent-showcase-light.webp" alt="Porcelain and carmine four-tier optical filtration instrument representing Agyis Harness v2.1.0 Regent" width="1344" height="756">
+              <img class="polarity-dark" src="../assets/studio/regent-forge-dark.webp" alt="Crimson-lit engineering forge studio scene representing Agyis Harness v2.1.0 Regent" width="1344" height="756">
+              <img class="polarity-light" src="../assets/studio/regent-forge-light.webp" alt="Daylight engineering forge studio scene representing Agyis Harness v2.1.0 Regent" width="1344" height="756">
             </div>
             <div class="blog-card-body">
               <div class="blog-meta">
@@ -223,15 +216,15 @@
                 <span>By Arafat Zahan (@kuasha420)</span>
               </div>
               <h3><a href="./regent-v2-1-field-note/">Agyis Harness v2.1.0 Regent: What We Fixed After 2,437 Real RE Calls</a></h3>
-              <p>Cutting 60.2% of MCP bytes while keeping 2,335 semantic assertions intact, deleting 4,157 lines of Electron CDP injection, and fixing post-compaction amnesia.</p>
+              <p>We trimmed 60.2% of MCP bloat without losing a single caveat, deleted 4,157 lines of brittle CDP injection, and killed the compaction amnesia loop.</p>
               <a href="./regent-v2-1-field-note/" class="blog-read-link">Read field note</a>
             </div>
           </article>
 
           <article class="blog-card" data-tags="Release,Architecture">
             <div class="blog-card-media polarity-swap">
-              <img class="polarity-dark" src="../assets/art/hero-v2-orbital.webp" alt="Orbital Aegis architectural horizon representing Agyis Harness v2.0" width="1344" height="756">
-              <img class="polarity-light" src="../assets/art/hero-v2-orbital-light.webp" alt="Porcelain daylight horizon representing Agyis Harness v2.0" width="1344" height="756">
+              <img class="polarity-dark" src="../assets/studio/hero-desk-dark.webp" alt="Minimalist engineering desk at night representing Agyis Harness v2.0" width="1344" height="756">
+              <img class="polarity-light" src="../assets/studio/hero-desk-light.webp" alt="Minimalist engineering desk in daylight representing Agyis Harness v2.0" width="1344" height="756">
             </div>
             <div class="blog-card-body">
               <div class="blog-meta">
@@ -241,14 +234,14 @@
                 <span>By Arafat Zahan (@kuasha420)</span>
               </div>
               <h3><a href="./agyis-v2-0-ga/">Agyis Harness v2.0.0 GA: Build at the speed of thought</a></h3>
-              <p>Why deterministic guardrails, independent verification, live Trajectory Debug View optics, and human steering outpace prompt-only coding across 4,815 real sessions.</p>
+              <p>Why polite markdown rules break under pressure, and how runtime hooks + separate verifiers held up across 4,815 real coding sessions.</p>
               <a href="./agyis-v2-0-ga/" class="blog-read-link">Read launch dispatch</a>
             </div>
           </article>
 
           <article class="blog-card" data-tags="Rehabilitation,Architecture">
             <div class="blog-card-media">
-              <img src="../assets/art/art-rehab-prism.webp" alt="Aligned cyan beams emerging through a sapphire optical prism representing agyis-harness self-rehabilitation" width="1344" height="756">
+              <img src="../assets/studio/rehab-after.webp" alt="Clean, refactored workstation studio scene representing agyis-harness after v2 self-rehabilitation" width="1344" height="756">
             </div>
             <div class="blog-card-body">
               <div class="blog-meta">
@@ -258,14 +251,14 @@
                 <span>By Arafat Zahan (@kuasha420)</span>
               </div>
               <h3><a href="./self-rehab-v1-to-v2/">Agyis Self-Rehab: v1 to v2 in 7.5 Days</a></h3>
-              <p>Burning 86 god-functions and 93 synthetic warnings down to zero across 47 atomic commits while climbing to 94.57% prompt-cache hit.</p>
+              <p>Eating our own cooking in public: 86 god-functions and 93 synthetic warnings burned down to zero across 47 commits while cache hit climbed to 94.57%.</p>
               <a href="./self-rehab-v1-to-v2/" class="blog-read-link">Read case study</a>
             </div>
           </article>
 
           <article class="blog-card" data-tags="Rehabilitation">
             <div class="blog-card-media">
-              <img src="../assets/art/art-rescue-aligned.webp" alt="Aligned cyan optical rails representing a rehabilitated Next.js and Prisma production storefront" width="1344" height="756">
+              <img src="../assets/studio/rescue-after.webp" alt="Clean, orderly production desk representing the rehabilitated Next.js and Prisma storefront" width="1344" height="756">
             </div>
             <div class="blog-card-body">
               <div class="blog-meta">
@@ -275,14 +268,15 @@
                 <span>By Arafat Zahan (@kuasha420)</span>
               </div>
               <h3><a href="./nextjs-production-rescue/">35-Hour Next.js + Prisma Production Rescue</a></h3>
-              <p>Turning a five-month, zero-test vibecoded e-commerce codebase into a staging-verified production release at 376 to 393 steps per human turn.</p>
+              <p>From zero tests and broken payment callbacks to 284 Vitest, 91 Playwright checks, and 17 pre-commit bug catches in 35 hours flat.</p>
               <a href="./nextjs-production-rescue/" class="blog-read-link">Read case study</a>
             </div>
           </article>
 
           <article class="blog-card" data-tags="Reverse Engineering,Architecture">
-            <div class="blog-card-media">
-              <img src="../assets/art/cleanroom-vault-bg.webp" alt="Isolated cleanroom architectural vault framing Project Immortal binary analysis" width="1344" height="756">
+            <div class="blog-card-media polarity-swap">
+              <img class="polarity-dark" src="../assets/studio/regent-forge-dark.webp" alt="Crimson-lit engineering forge studio scene representing cleanroom reverse engineering" width="1344" height="756">
+              <img class="polarity-light" src="../assets/studio/regent-forge-light.webp" alt="Daylight engineering forge studio scene representing cleanroom reverse engineering" width="1344" height="756">
             </div>
             <div class="blog-card-body">
               <div class="blog-meta">
@@ -292,14 +286,14 @@
                 <span>By Arafat Zahan (@kuasha420)</span>
               </div>
               <h3><a href="./project-immortal-cleanroom-re/">Project Immortal: Cleanroom Reverse Engineering at Scale</a></h3>
-              <p>Quarantining a 66.9 MB Unreal Engine 3 binary behind sub-5 ms Ghidra caching and 31 typed obligations to ship a cleanroom Rust server.</p>
+              <p>Hard physical quarantine for a 66.9 MB binary: sub-5 ms SQLite lookups, 31 typed obligations, and 14,122/14,131 decoded oracle packets across 355 sessions.</p>
               <a href="./project-immortal-cleanroom-re/" class="blog-read-link">Read case study</a>
             </div>
           </article>
         </div>
         <div class="story-takeaway">
-          <span class="story-takeaway-stat">Empirical proof</span>
-          <span>Every metric cited in Field Notes traces to the SHA-256 verified bundles on the <a href="../telemetry/">Proof observatory</a>.</span>
+          <span class="story-takeaway-stat">Check the receipts</span>
+          <span>Every number in Field Notes links straight back to the SHA-256 verified JSON bundles in the <a href="../telemetry/">Proof observatory</a>.</span>
         </div>
       </div>
     </section>

@@ -7,10 +7,10 @@
 title = "Field Notes"
 site_name = "Agyis"
 brand_title = "Agyis Harness"
-subtitle = "Dispatches and audited case studies from building, rescuing, and verifying real software with Agyis Harness."
-description = "Field Notes from Agyis Harness: release dispatches and audited case studies covering v2.2 X-Ray, v2.1.0 Regent, v2.0.0 GA, Python self-rehabilitation, Next.js production rescue, and cleanroom reverse engineering."
-og_description = "Engineering dispatches and empirical case studies from building and operating Agyis Harness v2.2 X-Ray, v2.1.0 Regent, and v2.0.0 GA."
-twitter_description = "Release dispatches and empirical case studies from audited AI engineering sessions."
+subtitle = "War stories, real telemetry, and post-mortems from shipping software with a multi-machine AI fleet."
+description = "Field Notes from Agyis Harness: honest war stories, release dispatches, and audited case studies covering v2.2 X-Ray, v2.1.0 Regent, v2.0.0 GA, Python self-rehab, Next.js rescue, and cleanroom RE."
+og_description = "Honest builder war stories and empirical case studies from operating Agyis Harness v2.2 X-Ray, v2.1.0 Regent, and v2.0.0 GA."
+twitter_description = "Real telemetry, broken assumptions, and lessons learned from 7,080 audited AI engineering sessions."
 base_url = "https://kuasha420.github.io/agyis-harness"
 blog_path = "/blog/"
 default_author = "Arafat Zahan (@kuasha420)"
@@ -31,10 +31,10 @@ output_dir = "."
 nav_partial = "../_partials/nav.html"
 footer_partial = "../_partials/footer.html"
 nav_keys = ["home", "regent", "xray", "telemetry", "cognitive", "hud_re", "blog", "brand"]
-banner_dark = "assets/art/hero-v2-orbital.webp"
-banner_light = "assets/art/hero-v2-orbital-light.webp"
-index_takeaway_label = "Empirical proof"
-index_takeaway_html = 'Every metric cited in Field Notes traces to the SHA-256 verified bundles on the <a href="../telemetry/">Proof observatory</a>.'
+banner_dark = "assets/studio/hero-desk-dark.webp"
+banner_light = "assets/studio/hero-desk-light.webp"
+index_takeaway_label = "Check the receipts"
+index_takeaway_html = 'Every number in Field Notes links straight back to the SHA-256 verified JSON bundles in the <a href="../telemetry/">Proof observatory</a>.'
 
 [era_switcher]
 label = "Era preview"

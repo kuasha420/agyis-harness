@@ -11,19 +11,19 @@ featured = false
 era_lock = "regent"
 immortal_relic = true
 historical_freeze = true
-lead = "Across a 76-hour wallclock arc (76.1h hiatus to v2.1.3; 70.4h metered telemetry window), Agyis Harness drove 1.341B combined sprint tokens at 92.27% KV cache hit, landed 36 cleanroom commits in 24h 15m, and surfaced 6 live bugs fixed the same evening."
+lead = "We pointed Agyis Regent at a real multi-crate Rust cleanroom testbed and let it run hard. 76 hours later: 1.341B combined sprint tokens at 92.27% KV cache hit, 990.4M tokens in a single 24-hour stretch, 36 cleanroom commits landed in 24h 15m, and 6 live bugs squashed before dinner."
 description = "Audited 76-hour Regent field study: 1.341B combined sprint tokens at 92.27% KV cache hit, 990.4M call-level tokens in 24 hours (1.001B session-bucketed), 36 commits in 24h 15m, and 6 live bugs shipped in v2.1.3."
 og_description = "1.341B combined Regent sprint tokens, 990.4M call-level 24h near-hit (1.001B session-bucketed), 36 verified commits in 24h 15m, 0.00% RE MCP error rate, and 6 live bugs fixed in v2.1.3."
 twitter_description = "76-hour Agyis Regent endurance audit: 1.341B combined sprint tokens, 990.4M call-level 24h peak, 36 commits in 24h 15m, and 6 real bugs shipped in v2.1.3."
-card_excerpt = "76-hour endurance audit: 1.341B combined sprint tokens at 92.27% KV cache hit, 36 cleanroom commits in 24h 15m, 0.00% RE MCP error rate, and 6 live bugs shipped in v2.1.3."
+card_excerpt = "76 hours pushing Agyis Regent to the redline: 1.341B sprint tokens at 92.27% KV hit, 36 cleanroom commits in 24h 15m, and 6 live bugs fixed in v2.1.3."
 card_cta = "Read field study"
 footer_legal_extra = "<em>Paladins</em> and <em>Paladins: Champions of the Realm</em> are registered trademarks of Hi-Rez Studios / Evil Mojo Games; Project Immortal is an independent, non-commercial fan initiative on indefinite hiatus."
 
 [cover]
-dark = "assets/art/art-regent-endurance.webp"
-light = "assets/art/art-regent-endurance-light.webp"
-alt_dark = "Obsidian and crimson precision chronometer optical rings representing the 990.4M-token Agyis Regent endurance study"
-alt_light = "Porcelain and carmine precision chronometer optical rings representing the 990.4M-token Agyis Regent endurance study"
+dark = "assets/studio/regent-endurance-dark.webp"
+light = "assets/studio/regent-endurance-light.webp"
+alt_dark = "Editorial studio endurance scene representing the 990.4M-token Agyis Regent 24-hour run"
+alt_light = "Daylight studio endurance scene representing the 990.4M-token Agyis Regent 24-hour run"
 xray_native = false
 
 [[stats]]

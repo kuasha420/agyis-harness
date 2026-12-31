@@ -10,18 +10,20 @@ featured = false
 era_lock = "none"
 immortal_relic = true
 historical_freeze = true
-lead = "Quarantining a 66.9 MB binary to rebuild a cleanroom 5-crate Rust engine across 355 sessions, 31 typed obligations, and 249 verified tests."
+lead = "Try pointing an AI agent at a 66.9 MB binary without leaking a single byte or waiting 15 seconds per lookup. Here is how hard `.dirtyroom/` quarantine, sub-5 ms SQLite indexing, and 31 typed obligations shipped a cleanroom 5-crate Rust engine."
 description = "How Agyis quarantined a 66.9 MB 64-bit Unreal Engine 3 binary and reconstructed an acyclic 5-crate Rust engine across 355 sessions, 31 typed obligations, and 249 Rust tests."
 og_title = "Project Immortal: Cleanroom Reverse Engineering at Scale | Agyis Field Notes"
 og_description = "355 Agyis sessions, 2.74B tokens at 91.50% cache hit, sub-5 ms Ghidra queries, 31 REA 6.9.0 obligations, 14,122/14,131 decoded oracle packets, and 249 Rust tests."
 twitter_title = "Project Immortal: Cleanroom Reverse Engineering at Scale | Agyis Field Notes"
 twitter_description = "Quarantined 66.9 MB binary, 31 typed obligations, 22 SHA-256 evidence records, and 249 Rust tests across an acyclic 5-crate DAG."
-card_excerpt = "Quarantining a 66.9 MB Unreal Engine 3 binary behind sub-5 ms Ghidra caching and 31 typed obligations to ship a cleanroom Rust server."
+card_excerpt = "Hard physical quarantine for a 66.9 MB binary: sub-5 ms SQLite lookups, 31 typed obligations, and 14,122/14,131 decoded oracle packets across 355 sessions."
 card_cta = "Read case study"
 
 [cover]
-dark = "assets/art/cleanroom-vault-bg.webp"
-alt_dark = "Isolated cleanroom architectural vault framing Project Immortal binary analysis"
+dark = "assets/studio/regent-forge-dark.webp"
+light = "assets/studio/regent-forge-light.webp"
+alt_dark = "Crimson-lit engineering forge studio scene representing cleanroom reverse engineering"
+alt_light = "Daylight engineering forge studio scene representing cleanroom reverse engineering"
 xray_native = false
 
 [immortal_link]
@@ -103,7 +105,7 @@ An obligation cannot be marked satisfied while residual unknowns remain non-empt
 
 Across 181 commits and 1,094 `cargo test` runs, the team built a strictly acyclic five-crate Rust architecture: `immortal-core`, `immortal-entities`, `immortal-extract`, `immortal-net`, and `immortal-server`. No crate imports upstream pipelines or dirtyroom state, and every build clears `clippy -D warnings`.
 
-:::figure src="../../assets/art/art-trajectory-optics.webp" alt="Three proportional glass context allocation bars framed on a precision optical bench" width="1344" height="756" loading="lazy"
+:::figure src="../../assets/ui/hud-real-bars.webp" alt="Real Trajectory HUD context allocation bars showing proportional token usage" width="1344" height="756" loading="lazy"
 :::
 
 The cleanroom binaries and test suites verify concrete end-to-end parity without touching proprietary code:
