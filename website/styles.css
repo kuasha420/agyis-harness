@@ -9034,9 +9034,9 @@
     pointer-events: none;
     background: linear-gradient(
       180deg,
-      rgba(11, 7, 9, 0.72) 0%,
-      rgba(11, 7, 9, 0.52) 48%,
-      rgba(11, 7, 9, 0.82) 100%
+      rgba(5, 11, 12, 0.78) 0%,
+      rgba(5, 11, 12, 0.68) 48%,
+      rgba(5, 11, 12, 0.90) 100%
     );
   }
 
@@ -10749,15 +10749,15 @@
     }
   }
 
-  /* Below-the-fold staggered reveal (hero never uses .reveal-up; stays opacity:1 without JS) */
+  /* Below-the-fold reveal (always visible at rest so sections never render blank) */
   @media (prefers-reduced-motion: no-preference) {
     html.has-reveal:not(.is-screenshot):not(.is-reduced-motion) .reveal-up {
-      opacity: 0;
-      transform: translate3d(0, 18px, 0);
+      opacity: 1;
+      transform: none;
       transition-property: opacity, transform;
-      transition-duration: 420ms;
+      transition-duration: 320ms;
       transition-timing-function: var(--ease-out);
-      transition-delay: calc(var(--stagger, 0) * 55ms);
+      transition-delay: calc(var(--stagger, 0) * 45ms);
     }
 
     html.has-reveal:not(.is-screenshot):not(.is-reduced-motion) .reveal-up.is-visible {
@@ -12088,5 +12088,152 @@ main {
   .hero-studio-backdrop .video-toggle-btn {
     inset-block-end: 0.55rem;
     inset-inline-end: 0.55rem;
+  }
+}
+
+/* ==========================================================================
+   Browser Visual QA Fixes (v2.2.0 X-Ray)
+   1. Keep .reveal-up visible at rest.
+   2. Zero edge-cropping / mobile overflow in .ui-showcase & crisp Demo Loop.
+   3. Clean 2x2 .story-grid & un-underlined flex a.story-card with 16:9 media.
+   ========================================================================== */
+
+.reveal-up {
+  opacity: 1;
+  transform: none;
+}
+
+/* UI Showcase containment, zero crop, crisp native Demo Loop brightness */
+.ui-showcase,
+.ui-showcase-bar,
+.ui-showcase-tabs,
+.ui-showcase-viewport,
+.ui-pane {
+  inline-size: 100%;
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  box-sizing: border-box;
+}
+
+.ui-showcase-viewport {
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  background-color: var(--studio-surface);
+}
+
+.ui-pane > picture,
+.ui-pane > img,
+.ui-pane > video,
+.ui-pane img,
+.ui-pane video {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: contain;
+  object-position: center;
+}
+
+#ui-pane-demo .studio-video-frame {
+  position: relative;
+  inline-size: 100%;
+  block-size: 100%;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  opacity: 1;
+  filter: none;
+}
+
+#ui-pane-demo .studio-video-frame::after {
+  display: none;
+}
+
+.ui-pane .studio-video {
+  opacity: 1;
+  filter: none;
+  object-fit: contain;
+}
+
+@media (max-width: 640px) {
+  .ui-showcase-tabs {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .ui-showcase-viewport {
+    aspect-ratio: 16 / 10;
+  }
+}
+
+/* Home #stories 2x2 grid & clean un-underlined flex cards */
+.story-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(1rem, 2vw, 1.5rem);
+}
+
+a.story-card,
+.story-card {
+  display: flex;
+  flex-direction: column;
+  text-decoration: none;
+  color: inherit;
+  border-radius: var(--studio-radius-card);
+  border: 1px solid var(--studio-hairline);
+  background-color: var(--studio-card);
+  overflow: hidden;
+}
+
+a.story-card:hover,
+a.story-card:focus-visible {
+  text-decoration: none;
+  border-color: var(--studio-hairline-strong);
+}
+
+.story-card picture {
+  display: block;
+  inline-size: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background-color: var(--surface);
+  border-block-end: 1px solid var(--studio-hairline);
+}
+
+.story-card img {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+  opacity: 1;
+}
+
+.story-card > h3 {
+  padding: 1.05rem 1.2rem 0;
+  font-size: var(--studio-text-lg);
+  font-weight: 600;
+  line-height: 1.28;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.story-card > p {
+  padding: 0.45rem 1.2rem 1.2rem;
+  font-size: var(--studio-text-base);
+  line-height: 1.55;
+  color: var(--ink-muted);
+  text-decoration: none;
+}
+
+.story-card:hover h3,
+.story-card:hover p {
+  text-decoration: none;
+}
+
+@media (max-width: 720px) {
+  .story-grid {
+    grid-template-columns: 1fr;
   }
 }
