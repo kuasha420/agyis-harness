@@ -313,6 +313,8 @@ class TestDiscoveryManifestAndGuards(unittest.TestCase):
         self.assertFalse(is_test_file_path("tests/__init__.py"))
         self.assertFalse(is_test_file_path("tests/subagents/__init__.py"))
         self.assertFalse(is_test_file_path("tests/conftest.py"))
+        self.assertFalse(is_test_file_path("tests/_ci_timing.py"))
+        self.assertFalse(is_test_file_path("tests/sub/_fixtures.py"))
         self.assertTrue(is_test_file_path("tests/helpers.py"))
         self.assertTrue(is_test_file_path("tests/cli/test_cli.py"))
         self.assertFalse(is_test_file_path("harness/cli.py"))

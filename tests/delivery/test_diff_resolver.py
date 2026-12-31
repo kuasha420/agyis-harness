@@ -348,6 +348,61 @@ class TestTieredDependencyResolver(unittest.TestCase):
         self.assertEqual(resolved_harness.tier_name, "fallback")
         self.assertIn("tests/hooks/test_other.py", resolved_harness.test_files)
 
+        # Regression: private tests/_*.py and non-test helpers must be excluded from fallback
+        with tempfile.TemporaryDirectory() as excl_tmp:
+            ews = Path(excl_tmp).resolve()
+            (ews / "harness").mkdir()
+            (ews / "harness" / "unimported_mod.py").write_text("# mod\n", encoding="utf-8")
+            (ews / "tests").mkdir()
+            (ews / "tests" / "__init__.py").write_text("", encoding="utf-8")
+            (ews / "tests" / "_ci_timing.py").write_text("# timing\n", encoding="utf-8")
+            (ews / "tests" / "helpers.py").write_text("# helpers\n", encoding="utf-8")
+
+            resolved_root = resolve_affected_tests(
+                repo_root=ews,
+                modified_files=["harness/unimported_mod.py"],
+            )
+            self.assertNotIn("tests/_ci_timing.py", resolved_root.test_files)
+            self.assertNotIn("tests/helpers.py", resolved_root.test_files)
+            self.assertNotIn("_ci_timing.py", resolved_root.runner_cmd)
+            self.assertNotIn("helpers.py", resolved_root.runner_cmd)
+
+            (ews / "src" / "auth").mkdir(parents=True)
+            (ews / "src" / "auth" / "secret.py").write_text("# secret\n", encoding="utf-8")
+            (ews / "tests" / "auth").mkdir(parents=True)
+            (ews / "tests" / "auth" / "_helper.py").write_text("# private\n", encoding="utf-8")
+            (ews / "tests" / "auth" / "helpers.py").write_text("# helper\n", encoding="utf-8")
+            (ews / "tests" / "auth" / "test_auth.py").write_text("# test\n", encoding="utf-8")
+
+            resolved_shallow = resolve_affected_tests(
+                repo_root=ews,
+                modified_files=["src/auth/secret.py"],
+            )
+            self.assertEqual(resolved_shallow.tier, 3)
+            self.assertEqual(resolved_shallow.test_files, ["tests/auth/test_auth.py"])
+
+            (ews / "pkg" / "src").mkdir(parents=True)
+            (ews / "pkg" / "src" / "core.py").write_text("# core\n", encoding="utf-8")
+            (ews / "pkg" / "tests").mkdir(parents=True)
+            (ews / "pkg" / "tests" / "_helper.py").write_text("# private\n", encoding="utf-8")
+            (ews / "pkg" / "tests" / "helpers.py").write_text("# helper\n", encoding="utf-8")
+            (ews / "pkg" / "tests" / "test_pkg.py").write_text("# test\n", encoding="utf-8")
+
+            resolved_nested = resolve_affected_tests(
+                repo_root=ews,
+                modified_files=["pkg/src/core.py"],
+            )
+            self.assertEqual(resolved_nested.tier, 3)
+            self.assertEqual(resolved_nested.test_files, ["pkg/tests/test_pkg.py"])
+
+            from harness.discovery import _collect_shallow_tests
+            (ews / "tests" / "auth" / "auth.test.ts").write_text("// ts test\n", encoding="utf-8")
+            shallow_found = _collect_shallow_tests(ews, ews / "tests" / "auth")
+            self.assertIn("tests/auth/auth.test.ts", shallow_found)
+            self.assertIn("tests/auth/test_auth.py", shallow_found)
+            self.assertNotIn("tests/auth/_helper.py", shallow_found)
+            self.assertNotIn("tests/auth/helpers.py", shallow_found)
+
     def test_resolve_level3_monorepo_package_fallback(self):
         pkg_dir = self.ws / "packages" / "core"
         (pkg_dir / "src").mkdir(parents=True)
