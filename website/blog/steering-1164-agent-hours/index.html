@@ -76,10 +76,9 @@
     <article aria-labelledby="main-content">
       <header class="article-hero">
         <div class="container">
-          <div class="article-cover-stage article-cover-stage--dual xray-art-native" data-no-era-filter>
+          <div class="article-cover-stage xray-art-native" data-no-era-filter>
             <div class="article-cover-bg" aria-hidden="true">
-              <img class="polarity-dark" src="../../assets/art/art-human-steering.webp" alt="Single luminous central crystal helm prism directing dozens of radiating phosphor cyan beams along a dark radiographic rail" width="1344" height="756" fetchpriority="high">
-              <img class="polarity-light" src="../../assets/art/art-human-steering-light.webp" alt="Central faceted glass helm prism on a graduated steel plate fanning coherent cyan-teal optical beams across a white lightbox" width="1344" height="756" fetchpriority="high">
+              <img src="../../assets/studio/cover-human-steering.webp" alt="Editorial studio plate representing human-in-command steering across a fleet of autonomous agents" width="1344" height="756" fetchpriority="high">
             </div>
             <div class="article-cover-scrim" aria-hidden="true"></div>
             <div class="article-cover-inner">
@@ -91,7 +90,7 @@
                 <span>By Arafat Zahan (@kuasha420)</span>
               </div>
               <h1 id="main-content" tabindex="-1">How Humans Actually Steer 1,164 Agent-Hours (Hint: Not in the Subagents)</h1>
-              <p class="story-lead">Mapping 587 real human interventions across 173 root orchestrators and 826 autonomous subagents: why autonomy jumped to 230.69 steps per nudge (+33.8% vs Regent), why steering clusters at the helm, and the 60x length gap between defect reviews and 'keep going'.</p>
+              <p class="story-lead">We mapped 587 real human nudges across 173 root orchestrators and 826 autonomous subagents. Autonomy jumped to 230.69 steps per intervention (+33.8% vs Regent) because humans stopped talking to leaf workers and stayed at the helm.</p>
               <div class="article-stat-strip" aria-label="How Humans Actually Steer 1,164 Agent-Hours (Hint: Not in the Subagents) highlights">
                 <div class="metric-cell">
                   <span class="metric-figure tabular-num">230.69</span>
@@ -123,11 +122,11 @@
         <aside class="article-toc" aria-label="On this page">
           <h2>Contents</h2>
           <ul>
-            <li><a href="#helm-and-beams">One helm, many beams</a></li>
+            <li><a href="#helm-and-beams">One helm, dozens of quiet beams</a></li>
             <li><a href="#steering-distribution">Root orchestrators vs. autonomous subagents</a></li>
-            <li><a href="#failure-triggers">What actually pulls a human back in</a></li>
-            <li><a href="#prompt-lengths">A 60x gap in how humans write to agents</a></li>
-            <li><a href="#what-next">What this shapes next</a></li>
+            <li><a href="#failure-triggers">What still pulls a human back into the terminal</a></li>
+            <li><a href="#prompt-lengths">The 60x gap between a review and "keep going"</a></li>
+            <li><a href="#what-next">What we are measuring next</a></li>
           </ul>
         </aside>
 
@@ -136,10 +135,10 @@
 <p><strong>Zero Raw Prompts (<code>PSL-INV-008</code>):</strong> No user prompt text appears in this article or in the underlying public telemetry bundles. All steering analysis relies strictly on anonymized session counts, step indices, character lengths, tool names, and intervention categories.</p>
 </div>
 <section id="helm-and-beams" aria-labelledby="helm-and-beams-heading">
-  <h2 id="helm-and-beams-heading">One helm, many beams</h2>
-<p>When people picture running 1,000 agent sessions in five days, they imagine drowning in chat tabs, babysitting dozens of workers at once. Our telemetry says the opposite happened.</p>
-<p>Across the 5-day <code>v2.2.0</code> soak (<code>999</code> sessions, <code>135,415</code> steps, <code>1,164.3</code> agent-hours), a human intervened exactly <strong><code>587</code> times</strong>. That works out to <strong><code>230.69</code> steps per intervention</strong> (<code>+33.8%</code> more autonomous than Regent's <code>172.41</code>, and <strong><code>+97.9%</code></strong> vs the pre-v2.1.6 baseline of <code>116.54</code>).</p>
-<p>Why? Because humans almost never talk to subagents directly. They talk to the <strong>root orchestrator</strong> and let the orchestrator coordinate the workers.</p>
+  <h2 id="helm-and-beams-heading">One helm, dozens of quiet beams</h2>
+<p>When people hear "1,000 agent sessions in five days," they picture frantically alt-tabbing through 40 chat panes, babysitting confused workers all afternoon. Our telemetry says the exact opposite happened.</p>
+<p>Across the 5-day <code>v2.2.0</code> soak (<code>999</code> sessions, <code>135,415</code> steps, <code>1,164.3</code> agent-hours), a human stepped in just <strong><code>587</code> times</strong>. That works out to <strong><code>230.69</code> steps per intervention</strong> (<code>+33.8%</code> more autonomous than Regent's <code>172.41</code>, and <strong><code>+97.9%</code></strong> above the pre-v2.1.6 baseline of <code>116.54</code>).</p>
+<p>The secret is boring and obvious once you see it: humans almost never chat with subagents. They steer the <strong>root orchestrator</strong> and let it coordinate the rest of the crew.</p>
 </section>
 <section id="steering-distribution" aria-labelledby="steering-distribution-heading">
   <h2 id="steering-distribution-heading">Root orchestrators vs. autonomous subagents</h2>
@@ -226,20 +225,20 @@
 </svg>
   <figcaption>Left: session share (173 roots vs 826 subagents) and tree depth across 999 soak sessions. Right: average character length of classified human interventions.</figcaption>
 </figure>
-<p>The numbers show a stark division of labor:</p>
+<p>The split in labor is dramatic:</p>
 <ul>
-  <li><strong><code>173</code> root orchestrators (<code>17.3%</code> of sessions)</strong> absorbed the human steering load (~<code>3.39</code> interventions per root session).</li>
-  <li><strong><code>826</code> autonomous subagents (<code>82.7%</code> of sessions)</strong> ran largely hands-off, reporting back through structured boards and diffs rather than asking the user for micro-instructions.</li>
-  <li><strong>Flagship fan-out:</strong> The single largest <code>agyis-harness</code> orchestrator ran <strong><code>3,664</code> parent steps</strong>, took <strong><code>65</code> human nudges</strong>, and spawned <strong><code>142</code> direct children</strong> (<code>16,475</code> child steps) with only a <strong><code>2.36%</code></strong> child tool error rate.</li>
-  <li><strong>Emerging depth-2 trees:</strong> While <code>820</code> workers ran at depth <code>1</code>, we logged our first <strong><code>6</code> organic depth-2 nested subagents</strong> (4 on anonymized <code>web-app-a</code>, 2 on <code>creative-studio-b</code>), pointing to our next orchestration study.</li>
+  <li><strong><code>173</code> root orchestrators (<code>17.3%</code> of sessions)</strong> absorbed almost all human steering (~<code>3.39</code> nudges per root session).</li>
+  <li><strong><code>826</code> autonomous subagents (<code>82.7%</code> of sessions)</strong> ran largely hands-off, reporting back via structured board posts and diffs instead of asking the user to micromanage every edit.</li>
+  <li><strong>Biggest fan-out:</strong> The single largest <code>agyis-harness</code> orchestrator ran <strong><code>3,664</code> parent steps</strong>, took <strong><code>65</code> human nudges</strong>, and spawned <strong><code>142</code> direct children</strong> (<code>16,475</code> child steps) with only a <strong><code>2.36%</code></strong> child tool error rate.</li>
+  <li><strong>First depth-2 trees:</strong> While <code>820</code> workers ran at depth <code>1</code>, we logged our first <strong><code>6</code> organic depth-2 nested subagents</strong> (4 on anonymized <code>web-app-a</code>, 2 on <code>creative-studio-b</code>).</li>
 </ul>
 <blockquote class="article-quote">
-  <p>High-autonomy engineering does not remove the human from the loop. It moves the human out of the leaf workers and up into the pilot's seat where architectural taste actually compounds.</p>
+  <p>Real autonomy does not remove the human from the loop. It pulls you out of the leaf workers and puts you in the pilot's seat where architectural taste actually compounds.</p>
 </blockquote>
 </section>
 <section id="failure-triggers" aria-labelledby="failure-triggers-heading">
-  <h2 id="failure-triggers-heading">What actually pulls a human back in</h2>
-<p>When a human intervened immediately after a tool failure (<code>201</code> tracked transitions), one tool dominated the picture:</p>
+  <h2 id="failure-triggers-heading">What still pulls a human back into the terminal</h2>
+<p>Whenever a human intervened right after a tool failure (<code>201</code> tracked transitions), one tool owned three-quarters of the chart:</p>
 <div class="table-wrapper" tabindex="0" role="region" aria-labelledby="trigger-tools-caption">
   <table class="data-table article-data-table">
     <caption id="trigger-tools-caption">Tool immediately preceding a post-failure human intervention</caption>
@@ -291,21 +290,21 @@
     </tbody>
   </table>
 </div>
-<p>Look at the bottom row. Even across <code>7,497</code> <code>edit_file</code> calls during the soak, <code>edit_file</code> preceded only <strong><code>2</code></strong> post-failure human interventions. Cutting edit failures by <code>-32.1%</code> kept editing invisible, so human attention stayed focused on shell execution and product judgment.</p>
+<p>Look at that last row. Across <code>7,497</code> <code>edit_file</code> calls during the entire soak, <code>edit_file</code> triggered only <strong><code>2</code></strong> post-failure human interventions. Cutting edit failures by <code>-32.1%</code> made file editing practically invisible, leaving your brain free for shell environments and product calls.</p>
 </section>
 <section id="prompt-lengths" aria-labelledby="prompt-lengths-heading">
-  <h2 id="prompt-lengths-heading">A 60x gap in how humans write to agents</h2>
-<p>Classified intervention lengths expose two completely different modes of human steering:</p>
+  <h2 id="prompt-lengths-heading">The 60x gap between a review and "keep going"</h2>
+<p>When we grouped human nudges by character length, two completely different modes jumped right off the screen:</p>
 <ul>
-  <li><strong><code>QUOTA_RECOVERY</code> (<code>2,667</code> chars avg, <code>n=5</code>):</strong> Long, high-context handoff messages written when recovering or re-anchoring a stalled plan after hitting a limit.</li>
-  <li><strong><code>DEFECT_CORRECTION</code> (<code>1,201</code> chars avg, <code>n=22</code>):</strong> Detailed, surgical code reviews specifying exactly what broke, what invariant matters, and what done looks like.</li>
-  <li><strong><code>CONTINUATION</code> (<code>44</code> chars avg, <code>n=9</code>):</strong> Terse green-light nudges. Sixty times shorter than a recovery prompt.</li>
+  <li><strong><code>QUOTA_RECOVERY</code> (<code>2,667</code> chars avg, <code>n=5</code>):</strong> Dense, high-context handoffs written to re-anchor a stalled plan after hitting a limit.</li>
+  <li><strong><code>DEFECT_CORRECTION</code> (<code>1,201</code> chars avg, <code>n=22</code>):</strong> Sharp, specific code reviews calling out exactly what broke, which invariant matters, and what done looks like.</li>
+  <li><strong><code>CONTINUATION</code> (<code>44</code> chars avg, <code>n=9</code>):</strong> Short green-light nudges. Sixty times shorter than a recovery prompt.</li>
 </ul>
-<p>That <code>60x</code> spread is the real signature of human-in-the-loop engineering at scale. Spend your characters where architectural judgment changes the outcome; let hooks, subagents, and a <code>95.69%</code> warm KV cache handle the rest.</p>
+<p>That <code>60x</code> spread is what human-in-the-loop engineering actually feels like at scale. Spend your keystrokes where judgment changes the product; let hooks, subagents, and a <code>95.69%</code> warm KV cache chew through the rest.</p>
 </section>
 <section id="what-next" aria-labelledby="what-next-heading">
-  <h2 id="what-next-heading">What this shapes next</h2>
-<p>Two Post-GA Field Notes are queued directly from this dataset: <strong>Depth-2 Orchestration</strong> (comparing <code>142</code>-wide fan-outs against nested worker trees) and <strong>The 226 Fake Errors Hiding in Our Own Telemetry</strong> (how truncated outputs and benign exit-1 probes inflated raw failure counts before our <code>v2.2.0</code> classifier fix).</p>
+  <h2 id="what-next-heading">What we are measuring next</h2>
+<p>Two Post-GA Field Notes are queued straight from this dataset: <strong>Depth-2 Orchestration</strong> (comparing <code>142</code>-wide fan-outs against nested worker trees) and <strong>The 226 Fake Errors Hiding in Our Own Telemetry</strong> (how truncated outputs and benign exit-1 probes inflated raw failure counts before our <code>v2.2.0</code> classifier fix).</p>
 </section>
         <div class="article-crosslinks" aria-label="Related links">
           <a class="article-crosslink-card" href="../fleet-five-days-five-machines/">
@@ -326,7 +325,7 @@
           <a class="article-crosslink-card" href="../../telemetry/">
             <span class="blog-tag">Observatory</span>
             <strong>Proof Telemetry Observatory</strong>
-            <span>Explore the full 6,978-session exported corpus and 9,286 historical interventions.</span>
+            <span>Explore the full 7,080-session exported corpus and 9,382 historical interventions.</span>
           </a>
         </div>
         </div>

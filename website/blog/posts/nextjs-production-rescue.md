@@ -10,16 +10,16 @@ featured = false
 era_lock = "none"
 immortal_relic = false
 historical_freeze = true
-lead = "An anonymized post-mortem on turning a 5-month-old, 97-commit vibecoded e-commerce codebase with zero tests into a staging-verified release candidate in 35 hours."
+lead = "Five months of fast vibecoding left a real e-commerce app with 97 commits, 20,529 lines of code, and zero tests. Here is how we turned it into a staging-verified release candidate in 35 hours without a rewrite."
 description = "How Agyis rehabilitated a 5-month, 97-commit vibecoded Next.js and Prisma platform from 0 tests to 43.0% test-to-code ratio, 284 Vitest, 91 Playwright checks, and 0 critical CVEs in 35 hours."
 og_description = "From 0 tests to 284 Vitest + 91 Playwright checks, 17 pre-commit bug catches, and 100/100 AFF across 34 atomic commits in 35 hours."
 twitter_description = "35 hours to rehabilitate a 5-month vibecoded Next.js + Prisma app to 43.0% test coverage and staging-verified parity."
-card_excerpt = "Turning a five-month, zero-test vibecoded e-commerce codebase into a staging-verified production release at 376 to 393 steps per human turn."
+card_excerpt = "From zero tests and broken payment callbacks to 284 Vitest, 91 Playwright checks, and 17 pre-commit bug catches in 35 hours flat."
 card_cta = "Read case study"
 
 [cover]
-dark = "assets/art/art-rescue-aligned.webp"
-alt_dark = "Aligned cyan optical rails representing a rehabilitated Next.js and Prisma production storefront"
+dark = "assets/studio/rescue-after.webp"
+alt_dark = "Clean, orderly production desk representing the rehabilitated Next.js and Prisma storefront"
 xray_native = false
 
 [[stats]]
@@ -81,7 +81,7 @@ In payment hardening alone, reviewers blocked six critical and high flaws before
 
 Earlier auth waves also caught shadowed TOTP rate-limit buckets hidden behind a tautological test assertion plus an integer overflow on pagination queries, despite 185 out of 185 Vitest cases reporting green.
 
-:::figure src="../../assets/art/art-rescue-chaos.webp" alt="Tangled amber paths representing unvalidated checkout and inventory mutations before rehabilitation" width="1344" height="756" loading="lazy"
+:::figure src="../../assets/studio/rescue-before.webp" alt="Chaotic desk representing unvalidated checkout and inventory mutations before rehabilitation" width="1344" height="756" loading="lazy"
 :::
 
 > Across 35 hours and 166 conversations totaling 13,541 agent steps, the human operator needed only 36 turns, averaging 376 to 393 steps per turn with 72% fewer interventions than the corpus baseline.

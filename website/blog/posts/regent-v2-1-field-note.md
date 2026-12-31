@@ -10,18 +10,18 @@ featured = false
 era_lock = "regent"
 immortal_relic = true
 historical_freeze = true
-lead = "Running Project Immortal exposed every rough edge in our v2.0 harness: bloated MCP JSON, compaction amnesia, and brittle UI injection. Regent is what we rebuilt after reading the logs."
+lead = "Real reverse engineering broke our v2.0 harness in the funniest, most painful ways possible: bloated MCP JSON, total amnesia after compaction, and 4,157 lines of fragile UI injection. Regent is what we shipped once we read the logs and stopped lying to ourselves."
 description = "Field note on Agyis Harness v2.1.0 Regent: cutting 60.2% of MCP bloat while keeping 2,335 assertions intact, deleting 4,157 lines of Electron CDP injection, and fixing post-compaction amnesia."
 og_description = "60.2% overall and 80.1% inline MCP byte reduction, 104 of 278 spill loops gone, sub-5 ms Tier-1 CLI lookups, and 4,157 lines of CDP injection deleted."
 twitter_description = "Lessons from 2,437 real RE MCP calls turned into lossless pruning, dirtyroom.db v2 hydration, policy gates, and a simpler Cockpit."
-card_excerpt = "Cutting 60.2% of MCP bytes while keeping 2,335 semantic assertions intact, deleting 4,157 lines of Electron CDP injection, and fixing post-compaction amnesia."
+card_excerpt = "We trimmed 60.2% of MCP bloat without losing a single caveat, deleted 4,157 lines of brittle CDP injection, and killed the compaction amnesia loop."
 card_cta = "Read field note"
 
 [cover]
-dark = "assets/art/art-regent-showcase.webp"
-light = "assets/art/art-regent-showcase-light.webp"
-alt_dark = "Obsidian and crimson four-tier optical filtration chamber representing Agyis Harness v2.1.0 Regent"
-alt_light = "Porcelain and carmine four-tier optical filtration instrument representing Agyis Harness v2.1.0 Regent"
+dark = "assets/studio/regent-forge-dark.webp"
+light = "assets/studio/regent-forge-light.webp"
+alt_dark = "Crimson-lit engineering forge studio scene representing Agyis Harness v2.1.0 Regent"
+alt_light = "Daylight engineering forge studio scene representing Agyis Harness v2.1.0 Regent"
 xray_native = false
 
 [[stats]]

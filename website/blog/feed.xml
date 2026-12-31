@@ -15,7 +15,7 @@
     <author>
       <name>Arafat Zahan (@kuasha420)</name>
     </author>
-    <summary>Coordinate Linux, macOS Apple Silicon, and Windows 11 through /fleet and 9 fleet_* MCP tools, proven across 6,978 sessions at 95.69% KV cache hit.</summary>
+    <summary>One /fleet control plane across Linux, macOS Apple Silicon, and Windows 11. Real Fleet Board UI, 95.69% KV cache hit, and -32.1% edit errors across 7,080 sessions.</summary>
     <category term="Release" />
     <category term="Architecture" />
   </entry>
@@ -28,7 +28,7 @@
     <author>
       <name>Arafat Zahan (@kuasha420)</name>
     </author>
-    <summary>587 real human interventions mapped across 173 roots and 826 subagents: 230.69 steps/nudge, run_command triggers, and 1,201-char defect reviews.</summary>
+    <summary>587 real human interventions mapped across 173 roots and 826 subagents: 230.69 steps/nudge, why run_command still pulls you back, and a 60x prompt-length gap.</summary>
     <category term="Field Study" />
     <category term="Architecture" />
   </entry>
@@ -41,7 +41,7 @@
     <author>
       <name>Arafat Zahan (@kuasha420)</name>
     </author>
-    <summary>Full taxonomy of 274 pre-tool hook denials across 81,464 tool calls: commit gates, anti-loop breakers, fleet_land saves, and 17 false denials fixed mid-soak.</summary>
+    <summary>Every single one of the 274 pre-tool hook denials across 81,464 calls: commit gates, anti-loop breakers, fleet_land saves, and 17 bugs we fixed mid-soak.</summary>
     <category term="Field Study" />
     <category term="Architecture" />
   </entry>
@@ -54,7 +54,7 @@
     <author>
       <name>Arafat Zahan (@kuasha420)</name>
     </author>
-    <summary>Empirical telemetry from 5 machines across Linux, macOS Apple Silicon, and Windows 11: 999 sessions, 95.69% KV cache hit, and 0 rate limits on all 4 remotes.</summary>
+    <summary>Five real machines across Linux, macOS Apple Silicon, and Windows 11: 999 sessions, 95.69% KV cache hit, 0 rate limits on all 4 remotes, and the exact cross-OS bugs we fixed.</summary>
     <category term="Field Study" />
     <category term="Architecture" />
   </entry>
@@ -67,7 +67,7 @@
     <author>
       <name>Arafat Zahan (@kuasha420)</name>
     </author>
-    <summary>Hard numbers across Pro Trial ($15/$60), Paid Pro ($30/$120 Gem, $2.50/$5 3P), inferred Ultra 5x, and Ultra 20x ($600/$2,400 Gem, $25/$50 3P), plus the 3.0x Carbon surcharge and 75,544-step cache audit.</summary>
+    <summary>We stopped guessing at rounded percentage bars: exact dollar caps for Pro Trial, Paid Pro, and Ultra 20x, the 3x Carbon surcharge, and 75,544 steps of cache proof.</summary>
     <category term="Field Study" />
     <category term="Architecture" />
     <category term="Release" />
@@ -81,7 +81,7 @@
     <author>
       <name>Arafat Zahan (@kuasha420)</name>
     </author>
-    <summary>76-hour endurance audit: 1.341B combined sprint tokens at 92.27% KV cache hit, 36 cleanroom commits in 24h 15m, 0.00% RE MCP error rate, and 6 live bugs shipped in v2.1.3.</summary>
+    <summary>76 hours pushing Agyis Regent to the redline: 1.341B sprint tokens at 92.27% KV hit, 36 cleanroom commits in 24h 15m, and 6 live bugs fixed in v2.1.3.</summary>
     <category term="Field Study" />
     <category term="Release" />
     <category term="Reverse Engineering" />
@@ -96,7 +96,7 @@
     <author>
       <name>Arafat Zahan (@kuasha420)</name>
     </author>
-    <summary>Cutting 60.2% of MCP bytes while keeping 2,335 semantic assertions intact, deleting 4,157 lines of Electron CDP injection, and fixing post-compaction amnesia.</summary>
+    <summary>We trimmed 60.2% of MCP bloat without losing a single caveat, deleted 4,157 lines of brittle CDP injection, and killed the compaction amnesia loop.</summary>
     <category term="Release" />
     <category term="Reverse Engineering" />
     <category term="Architecture" />
@@ -110,7 +110,7 @@
     <author>
       <name>Arafat Zahan (@kuasha420)</name>
     </author>
-    <summary>Why deterministic guardrails, independent verification, live Trajectory Debug View optics, and human steering outpace prompt-only coding across 4,815 real sessions.</summary>
+    <summary>Why polite markdown rules break under pressure, and how runtime hooks + separate verifiers held up across 4,815 real coding sessions.</summary>
     <category term="Release" />
     <category term="Architecture" />
   </entry>
@@ -123,7 +123,7 @@
     <author>
       <name>Arafat Zahan (@kuasha420)</name>
     </author>
-    <summary>Burning 86 god-functions and 93 synthetic warnings down to zero across 47 atomic commits while climbing to 94.57% prompt-cache hit.</summary>
+    <summary>Eating our own cooking in public: 86 god-functions and 93 synthetic warnings burned down to zero across 47 commits while cache hit climbed to 94.57%.</summary>
     <category term="Rehabilitation" />
     <category term="Architecture" />
   </entry>
@@ -136,7 +136,7 @@
     <author>
       <name>Arafat Zahan (@kuasha420)</name>
     </author>
-    <summary>Turning a five-month, zero-test vibecoded e-commerce codebase into a staging-verified production release at 376 to 393 steps per human turn.</summary>
+    <summary>From zero tests and broken payment callbacks to 284 Vitest, 91 Playwright checks, and 17 pre-commit bug catches in 35 hours flat.</summary>
     <category term="Rehabilitation" />
   </entry>
   <entry>
@@ -148,7 +148,7 @@
     <author>
       <name>Arafat Zahan (@kuasha420)</name>
     </author>
-    <summary>Quarantining a 66.9 MB Unreal Engine 3 binary behind sub-5 ms Ghidra caching and 31 typed obligations to ship a cleanroom Rust server.</summary>
+    <summary>Hard physical quarantine for a 66.9 MB binary: sub-5 ms SQLite lookups, 31 typed obligations, and 14,122/14,131 decoded oracle packets across 355 sessions.</summary>
     <category term="Reverse Engineering" />
     <category term="Architecture" />
   </entry>

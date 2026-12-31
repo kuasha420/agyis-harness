@@ -78,8 +78,8 @@
         <div class="container">
           <div class="article-cover-stage article-cover-stage--dual xray-art-native" data-no-era-filter>
             <div class="article-cover-bg" aria-hidden="true">
-              <img class="polarity-dark" src="../../assets/art/art-fleet-soak.webp" alt="Five optical prism nodes linked by phosphor cyan laser filaments on a dark radiographic rail representing the 5-machine fleet soak" width="1344" height="756" fetchpriority="high">
-              <img class="polarity-light" src="../../assets/art/art-fleet-soak-light.webp" alt="Five translucent optical glass prisms linked by teal refracted beams on a white clinical lightbox representing the 5-machine fleet soak" width="1344" height="756" fetchpriority="high">
+              <img class="polarity-dark" src="../../assets/studio/fleet-workstation-dark.webp" alt="Five-machine engineering workstation at night spanning Linux, macOS Apple Silicon, and Windows 11" width="1344" height="756" fetchpriority="high">
+              <img class="polarity-light" src="../../assets/studio/fleet-workstation-light.webp" alt="Five-machine engineering workstation in daylight spanning Linux, macOS Apple Silicon, and Windows 11" width="1344" height="756" fetchpriority="high">
             </div>
             <div class="article-cover-scrim" aria-hidden="true"></div>
             <div class="article-cover-inner">
@@ -91,7 +91,7 @@
                 <span>By Arafat Zahan (@kuasha420)</span>
               </div>
               <h1 id="main-content" tabindex="-1">5 Machines, 999 Sessions, 9 Rate Limits: Five Days Inside a Self-Hosted Fleet</h1>
-              <p class="story-lead">Five days running one agent harness across Linux desktop, laptop, handheld, Windows 11, and macOS Apple Silicon: 999 sessions, 1,164.3 agent-hours, 95.69% KV cache hit, just 9 rate limits, and the real cross-OS bugs we caught and fixed before GA.</p>
+              <p class="story-lead">We ran one harness across a Linux desktop, laptop, handheld, Windows 11 rig, and macOS Apple Silicon box for five straight days. 999 sessions, 1,164.3 agent-hours, 95.69% KV cache hit, only 9 rate limits, and every real cross-OS bug that tried to trip us up along the way.</p>
               <div class="article-stat-strip" aria-label="5 Machines, 999 Sessions, 9 Rate Limits: Five Days Inside a Self-Hosted Fleet highlights">
                 <div class="metric-cell">
                   <span class="metric-figure tabular-num">999</span>
@@ -123,11 +123,11 @@
         <aside class="article-toc" aria-label="On this page">
           <h2>Contents</h2>
           <ul>
-            <li><a href="#soak-overview">Five days across three operating systems</a></li>
+            <li><a href="#soak-overview">Five days on real hardware, not a sterile benchmark box</a></li>
             <li><a href="#per-machine">Per-machine breakdown</a></li>
-            <li><a href="#quota-economics">Why only 9 rate limits?</a></li>
+            <li><a href="#quota-economics">How we kept 999 sessions down to 9 rate limits</a></li>
             <li><a href="#cross-os-postmortems">What broke across 3 OSes (and how we fixed it before GA)</a></li>
-            <li><a href="#campaigns">Campaigns that ran inside the soak</a></li>
+            <li><a href="#campaigns">Real work, not synthetic loops</a></li>
           </ul>
         </aside>
 
@@ -136,12 +136,23 @@
 <p><strong>Privacy Note (<code>PSL-INV-008</code>):</strong> Every machine hostname in this study is anonymized strictly to its OS class (<code>linux-desktop</code>, <code>linux-laptop</code>, <code>linux-handheld</code>, <code>windows-11</code>, <code>macos-arm64</code>). Non-public repositories appear only under generic labels (<code>web-app-a</code>, <code>creative-studio-b</code>, <code>game-app-a</code>). Raw prompts, local paths, IP addresses, and credentials are excluded.</p>
 </div>
 <section id="soak-overview" aria-labelledby="soak-overview-heading">
-  <h2 id="soak-overview-heading">Five days across three operating systems</h2>
-<p>Most agent harnesses are benchmarked on one clean Linux box for twenty minutes. Between <code>2026-12-25T16:56Z</code> and <code>2026-12-30</code>, we pointed <strong>Agyis Harness <code>v2.2.0</code></strong> at five real machines across three operating systems and lived inside the resulting <strong><code>/fleet</code></strong> for five consecutive days.</p>
-<p>During that 5-day soak, the fleet executed <strong><code>999</code> sessions</strong> (<code>826</code> autonomous subagents = <code>82.7%</code>, <code>173</code> root orchestrators), <strong><code>135,415</code> steps</strong>, <strong><code>81,464</code> tool calls</strong>, and <strong><code>1,164.3</code> cumulative agent-hours</strong>. It moved <strong><code>7.23B</code> total tokens</strong> (<code>309.1M</code> uncached input, <code>6,870.3M</code> cache read, <code>30.5M</code> output, <code>17.3M</code> thought) at a <strong><code>95.69%</code> KV cache hit rate</strong>. That puts the full all-time exported corpus at <strong><code>6,978</code> sessions</strong>, <strong><code>1,150,955</code> steps</strong>, <strong><code>626,682</code> tool calls</strong> (<code>2.86%</code> adjusted error rate), and <strong><code>29.01B+</code> tokens</strong>.</p>
+  <h2 id="soak-overview-heading">Five days on real hardware, not a sterile benchmark box</h2>
+<p>Anybody can make an agent harness look smooth on one clean Linux VM for twenty minutes. Between <code>2026-12-25T16:56Z</code> and <code>2026-12-30</code>, we pointed <strong>Agyis Harness <code>v2.2.0</code></strong> at five real machines across three operating systems and lived inside <strong><code>/fleet</code></strong> for five consecutive days.</p>
+<p>By the end of the soak, the fleet had run <strong><code>999</code> sessions</strong> (<code>826</code> autonomous subagents = <code>82.7%</code>, <code>173</code> root orchestrators), <strong><code>135,415</code> steps</strong>, <strong><code>81,464</code> tool calls</strong>, and <strong><code>1,164.3</code> cumulative agent-hours</strong>. It burned through <strong><code>7.23B</code> total tokens</strong> (<code>309.1M</code> uncached input, <code>6,870.3M</code> cache read, <code>30.5M</code> output, <code>17.3M</code> thought) at a <strong><code>95.69%</code> KV cache hit rate</strong>. That helped push the full exported corpus to <strong><code>7,080</code> sessions</strong>, <strong><code>1,168,351</code> steps</strong>, <strong><code>636,416</code> tool calls</strong> (<code>2.86%</code> adjusted error rate), and <strong><code>29.01B+</code> tokens</strong>.</p>
 <blockquote class="article-quote">
-  <p>When every machine keeps its own cache warm above 95.1% and 98.2% of sessions stay Gemini-first, quota stops being a daily fire drill. Across 135,415 steps, all four remote nodes combined logged zero HTTP 429s.</p>
+  <p>When every machine holds its cache warm above 95.1% and 98.2% of sessions stay Gemini-first, quota stops feeling like a slot machine. Across 135,415 steps, all four remote nodes combined hit zero HTTP 429s.</p>
 </blockquote>
+<figure class="xray-art-native" data-no-era-filter>
+  <picture class="polarity-dark">
+    <source srcset="../../assets/ui/fleet-board-members-dark.webp" type="image/webp">
+    <img src="../../assets/ui/fleet-board-members-dark.jpg" alt="Real Fleet Board Members view in dark mode tracking live node membership and states" width="1344" height="756" loading="lazy">
+  </picture>
+  <picture class="polarity-light">
+    <source srcset="../../assets/ui/fleet-board-members-light.webp" type="image/webp">
+    <img src="../../assets/ui/fleet-board-members-light.jpg" alt="Real Fleet Board Members view in light mode tracking live node membership and states" width="1344" height="756" loading="lazy">
+  </picture>
+  <figcaption>Live Fleet Board Members view tracking every active worker, host node, and wakeup state in real time.</figcaption>
+</figure>
 </section>
 <section id="per-machine" aria-labelledby="per-machine-heading">
   <h2 id="per-machine-heading">Per-machine breakdown</h2>
@@ -354,21 +365,21 @@
     </tbody>
   </table>
 </div>
-<p>The gap in raw error rate between <code>linux-desktop</code> (<code>2.69%</code>) and the remote nodes (<code>3.15%</code> to <code>4.71%</code>) is not random noise. Remote nodes absorbed our hardest cross-OS portability tests (Windows Store Python stubs, PowerShell quoting, missing <code>rg</code> on macOS). Every one of those failures showed up in telemetry as actionable signal instead of disappearing into an unlogged SSH session.</p>
+<p>That spread between <code>linux-desktop</code> (<code>2.69%</code> raw error rate) and the remote boxes (<code>3.15%</code> to <code>4.71%</code>) is not noise. The remotes ate the nastiest cross-OS portability edge cases: Windows Store Python stubs, PowerShell quoting traps, and a missing <code>rg</code> binary on macOS. Because everything ran through telemetry instead of disappearing into an unlogged SSH window, every quirk turned into a concrete fix.</p>
 </section>
 <section id="quota-economics" aria-labelledby="quota-economics-heading">
-  <h2 id="quota-economics-heading">Why only 9 rate limits?</h2>
-<p>In the preceding Regent <code>v2.1.x</code> window (<code>Dec 17</code> to <code>Dec 25</code>), <code>751</code> sessions generated <code>62</code> quota 429s (<code>7.3/day</code>). In the <code>v2.2.0</code> soak, <code>999</code> sessions generated just <strong><code>9</code> quota 429s</strong> (<code>1.8/day</code>, <strong><code>-85.5%</code></strong>):</p>
+  <h2 id="quota-economics-heading">How we kept 999 sessions down to 9 rate limits</h2>
+<p>Compare the week before: during the Regent <code>v2.1.x</code> window (<code>Dec 17</code> to <code>Dec 25</code>), <code>751</code> sessions ran into <code>62</code> quota 429s (<code>7.3/day</code>). In the <code>v2.2.0</code> soak, <code>999</code> sessions hit just <strong><code>9</code> quota 429s</strong> (<code>1.8/day</code>, <strong><code>-85.5%</code></strong>):</p>
 <ul>
   <li><strong>Gemini-first routing:</strong> <code>981</code> of <code>999</code> sessions (<code>98.2%</code>) ran on Gemini (<code>95.85%</code> of total token volume), with <strong>Gemini Neon</strong> carrying <code>72.93%</code> (<code>5,271.1M</code> tokens, <code>95.96%</code> cache hit) and <strong>Gemini Helium</strong> carrying <code>22.63%</code> (<code>1,635.7M</code> tokens, <code>94.84%</code> cache hit).</li>
-  <li><strong>Selective 3P escalation:</strong> Only <code>18</code> sessions (<code>1.8%</code>, <code>4.15%</code> token share) touched Claude/3P, earning a <code>96.61%</code> cache hit with <code>0</code> 429s.</li>
-  <li><strong>Zero hook cache busts:</strong> Silent append-only hooks plus <code>475</code> live <code>AGYIS:AST_FOLD</code> markers kept prefixes stable enough that throughput jumped to <strong><code>1,445.08M</code> tokens/day</strong> (<code>2.23x</code> vs Regent, <code>14.25x</code> vs pre-v2.1.6) while <code>edit_file</code> failure rate dropped <strong><code>-32.1%</code></strong>.</li>
-  <li><strong>Reliable <code>fleet_*</code> control plane:</strong> Across <strong><code>937</code></strong> live <code>fleet_*</code> MCP calls, <strong><code>917</code> succeeded (<code>97.87%</code>)</strong>, including <strong><code>100.00%</code></strong> on <code>fleet_land</code> (<code>35</code>), <code>fleet_post</code> (<code>134</code>), <code>fleet_plan</code> (<code>31</code>), and <code>fleet_init_session</code> (<code>23</code>).</li>
+  <li><strong>Save 3P for when it matters:</strong> Only <code>18</code> sessions (<code>1.8%</code>, <code>4.15%</code> token share) touched Claude/3P, earning a <code>96.61%</code> cache hit with <code>0</code> 429s.</li>
+  <li><strong>Silent hooks protect the prefix:</strong> Append-only hooks plus <code>475</code> live <code>AGYIS:AST_FOLD</code> markers kept prefixes steady enough that throughput jumped to <strong><code>1,445.08M</code> tokens/day</strong> (<code>2.23x</code> vs Regent, <code>14.25x</code> vs pre-v2.1.6) while <code>edit_file</code> failures dropped <strong><code>-32.1%</code></strong>.</li>
+  <li><strong>Rock-solid <code>fleet_*</code> calls:</strong> Across <strong><code>937</code></strong> live <code>fleet_*</code> MCP calls, <strong><code>917</code> succeeded (<code>97.87%</code>)</strong>, hitting <strong><code>100.00%</code></strong> on <code>fleet_land</code> (<code>35</code>), <code>fleet_post</code> (<code>134</code>), <code>fleet_plan</code> (<code>31</code>), and <code>fleet_init_session</code> (<code>23</code>).</li>
 </ul>
 </section>
 <section id="cross-os-postmortems" aria-labelledby="cross-os-postmortems-heading">
   <h2 id="cross-os-postmortems-heading">What broke across 3 OSes (and how we fixed it before GA)</h2>
-<p>Shipping a multi-OS fleet only earns trust if you publish the warts you hit along the way. Here are the concrete bugs our 5-day soak caught and resolved before cutting <code>v2.2.0</code> GA:</p>
+<p>Shipping multi-OS orchestration only feels credible if you publish the bruises. Here is every real defect our 5-day soak flushed out and fixed before tagging <code>v2.2.0</code> GA:</p>
 <div class="article-compare-grid" aria-label="Soak defects versus GA fixes">
   <div class="quarantine-box quarantine-box--locked">
     <h3>Caught During the 5-Day Soak</h3>
@@ -391,11 +402,11 @@
     </ul>
   </div>
 </div>
-<p>A few smaller polish items stayed on our <code>v2.2.1</code> list rather than holding GA hostage: an optional <code>rg</code> check in <code>agyis doctor</code> for fresh <code>macos-arm64</code> machines, <code>'local'</code> node alias normalization (now live), and tighter one-line guidance for commit-verification receipts.</p>
+<p>A couple of smaller polish items stayed on the <code>v2.2.1</code> list instead of blocking GA: an optional <code>rg</code> check in <code>agyis doctor</code> for fresh <code>macos-arm64</code> boxes, <code>'local'</code> node alias normalization (now live), and tighter one-line copyable receipts for commit verification.</p>
 </section>
 <section id="campaigns" aria-labelledby="campaigns-heading">
-  <h2 id="campaigns-heading">Campaigns that ran inside the soak</h2>
-<p>The soak was not synthetic benchmarking. Real work ran across the fleet every day: <strong><code>agyis-harness</code></strong> (<code>270</code> sessions, <code>38,313</code> steps, <code>247.7</code> hrs), <strong><code>Project Immortal</code></strong> cleanroom RE (<code>240</code> sessions, <code>43,238</code> steps, <code>277.2</code> hrs), <strong><code>knot-mesh</code></strong> (<code>57</code> sessions, <code>54.0</code> hrs), plus anonymized workloads including <code>creative-studio-b</code> (<code>54</code> sessions), <code>web-app-a</code> (<code>45</code> sessions), and <code>game-app-a</code> (<code>38</code> sessions, <code>270.0</code> hrs). The harness built, audited, and shipped itself while serving every other repo on the desk.</p>
+  <h2 id="campaigns-heading">Real work, not synthetic loops</h2>
+<p>None of this was idle ping-pong. Real repositories moved every day across the fleet: <strong><code>agyis-harness</code></strong> (<code>270</code> sessions, <code>38,313</code> steps, <code>247.7</code> hrs), <strong><code>Project Immortal</code></strong> cleanroom RE (<code>240</code> sessions, <code>43,238</code> steps, <code>277.2</code> hrs), <strong><code>knot-mesh</code></strong> (<code>57</code> sessions, <code>54.0</code> hrs), plus anonymized workloads <code>creative-studio-b</code> (<code>54</code> sessions), <code>web-app-a</code> (<code>45</code> sessions), and <code>game-app-a</code> (<code>38</code> sessions, <code>270.0</code> hrs). The harness literally built, audited, and shipped itself alongside everything else on the desk.</p>
 </section>
         <div class="article-crosslinks" aria-label="Related links">
           <a class="article-crosslink-card" href="../xray-v2-2-field-note/">
@@ -416,7 +427,7 @@
           <a class="article-crosslink-card" href="../../telemetry/">
             <span class="blog-tag">Observatory</span>
             <strong>Proof Telemetry Observatory</strong>
-            <span>Inspect the SHA-256 verified 6,978-session export behind these numbers.</span>
+            <span>Inspect the SHA-256 verified 7,080-session export behind these numbers.</span>
           </a>
         </div>
         </div>

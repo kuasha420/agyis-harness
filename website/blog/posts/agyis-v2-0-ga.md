@@ -10,18 +10,18 @@ featured = false
 era_lock = "none"
 immortal_relic = false
 historical_freeze = true
-lead = "Agents write code fast. Agyis Harness v2.0 makes sure they verify it, preserve your context window, and keep you in the pilot's seat."
+lead = "Agents write code fast enough to drown you in silent bugs and bloated context. v2.0 puts runtime hooks, independent verification, and live HUD optics in the way so you actually ship what you meant to build."
 description = "Launch dispatch for Agyis Harness v2.0: deterministic guardrails, independent verification, live Trajectory Debug View optics, and human-in-command steering across 4,815 real sessions."
 og_description = "Why Agyis Harness v2.0 pairs zero-dependency Python guardrails, real Trajectory Debug View telemetry, and human steering across 4,815 sessions."
 twitter_description = "4,815 real sessions, 92.11% cache hit, 3,069 hermetic tests, and 100.0/100 architectural fitness."
-card_excerpt = "Why deterministic guardrails, independent verification, live Trajectory Debug View optics, and human steering outpace prompt-only coding across 4,815 real sessions."
+card_excerpt = "Why polite markdown rules break under pressure, and how runtime hooks + separate verifiers held up across 4,815 real coding sessions."
 card_cta = "Read launch dispatch"
 
 [cover]
-dark = "assets/art/hero-v2-orbital.webp"
-light = "assets/art/hero-v2-orbital-light.webp"
-alt_dark = "Orbital Aegis architectural horizon representing Agyis Harness v2.0"
-alt_light = "Porcelain daylight horizon representing Agyis Harness v2.0"
+dark = "assets/studio/hero-desk-dark.webp"
+light = "assets/studio/hero-desk-light.webp"
+alt_dark = "Minimalist engineering desk at night representing Agyis Harness v2.0"
+alt_light = "Minimalist engineering desk in daylight representing Agyis Harness v2.0"
 xray_native = false
 
 [[stats]]
@@ -84,7 +84,7 @@ Agyis Harness v2.0 moves discipline out of polite markdown suggestions and into 
 
 You cannot steer context you cannot inspect. The built-in <a href="../../hud-re/#trajectory-hud">Trajectory Debug View</a> (`agyis gui`) serves live-refreshing 0k/128k/256k token allocation bars from local transcripts and SQLite so operators spot bloat immediately.
 
-:::figure src="../../assets/art/hud-real-overview.webp" alt="Sanitized Trajectory Debug View HUD capture showing 0k to 256k proportional context bars and live step inspector" width="1920" height="1086" loading="lazy"
+:::figure src="../../assets/ui/hud-real-overview.webp" alt="Sanitized Trajectory Debug View HUD capture showing 0k to 256k proportional context bars and live step inspector" width="1920" height="1086" loading="lazy"
 Live Trajectory Debug View rendered from <code>harness/gui/trajectory_hud.py</code>.
 :::
 

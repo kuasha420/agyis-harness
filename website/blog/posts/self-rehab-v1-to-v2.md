@@ -10,16 +10,16 @@ featured = false
 era_lock = "none"
 immortal_relic = false
 historical_freeze = true
-lead = "Before we shipped Agyis Harness 2.0 to anyone else, we turned its guardrails, independent verification gates, and architectural ratchet onto our own codebase."
+lead = "We did not ship v2.0 on anyone else's repo before running it through our own mess first. Over 7.5 days and 47 atomic commits, we dragged Agyis from 86 god-functions and 93 fake-green warnings straight down to zero."
 description = "How Agyis Harness rehabilitated its own Python runtime from 86 god-functions and 93 anti-synthetic warnings to 100/100 AFF and zero warnings in 47 commits over 7.5 days."
 og_description = "47 atomic commits across 7.5 days: 86 god-functions to 0, 93 synthetic warnings to 0, 94.57% cache hit rate, and 19 pre-commit verification catches."
 twitter_description = "100% public, auditable self-rehabilitation of agyis-harness from v1.2.13 to v2.0.0-rc4 in 47 commits."
-card_excerpt = "Burning 86 god-functions and 93 synthetic warnings down to zero across 47 atomic commits while climbing to 94.57% prompt-cache hit."
+card_excerpt = "Eating our own cooking in public: 86 god-functions and 93 synthetic warnings burned down to zero across 47 commits while cache hit climbed to 94.57%."
 card_cta = "Read case study"
 
 [cover]
-dark = "assets/art/art-rehab-prism.webp"
-alt_dark = "Aligned cyan beams emerging through a sapphire optical prism representing agyis-harness self-rehabilitation"
+dark = "assets/studio/rehab-after.webp"
+alt_dark = "Clean, refactored workstation studio scene representing agyis-harness after v2 self-rehabilitation"
 xray_native = false
 
 [[stats]]
@@ -81,7 +81,7 @@ Across 7 days, 2 hours, and 29 minutes from December 8 to December 16, the ratch
 
 We also cut always-on rules by 65.3% down to 9.95 KB and 92 lines, slimmed all 34 skills under 130 lines each (max 125 lines), and replaced all 16 custom agent files with 9 role-pinned playbooks on built-in subagents.
 
-:::figure src="../../assets/art/art-rehab-chaos.webp" alt="Fractured amber optical channels representing coupled legacy debt before architectural refactoring" width="1344" height="756" loading="lazy"
+:::figure src="../../assets/studio/rehab-before.webp" alt="Cluttered legacy workspace representing coupled technical debt before architectural refactoring" width="1344" height="756" loading="lazy"
 :::
 
 > Across 245 conversations and 1.012B prompt and cache tokens, cache hit efficiency climbed monotonically from 86.88% in Gen 1 to 94.57% in Gen 5, cutting mid-session cold resets by 4.3x.

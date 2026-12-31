@@ -76,10 +76,9 @@
     <article aria-labelledby="main-content">
       <header class="article-hero">
         <div class="container">
-          <div class="article-cover-stage article-cover-stage--dual xray-art-native" data-no-era-filter>
+          <div class="article-cover-stage xray-art-native" data-no-era-filter>
             <div class="article-cover-bg" aria-hidden="true">
-              <img class="polarity-dark" src="../../assets/art/art-guardrails-274.webp" alt="Layered dark glass optical diffraction gate intercepting a stray amber ray while allowing coherent phosphor cyan beams to pass cleanly" width="1344" height="756" fetchpriority="high">
-              <img class="polarity-light" src="../../assets/art/art-guardrails-274-light.webp" alt="Translucent aperture blades on a white clinical lightbox filtering out a stray warm ray while letting crisp cyan-teal beams pass" width="1344" height="756" fetchpriority="high">
+              <img src="../../assets/studio/cover-guardrails-274.webp" alt="Editorial studio plate illustrating deterministic guardrail gates halting stray tool calls" width="1344" height="756" fetchpriority="high">
             </div>
             <div class="article-cover-scrim" aria-hidden="true"></div>
             <div class="article-cover-inner">
@@ -91,7 +90,7 @@
                 <span>By Arafat Zahan (@kuasha420)</span>
               </div>
               <h1 id="main-content" tabindex="-1">The 274 Times Our Own Guardrails Said No (Including the 17 Times They Were Wrong)</h1>
-              <p class="story-lead">Across 81,464 real tool calls during the v2.2.0 soak, Agyis Harness pre-tool hooks said no 274 times (0.34%). Here is the unvarnished taxonomy of every save, every friction point, and the 17 times a 'hint' accidentally acted like a wall.</p>
+              <p class="story-lead">Across 81,464 real tool calls in the v2.2.0 soak, our own pre-tool hooks hit DENY 274 times (0.34%). Here is every real save, every minor bruise, and the 17 times a friendly hint accidentally slammed the door shut.</p>
               <div class="article-stat-strip" aria-label="The 274 Times Our Own Guardrails Said No (Including the 17 Times They Were Wrong) highlights">
                 <div class="metric-cell">
                   <span class="metric-figure tabular-num">274</span>
@@ -123,11 +122,11 @@
         <aside class="article-toc" aria-label="On this page">
           <h2>Contents</h2>
           <ul>
-            <li><a href="#why-audit-denials">Guardrails that never fire are decoration</a></li>
-            <li><a href="#denial-taxonomy">Taxonomy of all 274 denials</a></li>
-            <li><a href="#saved-us">What saved real work</a></li>
-            <li><a href="#false-friction">The 17 times our own hint became a wall</a></li>
-            <li><a href="#next-tuning">Tuning friction without softening safety</a></li>
+            <li><a href="#why-audit-denials">If a guardrail never fires, it is just wallpaper</a></li>
+            <li><a href="#denial-taxonomy">Where all 274 blocks came from</a></li>
+            <li><a href="#saved-us">The saves that paid for the whole system</a></li>
+            <li><a href="#false-friction">The 17 times a friendly hint acted like a brick wall</a></li>
+            <li><a href="#next-tuning">Tighter UX without softer safety</a></li>
           </ul>
         </aside>
 
@@ -136,13 +135,13 @@
 <p><strong>Audit Scope (<code>PSL-INV-008</code>):</strong> Counts cover all pre-tool hook denials recorded across 5 anonymized OS-class machines during the post-<code>v2.1.6</code> soak (<code>2026-12-25T16:56Z</code> to <code>2026-12-30</code>). Worktree hashes, private repo names, and raw command payloads are stripped; only sanitized hook categories appear below.</p>
 </div>
 <section id="why-audit-denials" aria-labelledby="why-audit-denials-heading">
-  <h2 id="why-audit-denials-heading">Guardrails that never fire are decoration</h2>
-<p>Every agent framework promises safety rails. Almost nobody publishes the log of what those rails actually blocked in production, or admits how often they blocked the wrong thing.</p>
-<p>During our 5-day <code>v2.2.0</code> soak (<code>999</code> sessions, <code>81,464</code> tool calls), Agyis Harness pre-tool hooks returned <code>DENY</code> exactly <strong><code>274</code> times</strong>: <strong><code>0.34%</code></strong> of all calls, distributed across <code>linux-desktop</code> (<code>189</code>), <code>linux-laptop</code> (<code>44</code>), <code>linux-handheld</code> (<code>24</code>), <code>windows-11</code> (<code>11</code>), and <code>macos-arm64</code> (<code>6</code>).</p>
-<p>At <code>0.34%</code>, hooks stay nearly invisible during normal work. The real question is whether those <code>274</code> blocks saved us from expensive mistakes or wasted agent turns.</p>
+  <h2 id="why-audit-denials-heading">If a guardrail never fires, it is just wallpaper</h2>
+<p>Every agent framework brags about safety rails. Almost nobody dumps the log of what those rails actually blocked, or owns up to how many times they blocked the wrong thing.</p>
+<p>Over our 5-day <code>v2.2.0</code> soak (<code>999</code> sessions, <code>81,464</code> tool calls), Agyis Harness pre-tool hooks returned <code>DENY</code> exactly <strong><code>274</code> times</strong>: <strong><code>0.34%</code></strong> of all calls, spread across <code>linux-desktop</code> (<code>189</code>), <code>linux-laptop</code> (<code>44</code>), <code>linux-handheld</code> (<code>24</code>), <code>windows-11</code> (<code>11</code>), and <code>macos-arm64</code> (<code>6</code>).</p>
+<p>At <code>0.34%</code>, hooks mostly stay out of your way. The only question worth asking is whether those <code>274</code> blocks saved us from real pain or just burned turns.</p>
 </section>
 <section id="denial-taxonomy" aria-labelledby="denial-taxonomy-heading">
-  <h2 id="denial-taxonomy-heading">Taxonomy of all 274 denials</h2>
+  <h2 id="denial-taxonomy-heading">Where all 274 blocks came from</h2>
 <figure class="burn-curve-figure">
 <svg class="chart-svg guardrail-denials-svg" viewBox="0 0 820 406" role="img" aria-labelledby="guardrails-title guardrails-desc">
   <title id="guardrails-title">Taxonomy of 274 Pre-Tool Hook Denials Across 81,464 Tool Calls</title>
@@ -346,23 +345,23 @@
   </table>
 </div>
 <blockquote class="article-quote">
-  <p>A good guardrail feels slightly annoying when you rush a commit and profoundly relieving when it stops an agent from deleting a worktree or killing a worker before its patch lands.</p>
+  <p>A good guardrail feels mildly annoying when you rush a commit, and massively relieving the moment it stops an agent from killing a worker before its branch lands.</p>
 </blockquote>
 </section>
 <section id="saved-us" aria-labelledby="saved-us-heading">
-  <h2 id="saved-us-heading">What saved real work</h2>
-<p>The single largest category (<code>114</code> blocks, <code>41.6%</code>) was <strong><code>Commit Verification Required</code></strong>. That sounds loud until you see what it prevented: <code>69</code> attempts to commit without running the full test suite, <code>38</code> micro-mutation checks, <code>4</code> staged-but-unverified commits, and <code>3</code> push/PR mutations. In an autonomous fleet running <code>1,164.3</code> agent-hours, enforcing test receipts at the commit boundary is how <code>4,031</code> hermetic tests stay green.</p>
-<p>Right behind it came two quiet workhorses:</p>
+  <h2 id="saved-us-heading">The saves that paid for the whole system</h2>
+<p>The biggest slice (<code>114</code> blocks, <code>41.6%</code>) was <strong><code>Commit Verification Required</code></strong>. That sounds noisy until you look at what it stopped: <code>69</code> tries to commit without running the full test suite, <code>38</code> micro-mutation checks, <code>4</code> staged-but-unverified commits, and <code>3</code> push/PR mutations. Across <code>1,164.3</code> autonomous agent-hours, enforcing test receipts at the commit boundary is why <code>4,060</code> hermetic tests stay green.</p>
+<p>Right behind it came the quiet lifesavers:</p>
 <ul>
-  <li><strong><code>[AGYIS ANTI-LOOP]</code> (~45 blocks):</strong> When a subagent falls into a polling loop (<code>manage_task</code> checks or repeated <code>swarm_wait</code> / <code>read_board</code> bounces), it burns context without moving the needle. Breaking those cycles automatically saved thousands of dead steps.</li>
-  <li><strong>Role separation (<code>~43</code> Shell Guard + <code>4</code> Write Guard):</strong> When a read-only <code>reviewer</code> or <code>auditor</code> forgets its role contract and tries to patch a file mid-audit, the hook politely refuses. Author stays distinct from verifier.</li>
-  <li><strong>Zero-data-loss gates (<code>15+</code> Anti-Clobber, <code>4</code> <code>fleet_land</code> kill saves, <code>2</code> Zero-Kill Swarm Parking):</strong> Four times during the soak, a coordinator tried to kill a remote <code>share</code> worker whose commits had not been landed yet. All four times, the gate stopped the kill and saved the branch.</li>
+  <li><strong><code>[AGYIS ANTI-LOOP]</code> (~45 blocks):</strong> When a subagent falls into a polling loop (<code>manage_task</code> checks or bouncing between <code>swarm_wait</code> and <code>read_board</code>), it burns context without moving anything forward. Breaking those loops automatically saved thousands of dead steps.</li>
+  <li><strong>Role separation (<code>~43</code> Shell Guard + <code>4</code> Write Guard):</strong> When a read-only <code>reviewer</code> or <code>auditor</code> forgets its lane and tries to patch a file mid-audit, the hook says no. Author stays separate from verifier.</li>
+  <li><strong>Zero-data-loss gates (<code>15+</code> Anti-Clobber, <code>4</code> <code>fleet_land</code> kill saves, <code>2</code> Zero-Kill Swarm Parking):</strong> Four times during the soak, a coordinator tried to kill a remote <code>share</code> worker whose commits had not landed back on the desk yet. All four times, the gate caught it and saved the branch.</li>
 </ul>
 </section>
 <section id="false-friction" aria-labelledby="false-friction-heading">
-  <h2 id="false-friction-heading">The 17 times our own hint became a wall</h2>
-<p>Between December 25 and December 26, <strong><code>[AGYIS COGNITIVE HINT]</code></strong> denied <strong><code>17</code></strong> legitimate tool calls across <code>linux-desktop</code> and <code>linux-handheld</code>.</p>
-<p>The root cause was embarrassingly simple. The hook tried to inspect inline Python commands for auto-promotion opportunities. When a command contained a snippet that triggered a Python <code>SyntaxError</code> during AST parsing, the hook logged <em>"auto-promotion skipped"</em> as a hint, <strong>but returned a hard <code>DENY</code> instead of failing open</strong>.</p>
+  <h2 id="false-friction-heading">The 17 times a friendly hint acted like a brick wall</h2>
+<p>Between December 25 and December 26, <strong><code>[AGYIS COGNITIVE HINT]</code></strong> blocked <strong><code>17</code></strong> completely innocent tool calls across <code>linux-desktop</code> and <code>linux-handheld</code>.</p>
+<p>The bug was painfully obvious once we read the trace. The hook tried to inspect inline Python commands for auto-promotion opportunities. Whenever a snippet threw a Python <code>SyntaxError</code> during AST parsing, the hook logged <em>"auto-promotion skipped"</em> as a hint, <strong>but returned a hard <code>DENY</code> instead of failing open</strong>.</p>
 <div class="article-compare-grid" aria-label="Before and after the Dec 26 cognitive hint fix">
   <div class="crew-duo-card">
     <h3>Before Fix (Dec 25 to 26)</h3>
@@ -381,12 +380,12 @@
     </ul>
   </div>
 </div>
-<p>That single failure also sharpened our design rule for <code>v2.2.x</code>: <strong>only hard safety, custody, and verification-fence hooks may return <code>DENY</code></strong>. Advisory hints must fail open even when their own parser trips.</p>
+<p>That mistake locked in a simple rule for <code>v2.2.x</code>: <strong>only hard safety, custody, and verification-fence hooks are allowed to return <code>DENY</code></strong>. Advisory hints must fail open even when their own parser trips.</p>
 </section>
 <section id="next-tuning" aria-labelledby="next-tuning-heading">
-  <h2 id="next-tuning-heading">Tuning friction without softening safety</h2>
-<p>Auditing our own denials also caught a clear UX opportunity for <code>v2.2.1</code>: because <code>Commit Verification Required</code> accounts for <code>41.6%</code> of all blocks, agents occasionally spend an extra turn guessing which receipt command satisfies the gate. Adding an exact one-line copyable recovery command and auto-detecting fresh diff-scoped receipts will keep the gate just as strict while cutting retry turns.</p>
-<p>Combined with our telemetry cleanup (separating <code>1,762</code> benign exit-1 probes and <code>514</code> truncated-output false errors from real failures across the <code>6,978</code>-session corpus), we now measure our own guardrails with the same skepticism we apply to model outputs.</p>
+  <h2 id="next-tuning-heading">Tighter UX without softer safety</h2>
+<p>Auditing the denials also flagged an easy win for <code>v2.2.1</code>: since <code>Commit Verification Required</code> causes <code>41.6%</code> of all blocks, agents occasionally burn an extra turn guessing which receipt command satisfies the gate. Printing an exact one-line copyable command and auto-detecting fresh diff-scoped receipts keeps the gate just as strict while cutting pointless retry turns.</p>
+<p>Paired with our telemetry cleanup (separating <code>1,796</code> benign exit-1 probes and <code>526</code> truncated-output false errors from real failures across the <code>7,080</code>-session corpus), we now grade our own guardrails with the exact same skepticism we bring to model outputs.</p>
 </section>
         <div class="article-crosslinks" aria-label="Related links">
           <a class="article-crosslink-card" href="../fleet-five-days-five-machines/">
@@ -407,7 +406,7 @@
           <a class="article-crosslink-card" href="../../telemetry/">
             <span class="blog-tag">Observatory</span>
             <strong>Proof Telemetry Observatory</strong>
-            <span>Browse the live 6,978-session exported dataset and SHA-256 manifest.</span>
+            <span>Browse the live 7,080-session exported dataset and SHA-256 manifest.</span>
           </a>
         </div>
         </div>

@@ -10,18 +10,16 @@ featured = false
 era_lock = "xray"
 immortal_relic = false
 historical_freeze = true
-lead = "Mapping 587 real human interventions across 173 root orchestrators and 826 autonomous subagents: why autonomy jumped to 230.69 steps per nudge (+33.8% vs Regent), why steering clusters at the helm, and the 60x length gap between defect reviews and 'keep going'."
+lead = "We mapped 587 real human nudges across 173 root orchestrators and 826 autonomous subagents. Autonomy jumped to 230.69 steps per intervention (+33.8% vs Regent) because humans stopped talking to leaf workers and stayed at the helm."
 description = "Empirical analysis of 587 human interventions across 999 sessions (1,164.3 agent-hours) during the Agyis Harness v2.2.0 soak: root orchestrators vs autonomous subagents, failure triggers, and prompt-length distributions."
 og_description = "587 interventions across 1,164.3 agent-hours: 230.69 steps/intervention (+33.8% vs Regent), 82.7% autonomous subagents, and a 60x prompt-length gap."
 twitter_description = "Where humans actually spend their words across 1,164 agent-hours: 173 root orchestrators absorb the steering while 826 subagents run hands-off."
-card_excerpt = "587 real human interventions mapped across 173 roots and 826 subagents: 230.69 steps/nudge, run_command triggers, and 1,201-char defect reviews."
+card_excerpt = "587 real human interventions mapped across 173 roots and 826 subagents: 230.69 steps/nudge, why run_command still pulls you back, and a 60x prompt-length gap."
 card_cta = "Read field study"
 
 [cover]
-dark = "assets/art/art-human-steering.webp"
-light = "assets/art/art-human-steering-light.webp"
-alt_dark = "Single luminous central crystal helm prism directing dozens of radiating phosphor cyan beams along a dark radiographic rail"
-alt_light = "Central faceted glass helm prism on a graduated steel plate fanning coherent cyan-teal optical beams across a white lightbox"
+dark = "assets/studio/cover-human-steering.webp"
+alt_dark = "Editorial studio plate representing human-in-command steering across a fleet of autonomous agents"
 xray_native = true
 
 [[stats]]
@@ -66,38 +64,38 @@ desc = "Overview of /fleet orchestration, silent hooks, and zero-waste context."
 href = "../../telemetry/"
 tag = "Observatory"
 title = "Proof Telemetry Observatory"
-desc = "Explore the full 6,978-session exported corpus and 9,286 historical interventions."
+desc = "Explore the full 7,080-session exported corpus and 9,382 historical interventions."
 +++
 
 :::notice aria-label="Privacy note on human prompts"
 **Zero Raw Prompts (`PSL-INV-008`):** No user prompt text appears in this article or in the underlying public telemetry bundles. All steering analysis relies strictly on anonymized session counts, step indices, character lengths, tool names, and intervention categories.
 :::
 
-## One helm, many beams {#helm-and-beams}
+## One helm, dozens of quiet beams {#helm-and-beams}
 
-When people picture running 1,000 agent sessions in five days, they imagine drowning in chat tabs, babysitting dozens of workers at once. Our telemetry says the opposite happened.
+When people hear "1,000 agent sessions in five days," they picture frantically alt-tabbing through 40 chat panes, babysitting confused workers all afternoon. Our telemetry says the exact opposite happened.
 
-Across the 5-day `v2.2.0` soak (`999` sessions, `135,415` steps, `1,164.3` agent-hours), a human intervened exactly **`587` times**. That works out to **`230.69` steps per intervention** (`+33.8%` more autonomous than Regent's `172.41`, and **`+97.9%`** vs the pre-v2.1.6 baseline of `116.54`).
+Across the 5-day `v2.2.0` soak (`999` sessions, `135,415` steps, `1,164.3` agent-hours), a human stepped in just **`587` times**. That works out to **`230.69` steps per intervention** (`+33.8%` more autonomous than Regent's `172.41`, and **`+97.9%`** above the pre-v2.1.6 baseline of `116.54`).
 
-Why? Because humans almost never talk to subagents directly. They talk to the **root orchestrator** and let the orchestrator coordinate the workers.
+The secret is boring and obvious once you see it: humans almost never chat with subagents. They steer the **root orchestrator** and let it coordinate the rest of the crew.
 
 ## Root orchestrators vs. autonomous subagents {#steering-distribution}
 
 :::svg-include path="includes/steering-profile-chart.svg" caption="Left: session share (173 roots vs 826 subagents) and tree depth across 999 soak sessions. Right: average character length of classified human interventions."
 :::
 
-The numbers show a stark division of labor:
+The split in labor is dramatic:
 
-- **`173` root orchestrators (`17.3%` of sessions)** absorbed the human steering load (~`3.39` interventions per root session).
-- **`826` autonomous subagents (`82.7%` of sessions)** ran largely hands-off, reporting back through structured boards and diffs rather than asking the user for micro-instructions.
-- **Flagship fan-out:** The single largest `agyis-harness` orchestrator ran **`3,664` parent steps**, took **`65` human nudges**, and spawned **`142` direct children** (`16,475` child steps) with only a **`2.36%`** child tool error rate.
-- **Emerging depth-2 trees:** While `820` workers ran at depth `1`, we logged our first **`6` organic depth-2 nested subagents** (4 on anonymized `web-app-a`, 2 on `creative-studio-b`), pointing to our next orchestration study.
+- **`173` root orchestrators (`17.3%` of sessions)** absorbed almost all human steering (~`3.39` nudges per root session).
+- **`826` autonomous subagents (`82.7%` of sessions)** ran largely hands-off, reporting back via structured board posts and diffs instead of asking the user to micromanage every edit.
+- **Biggest fan-out:** The single largest `agyis-harness` orchestrator ran **`3,664` parent steps**, took **`65` human nudges**, and spawned **`142` direct children** (`16,475` child steps) with only a **`2.36%`** child tool error rate.
+- **First depth-2 trees:** While `820` workers ran at depth `1`, we logged our first **`6` organic depth-2 nested subagents** (4 on anonymized `web-app-a`, 2 on `creative-studio-b`).
 
-> High-autonomy engineering does not remove the human from the loop. It moves the human out of the leaf workers and up into the pilot's seat where architectural taste actually compounds.
+> Real autonomy does not remove the human from the loop. It pulls you out of the leaf workers and puts you in the pilot's seat where architectural taste actually compounds.
 
-## What actually pulls a human back in {#failure-triggers}
+## What still pulls a human back into the terminal {#failure-triggers}
 
-When a human intervened immediately after a tool failure (`201` tracked transitions), one tool dominated the picture:
+Whenever a human intervened right after a tool failure (`201` tracked transitions), one tool owned three-quarters of the chart:
 
 caption[id=trigger-tools-caption]: Tool immediately preceding a post-failure human intervention
 | Preceding Failing Tool | Interventions | Share | Why Humans Step In |
@@ -109,18 +107,18 @@ caption[id=trigger-tools-caption]: Tool immediately preceding a post-failure hum
 | `swarm` / `read_board` / `swarm_wait` | 8 | 4.0% | Coordination stalls or worker lifecycle timing |
 | `edit_file` | 2 | 1.0% | Rare post-v2.2 (`-32.1%` edit failure rate!) |
 
-Look at the bottom row. Even across `7,497` `edit_file` calls during the soak, `edit_file` preceded only **`2`** post-failure human interventions. Cutting edit failures by `-32.1%` kept editing invisible, so human attention stayed focused on shell execution and product judgment.
+Look at that last row. Across `7,497` `edit_file` calls during the entire soak, `edit_file` triggered only **`2`** post-failure human interventions. Cutting edit failures by `-32.1%` made file editing practically invisible, leaving your brain free for shell environments and product calls.
 
-## A 60x gap in how humans write to agents {#prompt-lengths}
+## The 60x gap between a review and "keep going" {#prompt-lengths}
 
-Classified intervention lengths expose two completely different modes of human steering:
+When we grouped human nudges by character length, two completely different modes jumped right off the screen:
 
-- **`QUOTA_RECOVERY` (`2,667` chars avg, `n=5`):** Long, high-context handoff messages written when recovering or re-anchoring a stalled plan after hitting a limit.
-- **`DEFECT_CORRECTION` (`1,201` chars avg, `n=22`):** Detailed, surgical code reviews specifying exactly what broke, what invariant matters, and what done looks like.
-- **`CONTINUATION` (`44` chars avg, `n=9`):** Terse green-light nudges. Sixty times shorter than a recovery prompt.
+- **`QUOTA_RECOVERY` (`2,667` chars avg, `n=5`):** Dense, high-context handoffs written to re-anchor a stalled plan after hitting a limit.
+- **`DEFECT_CORRECTION` (`1,201` chars avg, `n=22`):** Sharp, specific code reviews calling out exactly what broke, which invariant matters, and what done looks like.
+- **`CONTINUATION` (`44` chars avg, `n=9`):** Short green-light nudges. Sixty times shorter than a recovery prompt.
 
-That `60x` spread is the real signature of human-in-the-loop engineering at scale. Spend your characters where architectural judgment changes the outcome; let hooks, subagents, and a `95.69%` warm KV cache handle the rest.
+That `60x` spread is what human-in-the-loop engineering actually feels like at scale. Spend your keystrokes where judgment changes the product; let hooks, subagents, and a `95.69%` warm KV cache chew through the rest.
 
-## What this shapes next {#what-next}
+## What we are measuring next {#what-next}
 
-Two Post-GA Field Notes are queued directly from this dataset: **Depth-2 Orchestration** (comparing `142`-wide fan-outs against nested worker trees) and **The 226 Fake Errors Hiding in Our Own Telemetry** (how truncated outputs and benign exit-1 probes inflated raw failure counts before our `v2.2.0` classifier fix).
+Two Post-GA Field Notes are queued straight from this dataset: **Depth-2 Orchestration** (comparing `142`-wide fan-outs against nested worker trees) and **The 226 Fake Errors Hiding in Our Own Telemetry** (how truncated outputs and benign exit-1 probes inflated raw failure counts before our `v2.2.0` classifier fix).

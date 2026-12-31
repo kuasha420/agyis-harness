@@ -437,22 +437,17 @@ def render_index_page(
         '  <div id="status-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>\n\n'
         f"{nav_html}\n"
         "  <main>\n"
-        '    <section class="blog-banner subpage-banner subpage-banner--dual depth-stage depth-stage--compact" aria-labelledby="main-content">\n'
-        f'      <img src="{root}/{html.escape(config.banner_dark, quote=True)}" alt="" class="depth-layer depth-layer--scene polarity-dark" width="1344" height="756" aria-hidden="true">\n'
-        f'      <img src="{root}/{html.escape(config.banner_light, quote=True)}" alt="" class="depth-layer depth-layer--scene polarity-light" width="1344" height="756" aria-hidden="true">\n'
-        '      <div class="depth-scrim" aria-hidden="true"></div>\n'
-        '      <div class="container depth-content">\n'
-        '        <div class="subpage-banner-inner">\n'
-        f'          <h1 id="main-content" tabindex="-1">{html.escape(config.title, quote=False)}</h1>\n'
-        f"          <p>{html.escape(config.subtitle, quote=False)}</p>\n"
-        "        </div>\n"
+        '    <header class="blog-masthead" aria-labelledby="main-content">\n'
+        '      <div class="container stack-sm">\n'
+        f'        <h1 id="main-content" tabindex="-1">{html.escape(config.title, quote=False)}</h1>\n'
+        f'        <p class="blog-masthead-lead">{html.escape(config.subtitle, quote=False)}</p>\n'
         "      </div>\n"
-        "    </section>\n\n"
+        "    </header>\n\n"
         '    <section class="telemetry-band" aria-labelledby="blog-dispatch-heading">\n'
         '      <div class="container stack-md">\n'
         '        <div class="flex-row-between">\n'
         "          <div>\n"
-        '            <h2 id="blog-dispatch-heading">Latest dispatches</h2>\n'
+        '            <h2 id="blog-dispatch-heading">Dispatches &amp; war stories</h2>\n'
         f'            <p class="table-caption-meta" id="blog-filter-count" aria-live="polite">Showing all {len(posts)} {noun}</p>\n'
         "          </div>\n"
         '          <div class="blog-filter-bar" role="group" aria-label="Filter field notes by topic">\n'
