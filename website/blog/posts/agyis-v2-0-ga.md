@@ -20,7 +20,7 @@ card_cta = "Read launch dispatch"
 [cover]
 dark = "assets/studio/hero-desk-dark.webp"
 light = "assets/studio/hero-desk-light.webp"
-alt_dark = "Minimalist engineering desk at night representing Agyis Harness v2.0"
+alt_dark = "Orbital Aegis era minimalist engineering desk at night representing Agyis Harness v2.0"
 alt_light = "Minimalist engineering desk in daylight representing Agyis Harness v2.0"
 xray_native = false
 

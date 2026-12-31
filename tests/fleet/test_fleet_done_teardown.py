@@ -17,6 +17,7 @@ import io
 import json
 import os
 from pathlib import Path
+import signal
 import subprocess
 import sys
 import tempfile
@@ -165,6 +166,8 @@ class TestFleetDoneTeardownAndReaping(unittest.TestCase):
                 text=True,
                 start_new_session=True,
             )
+            child_pid = 0
+            child_dead = False
             try:
                 assert proc.stdout is not None
                 child_pid = int(proc.stdout.readline().strip())
@@ -174,7 +177,6 @@ class TestFleetDoneTeardownAndReaping(unittest.TestCase):
                 from harness.utils.proc import is_pid_alive
 
                 deadline = time.monotonic() + 2.0
-                child_dead = False
                 while time.monotonic() < deadline:
                     if not is_pid_alive(child_pid):
                         child_dead = True
@@ -184,9 +186,65 @@ class TestFleetDoneTeardownAndReaping(unittest.TestCase):
             finally:
                 if proc.stdout is not None:
                     proc.stdout.close()
+                if not child_dead:
+                    with contextlib.suppress(OSError):
+                        os.killpg(proc.pid, signal.SIGKILL)
+                    if child_pid > 0:
+                        with contextlib.suppress(OSError):
+                            os.kill(child_pid, signal.SIGKILL)
                 if proc.poll() is None:
                     proc.kill()
                     proc.wait(timeout=2)
+
+            # 3) Leader exits promptly on SIGTERM while child ignores SIGTERM -> escalates to SIGKILL on pgid
+            stubborn_script = (
+                "import signal, subprocess, sys, time\n"
+                "signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))\n"
+                "subprocess.Popen([sys.executable, '-c', "
+                "'import os, signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+                "print(os.getpid(), flush=True); time.sleep(30)'])\n"
+                "time.sleep(30)\n"
+            )
+            leader = subprocess.Popen(
+                [sys.executable, "-c", stubborn_script],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                text=True,
+                start_new_session=True,
+            )
+            stubborn_child_pid = 0
+            child_dead = False
+            try:
+                assert leader.stdout is not None
+                stubborn_child_pid = int(leader.stdout.readline().strip())
+                self.assertGreater(stubborn_child_pid, 0)
+                FleetBoardDriver._terminate_proc(leader)
+                self.assertIsNotNone(leader.poll())
+                from harness.utils.proc import is_pid_alive
+                from tests._ci_timing import ci_budget
+
+                deadline = time.monotonic() + ci_budget(2.0)
+                while time.monotonic() < deadline:
+                    if not is_pid_alive(stubborn_child_pid):
+                        child_dead = True
+                        break
+                    time.sleep(0.01)
+                self.assertTrue(
+                    child_dead,
+                    f"SIGTERM-ignoring child {stubborn_child_pid} leaked after leader exited in _terminate_proc",
+                )
+            finally:
+                if leader.stdout is not None:
+                    leader.stdout.close()
+                if not child_dead:
+                    with contextlib.suppress(OSError):
+                        os.killpg(leader.pid, signal.SIGKILL)
+                    if stubborn_child_pid > 0:
+                        with contextlib.suppress(OSError):
+                            os.kill(stubborn_child_pid, signal.SIGKILL)
+                if leader.poll() is None:
+                    leader.kill()
+                    leader.wait(timeout=2)
 
     def test_mcp_fleet_post_coord_done_stops_handles_and_preserves_worktrees(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

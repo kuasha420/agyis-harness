@@ -598,24 +598,26 @@ class FleetBoardDriver(_FleetBoardReviveMixin):
 
     @staticmethod
     def _terminate_proc(proc: Any) -> None:
-        if proc is None:
-            return
+        if proc is None: return
         pgid: Optional[int] = None
         if os.name == "posix" and isinstance(proc, _REAL_POPEN) and hasattr(os, "killpg") and hasattr(os, "getpgid"):
             if isinstance((pid := getattr(proc, "pid", None)), int) and pid > 0:
-                with contextlib.suppress(OSError):
-                    pgid = cand if ((cand := os.getpgid(pid)) == pid and cand != os.getpgid(0)) else None
-        with contextlib.suppress(OSError):
-            os.killpg(pgid, signal.SIGTERM) if pgid is not None else (proc.terminate() if hasattr(proc, "terminate") else None)
+                with contextlib.suppress(OSError): pgid = cand if ((cand := os.getpgid(pid)) == pid and cand != os.getpgid(0)) else None
+        with contextlib.suppress(OSError): os.killpg(pgid, signal.SIGTERM) if pgid is not None else (proc.terminate() if hasattr(proc, "terminate") else None)
+        exited = False
         if hasattr(proc, "wait"):
-            with contextlib.suppress(Exception):
-                proc.wait(timeout=2)
-                return
-        with contextlib.suppress(OSError):
-            os.killpg(pgid, signal.SIGKILL) if pgid is not None else (proc.kill() if hasattr(proc, "kill") else None)
+            with contextlib.suppress(Exception): proc.wait(timeout=2); exited = True
+        if pgid is None and exited: return
+        deadline = time.monotonic() + (0.2 if exited else 0.0)
+        while pgid is not None:
+            try: os.killpg(pgid, 0)
+            except PermissionError: break
+            except OSError: return
+            if time.monotonic() >= deadline: break
+            time.sleep(0.01)
+        with contextlib.suppress(OSError): os.killpg(pgid, signal.SIGKILL) if pgid is not None else (proc.kill() if hasattr(proc, "kill") else None)
         if hasattr(proc, "wait"):
-            with contextlib.suppress(Exception):
-                proc.wait(timeout=2)
+            with contextlib.suppress(Exception): proc.wait(timeout=2)
 
     def spawn_headless_stream_worker(
         self, fleet_id: str, worker_name: str, node: Union[FleetNode, str], *,

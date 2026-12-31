@@ -19,7 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [2.2.0] - 2027-01-01
 
-Curated General Availability release of **Agyis Harness `v2.2.0` "X-Ray"** — **399 commits** since `v2.1.6`, delivering flagship multi-machine `/fleet` orchestration, surgical KV-cache & code-index efficiency, full 3-OS native parity, the **Phosphor X-Ray** release-era theme (`ADR-036`), a completely revamped builder-first website, and a SHA-256 verified `7,080`-session empirical telemetry SSOT. (Historical `v2.2.0-rc0`–`rc16` entries are preserved below.)
+Curated General Availability release of **Agyis Harness `v2.2.0` "X-Ray"** — **400+ commits** since `v2.1.6`, delivering flagship multi-machine `/fleet` orchestration, surgical KV-cache & code-index efficiency, full 3-OS native parity, the **Phosphor X-Ray** release-era theme (`ADR-036`), a completely revamped builder-first website, and a SHA-256 verified `7,080`-session empirical telemetry SSOT. (Historical `v2.2.0-rc0`–`rc16` entries are preserved below.)
 
 ### Flagship Multi-Machine `/fleet` & Native `/swarm` Parity
 - Pure-stdlib `sidecar://agyis-harness/fleet_board/` server backed by WAL `board.db` and `9` `fleet_*` MCP tools, with zero-RAM suspend/revive and nested `/swarm` leads.
