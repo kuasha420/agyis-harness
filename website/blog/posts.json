@@ -21,8 +21,8 @@
       "url": "/blog/xray-v2-2-field-note/",
       "excerpt": "One /fleet control plane across Linux, macOS Apple Silicon, and Windows 11. Real Fleet Board UI, 95.69% KV cache hit, and -32.1% edit errors across 7,080 sessions.",
       "cover": {
-        "dark": "assets/ui/fleet-board-board-dark.webp",
-        "light": "assets/ui/fleet-board-board-light.webp",
+        "dark": "assets/studio/fleet-workstation-dark.webp",
+        "light": "assets/studio/fleet-workstation-light.webp",
         "xray_native": true
       },
       "stats": [
