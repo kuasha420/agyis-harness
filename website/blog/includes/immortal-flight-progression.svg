@@ -1,0 +1,141 @@
+<svg class="chart-svg immortal-prog-svg" viewBox="0 0 820 364" role="img" aria-labelledby="immortal-prog-title immortal-prog-desc">
+  <title id="immortal-prog-title">Post-Regent Cleanroom Velocity and Verification Ladder (Flights 045 to 058)</title>
+  <desc id="immortal-prog-desc">Progression across 5 milestone gates from Dec 23, 2026 to Jan 1, 2027: F045 Cutoff (2 archetypes, 1 live map, 523 tests, $0 cloud QA), F048-049 (16 archetypes, 1 live map, 859 tests, isolated KWin QA), F050 Big 50 (50 archetypes, 4 live maps, 932 tests, $4.00 QA sweep), F052 Final 9 (59/59 L4 archetypes, 6 live maps, 1,534+ tests, +$0.02 3-node QA), and F058 Sealed (59/59 L4 archetypes with 944 cards, 55/55 live maps, 2,008 test markers, $4.19 cumulative QA).</desc>
+
+  <!-- Column headers -->
+  <g aria-hidden="true">
+    <text class="ip-head" x="14" y="24">Milestone Gate</text>
+    <text class="ip-head" x="158" y="24">Archetypes (0–59)</text>
+    <text class="ip-head" x="352" y="24">Live Maps (0–55)</text>
+    <text class="ip-head" x="544" y="24">Test Markers (0–2,008)</text>
+    <text class="ip-head" x="768" y="24" text-anchor="middle">QA Cost</text>
+    <line class="ip-axis" x1="14" y1="34" x2="806" y2="34"/>
+  </g>
+
+  <!-- Gridlines: Archetypes (158..298 = 140px) -->
+  <g aria-hidden="true">
+    <line class="ip-grid" x1="158" y1="34" x2="158" y2="298"/>
+    <line class="ip-grid" x1="228" y1="34" x2="228" y2="298"/>
+    <line class="ip-grid" x1="298" y1="34" x2="298" y2="298"/>
+    <text class="ip-sub" x="158" y="314" text-anchor="middle">0</text>
+    <text class="ip-sub" x="228" y="314" text-anchor="middle">30</text>
+    <text class="ip-sub" x="298" y="314" text-anchor="middle">59</text>
+  </g>
+
+  <!-- Gridlines: Live Maps (352..492 = 140px) -->
+  <g aria-hidden="true">
+    <line class="ip-grid" x1="352" y1="34" x2="352" y2="298"/>
+    <line class="ip-grid" x1="422" y1="34" x2="422" y2="298"/>
+    <line class="ip-grid" x1="492" y1="34" x2="492" y2="298"/>
+    <text class="ip-sub" x="352" y="314" text-anchor="middle">0</text>
+    <text class="ip-sub" x="422" y="314" text-anchor="middle">28</text>
+    <text class="ip-sub" x="492" y="314" text-anchor="middle">55</text>
+  </g>
+
+  <!-- Gridlines: Test Markers (544..674 = 130px) -->
+  <g aria-hidden="true">
+    <line class="ip-grid" x1="544" y1="34" x2="544" y2="298"/>
+    <line class="ip-grid" x1="609" y1="34" x2="609" y2="298"/>
+    <line class="ip-grid" x1="674" y1="34" x2="674" y2="298"/>
+    <text class="ip-sub" x="544" y="314" text-anchor="middle">0</text>
+    <text class="ip-sub" x="609" y="314" text-anchor="middle">1k</text>
+    <text class="ip-sub" x="674" y="314" text-anchor="middle">2k</text>
+  </g>
+
+  <!-- Row 1: F045 Cutoff (Dec 23) -->
+  <g>
+    <title>F045 Cutoff (Dec 23, 2026): 2 archetypes, 1 live map, 523 test markers (398 Rust + 125 Python), $0 cloud QA</title>
+    <text class="ip-lbl" x="14" y="66">F045 Cutoff</text>
+    <text class="ip-sub" x="14" y="81">Dec 23 · baseline</text>
+    <rect class="ip-bar-bg" x="158" y="54" width="140" height="20" rx="3"/>
+    <rect class="ip-bar-arch" x="158" y="54" width="4.7" height="20" rx="2"/>
+    <text class="ip-val" x="304" y="68.5">2</text>
+    <rect class="ip-bar-bg" x="352" y="54" width="140" height="20" rx="3"/>
+    <rect class="ip-bar-map" x="352" y="54" width="3.0" height="20" rx="2"/>
+    <text class="ip-val" x="498" y="68.5">1</text>
+    <rect class="ip-bar-bg" x="544" y="54" width="130" height="20" rx="3"/>
+    <rect class="ip-bar-test" x="544" y="54" width="33.9" height="20" rx="3"/>
+    <text class="ip-val" x="680" y="68.5">523</text>
+    <rect class="ip-pill-base" x="730" y="52" width="76" height="24" rx="12"/>
+    <text class="ip-txt-base" x="768" y="67.5" text-anchor="middle">$0 cloud</text>
+  </g>
+
+  <!-- Row 2: F048-049 (Dec 25) -->
+  <g>
+    <title>F048–049 (Dec 25, 2026): 16 archetypes, 1 live map, 859 tests (592 Rust + 267 Python), isolated KWin Wayland QA</title>
+    <text class="ip-lbl" x="14" y="118">F048–049</text>
+    <text class="ip-sub" x="14" y="133">Dec 25 · Act I</text>
+    <rect class="ip-bar-bg" x="158" y="106" width="140" height="20" rx="3"/>
+    <rect class="ip-bar-arch" x="158" y="106" width="38.0" height="20" rx="3"/>
+    <text class="ip-val" x="304" y="120.5">16</text>
+    <rect class="ip-bar-bg" x="352" y="106" width="140" height="20" rx="3"/>
+    <rect class="ip-bar-map" x="352" y="106" width="3.0" height="20" rx="2"/>
+    <text class="ip-val" x="498" y="120.5">1</text>
+    <rect class="ip-bar-bg" x="544" y="106" width="130" height="20" rx="3"/>
+    <rect class="ip-bar-test" x="544" y="106" width="55.6" height="20" rx="3"/>
+    <text class="ip-val" x="680" y="120.5">859</text>
+    <rect class="ip-pill-base" x="730" y="104" width="76" height="24" rx="12"/>
+    <text class="ip-txt-base" x="768" y="119.5" text-anchor="middle">KWin QA</text>
+  </g>
+
+  <!-- Row 3: F050 Big 50 (Dec 26) -->
+  <g>
+    <title>F050 Big 50 (Dec 26, 2026): 50 archetypes, 4 live maps, 932 tests (612 Rust + 320 Python), $4.00 Cognitive QA sweep</title>
+    <text class="ip-lbl" x="14" y="170">F050 Big 50</text>
+    <text class="ip-sub" x="14" y="185">Dec 26 · Act II</text>
+    <rect class="ip-bar-bg" x="158" y="158" width="140" height="20" rx="3"/>
+    <rect class="ip-bar-arch" x="158" y="158" width="118.6" height="20" rx="3"/>
+    <text class="ip-val" x="304" y="172.5">50</text>
+    <rect class="ip-bar-bg" x="352" y="158" width="140" height="20" rx="3"/>
+    <rect class="ip-bar-map" x="352" y="158" width="10.2" height="20" rx="3"/>
+    <text class="ip-val" x="498" y="172.5">4</text>
+    <rect class="ip-bar-bg" x="544" y="158" width="130" height="20" rx="3"/>
+    <rect class="ip-bar-test" x="544" y="158" width="60.3" height="20" rx="3"/>
+    <text class="ip-val" x="680" y="172.5">932</text>
+    <rect class="ip-pill-warn" x="730" y="156" width="76" height="24" rx="12"/>
+    <text class="ip-txt-warn" x="768" y="171.5" text-anchor="middle">$4.00 QA</text>
+  </g>
+
+  <!-- Row 4: F052 Final 9 (Dec 28) -->
+  <g>
+    <title>F052 Final 9 (Dec 28, 2026): 59/59 L4 archetypes, 6 live maps, 1,534+ tests (1,166 Rust + 368 Python), +$0.02 3-node QA</title>
+    <text class="ip-lbl" x="14" y="222">F052 Final 9</text>
+    <text class="ip-sub" x="14" y="237">Dec 28 · 3-node</text>
+    <rect class="ip-bar-bg" x="158" y="210" width="140" height="20" rx="3"/>
+    <rect class="ip-bar-pass" x="158" y="210" width="140.0" height="20" rx="3"/>
+    <text class="ip-val ip-val--pass" x="304" y="224.5">59/59</text>
+    <rect class="ip-bar-bg" x="352" y="210" width="140" height="20" rx="3"/>
+    <rect class="ip-bar-map" x="352" y="210" width="15.3" height="20" rx="3"/>
+    <text class="ip-val" x="498" y="224.5">6</text>
+    <rect class="ip-bar-bg" x="544" y="210" width="130" height="20" rx="3"/>
+    <rect class="ip-bar-test" x="544" y="210" width="99.3" height="20" rx="3"/>
+    <text class="ip-val" x="680" y="224.5">1,534+</text>
+    <rect class="ip-pill-pass" x="730" y="208" width="76" height="24" rx="12"/>
+    <text class="ip-txt-pass" x="768" y="223.5" text-anchor="middle">+$0.02</text>
+  </g>
+
+  <!-- Row 5: F058 Sealed (Jan 01) -->
+  <g>
+    <title>F058 Sealed (Jan 01, 2027): 59/59 L4 archetypes (944 cards), 55/55 live maps, 2,008 test markers (1,450 Rust + 558 Python), $4.19 cumulative QA (&lt;$0.02 for F054–058)</title>
+    <text class="ip-lbl" x="14" y="274">F058 Sealed</text>
+    <text class="ip-sub" x="14" y="289">Jan 01 · 5-OS</text>
+    <rect class="ip-bar-bg" x="158" y="262" width="140" height="20" rx="3"/>
+    <rect class="ip-bar-pass" x="158" y="262" width="140.0" height="20" rx="3"/>
+    <text class="ip-val ip-val--pass" x="304" y="276.5">59/59</text>
+    <rect class="ip-bar-bg" x="352" y="262" width="140" height="20" rx="3"/>
+    <rect class="ip-bar-pass" x="352" y="262" width="140.0" height="20" rx="3"/>
+    <text class="ip-val ip-val--pass" x="498" y="276.5">55/55</text>
+    <rect class="ip-bar-bg" x="544" y="262" width="130" height="20" rx="3"/>
+    <rect class="ip-bar-pass" x="544" y="262" width="130.0" height="20" rx="3"/>
+    <text class="ip-val ip-val--pass" x="680" y="276.5">2,008</text>
+    <rect class="ip-pill-pass" x="730" y="260" width="76" height="24" rx="12"/>
+    <text class="ip-txt-pass" x="768" y="275.5" text-anchor="middle">$4.19 tot</text>
+  </g>
+
+  <!-- Footer row -->
+  <g aria-hidden="true">
+    <line class="ip-axis" x1="14" y1="298" x2="806" y2="298"/>
+    <text class="ip-sub" x="14" y="344">Cleanroom totals only (no proprietary names or symbols)</text>
+    <text class="ip-sub" x="806" y="344" text-anchor="end">F054–058 cloud QA: &lt;$0.02 · 944 cards · 288 talents · 55/55 live maps</text>
+  </g>
+</svg>

@@ -1,0 +1,164 @@
+<svg class="chart-svg immortal-burn-svg" viewBox="0 0 820 380" role="img" aria-labelledby="immortal-burn-title immortal-burn-desc">
+  <title id="immortal-burn-title">8-Day Post-Regent Token Burn, KV Cache Hit and Fleet Emergence (Dec 24 to Dec 31, 2026 UTC)</title>
+  <desc id="immortal-burn-desc">Daily session-start bucketed in+cache+out token burn across 8 UTC days totaling 4,765.5 million tokens (482 sessions, 96.25% KV cache hit, 100% Gemini pool): Dec 24 (625.7M, 95.48% KV, 1 node), Dec 25 (1,520.0M peak day, 96.31% KV, 1 node; rolling 24h peak 1.546B), Dec 26 (293.7M, 94.19% KV, 1 node), Dec 27 (428.6M, 95.88% KV, 3 nodes), Dec 28 (16.1M pause, 89.22% KV, 1 node), Dec 29 (587.8M, 96.59% KV, 3 nodes), Dec 30 (919.3M, 97.20% KV peak, 4 nodes), and Dec 31 (374.4M, 96.83% KV, 4 nodes).</desc>
+
+  <!-- Legend strip -->
+  <g aria-hidden="true">
+    <rect class="ib-leg-bar" x="60" y="15" width="12" height="10" rx="2"/>
+    <text class="ib-head" x="78" y="24">Daily ICO Tokens (left)</text>
+    <line class="ib-line" x1="258" y1="20" x2="278" y2="20"/>
+    <circle class="ib-dot" cx="268" cy="20" r="3.5"/>
+    <text class="ib-head" x="285" y="24">KV Cache Hit % (right)</text>
+    <rect class="ib-pill-4n" x="468" y="13" width="24" height="14" rx="7"/>
+    <text class="ib-txt-4n" x="480" y="23.5" text-anchor="middle">4n</text>
+    <text class="ib-head" x="498" y="24">Active Metered Nodes</text>
+    <text class="ib-sub" x="760" y="24" text-anchor="end">Dec 24–31, 2026 UTC</text>
+  </g>
+
+  <!-- Plot gridlines & dual axes (x: 60..760, y: 54..286) -->
+  <g aria-hidden="true">
+    <line class="ib-grid" x1="60" y1="54" x2="760" y2="54"/>
+    <line class="ib-grid" x1="60" y1="112" x2="760" y2="112"/>
+    <line class="ib-grid" x1="60" y1="170" x2="760" y2="170"/>
+    <line class="ib-grid" x1="60" y1="228" x2="760" y2="228"/>
+    <line class="ib-axis" x1="60" y1="286" x2="760" y2="286"/>
+    <line class="ib-axis" x1="60" y1="54" x2="60" y2="286"/>
+    <line class="ib-axis" x1="760" y1="54" x2="760" y2="286"/>
+
+    <!-- Left axis labels: ICO Tokens (0..1,600M) -->
+    <text class="ib-tick" x="52" y="57.5" text-anchor="end">1.6B</text>
+    <text class="ib-tick" x="52" y="115.5" text-anchor="end">1.2B</text>
+    <text class="ib-tick" x="52" y="173.5" text-anchor="end">800M</text>
+    <text class="ib-tick" x="52" y="231.5" text-anchor="end">400M</text>
+    <text class="ib-tick" x="52" y="289.5" text-anchor="end">0</text>
+
+    <!-- Right axis labels: KV Hit % (88%..100%) -->
+    <text class="ib-tick-kv" x="768" y="57.5">100%</text>
+    <text class="ib-tick-kv" x="768" y="115.5">97%</text>
+    <text class="ib-tick-kv" x="768" y="173.5">94%</text>
+    <text class="ib-tick-kv" x="768" y="231.5">91%</text>
+    <text class="ib-tick-kv" x="768" y="289.5">88%</text>
+  </g>
+
+  <!-- Peak 24h annotation callout -->
+  <g aria-hidden="true">
+    <line class="ib-callout-line" x1="215" y1="68" x2="244" y2="68"/>
+    <text class="ib-callout-lbl" x="249" y="65">Peak day · rolling 24h: 1.546B ICO</text>
+    <text class="ib-callout-sub" x="249" y="78">164 sessions · 96.28% KV (+54.3% vs Dec 23)</text>
+  </g>
+
+  <!-- Daily bars + node badges -->
+  <g>
+    <!-- Dec 24 -->
+    <g>
+      <title>Dec 24, 2026 UTC: 625.7M ICO tokens · 95.48% KV hit · 79 sessions · 1 metered node</title>
+      <rect class="ib-bar" x="81.8" y="195.3" width="44" height="90.7" rx="3"/>
+      <text class="ib-val" x="103.8" y="189" text-anchor="middle">625.7M</text>
+      <text class="ib-date" x="103.8" y="303" text-anchor="middle">Dec 24</text>
+      <rect class="ib-pill-1n" x="90.8" y="310" width="26" height="16" rx="8"/>
+      <text class="ib-txt-1n" x="103.8" y="321.5" text-anchor="middle">1n</text>
+    </g>
+
+    <!-- Dec 25 (peak day) -->
+    <g>
+      <title>Dec 25, 2026 UTC (Peak day): 1,520.0M ICO tokens · 96.31% KV hit · 156 sessions · 1 metered node · Rolling 24h peak 1.546B</title>
+      <rect class="ib-bar ib-bar--peak" x="169.2" y="65.6" width="44" height="220.4" rx="3"/>
+      <text class="ib-val ib-val--peak" x="191.2" y="59" text-anchor="middle">1,520M</text>
+      <text class="ib-date" x="191.2" y="303" text-anchor="middle">Dec 25</text>
+      <rect class="ib-pill-1n" x="178.2" y="310" width="26" height="16" rx="8"/>
+      <text class="ib-txt-1n" x="191.2" y="321.5" text-anchor="middle">1n</text>
+    </g>
+
+    <!-- Dec 26 -->
+    <g>
+      <title>Dec 26, 2026 UTC: 293.7M ICO tokens · 94.19% KV hit · 58 sessions · 1 metered node (Ring 3 /fleet launches late UTC)</title>
+      <rect class="ib-bar" x="256.8" y="243.4" width="44" height="42.6" rx="3"/>
+      <text class="ib-val" x="278.8" y="237" text-anchor="middle">293.7M</text>
+      <text class="ib-date" x="278.8" y="303" text-anchor="middle">Dec 26</text>
+      <rect class="ib-pill-1n" x="265.8" y="310" width="26" height="16" rx="8"/>
+      <text class="ib-txt-1n" x="278.8" y="321.5" text-anchor="middle">1n</text>
+    </g>
+
+    <!-- Dec 27 -->
+    <g>
+      <title>Dec 27, 2026 UTC: 428.6M ICO tokens · 95.88% KV hit · 42 sessions · 3 metered nodes (Final 9 + 59/59 L4)</title>
+      <rect class="ib-bar ib-bar--fleet" x="344.2" y="223.9" width="44" height="62.1" rx="3"/>
+      <text class="ib-val" x="366.2" y="218" text-anchor="middle">428.6M</text>
+      <text class="ib-date" x="366.2" y="303" text-anchor="middle">Dec 27</text>
+      <rect class="ib-pill-3n" x="353.2" y="310" width="26" height="16" rx="8"/>
+      <text class="ib-txt-3n" x="366.2" y="321.5" text-anchor="middle">3n</text>
+    </g>
+
+    <!-- Dec 28 (pause / maintenance) -->
+    <g>
+      <title>Dec 28, 2026 UTC: 16.1M ICO tokens · 89.22% KV hit · 11 sessions · 1 metered node (brief pause / maintenance)</title>
+      <rect class="ib-bar ib-bar--pause" x="431.8" y="283.0" width="44" height="3.0" rx="1.5"/>
+      <text class="ib-val ib-val--muted" x="453.8" y="278" text-anchor="middle">16.1M</text>
+      <text class="ib-date" x="453.8" y="303" text-anchor="middle">Dec 28</text>
+      <rect class="ib-pill-1n" x="440.8" y="310" width="26" height="16" rx="8"/>
+      <text class="ib-txt-1n" x="453.8" y="321.5" text-anchor="middle">1n</text>
+    </g>
+
+    <!-- Dec 29 -->
+    <g>
+      <title>Dec 29, 2026 UTC: 587.8M ICO tokens · 96.59% KV hit · 38 sessions · 3 metered nodes (55/55 maps sharded)</title>
+      <rect class="ib-bar ib-bar--fleet" x="519.2" y="200.8" width="44" height="85.2" rx="3"/>
+      <text class="ib-val" x="541.2" y="195" text-anchor="middle">587.8M</text>
+      <text class="ib-date" x="541.2" y="303" text-anchor="middle">Dec 29</text>
+      <rect class="ib-pill-3n" x="528.2" y="310" width="26" height="16" rx="8"/>
+      <text class="ib-txt-3n" x="541.2" y="321.5" text-anchor="middle">3n</text>
+    </g>
+
+    <!-- Dec 30 -->
+    <g>
+      <title>Dec 30, 2026 UTC: 919.3M ICO tokens · 97.20% KV hit (peak) · 65 sessions · 4 metered nodes (+ Win11 DX11)</title>
+      <rect class="ib-bar ib-bar--fleet" x="606.8" y="152.7" width="44" height="133.3" rx="3"/>
+      <text class="ib-val" x="628.8" y="146" text-anchor="middle">919.3M</text>
+      <text class="ib-date" x="628.8" y="303" text-anchor="middle">Dec 30</text>
+      <rect class="ib-pill-4n" x="615.8" y="310" width="26" height="16" rx="8"/>
+      <text class="ib-txt-4n" x="628.8" y="321.5" text-anchor="middle">4n</text>
+    </g>
+
+    <!-- Dec 31 -->
+    <g>
+      <title>Dec 31, 2026 UTC: 374.4M ICO tokens · 96.83% KV hit · 33 sessions · 4 metered nodes (F057/058 + Regent Gov)</title>
+      <rect class="ib-bar ib-bar--fleet" x="694.2" y="231.7" width="44" height="54.3" rx="3"/>
+      <text class="ib-val" x="716.2" y="226" text-anchor="middle">374.4M</text>
+      <text class="ib-date" x="716.2" y="303" text-anchor="middle">Dec 31</text>
+      <rect class="ib-pill-4n" x="703.2" y="310" width="26" height="16" rx="8"/>
+      <text class="ib-txt-4n" x="716.2" y="321.5" text-anchor="middle">4n</text>
+    </g>
+  </g>
+
+  <!-- KV Cache Hit % polyline overlay -->
+  <g aria-hidden="true">
+    <polyline class="ib-line" points="103.8,141.4 191.2,125.3 278.8,166.3 366.2,133.7 453.8,262.4 541.2,119.9 628.8,108.1 716.2,115.3"/>
+    <circle class="ib-dot" cx="103.8" cy="141.4" r="4"/>
+    <circle class="ib-dot" cx="191.2" cy="125.3" r="4"/>
+    <circle class="ib-dot" cx="278.8" cy="166.3" r="4"/>
+    <circle class="ib-dot" cx="366.2" cy="133.7" r="4"/>
+    <circle class="ib-dot ib-dot--warn" cx="453.8" cy="262.4" r="4"/>
+    <circle class="ib-dot" cx="541.2" cy="119.9" r="4"/>
+    <circle class="ib-dot ib-dot--peak" cx="628.8" cy="108.1" r="4.5"/>
+    <circle class="ib-dot" cx="716.2" cy="115.3" r="4"/>
+
+    <!-- KV % labels -->
+    <text class="ib-kv-lbl" x="103.8" y="131" text-anchor="middle">95.5%</text>
+    <rect class="ib-kv-pill" x="171.2" y="135" width="40" height="14" rx="7"/>
+    <text class="ib-kv-lbl ib-kv-lbl--onbar" x="191.2" y="145" text-anchor="middle">96.3%</text>
+    <text class="ib-kv-lbl" x="278.8" y="156" text-anchor="middle">94.2%</text>
+    <text class="ib-kv-lbl" x="366.2" y="123" text-anchor="middle">95.9%</text>
+    <rect class="ib-kv-pill ib-kv-pill--warn" x="433.8" y="213" width="40" height="14" rx="7"/>
+    <text class="ib-kv-lbl ib-kv-lbl--warn" x="453.8" y="223" text-anchor="middle">89.2%</text>
+    <text class="ib-kv-lbl" x="541.2" y="109" text-anchor="middle">96.6%</text>
+    <text class="ib-kv-lbl ib-kv-lbl--peak" x="628.8" y="96" text-anchor="middle">97.2%</text>
+    <text class="ib-kv-lbl" x="716.2" y="104" text-anchor="middle">96.8%</text>
+  </g>
+
+  <!-- Footer row -->
+  <g aria-hidden="true">
+    <line class="ib-axis" x1="16" y1="342" x2="804" y2="342"/>
+    <text class="ib-sub" x="16" y="364">Session-start bucketed (UTC) · 100% Gemini pool ($0 3P)</text>
+    <text class="ib-sub" x="804" y="364" text-anchor="end">Total: 4,765.5M ICO · 96.25% KV hit · 482 sessions</text>
+  </g>
+</svg>

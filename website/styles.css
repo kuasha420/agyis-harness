@@ -10475,6 +10475,64 @@
   .steering-profile-svg .s-line-cyan { fill: var(--chart-line, #67e8f9); }
   .steering-profile-svg .s-bar-bg { fill: var(--chart-grid, rgba(103, 232, 249, 0.12)); }
 
+  /* Immortal post-Regent 8-day burn & fleet emergence SVG chart */
+  .immortal-burn-svg { display: block; inline-size: 100%; block-size: auto; overflow: visible; }
+  .immortal-burn-svg .ib-grid { stroke: var(--chart-grid, rgba(103, 232, 249, 0.16)); stroke-width: 1; stroke-dasharray: 3 3; }
+  .immortal-burn-svg .ib-axis { stroke: var(--chart-axis, #8ab0b5); stroke-width: 1.2; }
+  .immortal-burn-svg .ib-head { fill: var(--chart-axis, #8ab0b5); font-family: var(--font-mono, monospace); font-size: 9.8px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
+  .immortal-burn-svg .ib-tick { fill: var(--chart-axis, #8ab0b5); font-family: var(--font-mono, monospace); font-size: 10px; }
+  .immortal-burn-svg .ib-tick-kv { fill: var(--chart-line, #67e8f9); font-family: var(--font-mono, monospace); font-size: 10px; font-weight: 600; }
+  .immortal-burn-svg .ib-date { fill: var(--chart-ink, #eaf6f6); font-family: var(--font-mono, monospace); font-size: 10.5px; font-weight: 600; }
+  .immortal-burn-svg .ib-sub { fill: var(--chart-axis, #8ab0b5); font-family: var(--font-mono, monospace); font-size: 10px; }
+  .immortal-burn-svg .ib-val { fill: var(--chart-ink, #eaf6f6); font-family: var(--font-mono, monospace); font-size: 9.8px; font-weight: 600; }
+  .immortal-burn-svg .ib-val--peak { fill: var(--semantic-warn, #f5b74f); font-weight: 700; }
+  .immortal-burn-svg .ib-val--muted { fill: var(--chart-axis, #8ab0b5); }
+  .immortal-burn-svg .ib-leg-bar { fill: var(--chart-bar-strong, #2dd4bf); opacity: 0.85; }
+  .immortal-burn-svg .ib-bar { fill: color-mix(in srgb, var(--chart-bar-strong, #2dd4bf) 62%, transparent); stroke: var(--chart-bar-strong, #2dd4bf); stroke-width: 1; }
+  .immortal-burn-svg .ib-bar--fleet { fill: color-mix(in srgb, var(--chart-bar-strong, #2dd4bf) 84%, transparent); stroke: var(--chart-bar-strong, #2dd4bf); stroke-width: 1; }
+  .immortal-burn-svg .ib-bar--peak { fill: color-mix(in srgb, var(--semantic-warn, #f5b74f) 32%, var(--chart-bar-strong, #2dd4bf)); stroke: var(--semantic-warn, #f5b74f); stroke-width: 1.2; }
+  .immortal-burn-svg .ib-bar--pause { fill: var(--chart-grid, rgba(103, 232, 249, 0.2)); stroke: var(--chart-axis, #8ab0b5); stroke-width: 0.8; }
+  .immortal-burn-svg .ib-line { fill: none; stroke: var(--chart-line, #67e8f9); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  .immortal-burn-svg .ib-dot { fill: var(--chart-dot-fill, #030708); stroke: var(--chart-line, #67e8f9); stroke-width: 2; }
+  .immortal-burn-svg .ib-dot--peak { fill: var(--semantic-pass, #2ad089); stroke: var(--chart-dot-fill, #030708); stroke-width: 1.8; }
+  .immortal-burn-svg .ib-dot--warn { fill: var(--semantic-warn, #f5b74f); stroke: var(--chart-dot-fill, #030708); stroke-width: 1.8; }
+  .immortal-burn-svg .ib-kv-pill { fill: var(--surface-card, #0d191c); stroke: var(--chart-line, #67e8f9); stroke-width: 0.9; }
+  .immortal-burn-svg .ib-kv-pill--warn { stroke: var(--semantic-warn, #f5b74f); }
+  .immortal-burn-svg .ib-kv-lbl { fill: var(--chart-line, #67e8f9); font-family: var(--font-mono, monospace); font-size: 9.2px; font-weight: 700; }
+  .immortal-burn-svg .ib-kv-lbl--onbar { fill: var(--chart-ink, #eaf6f6); }
+  .immortal-burn-svg .ib-kv-lbl--peak { fill: var(--semantic-pass, #2ad089); }
+  .immortal-burn-svg .ib-kv-lbl--warn { fill: var(--semantic-warn, #f5b74f); }
+  .immortal-burn-svg .ib-callout-line { stroke: var(--semantic-warn, #f5b74f); stroke-width: 1.1; stroke-dasharray: 2 2; }
+  .immortal-burn-svg .ib-callout-lbl { fill: var(--semantic-warn, #f5b74f); font-family: var(--font-mono, monospace); font-size: 9.8px; font-weight: 700; }
+  .immortal-burn-svg .ib-callout-sub { fill: var(--chart-axis, #8ab0b5); font-family: var(--font-mono, monospace); font-size: 9.2px; }
+  .immortal-burn-svg .ib-pill-1n { fill: color-mix(in srgb, var(--chart-axis, #8ab0b5) 14%, transparent); stroke: color-mix(in srgb, var(--chart-axis, #8ab0b5) 45%, transparent); stroke-width: 0.9; }
+  .immortal-burn-svg .ib-pill-3n { fill: color-mix(in srgb, var(--chart-bar-strong, #2dd4bf) 18%, transparent); stroke: var(--chart-bar-strong, #2dd4bf); stroke-width: 1; }
+  .immortal-burn-svg .ib-pill-4n { fill: color-mix(in srgb, var(--semantic-pass, #2ad089) 20%, transparent); stroke: var(--semantic-pass, #2ad089); stroke-width: 1; }
+  .immortal-burn-svg .ib-txt-1n { fill: var(--chart-axis, #8ab0b5); font-family: var(--font-mono, monospace); font-size: 9.2px; font-weight: 600; }
+  .immortal-burn-svg .ib-txt-3n { fill: var(--chart-bar-strong, #2dd4bf); font-family: var(--font-mono, monospace); font-size: 9.2px; font-weight: 700; }
+  .immortal-burn-svg .ib-txt-4n { fill: var(--semantic-pass, #2ad089); font-family: var(--font-mono, monospace); font-size: 9.2px; font-weight: 700; }
+
+  /* Immortal post-Regent flight progression SVG chart */
+  .immortal-prog-svg { display: block; inline-size: 100%; block-size: auto; overflow: visible; }
+  .immortal-prog-svg .ip-grid { stroke: var(--chart-grid, rgba(103, 232, 249, 0.16)); stroke-width: 1; stroke-dasharray: 3 3; }
+  .immortal-prog-svg .ip-axis { stroke: var(--chart-axis, #8ab0b5); stroke-width: 1.2; }
+  .immortal-prog-svg .ip-head { fill: var(--chart-axis, #8ab0b5); font-family: var(--font-mono, monospace); font-size: 9.8px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; }
+  .immortal-prog-svg .ip-lbl { fill: var(--chart-ink, #eaf6f6); font-family: var(--font-mono, monospace); font-size: 11px; font-weight: 600; }
+  .immortal-prog-svg .ip-sub { fill: var(--chart-axis, #8ab0b5); font-family: var(--font-mono, monospace); font-size: 9.8px; }
+  .immortal-prog-svg .ip-val { fill: var(--chart-ink, #eaf6f6); font-family: var(--font-mono, monospace); font-size: 10.2px; font-weight: 600; }
+  .immortal-prog-svg .ip-val--pass { fill: var(--semantic-pass, #2ad089); font-weight: 700; }
+  .immortal-prog-svg .ip-bar-bg { fill: var(--chart-grid, rgba(103, 232, 249, 0.12)); }
+  .immortal-prog-svg .ip-bar-arch { fill: var(--chart-bar-strong, #2dd4bf); opacity: 0.88; }
+  .immortal-prog-svg .ip-bar-map { fill: var(--chart-line, #67e8f9); opacity: 0.9; }
+  .immortal-prog-svg .ip-bar-test { fill: color-mix(in srgb, var(--chart-bar-strong, #2dd4bf) 70%, var(--chart-line, #67e8f9)); opacity: 0.88; }
+  .immortal-prog-svg .ip-bar-pass { fill: var(--semantic-pass, #2ad089); opacity: 0.88; }
+  .immortal-prog-svg .ip-pill-base { fill: color-mix(in srgb, var(--chart-axis, #8ab0b5) 14%, transparent); stroke: color-mix(in srgb, var(--chart-axis, #8ab0b5) 45%, transparent); stroke-width: 1; }
+  .immortal-prog-svg .ip-pill-warn { fill: color-mix(in srgb, var(--semantic-warn, #f5b74f) 18%, transparent); stroke: var(--semantic-warn, #f5b74f); stroke-width: 1; }
+  .immortal-prog-svg .ip-pill-pass { fill: color-mix(in srgb, var(--semantic-pass, #2ad089) 18%, transparent); stroke: var(--semantic-pass, #2ad089); stroke-width: 1; }
+  .immortal-prog-svg .ip-txt-base { fill: var(--chart-axis, #8ab0b5); font-family: var(--font-mono, monospace); font-size: 9.8px; font-weight: 700; }
+  .immortal-prog-svg .ip-txt-warn { fill: var(--semantic-warn, #f5b74f); font-family: var(--font-mono, monospace); font-size: 9.8px; font-weight: 700; }
+  .immortal-prog-svg .ip-txt-pass { fill: var(--semantic-pass, #2ad089); font-family: var(--font-mono, monospace); font-size: 9.8px; font-weight: 700; }
+
   @media (max-width: 820px) {
     .endurance-phase-strip {
       grid-template-columns: repeat(2, minmax(0, 1fr));
