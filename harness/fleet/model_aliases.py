@@ -1,0 +1,69 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Arafat Zahan (@kuasha420)
+# Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL)
+# Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
+
+"""Pure-stdlib canonical model alias normalization and requested-vs-effective comparison (#199)."""
+
+from __future__ import annotations
+
+import re
+from typing import Any, Dict
+
+_SEPARATOR_RE = re.compile(r"[\s_()]+")
+_MULTI_HYPHEN_RE = re.compile(r"-+")
+_GEMINI_FAMILY_RE = re.compile(
+    r"^gemini-(?:4-)?(neon|helium|hydrogen|carbon)(?:-(?:low|medium|high|xhigh))?$"
+)
+_ORCHESTRATOR_RE = re.compile(r"^orchestrator-(neon|carbon)(?:-(?:low|medium|high|xhigh))?$")
+_WILDCARD_MODELS = frozenset({"inherit", "auto", "default"})
+
+
+def canonicalize_model_id(raw: str) -> str:
+    """Normalize display labels and hyphenated variants to canonical model family IDs.
+
+    Examples:
+        "Gemini Neon (High)" -> "gemini-4-neon"
+        "models/gemini-4-neon" -> "gemini-4-neon"
+        "gemini-neon-high"   -> "gemini-4-neon"
+        "gemini-neon"        -> "gemini-4-neon"
+        "gemini-4-neon"      -> "gemini-4-neon"
+        "Orchestrator (Neon)" -> "orchestrator-neon"
+        "gemini-2.5-pro"     -> "gemini-2.5-pro"
+    """
+    text = str(raw or "").strip().lower()
+    if text.startswith("models/"):
+        text = text[len("models/"):].strip()
+    if not text:
+        return ""
+    slug = _MULTI_HYPHEN_RE.sub("-", _SEPARATOR_RE.sub("-", text)).strip("-")
+    if not slug:
+        return ""
+    if m := _GEMINI_FAMILY_RE.match(slug):
+        return f"gemini-4-{m.group(1)}"
+    if m := _ORCHESTRATOR_RE.match(slug):
+        return f"orchestrator-{m.group(1)}"
+    return slug
+
+
+def compare_requested_vs_effective(requested: str, effective: str) -> Dict[str, Any]:
+    """Compare requested vs. runtime-effective model IDs using canonical family normalization.
+
+    Returns `{mismatch, requested_canonical, effective_canonical, reason}`.
+    Empty requested or effective strings do not trigger a mismatch.
+    """
+    req_c = canonicalize_model_id(requested)
+    eff_c = canonicalize_model_id(effective)
+    if not req_c or not eff_c or req_c in _WILDCARD_MODELS or req_c == eff_c:
+        return {
+            "mismatch": False,
+            "requested_canonical": req_c,
+            "effective_canonical": eff_c,
+            "reason": "",
+        }
+    return {
+        "mismatch": True,
+        "requested_canonical": req_c,
+        "effective_canonical": eff_c,
+        "reason": f"requested {req_c} but runtime reported {eff_c}",
+    }

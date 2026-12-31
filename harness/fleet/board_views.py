@@ -19,6 +19,8 @@ import stat
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from harness.fleet.board_mentions import MAIN_CHANNEL, parse_post, resolve_wake_targets
+from harness.fleet.model_aliases import compare_requested_vs_effective
+from harness.fleet.monitor_watchdog import evaluate_monitor_cursor
 
 MAX_LEDGER_BYTES = 16_000
 MAX_LEDGER_INSPECT_BYTES = 4096
@@ -49,6 +51,15 @@ def _hydrate_member(row: Any) -> Dict[str, Any]:
     data["channels"] = channels if isinstance(channels, list) else []
     meta = _safe_json_loads(data.get("metadata_json"), {})
     data["metadata"] = meta if isinstance(meta, dict) else {}
+    raw_model = str(data.get("model") or "").strip()
+    req_model = str(data.get("requested_model") or "").strip()
+    eff_model = str(data.get("effective_model") or "").strip()
+    data["requested_model"] = req_model
+    data["effective_model"] = eff_model
+    data["model"] = eff_model or req_model or raw_model
+    cmp_res = compare_requested_vs_effective(req_model, eff_model)
+    data["model_mismatch"] = bool(cmp_res["mismatch"])
+    data["model_mismatch_reason"] = str(cmp_res["reason"])
     return data
 
 
@@ -70,7 +81,16 @@ def _hydrate_message(row: Any) -> Dict[str, Any]:
         data["is_blocker"] = bool(fb["is_blocker"]) or str(raw_kind or "").strip().lower() == "blocker"
         if data["is_blocker"] and "blocker" not in data["tags"]:
             data["tags"].append("blocker")
-    data["relay_latency_ms"] = parsed.get("relay_latency_ms")
+    raw_delivered = data.get("delivered_at") or parsed.get("delivered_at") or ""
+    data["delivered_at"] = str(raw_delivered).strip() or None
+    raw_latency = data.get("relay_latency_ms") if data.get("relay_latency_ms") is not None else parsed.get("relay_latency_ms")
+    if raw_latency is None or isinstance(raw_latency, bool):
+        data["relay_latency_ms"] = None
+    else:
+        try:
+            data["relay_latency_ms"] = float(raw_latency)
+        except (TypeError, ValueError):
+            data["relay_latency_ms"] = None
     return data
 
 
@@ -396,15 +416,40 @@ def _collect_stall_alerts(
     return alerts
 
 
+def _collect_monitor_cursor_alerts(
+    members: Sequence[Dict[str, Any]],
+    head_seq: int,
+) -> List[Dict[str, Any]]:
+    alerts: List[Dict[str, Any]] = []
+    for m in members:
+        verdict = evaluate_monitor_cursor(m, head_seq=head_seq)
+        sev = str(verdict.get("severity") or "ok")
+        if sev in {"warn", "halt"}:
+            alerts.append({
+                "kind": "monitor_stale_cursor",
+                "severity": "error" if sev == "halt" else "warning",
+                "member": m["name"],
+                "node_alias": m.get("node_alias", ""),
+                "message": str(verdict.get("summary") or f"Monitor {m['name']} cursor is stale"),
+            })
+    return alerts
+
+
 def _build_alerts(
     members: Sequence[Dict[str, Any]],
     messages: Sequence[Dict[str, Any]],
     harvests: Sequence[Dict[str, Any]],
     *,
     fleet: Optional[Mapping[str, Any]] = None,
+    head_seq: Optional[int] = None,
 ) -> List[Dict[str, Any]]:
     """Derive deterministic zero-LLM alerts with stall auto-resolution, blockers, and harvest dedup."""
     fleet_done = str((fleet or {}).get("status") or "").strip().lower() in {"done", "archived"}
+    eff_head_seq = (
+        max(0, int(head_seq))
+        if head_seq is not None
+        else max((int(msg.get("seq") or 0) for msg in messages), default=0)
+    )
     roster_names, member_state, latest_post_seq, latest_done_seq = _index_alert_context(members, messages)
     alerts: List[Dict[str, Any]] = []
     if not fleet_done:
@@ -412,6 +457,7 @@ def _build_alerts(
     alerts.extend(_collect_harvest_alerts(harvests))
     alerts.extend(_collect_member_state_alerts(members))
     if not fleet_done:
+        alerts.extend(_collect_monitor_cursor_alerts(members, eff_head_seq))
         alerts.extend(_collect_stall_alerts(messages, roster_names, member_state, latest_post_seq))
     return alerts[:MAX_ALERTS]
 
@@ -439,13 +485,25 @@ def format_status_table(
             k: m.get(k)
             for k in (
                 "name", "node_alias", "host_label", "role", "transport", "workspace_mode",
-                "branch_name", "local", "steps", "tokens_used", "last_read_seq",
+                "branch_name", "model", "requested_model", "effective_model", "model_mismatch",
+                "local", "steps", "tokens_used", "last_read_seq",
                 "last_post_seq", "last_seen", "activity",
             )
         }
         entry["state"] = st
+        verdict = evaluate_monitor_cursor(m, head_seq=head_seq)
+        cursor_lag = int(verdict.get("cursor_lag") or 0)
+        cursor_stale = bool(verdict.get("is_monitor") and verdict.get("severity") in {"warn", "halt"})
+        entry["cursor_lag"] = cursor_lag
+        entry["cursor_stale"] = cursor_stale
         compact.append(entry)
-        act = str(entry["activity"] or "-").replace("|", "/").replace("\n", " ")[:60]
+        act_base = str(entry["activity"] or "-").replace("|", "/").replace("\n", " ")
+        tags: List[str] = []
+        if cursor_stale:
+            tags.append(f"[STALE #{int(entry.get('last_read_seq') or 0)}/#{head_seq}]")
+        if entry.get("model_mismatch"):
+            tags.append(f"[model: {entry.get('requested_model') or '?'}→{entry.get('effective_model') or '?'}]")
+        act = (f"{act_base} {' '.join(tags)}" if tags else act_base)[:80]
         node = entry["host_label"] or entry["node_alias"] or "-"
         md.append(
             f"| `{entry['name']}` | `{node}` | `{entry['role']}` | `{st}` "

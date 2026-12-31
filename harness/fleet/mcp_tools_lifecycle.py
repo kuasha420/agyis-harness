@@ -365,7 +365,7 @@ def execute_fleet_model(
             meta_patch["effective_effort"] = eff_effort
         act = f"model -> {model_clean}" + (f" ({eff_effort})" if eff_effort else "")
         updated = board_db.update_member_activity(
-            fleet_id, w_name, model=model_clean, activity=act, metadata_patch=meta_patch
+            fleet_id, w_name, requested_model=model_clean, activity=act, metadata_patch=meta_patch
         ) or member
         audit_parts = [f"[control:model] {w_name} -> {model_clean}"]
         if eff_effort:
@@ -569,7 +569,14 @@ def execute_fleet_revive(
             out["audit_post"] = audit_msg
         return out
 
-    meta_patch: Dict[str, Any] = {"suspended": False, "revived": True}
+    meta_patch: Dict[str, Any] = {
+        "suspended": False,
+        "revived": True,
+        "cursor_halted_at": "",
+        "cursor_halted_read_seq": -1,
+        "steps_at_last_read": int(member.get("steps") or 0),
+        "tokens_at_last_read": int(member.get("tokens_used") or 0),
+    }
     if effort_clean:
         meta_patch["effective_effort"] = effort_clean
     if msg_clean:
@@ -579,7 +586,7 @@ def execute_fleet_revive(
         fleet_id,
         name_clean,
         state="waiting",
-        model=model_clean or None,
+        requested_model=model_clean or None,
         activity=act,
         metadata_patch=meta_patch,
     ) or member

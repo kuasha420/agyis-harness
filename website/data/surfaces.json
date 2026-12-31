@@ -964,8 +964,8 @@
     "codename": "X-Ray"
   },
   "tests": {
-    "live_tests": 4034,
-    "live_modules": 314
+    "live_tests": 4060,
+    "live_modules": 317
   },
   "inventory": {
     "skills_count": 31,

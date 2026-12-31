@@ -162,7 +162,7 @@ def revive_worker_impl(
     if str(mem.get("state") or "").strip().lower() == "killed":
         return {"ok": False, "fleet_id": fid, "worker_name": w, "error": f"Worker {w!r} is killed and cannot be revived."}
 
-    persisted_model = str(mem.get("model") or "").strip()
+    persisted_model = str(mem.get("requested_model") or mem.get("model") or "").strip()
     req_model = str(model or "").strip()
     eff_model = req_model or persisted_model
     eff_effort = str(effort or "").strip()
@@ -237,15 +237,23 @@ def revive_worker_impl(
         handle.remote_conversation_id = cid
 
     rev_note = (f"Revived via --resume ({cid[:8]})" if cid else "Revived fresh session") if not eff_msg.strip() else None
-    rev_meta: Dict[str, Any] = {"suspended": False, "revived_at": utc_now_iso(strip_microseconds=True)}
+    rev_meta: Dict[str, Any] = {
+        "suspended": False,
+        "revived_at": utc_now_iso(strip_microseconds=True),
+        "cursor_halted_at": "",
+        "cursor_halted_read_seq": -1,
+        "steps_at_last_read": int(mem.get("steps") or 0),
+        "tokens_at_last_read": int(mem.get("tokens_used") or 0),
+    }
     if eff_effort:
         rev_meta["effective_effort"] = eff_effort
+    rev_req_model = str(model or "").strip() or None
     driver.board_db.update_member_activity(
         fid,
         w,
         state=None if eff_msg.strip() else "starting",
         activity=rev_note,
-        model=eff_model or None,
+        requested_model=rev_req_model,
         conversation_id=cid or None,
         metadata_patch=rev_meta,
     )
@@ -427,7 +435,7 @@ def switch_worker_model_impl(
         driver.board_db.update_member_activity(
             fid,
             w,
-            model=new_model,
+            requested_model=new_model,
             state="stopped",
             conversation_id=cid or None,
             activity=f"Model switched to {new_model}" + (f" ({eff_reason})" if eff_reason else ""),

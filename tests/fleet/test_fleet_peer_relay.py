@@ -892,23 +892,28 @@ class TestPeerRelayConcurrencyRegressions(_FleetRelayTestBase):
         re_all = self.board_db.read_messages(fid, seqs=[m_all["seq"]])[0]
         self.assertFalse(re_all["direct_peer"])
         self.assertEqual(re_all["peer_targets"], [])
-        self.assertIsNone(re_all["relay_latency_ms"])
+        self.assertIsNotNone(re_all["relay_latency_ms"])
+        self.assertGreaterEqual(re_all["relay_latency_ms"], 0.0)
+        self.assertTrue(re_all["delivered_at"])
 
         # 2) Mixed @all + explicit @worker-b -> direct_peer=True with ONLY ["worker-b"] (excludes broadcast-only worker-c)
+        from unittest.mock import patch
         m_mix = self.board_db.post_message(fid, "worker-a", "@all @worker-b lead the rebase")
         self.assertTrue(m_mix["broadcast"])
         self.assertTrue(m_mix["direct_peer"])
         self.assertEqual(m_mix["peer_targets"], ["worker-b"])
-        driver.notify_peer_relay()
-        self.assertTrue(
-            _wait_until(
-                lambda: len(_read_user_turns(b_proc)) >= 2
-                and len(_read_user_turns(c_proc)) >= 2
-                and self.board_db.read_messages(fid, seqs=[m_mix["seq"]])[0].get("relay_latency_ms") is not None,
-                timeout=ci_budget(0.5, win_multiplier=4.0),
-            ),
-            "Timed out waiting for mixed @all @worker-b relay telemetry",
-        )
+        with patch.object(self.board_db, "record_peer_relay_telemetry", wraps=self.board_db.record_peer_relay_telemetry) as spy_peer:
+            driver.notify_peer_relay()
+            self.assertTrue(
+                _wait_until(
+                    lambda: len(_read_user_turns(b_proc)) >= 2
+                    and len(_read_user_turns(c_proc)) >= 2
+                    and self.board_db.read_messages(fid, seqs=[m_mix["seq"]])[0].get("relay_latency_ms") is not None,
+                    timeout=ci_budget(0.5, win_multiplier=4.0),
+                ),
+                "Timed out waiting for mixed @all @worker-b relay telemetry",
+            )
+            self.assertTrue(any(c.args[1] == m_mix["seq"] for c in spy_peer.call_args_list))
         re_mix = self.board_db.read_messages(fid, seqs=[m_mix["seq"]])[0]
         self.assertTrue(re_mix["direct_peer"])
         self.assertEqual(re_mix["peer_targets"], ["worker-b"])
@@ -937,7 +942,10 @@ class TestPeerRelayConcurrencyRegressions(_FleetRelayTestBase):
         self.assertTrue(_wait_until(lambda: len(_read_user_turns(bob_proc)) >= 1, timeout=ci_budget(0.2)))
         coord_hydrated = self.board_db.read_messages(fid, seqs=[coord_msg["seq"]])[0]
         self.assertFalse(coord_hydrated["direct_peer"])
-        self.assertIsNone(coord_hydrated["relay_latency_ms"])
+        self.assertEqual(coord_hydrated["peer_targets"], [])
+        self.assertIsNotNone(coord_hydrated["relay_latency_ms"])
+        self.assertGreaterEqual(coord_hydrated["relay_latency_ms"], 0.0)
+        self.assertTrue(coord_hydrated["delivered_at"])
 
         # Direct peer post + notify() MUST deliver in <100ms and persist relay_latency_ms into board.db
         peer_msg = self.board_db.post_message(fid, "worker-a", "@worker-b immediate peer wakeup")

@@ -36,7 +36,7 @@ Multi-host fleets can stall silently: every member parked on the board while wor
 
 ## 2. Start
 
-1. Page `fleet_read(since=0)` (or `agyis fleet read --since 0`) until caught up so you know who owns what. Record `LAST` as the highest `#seq` read.
+1. Page `fleet_read(since=0, agent="monitor")` (or `agyis fleet read --since 0 --agent monitor`) until caught up so you know who owns what. Record `LAST` as the highest `#seq` read. Passing `agent="monitor"` advances your server-side `last_read_seq` cursor and resets the silent-burn watchdog baseline.
 2. Arm one daemon cron (mandatory `IsDaemon=True` so the timer never prevents the user's conversation from going idle):
    ```text
    schedule(CronExpression="*/3 * * * *", IsDaemon=True, Prompt="[fleet-monitor] tick: check fleet board and node tunnels for stalls")
@@ -48,7 +48,7 @@ Treat multiple skipped ticks (e.g. during transient quota exhaustion) as one tic
 
 ## 3. Each Tick: Stall, Tunnel & Quota Triage
 
-1. Page `fleet_read(since=LAST)` until caught up and advance `LAST`.
+1. Page `fleet_read(since=LAST, agent="monitor")` until caught up and advance `LAST`. The server tracks `last_read_seq` monotonically; burning steps/tokens while your cursor lags triggers a deduplicated `@coordinator [stall]` warning (50 steps / 75k tokens) and a hard dormancy halt cap (100 steps / 150k tokens, or 2x on static boards).
 2. Inspect live member states with `fleet_read(status=True)` AND physical node/quota telemetry with `agyis fleet status --json --no-snapshot`.
 3. Evaluate conditions below (post at most once, then park):
    - **Active healthy work is NOT a stall**: If any worker is `working` with fresh activity `<10m` on a reachable node, post nothing — long builds/tests are normal.

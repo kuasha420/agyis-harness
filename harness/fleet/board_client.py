@@ -392,12 +392,15 @@ def remote_board_read(
     channel: Optional[str] = None,
     limit: int = 50,
     status: bool = False,
+    agent: str = "",
     timeout: float = 5.0,
 ) -> Dict[str, Any]:
     """GET paginated messages or compact status table (`status=True`) over loopback HTTP."""
     q: Dict[str, str] = {}
     if fleet_id and str(fleet_id).strip():
         q["fleet_id"] = str(fleet_id).strip()
+    if (eff_agent := str(agent or "").strip()):
+        q["agent"] = eff_agent
     if status:
         q["status"] = "1"
     else:

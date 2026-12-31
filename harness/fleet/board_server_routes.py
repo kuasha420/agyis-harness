@@ -599,7 +599,7 @@ def _handle_action_model(ctrl: Any, eff_id: str, body: Dict[str, Any]) -> Tuple[
         return 200, {"ok": True, "action": "model", "fleet_id": eff_id, "member_name": member_name, "model": model, "effort": effort, "member": res}
     switched_at = utc_now_iso(strip_microseconds=True)
     meta_patch: Dict[str, Any] = {"model_switched_at": switched_at, "previous_model": str(existing.get("model") or ""), "model_switch_force": force, **({"effort": effort} if effort else {}), **({"model_switch_reason": reason} if reason else {})}
-    updated = ctrl.board_db.update_member_activity(eff_id, member_name, model=model, metadata_patch=meta_patch) or existing
+    updated = ctrl.board_db.update_member_activity(eff_id, member_name, requested_model=model, metadata_patch=meta_patch) or existing
     detail = f"{model}{f' effort={effort}' if effort else ''}{f' ({reason})' if reason else ''}"
     control_msg = ctrl.board_db.post_message(eff_id, "operator", f"[control:model] @{member_name} -> {detail}", channel="main", kind="control")
     seq = int(control_msg.get("seq") or 0)
@@ -664,7 +664,8 @@ def _handle_action_revive(ctrl: Any, eff_id: str, body: Dict[str, Any]) -> Tuple
         return 200, {"ok": True, "action": "revive", "fleet_id": eff_id, "member_name": member_name, "member": res, "redaction": redaction}
     revive_requested_at = utc_now_iso(strip_microseconds=True)
     next_state = "working" if str(existing.get("state") or "").strip().lower() == "working" else "waiting"
-    updated = ctrl.board_db.update_member_activity(eff_id, member_name, state=next_state, activity="revive requested", model=model or None, metadata_patch={"revive_requested_at": revive_requested_at, **({"revive_model": model} if model else {})}) or existing
+    rev_meta: Dict[str, Any] = {"revive_requested_at": revive_requested_at, "cursor_halted_at": "", "cursor_halted_read_seq": -1, "steps_at_last_read": int(existing.get("steps") or 0), "tokens_at_last_read": int(existing.get("tokens_used") or 0), **({"revive_model": model} if model else {})}
+    updated = ctrl.board_db.update_member_activity(eff_id, member_name, state=next_state, activity="revive requested", requested_model=model or None, metadata_patch=rev_meta) or existing
     mention_re = re.compile(rf"^@{re.escape(member_name)}(?:\b|$)", re.IGNORECASE)
     body_text = sanitized_msg if (sanitized_msg and mention_re.match(sanitized_msg)) else f"@{member_name} {sanitized_msg or 'revive requested'}"
     revive_msg = ctrl.board_db.post_message(eff_id, "operator", f"[control:revive] {body_text}", channel="main", kind="post")

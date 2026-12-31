@@ -8,20 +8,9 @@
 from __future__ import annotations
 
 from collections import OrderedDict, deque
-import contextlib
+import contextlib, importlib.resources, json, os, re, secrets, shlex, signal, subprocess, sys, threading, time
 from dataclasses import dataclass, field
-import importlib.resources
-import json
-import os
 from pathlib import Path
-import re
-import secrets
-import shlex
-import signal
-import subprocess
-import sys
-import threading
-import time
 from typing import Any, Callable, Dict, IO, Iterable, List, Mapping, Optional, Tuple, Union
 
 from harness.fleet.auto_resume import (
@@ -42,6 +31,7 @@ from harness.fleet.cloud import CliRunner, poll_cloud_4b_job
 from harness.fleet.dispatch import LocalExecRunner, dispatch_task
 from harness.fleet.jobs_db import FleetJobsDB
 from harness.fleet.manifest import FleetManifest, FleetNode
+from harness.fleet.monitor_watchdog import STALE_CURSOR_HALT_REASON, is_cursor_halted, run_stream_watchdog_and_halt
 from harness.fleet.peer_relay import DEFAULT_RELAY_POLL_INTERVAL_S, PeerWakeupRelay
 from harness.fleet.quota import UsageRunner
 from harness.fleet.win_probes import build_win_stream_worker_command, is_windows_node
@@ -161,6 +151,7 @@ def build_stream_ssh_command(
 def apply_stream_event(
     board_db: FleetBoardDB, fleet_id: str, worker_name: str, event: Union[str, bytes, Mapping[str, Any]], *,
     handle: Optional[WorkerHandle] = None, clock: Optional[ClockFn] = None,
+    on_cursor_halt: Optional[Callable[[str, str, str], Any]] = None,
 ) -> Optional[Dict[str, Any]]:
     """Ingest a stream-json event (raw line or parsed dict) into `board_db.update_member_activity`."""
     parsed = parse_stream_json_event(event) if isinstance(event, (str, bytes, bytearray)) else dict(event)
@@ -172,6 +163,8 @@ def apply_stream_event(
     with _ACTIVITY_LOCK:
         cur = board_db.get_member(fleet_id, worker_name)
         if cur is not None:
+            if is_cursor_halted(cur):
+                state, activity = "stopped", str(cur.get("activity") or "Halted: stale monitor cursor cap")
             if isinstance(tokens_used, int):
                 tokens_used = min(max(int(cur.get("tokens_used") or 0), max(0, tokens_used)), MAX_INT64_SAFE)
             if isinstance(steps, int):
@@ -207,8 +200,12 @@ def apply_stream_event(
             meta_patch = {**(meta_patch or {}), "last_error": str(parsed["error"])[:300]}
         updated = board_db.update_member_activity(
             fleet_id, worker_name, state=state, activity=activity or None, steps=steps if isinstance(steps, int) else None,
-            tokens_used=tokens_used if isinstance(tokens_used, int) else None, conversation_id=conv_id or None, model=model or None, metadata_patch=meta_patch,
+            tokens_used=tokens_used if isinstance(tokens_used, int) else None, conversation_id=conv_id or None, effective_model=model or None, metadata_patch=meta_patch,
         )
+        updated, halt_needed = run_stream_watchdog_and_halt(board_db, fleet_id, worker_name, updated, handle)
+    if halt_needed and on_cursor_halt is not None:
+        with contextlib.suppress(Exception):
+            on_cursor_halt(fleet_id, worker_name, STALE_CURSOR_HALT_REASON)
     return {"event": parsed, "member": updated}
 
 
@@ -567,11 +564,14 @@ class FleetBoardDriver(_FleetBoardReviveMixin):
                 else:
                     notify_broker_wake(str(broker["url"]), self.get_or_create_token(fleet_id), fleet_id=fleet_id, message=msg)
 
+    def _spawn_cursor_halt(self, fleet_id: str, worker_name: str, reason: str) -> None:
+        threading.Thread(target=lambda: self.suspend_worker(fleet_id, worker_name, reason=reason), name=f"agyis-cursor-halt-{worker_name}", daemon=True).start()
+
     def _drain_lines(self, handle: WorkerHandle) -> None:
         with contextlib.suppress(OSError, ValueError):
             for raw in handle.stdout or ():
                 with contextlib.suppress(Exception):
-                    apply_stream_event(self.board_db, handle.fleet_id, handle.worker_name, raw, handle=handle, clock=self._clock)
+                    apply_stream_event(self.board_db, handle.fleet_id, handle.worker_name, raw, handle=handle, clock=self._clock, on_cursor_halt=self._spawn_cursor_halt)
         pre_state = str(handle.state or "").strip().lower()
         rc = handle.proc.poll() if (handle.proc is not None and hasattr(handle.proc, "poll")) else None
         with contextlib.suppress(Exception):

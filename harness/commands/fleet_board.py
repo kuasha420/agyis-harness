@@ -9,9 +9,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
 import sys
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from harness.utils import theme
 from harness.utils.paths import safe_cwd
@@ -38,6 +39,42 @@ def emit_fleet_result(data: Dict[str, Any], *, as_json: bool, ok: bool) -> int:
     return 0
 
 
+def _extract_fleet_flag_value(tokens: Sequence[str]) -> Tuple[bool, str]:
+    """Return `(found, value)` if `--fleet` or `--fleet-id` appears in `tokens`."""
+    for idx, tok in enumerate(tokens):
+        if tok in {"--fleet", "--fleet-id"}:
+            nxt = tokens[idx + 1] if idx + 1 < len(tokens) and not tokens[idx + 1].startswith("-") else ""
+            return True, nxt.strip()
+        if tok.startswith("--fleet="):
+            return True, tok.split("=", 1)[1].strip()
+        if tok.startswith("--fleet-id="):
+            return True, tok.split("=", 1)[1].strip()
+    return False, ""
+
+
+def bind_non_board_fleet_hint(
+    parser: argparse.ArgumentParser,
+    *,
+    suggested_cmd: str = "agyis fleet board-status",
+) -> None:
+    """Emit a crisp recovery hint and exit 2 if `--fleet`/`--fleet-id` is passed to a non-board subcommand."""
+    orig_parse_known_args = parser.parse_known_args
+
+    def _parse_known_args(
+        args: Optional[Sequence[str]] = None,
+        namespace: Optional[argparse.Namespace] = None,
+    ) -> Tuple[argparse.Namespace, List[str]]:
+        ns, extras = orig_parse_known_args(args, namespace)
+        found, fleet_val = _extract_fleet_flag_value(extras)
+        if found:
+            suggestion = f"{suggested_cmd} --fleet {fleet_val}" if fleet_val else suggested_cmd
+            msg = f"unrecognized arguments: {' '.join(extras)}\nHint: '--fleet' targets a Fleet Board session. Did you mean: {suggestion}?"
+            parser.error(msg)
+        return ns, extras
+
+    parser.parse_known_args = _parse_known_args  # type: ignore[method-assign]
+
+
 def _add_opts(parser: argparse.ArgumentParser, specs: tuple[tuple[str, Dict[str, Any]], ...]) -> None:
     for flag, kw in specs:
         parser.add_argument(flag, **kw)
@@ -46,7 +83,8 @@ def _add_opts(parser: argparse.ArgumentParser, specs: tuple[tuple[str, Dict[str,
 def register_board_fleet_subparsers(fleet_sub: argparse._SubParsersAction) -> None:
     """Register Fleet Board subcommands: start, add, post, read, board-status, plan, land, kill, close, model, suspend, revive, wait-event."""
     p_st = fleet_sub.add_parser("start", help="Initialize a multi-device Fleet Board session")
-    _add_opts(p_st, (("--title", {"type": str, "default": ""}), ("--fleet-id", {"type": str, "default": None}), ("--cid", {"type": str, "default": ""}), ("--repo", {"type": Path, "default": None})))
+    _add_opts(p_st, (("--title", {"type": str, "default": ""}), ("--cid", {"type": str, "default": ""}), ("--repo", {"type": Path, "default": None})))
+    p_st.add_argument("--fleet-id", "--fleet", dest="fleet_id", type=str, default=None, help="Explicit fleet_id to create or update")
 
     p_add = fleet_sub.add_parser("add", help="Register a worker on the Fleet Board and post its brief")
     p_add.add_argument("name", type=str, help="Worker roster name")
@@ -71,7 +109,12 @@ def register_board_fleet_subparsers(fleet_sub: argparse._SubParsersAction) -> No
     _add_opts(p_post, (("--agent", {"type": str, "default": None}), ("--channel", {"type": str, "default": "main"}), ("--kind", {"type": str, "default": None})))
 
     p_rd = fleet_sub.add_parser("read", help="Read Fleet Board messages or compact status table")
-    _add_opts(p_rd, (("--since", {"type": int, "default": None}), ("--seqs", {"type": str, "default": None}), ("--channel", {"type": str, "default": None}), ("--limit", {"type": int, "default": 50}), ("--status", {"action": "store_true"})))
+    _add_opts(p_rd, (
+        ("--since", {"type": int, "default": None}), ("--seqs", {"type": str, "default": None}),
+        ("--channel", {"type": str, "default": None}), ("--limit", {"type": int, "default": 50}),
+        ("--status", {"action": "store_true"}),
+        ("--agent", {"type": str, "default": None, "help": "Reader roster name for cursor tracking (defaults to AGYIS_FLEET_WORKER)"}),
+    ))
 
     p_bs = fleet_sub.add_parser("board-status", help="Show active Fleet Board roster, head seq, and UI pill")
 
@@ -130,7 +173,7 @@ def register_board_fleet_subparsers(fleet_sub: argparse._SubParsersAction) -> No
     ))
 
     for p in (p_add, p_post, p_rd, p_bs, p_pl, p_ld, p_kl, p_cl, p_md, p_su, p_rv, p_we):
-        p.add_argument("--fleet", type=str, default=None, help="Target fleet_id (defaults to active fleet)")
+        p.add_argument("--fleet", "--fleet-id", dest="fleet", type=str, default=None, help="Target fleet_id (defaults to active fleet)")
     for p in (p_st, p_add, p_post, p_rd, p_bs, p_pl, p_ld, p_kl, p_cl, p_md, p_su, p_rv, p_we):
         p.add_argument("--db", type=Path, default=None, help="Override board.db path")
         if p is not p_pl:
@@ -510,11 +553,18 @@ def handle_board_read_land_commands(sub: str, args: argparse.Namespace) -> int:
 
         remote_env = resolve_remote_board_env()
         if remote_env is not None:
+            eff_agent = (getattr(args, "agent", None) or "").strip() or os.environ.get("AGYIS_FLEET_WORKER", "").strip()
             seqs = [int(x.strip()) for x in args.seqs.split(",") if x.strip()] if args.seqs else None
-            res = remote_board_read(
-                remote_env["board_url"], remote_env["token"], fleet_id=(args.fleet or remote_env["fleet_id"]).strip(),
-                since=args.since, seqs=seqs, channel=args.channel, limit=int(args.limit), status=bool(args.status),
-            )
+            read_kwargs: Dict[str, Any] = {
+                "fleet_id": (args.fleet or remote_env["fleet_id"]).strip(),
+                "since": args.since, "seqs": seqs, "channel": args.channel,
+                "limit": int(args.limit), "status": bool(args.status),
+            }
+            if eff_agent:
+                import inspect
+                if "agent" in inspect.signature(remote_board_read).parameters:
+                    read_kwargs["agent"] = eff_agent
+            res = remote_board_read(remote_env["board_url"], remote_env["token"], **read_kwargs)
             if args.status and not as_json and res.get("ok") and res.get("markdown"):
                 print(res["markdown"])
                 return 0
@@ -533,8 +583,14 @@ def handle_board_read_land_commands(sub: str, args: argparse.Namespace) -> int:
                 print(table["markdown"])
                 return 0
             return emit_fleet_result({"ok": True, **table}, as_json=True, ok=True)
+        eff_agent = (getattr(args, "agent", None) or "").strip() or os.environ.get("AGYIS_FLEET_WORKER", "").strip()
         seqs = [int(x.strip()) for x in args.seqs.split(",") if x.strip()] if args.seqs else None
-        return emit_fleet_result({"ok": True, "fleet_id": fid, "messages": db.read_messages(fid, since=args.since, seqs=seqs, channel=args.channel, limit=int(args.limit))}, as_json=as_json, ok=True)
+        messages = db.read_messages(fid, since=args.since, seqs=seqs, channel=args.channel, limit=int(args.limit))
+        if eff_agent:
+            from harness.fleet.monitor_watchdog import advance_read_cursor_from_messages
+
+            advance_read_cursor_from_messages(db, fid, eff_agent, messages, since=args.since)
+        return emit_fleet_result({"ok": True, "fleet_id": fid, "messages": messages}, as_json=as_json, ok=True)
     if sub == "board-status":
         table = db.read_status_table(fid)
         if not as_json:
@@ -586,6 +642,6 @@ def handle_board_read_land_commands(sub: str, args: argparse.Namespace) -> int:
 
 
 __all__ = [
-    "BOARD_READ_LAND_CMDS", "BOARD_WRITE_CMDS", "OPEN_BOARD_PILL", "emit_fleet_result",
+    "BOARD_READ_LAND_CMDS", "BOARD_WRITE_CMDS", "OPEN_BOARD_PILL", "bind_non_board_fleet_hint", "emit_fleet_result",
     "handle_board_read_land_commands", "handle_board_write_commands", "register_board_fleet_subparsers",
 ]

@@ -25,26 +25,13 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 import uuid
 
 from harness.delivery.git_hygiene import configure_git_exclude
-from harness.fleet.board_mentions import (
-    MAIN_CHANNEL,
-    collect_board_screenshots,
-    parse_post,
-    resolve_wake_targets,
-)
+from harness.fleet.board_mentions import MAIN_CHANNEL, collect_board_screenshots, parse_post, resolve_wake_targets
 from harness.fleet.board_views import (
-    MAX_LEDGER_BYTES,
-    MAX_LEDGER_INSPECT_BYTES,
-    _build_alerts,
-    _hydrate_channel,
-    _hydrate_member,
-    _hydrate_message,
-    _render_fleet_ledger,
-    _resolve_direct_peer_targets,
-    _safe_json_loads,
-    deduplicate_harvests,
-    extract_harvest_fail_reason,
-    format_status_table,
+    MAX_LEDGER_BYTES, MAX_LEDGER_INSPECT_BYTES, _build_alerts, _hydrate_channel, _hydrate_member,
+    _hydrate_message, _render_fleet_ledger, _resolve_direct_peer_targets, _safe_json_loads,
+    deduplicate_harvests, extract_harvest_fail_reason, format_status_table,
 )
+from harness.fleet.board_telemetry import _FleetBoardTelemetryMixin
 from harness.fleet.board_waiter import ClockFn, SleepFn, _FleetBoardWaiterMixin, wait_for_board_event
 from harness.telemetry.config import get_data_dir
 from harness.utils.sqlite import get_db_connection
@@ -151,7 +138,7 @@ class _FleetBoardCloseoutMixin:
         return out
 
 
-class FleetBoardDB(_FleetBoardCloseoutMixin, _FleetBoardWaiterMixin):
+class FleetBoardDB(_FleetBoardCloseoutMixin, _FleetBoardTelemetryMixin, _FleetBoardWaiterMixin):
     """WAL-mode SQLite store for multi-device Fleet Boards, members, plans, and harvests."""
 
     def __init__(self, db_path: Optional[Union[str, Path]] = None) -> None:
@@ -177,6 +164,15 @@ class FleetBoardDB(_FleetBoardCloseoutMixin, _FleetBoardWaiterMixin):
                 fleet_cols = {str(r["name"]) for r in conn.execute("PRAGMA table_info(fleets)").fetchall()}
                 if "last_woken_seq" not in fleet_cols:
                     conn.execute("ALTER TABLE fleets ADD COLUMN last_woken_seq INTEGER NOT NULL DEFAULT 0")
+                member_cols = {str(r["name"]) for r in conn.execute("PRAGMA table_info(fleet_members)").fetchall()}
+                for col_name in ("requested_model", "effective_model"):
+                    if col_name not in member_cols:
+                        conn.execute(f"ALTER TABLE fleet_members ADD COLUMN {col_name} TEXT NOT NULL DEFAULT ''")
+                msg_cols = {str(r["name"]) for r in conn.execute("PRAGMA table_info(fleet_messages)").fetchall()}
+                if "delivered_at" not in msg_cols:
+                    conn.execute("ALTER TABLE fleet_messages ADD COLUMN delivered_at TEXT NOT NULL DEFAULT ''")
+                if "relay_latency_ms" not in msg_cols:
+                    conn.execute("ALTER TABLE fleet_messages ADD COLUMN relay_latency_ms REAL")
 
     def create_fleet(
         self,
@@ -284,28 +280,13 @@ class FleetBoardDB(_FleetBoardCloseoutMixin, _FleetBoardWaiterMixin):
         return _hydrate_channel(row) if row is not None else None
 
     def upsert_member(
-        self,
-        fleet_id: str,
-        name: str,
-        *,
-        node_alias: str = "",
-        host_label: str = "",
-        role: str = "worker",
-        transport: str = "headless_stream",
-        workspace_mode: str = "inherit",
-        workspace_path: str = "",
-        branch_name: str = "",
-        model: str = "",
-        state: str = "waiting",
-        local: bool = False,
-        conversation_id: str = "",
-        activity: str = "",
-        steps: int = 0,
-        tokens_used: int = 0,
-        last_read_seq: int = 0,
-        last_post_seq: int = 0,
-        last_seen: Optional[str] = None,
-        channels: Optional[Sequence[str]] = None,
+        self, fleet_id: str, name: str, *, node_alias: str = "", host_label: str = "",
+        role: str = "worker", transport: str = "headless_stream", workspace_mode: str = "inherit",
+        workspace_path: str = "", branch_name: str = "", model: str = "",
+        requested_model: Optional[str] = None, effective_model: Optional[str] = None,
+        state: str = "waiting", local: bool = False, conversation_id: str = "", activity: str = "",
+        steps: int = 0, tokens_used: int = 0, last_read_seq: int = 0, last_post_seq: int = 0,
+        last_seen: Optional[str] = None, channels: Optional[Sequence[str]] = None,
         metadata: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """Insert or update a fleet member row."""
@@ -315,25 +296,32 @@ class FleetBoardDB(_FleetBoardCloseoutMixin, _FleetBoardWaiterMixin):
         norm_state = (state or "waiting").strip().lower()
         if norm_state not in VALID_MEMBER_STATES:
             raise ValueError(f"Invalid member state {state!r}; expected {sorted(VALID_MEMBER_STATES)}")
-        now = utc_now_iso(strip_microseconds=True)
-        eff_seen = (last_seen or "").strip() or now
+        now, eff_seen = utc_now_iso(strip_microseconds=True), (last_seen or "").strip() or utc_now_iso(strip_microseconds=True)
         ch_json = json.dumps([str(c).strip().lower().lstrip("#") for c in (channels or ()) if str(c).strip()])
         meta_json = json.dumps(metadata if isinstance(metadata, dict) else {}, sort_keys=True)
+        raw_model = model.strip()
+        req_model = raw_model if requested_model is None else str(requested_model).strip()
+        eff_model = "" if effective_model is None else str(effective_model).strip()
         mutable_cols = (
             "node_alias", "host_label", "role", "transport", "workspace_mode", "workspace_path",
-            "branch_name", "model", "state", "local", "conversation_id", "activity", "steps",
-            "tokens_used", "last_read_seq", "last_post_seq", "last_seen", "channels_json", "metadata_json",
+            "branch_name", "model", "requested_model", "effective_model", "state", "local",
+            "conversation_id", "activity", "steps", "tokens_used", "last_read_seq", "last_post_seq",
+            "last_seen", "channels_json", "metadata_json",
         )
-        all_cols = "fleet_id, name, " + ", ".join(mutable_cols)
-        updates = ", ".join(f"{c}=excluded.{c}" for c in mutable_cols)
-        sql = f"INSERT INTO fleet_members ({all_cols}) VALUES ({', '.join('?' for _ in range(21))}) ON CONFLICT(fleet_id, name) DO UPDATE SET {updates}"
+        updates = ", ".join(
+            "requested_model=CASE WHEN fleet_members.requested_model != '' THEN fleet_members.requested_model ELSE excluded.requested_model END"
+            if (c == "requested_model" and requested_model is None)
+            else ("effective_model=fleet_members.effective_model" if (c == "effective_model" and effective_model is None) else f"{c}=excluded.{c}")
+            for c in mutable_cols
+        )
+        sql = f"INSERT INTO fleet_members (fleet_id, name, {', '.join(mutable_cols)}) VALUES ({', '.join('?' for _ in range(23))}) ON CONFLICT(fleet_id, name) DO UPDATE SET {updates}"
         params = (
             fleet_id, member_name, node_alias.strip(), host_label.strip() or node_alias.strip(),
             role.strip().lower() or "worker", transport.strip() or "headless_stream",
             workspace_mode.strip() or "inherit", str(workspace_path or "").strip(), branch_name.strip(),
-            model.strip(), norm_state, 1 if local else 0, conversation_id.strip(), activity.strip(),
-            int(steps or 0), int(tokens_used or 0), int(last_read_seq or 0), int(last_post_seq or 0),
-            eff_seen, ch_json, meta_json,
+            eff_model or req_model or raw_model, req_model, eff_model, norm_state, 1 if local else 0,
+            conversation_id.strip(), activity.strip(), int(steps or 0), int(tokens_used or 0),
+            int(last_read_seq or 0), int(last_post_seq or 0), eff_seen, ch_json, meta_json,
         )
         with contextlib.closing(_connect_db(self.db_path)) as conn:
             with conn:
@@ -368,6 +356,7 @@ class FleetBoardDB(_FleetBoardCloseoutMixin, _FleetBoardWaiterMixin):
         self, fleet_id: str, name: str, *, state: Optional[str] = None, activity: Optional[str] = None,
         steps: Optional[int] = None, tokens_used: Optional[int] = None, last_read_seq: Optional[int] = None,
         last_post_seq: Optional[int] = None, conversation_id: Optional[str] = None, model: Optional[str] = None,
+        requested_model: Optional[str] = None, effective_model: Optional[str] = None,
         metadata_patch: Optional[Dict[str, Any]] = None,
     ) -> Optional[Dict[str, Any]]:
         """Incrementally update live activity, counters, or state on an existing fleet member."""
@@ -386,11 +375,27 @@ class FleetBoardDB(_FleetBoardCloseoutMixin, _FleetBoardWaiterMixin):
             ("last_read_seq", int(last_read_seq) if last_read_seq is not None else None),
             ("last_post_seq", int(last_post_seq) if last_post_seq is not None else None),
             ("conversation_id", conversation_id.strip() if conversation_id is not None else None),
-            ("model", model.strip() if model is not None else None),
         ):
             if val is not None:
                 sets.append(f"{col} = ?")
                 params.append(val)
+        if requested_model is not None:
+            clean_req = str(requested_model).strip()
+            sets.append("requested_model = ?")
+            params.append(clean_req)
+            if effective_model is None:
+                sets.extend(["effective_model = ?", "model = ?"])
+                params.extend(["", clean_req])
+        if effective_model is not None:
+            clean_eff = str(effective_model).strip()
+            sets.append("effective_model = ?")
+            params.append(clean_eff)
+            if clean_eff or requested_model is not None:
+                sets.append("model = ?")
+                params.append(clean_eff or str(requested_model or "").strip())
+        elif requested_model is None and model is not None:
+            sets.append("model = ?")
+            params.append(model.strip())
 
         with contextlib.closing(_connect_db(self.db_path)) as conn:
             if metadata_patch is not None:
@@ -467,28 +472,6 @@ class FleetBoardDB(_FleetBoardCloseoutMixin, _FleetBoardWaiterMixin):
         msg = _hydrate_message(row) if row is not None else {}
         msg["wake_targets"] = wake_targets
         return msg
-
-    def record_peer_relay_telemetry(
-        self, fleet_id: str, seq: int, *, targets: Sequence[str], latency_ms: float
-    ) -> Optional[Dict[str, Any]]:
-        """Record delivered peer targets and relay latency (ms) in `fleet_messages.mentions_json`."""
-        with contextlib.closing(_connect_db(self.db_path)) as conn:
-            with conn:
-                row = conn.execute("SELECT * FROM fleet_messages WHERE fleet_id = ? AND seq = ?", (fleet_id, int(seq))).fetchone()
-                if row is None:
-                    return None
-                parsed = _safe_json_loads(row["mentions_json"], None)
-                if not isinstance(parsed, dict):
-                    parsed = parse_post(str(row["text"] or ""), kind=row["kind"])
-                merged, seen = [], set()
-                for item in (*(parsed.get("peer_targets") or ()), *targets):
-                    if (clean := str(item or "").strip()) and clean.lower() not in seen:
-                        seen.add(clean.lower())
-                        merged.append(clean)
-                parsed.update({"direct_peer": True, "peer_targets": merged, "relay_latency_ms": round(max(0.0, float(latency_ms)), 1)})
-                conn.execute("UPDATE fleet_messages SET mentions_json = ? WHERE fleet_id = ? AND seq = ?", (json.dumps(parsed, sort_keys=True), fleet_id, int(seq)))
-            updated = conn.execute("SELECT * FROM fleet_messages WHERE fleet_id = ? AND seq = ?", (fleet_id, int(seq))).fetchone()
-        return _hydrate_message(updated) if updated is not None else None
 
     def read_messages(
         self, fleet_id: str, *, since: Optional[int] = None, seqs: Optional[Sequence[int]] = None, channel: Optional[str] = None, limit: int = 50
@@ -572,7 +555,7 @@ class FleetBoardDB(_FleetBoardCloseoutMixin, _FleetBoardWaiterMixin):
         with contextlib.closing(_connect_db(self.db_path, read_only=True)) as conn:
             head_seq = _query_head_seq(conn, fleet_id)
             m_rows = conn.execute(
-                "SELECT name, state, activity, steps, tokens_used, last_read_seq, last_post_seq, last_seen FROM fleet_members WHERE fleet_id = ? ORDER BY name ASC",
+                "SELECT name, state, activity, model, requested_model, effective_model, steps, tokens_used, last_read_seq, last_post_seq, last_seen FROM fleet_members WHERE fleet_id = ? ORDER BY name ASC",
                 (fleet_id,),
             ).fetchall()
             _, plan_updated_at = _query_plan_row(conn, fleet_id)
@@ -584,7 +567,7 @@ class FleetBoardDB(_FleetBoardCloseoutMixin, _FleetBoardWaiterMixin):
             "fleet_id": fleet_id,
             "fleet": [f_row["status"], f_row["title"]] if f_row is not None else None,
             "head_seq": head_seq,
-            "member_states": [[r["name"], r["state"], r["activity"], int(r["steps"] or 0), int(r["tokens_used"] or 0), int(r["last_read_seq"] or 0), int(r["last_post_seq"] or 0), r["last_seen"]] for r in m_rows],
+            "member_states": [[r["name"], r["state"], r["activity"], r["model"], r["requested_model"], r["effective_model"], int(r["steps"] or 0), int(r["tokens_used"] or 0), int(r["last_read_seq"] or 0), int(r["last_post_seq"] or 0), r["last_seen"]] for r in m_rows],
             "plan_updated_at": plan_updated_at,
             "harvest_count": int(h_row["cnt"]) if h_row is not None else 0,
             "harvest_updated_at": str(h_row["last_upd"]) if h_row is not None else "",
@@ -656,11 +639,13 @@ class FleetBoardDB(_FleetBoardCloseoutMixin, _FleetBoardWaiterMixin):
         is_delta = since is not None and int(since) > 0
         messages = self.read_messages(eff_id, since=int(since) if is_delta else None, limit=bounded_tail)
         recent = self.read_messages(eff_id, since=None, limit=MAX_LIMIT) if is_delta else messages
+        with contextlib.closing(_connect_db(self.db_path, read_only=True)) as conn:
+            head_seq = _query_head_seq(conn, eff_id)
         return {
             "unchanged": False, "delta": is_delta, "etag": current_etag, "fleets": fleets, "fleet": fleet,
             "plan": plan, "channels": channels, "members": members, "messages": messages,
             "screenshots": collect_board_screenshots(recent, members), "harvests": harvests,
-            "alerts": _build_alerts(members, recent, harvests, fleet=fleet),
+            "alerts": _build_alerts(members, recent, harvests, fleet=fleet, head_seq=head_seq),
         }
 
     def write_fleet_ledger(self, fleet_id: str, repo_root: Union[str, Path]) -> Path:
@@ -679,7 +664,7 @@ class FleetBoardDB(_FleetBoardCloseoutMixin, _FleetBoardWaiterMixin):
         harvests = deduplicate_harvests(self.list_harvests(fleet_id, limit=MAX_LIMIT))
         with contextlib.closing(_connect_db(self.db_path, read_only=True)) as conn:
             head_seq = _query_head_seq(conn, fleet_id)
-        alerts = _build_alerts(members, messages, harvests, fleet=fleet)
+        alerts = _build_alerts(members, messages, harvests, fleet=fleet, head_seq=head_seq)
         atomic_write_text(ledger_path, _render_fleet_ledger(fleet, plan, members, messages, harvests, alerts, head_seq))
         return ledger_path
 

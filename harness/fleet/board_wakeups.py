@@ -14,7 +14,10 @@ imports (ZERO imports from `board_server` or `board_driver`).
 from __future__ import annotations
 
 from collections import OrderedDict
+from datetime import datetime, timezone
+import logging
 import os
+import sqlite3
 import threading
 import time
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
@@ -23,10 +26,13 @@ from harness.crosstalk.crosstalk import steer_conversation
 from harness.fleet.board_db import FleetBoardDB
 from harness.utils.state import utc_now_iso
 
+logger = logging.getLogger(__name__)
+
 MAX_FLEET_TOKENS = 64
 MAX_PENDING_WAKE_EVENTS = 64
 DEFAULT_WAKEUP_WINDOW_SECONDS = 1.5
 FAST_WAKEUP_WINDOW_SECONDS = 0.35
+MAX_WAKE_LATENCY_MS = 60_000.0
 
 ClockFn = Callable[[], float]
 LsSenderFn = Callable[[str, str, Dict[str, Any]], Dict[str, Any]]
@@ -53,6 +59,51 @@ def should_wake_coordinator(msg: Mapping[str, Any]) -> bool:
             return True
     sender = str(msg.get("agent") or "").strip().lower()
     return sender != "coordinator" and bool(msg.get("is_done") or msg.get("is_stall") or msg.get("is_blocker"))
+
+
+def _event_relay_latency_ms(created_at: Any, now_epoch: float) -> float:
+    """Compute clamped wakeup relay latency (ms) from an ISO-8601 UTC `created_at` timestamp."""
+    if not isinstance(created_at, str) or not created_at.strip():
+        return 0.0
+    try:
+        dt = datetime.fromisoformat(created_at.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return 0.0
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    raw_ms = (now_epoch - dt.timestamp()) * 1000.0
+    return round(min(MAX_WAKE_LATENCY_MS, max(0.0, raw_ms)), 1)
+
+
+def _record_batch_relay_telemetry(
+    board_db: Optional[FleetBoardDB],
+    fleet_id: str,
+    events: Sequence[Dict[str, Any]],
+    *,
+    wake_mode: str,
+) -> Optional[float]:
+    """Record `delivered_at` + `relay_latency_ms` for each flushed message; return max latency ms."""
+    if board_db is None or not events:
+        return None
+    record_fn = getattr(board_db, "record_relay_telemetry", None)
+    now_epoch = time.time()
+    delivered_iso = utc_now_iso()
+    latest_latency: Optional[float] = None
+    for ev in events:
+        seq = int(ev.get("seq") or 0)
+        if seq <= 0:
+            continue
+        lat_ms = _event_relay_latency_ms(ev.get("created_at"), now_epoch)
+        latest_latency = lat_ms if latest_latency is None else max(latest_latency, lat_ms)
+        if callable(record_fn):
+            try:
+                record_fn(
+                    fleet_id, seq, latency_ms=lat_ms, delivered_at=delivered_iso,
+                    direct_peer=False, relay_channel=wake_mode,
+                )
+            except (sqlite3.Error, OSError) as exc:
+                logger.warning("Failed to record relay telemetry for %s#%s: %s", fleet_id, seq, exc)
+    return latest_latency
 
 
 class WakeupCoalescer:
@@ -183,6 +234,7 @@ class WakeupCoalescer:
                     "seq": seq, "agent": str(message.get("agent") or ""),
                     "channel": str(message.get("channel") or "main"), "kind": kind or "post",
                     "text": str(message.get("text") or ""),
+                    "created_at": str(message.get("created_at") or ""),
                     "is_done": is_done, "is_stall": is_stall, "is_blocker": is_blocker, "direct_peer": is_direct_peer,
                 })
                 if len(bucket) > self.max_batch:
@@ -283,10 +335,11 @@ class WakeupCoalescer:
                 with self._lock:
                     self._last_nudged_seq[fleet_id] = max(self._last_nudged_seq.get(fleet_id, 0), max_seq)
                 if eff_db is not None:
-                    eff_db.update_member_activity(
-                        fleet_id, "coordinator",
-                        metadata_patch={"last_nudged_seq": max_seq, "last_wake_mode": "desktop_ls", "last_wake_seqs": seqs},
-                    )
+                    wake_lat_ms = _record_batch_relay_telemetry(eff_db, fleet_id, events, wake_mode="desktop_ls")
+                    patch: Dict[str, Any] = {"last_nudged_seq": max_seq, "last_wake_mode": "desktop_ls", "last_wake_seqs": seqs}
+                    if wake_lat_ms is not None:
+                        patch["last_wake_latency_ms"] = wake_lat_ms
+                    eff_db.update_member_activity(fleet_id, "coordinator", metadata_patch=patch)
                 return {
                     "ok": True, "flushed": True, "mode": "desktop_ls", "fallback": False,
                     "transport_used": str(ls_res.get("transport_used") or "agentapi"),
@@ -302,13 +355,14 @@ class WakeupCoalescer:
             "coalesced_count": len(events), "message": wake_text, "created_at": utc_now_iso(strip_microseconds=True),
         }
         if eff_db is not None:
-            eff_db.update_member_activity(
-                fleet_id, "coordinator",
-                metadata_patch={
-                    "last_nudged_seq": max_seq, "last_wake_mode": "cli_wait_event",
-                    "last_wake_seqs": seqs, "last_wake_fallback_reason": fallback_reason,
-                },
-            )
+            wake_lat_ms = _record_batch_relay_telemetry(eff_db, fleet_id, events, wake_mode="cli_wait_event")
+            patch = {
+                "last_nudged_seq": max_seq, "last_wake_mode": "cli_wait_event",
+                "last_wake_seqs": seqs, "last_wake_fallback_reason": fallback_reason,
+            }
+            if wake_lat_ms is not None:
+                patch["last_wake_latency_ms"] = wake_lat_ms
+            eff_db.update_member_activity(fleet_id, "coordinator", metadata_patch=patch)
         return {
             "ok": True, "flushed": True, "mode": "cli_wait_event", "fallback": True, "fallback_reason": fallback_reason,
             "fleet_id": fleet_id, "coordinator_cid": eff_cid, "seqs": seqs,

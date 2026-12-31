@@ -332,18 +332,27 @@ class PeerWakeupRelay:
                 self._latency_sum_ms += relay_latency_ms
                 self._latency_samples += 1
                 self._last_activity_mono = time.monotonic()
-            record_fn = getattr(self._board_db, "record_peer_relay_telemetry", None)
-            if sender != "coordinator" and bool(msg.get("direct_peer")) and callable(record_fn):
+            recorded_peer = False
+            if sender != "coordinator" and bool(msg.get("direct_peer")):
+                record_fn = getattr(self._board_db, "record_peer_relay_telemetry", None)
                 explicit_peers = {str(t).strip().lower() for t in (msg.get("peer_targets") or ()) if str(t).strip()}
                 peer_targets = [
                     t for t in delivered_targets
                     if t.lower() != "coordinator" and (not msg.get("broadcast") or not explicit_peers or t.lower() in explicit_peers)
                 ]
-                if peer_targets:
+                if peer_targets and callable(record_fn):
                     try:
                         record_fn(fleet_id, seq, targets=peer_targets, latency_ms=relay_latency_ms)
+                        recorded_peer = True
                     except Exception as exc:  # noqa: BLE001 — telemetry persistence must not break relay
                         self._record_error(f"record_peer_relay_telemetry failed for {fleet_id} #{seq}", exc)
+            if not recorded_peer:
+                record_relay_fn = getattr(self._board_db, "record_relay_telemetry", None)
+                if callable(record_relay_fn):
+                    try:
+                        record_relay_fn(fleet_id, seq, latency_ms=relay_latency_ms, direct_peer=False, relay_channel="board_wakeup")
+                    except Exception as exc:  # noqa: BLE001 — telemetry persistence must not break relay
+                        self._record_error(f"record_relay_telemetry failed for {fleet_id} #{seq}", exc)
         return len(delivered_targets)
 
     def _poll_fleet(self, fleet_id: str, target_map: Mapping[str, str]) -> int:
