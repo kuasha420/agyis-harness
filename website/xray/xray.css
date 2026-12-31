@@ -1142,21 +1142,50 @@ body[data-route="xray"] .xray-studio-frame {
 }
 
 /* Layer video & polarity fallback images cleanly inside 16:9 hero stage */
-.xray-hero-stage > .studio-video-frame {
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
+.xray-stage-media {
+  position: relative;
+  inline-size: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: var(--studio-radius-frame, 14px);
 }
 
-.xray-hero-stage > .studio-video-frame .studio-video {
+.xray-stage-fallback {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  margin: 0;
+}
+
+.xray-stage-fallback img {
+  display: block;
   inline-size: 100%;
   block-size: 100%;
   object-fit: cover;
 }
 
+.xray-stage-media > .studio-video-frame,
+.xray-hero-stage > .studio-video-frame {
+  position: relative;
+  z-index: 1;
+  inline-size: 100%;
+  block-size: 100%;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.xray-stage-media > .studio-video-frame .studio-video,
+.xray-hero-stage > .studio-video-frame .studio-video {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+}
+
+.xray-stage-media > .studio-video-frame > .video-toggle-btn,
 .xray-hero-stage > .studio-video-frame > .video-toggle-btn {
   inset-block-start: 0.75rem;
   inset-inline-end: 0.75rem;

@@ -12324,13 +12324,20 @@ main {
   border-block-end: 1px solid var(--studio-hairline);
 }
 
+.pilot-controls {
+  display: grid;
+  gap: 0.75rem;
+  min-inline-size: 0;
+  margin-block-start: 0.35rem;
+}
+
 .pilot-tabs {
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
   gap: 0.35rem;
   padding: 0.3rem;
-  margin-block: 1.5rem 1rem;
+  margin-block: 0;
   border-radius: var(--studio-radius-card);
   border: 1px solid var(--studio-hairline-strong);
   background-color: var(--studio-bg);
@@ -12452,45 +12459,71 @@ main {
 }
 
 .ecosystem-lead {
+  margin-block-end: clamp(1rem, 2vw, 1.25rem);
+  border-radius: var(--studio-radius-card);
+  border: 1px solid var(--studio-hairline-strong);
+  background-color: var(--studio-card);
+  color: var(--studio-ink);
+  transition-property: border-color, transform, box-shadow;
+  transition-duration: 160ms;
+  transition-timing-function: var(--ease-out);
+}
+
+.ecosystem-lead:hover {
+  border-color: var(--accent);
+  box-shadow: var(--shadow-card-hover);
+}
+
+.ecosystem-lead-link {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem 1.25rem;
-  margin-block-end: clamp(1rem, 2vw, 1.25rem);
-  padding: 1rem 1.25rem;
-  border-radius: var(--studio-radius-card);
-  border: 1px solid var(--studio-hairline-strong);
-  background-color: var(--studio-card);
-  color: var(--studio-ink);
-  text-decoration: none;
-  transition-property: border-color, transform;
-  transition-duration: 160ms;
-  transition-timing-function: var(--ease-out);
-}
-
-.ecosystem-lead:hover,
-.ecosystem-lead:focus-visible {
-  border-color: var(--accent);
+  inline-size: 100%;
+  padding: 1.05rem 1.35rem;
+  border-radius: inherit;
+  color: inherit;
   text-decoration: none;
 }
 
-.ecosystem-lead:focus-visible {
+.ecosystem-lead-link:hover,
+.ecosystem-lead-link:focus-visible {
+  text-decoration: none;
+}
+
+.ecosystem-lead-link:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
-.ecosystem-lead strong,
-.ecosystem-lead h3 {
+.ecosystem-lead-copy {
+  display: grid;
+  gap: 0.25rem;
+  min-inline-size: 0;
+}
+
+.ecosystem-lead-copy strong,
+.ecosystem-lead-copy h3 {
   font-size: var(--studio-text-lg);
   font-weight: 650;
   color: var(--studio-ink);
+  line-height: 1.25;
 }
 
-.ecosystem-lead p {
+.ecosystem-lead-copy p {
   color: var(--studio-ink-muted);
   font-size: var(--studio-text-base);
   line-height: 1.5;
+}
+
+.ecosystem-lead-link .ecosystem-repo {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.ecosystem-lead-link .ecosystem-repo::after {
+  content: " \2192";
 }
 
 .ecosystem-repo {
