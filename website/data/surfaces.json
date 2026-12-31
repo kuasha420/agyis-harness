@@ -960,7 +960,7 @@
     }
   ],
   "release": {
-    "version": "2.2.0-rc15",
+    "version": "2.2.0-rc16",
     "codename": "X-Ray"
   },
   "tests": {

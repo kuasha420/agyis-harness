@@ -17,6 +17,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.2.0-rc16] - 2026-12-31
+
+### Fixed
+- Fix cross-OS `test_fleet_peer_relay.py` async telemetry write race (`_wait_until` waiting on persisted `relay_latency_ms` + `ci_budget` scaling for macOS/Windows runners).
+
+---
+
 ## [2.2.0-rc15] - 2026-12-31
 
 ### Features & Architecture
@@ -1500,7 +1507,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial release candidate for Agyis Harness for Google Antigravity™.
 - Autonomous agent runtime harness, empirical audit telemetry pipeline, and lifecycle hooks immune system.
 
-[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc15...HEAD
+[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc16...HEAD
+[2.2.0-rc16]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc15...v2.2.0-rc16
 [2.2.0-rc15]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc14...v2.2.0-rc15
 [2.2.0-rc14]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc13...v2.2.0-rc14
 [2.2.0-rc13]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc12...v2.2.0-rc13

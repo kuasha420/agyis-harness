@@ -883,7 +883,9 @@ class TestPeerRelayConcurrencyRegressions(_FleetRelayTestBase):
         driver.notify_peer_relay()
         self.assertTrue(
             _wait_until(
-                lambda: len(_read_user_turns(b_proc)) >= 1 and len(_read_user_turns(c_proc)) >= 1,
+                lambda: len(_read_user_turns(b_proc)) >= 1
+                and len(_read_user_turns(c_proc)) >= 1
+                and self.board_db.read_messages(fid, seqs=[m_all["seq"]])[0].get("relay_latency_ms") is not None,
                 timeout=ci_budget(0.5, win_multiplier=4.0),
             ),
             "Timed out waiting for @all relay delivery",
@@ -934,12 +936,24 @@ class TestPeerRelayConcurrencyRegressions(_FleetRelayTestBase):
 
         self._register_stream_worker(driver, fid, "worker-a")
         _, bob_proc = self._register_stream_worker(driver, fid, "worker-b")
-        self.assertTrue(_wait_until(lambda: driver.peer_relay.stats()["polls"] >= 1, timeout=0.5))
+        self.assertTrue(
+            _wait_until(
+                lambda: driver.peer_relay.stats()["polls"] >= 1,
+                timeout=ci_budget(0.5, win_multiplier=4.0),
+            )
+        )
 
         # Verify coordinator post delivered by relay NEVER flips direct_peer to True
         coord_msg = self.board_db.post_message(fid, "coordinator", "@worker-b coordinator ping")
         driver.notify_peer_relay()
-        self.assertTrue(_wait_until(lambda: len(_read_user_turns(bob_proc)) >= 1, timeout=ci_budget(0.2)))
+        self.assertTrue(
+            _wait_until(
+                lambda: len(_read_user_turns(bob_proc)) >= 1
+                and self.board_db.read_messages(fid, seqs=[coord_msg["seq"]])[0].get("relay_latency_ms") is not None,
+                timeout=ci_budget(0.5, win_multiplier=4.0),
+            ),
+            "Timed out waiting for coordinator relay telemetry",
+        )
         coord_hydrated = self.board_db.read_messages(fid, seqs=[coord_msg["seq"]])[0]
         self.assertFalse(coord_hydrated["direct_peer"])
         self.assertEqual(coord_hydrated["peer_targets"], [])
@@ -962,7 +976,7 @@ class TestPeerRelayConcurrencyRegressions(_FleetRelayTestBase):
         self.assertTrue(
             _wait_until(
                 lambda: self.board_db.read_messages(fid, seqs=[peer_msg["seq"]])[0].get("relay_latency_ms") is not None,
-                timeout=ci_budget(0.3),
+                timeout=ci_budget(0.5, win_multiplier=4.0),
                 interval=0.002,
             ),
             "Timed out waiting for relay_latency_ms persistence in board.db",
