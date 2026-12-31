@@ -57,7 +57,7 @@ const SEGMENT_META = {
     short: "MCP",
     cls: "xray-seg--mcp",
     swatch: "#0f766e",
-    note: "2,602 median tok on Desktop. Empirical corpus audit confirmed MCP eager-fallback >5,000 tok is 0 / 2,633 (0.0%) all-time (max 2,790 tok).",
+    note: "2,602 median tok on Desktop. Corpus audit confirmed MCP eager-fallback >5,000 tok is 0 / 2,633 (0.0%) all-time (max 2,790 tok).",
   },
   subagents: {
     label: "Subagent Registry",

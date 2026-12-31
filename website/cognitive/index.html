@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <script>try{const s=localStorage.getItem("color-scheme");if(s==="light"||s==="dark"){document.querySelector('meta[name="color-scheme"]').content=s;}}catch{}</script>
-  <title>Pilot's Seat | Agyis Harness 2.2.0-rc16</title>
-  <meta name="description" content="Build at the speed of thought. Stay in the pilot's seat with 9 built-in roles, 12 deterministic routes, a 6-stage pipeline, interactive context runway, and 31 modular skills.">
-  <meta property="og:title" content="Pilot's Seat | Agyis Harness 2.2.0-rc16">
-  <meta property="og:description" content="Build at the speed of thought. Stay in the pilot's seat. 9 built-in roles, 12 deterministic routes, zero custom agent drift.">
+  <title>Workflows &amp; Crew | Agyis Harness 2.2.0-rc16</title>
+  <meta name="description" content="Plain-English guide to steering your AI crew with 9 built-in roles, weekend vibecoding and production rescue formations, /pause, /crosstalk, Context Runway, and 31 on-demand skills.">
+  <meta property="og:title" content="Workflows &amp; Crew | Agyis Harness 2.2.0-rc16">
+  <meta property="og:description" content="Steer 9 built-in AI specialists without agent drift. Pause overnight, hand off cleanly, and load only the skills you need.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://kuasha420.github.io/agyis-harness/cognitive/">
   <link rel="canonical" href="https://kuasha420.github.io/agyis-harness/cognitive/">
@@ -16,8 +16,8 @@
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Pilot's Seat | Agyis Harness 2.2.0-rc16">
-  <meta name="twitter:description" content="Build at the speed of thought. Stay in the pilot's seat. 9 built-in roles, 12 deterministic routes, zero custom agent drift.">
+  <meta name="twitter:title" content="Workflows &amp; Crew | Agyis Harness 2.2.0-rc16">
+  <meta name="twitter:description" content="Steer 9 built-in roles, /pause, /crosstalk, Context Runway, and 31 on-demand skills.">
   <meta name="twitter:image" content="https://kuasha420.github.io/agyis-harness/assets/og-image.png">
   <meta name="theme-color" content="#f3faf9" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#050b0c" media="(prefers-color-scheme: dark)">
@@ -46,13 +46,10 @@
     <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav-links" aria-label="Toggle navigation menu">Menu</button>
     <ul id="site-nav-links" class="nav-links">
       <li><a href="../" class="nav-link">Home</a></li>
-      <li><a href="../regent/" class="nav-link">Regent</a></li>
-      <li><a href="../xray/" class="nav-link">X-Ray</a></li>
-      <li><a href="../telemetry/" class="nav-link">Proof</a></li>
-      <li><a href="../cognitive/" class="nav-link is-active" aria-current="page">Pilot's Seat</a></li>
-      <li><a href="../hud-re/" class="nav-link">HUD &amp; RE</a></li>
+      <li><a href="../xray/" class="nav-link">Fleet &amp; X-Ray</a></li>
+      <li><a href="../hud-re/" class="nav-link">Live UI &amp; Tools</a></li>
+      <li><a href="../telemetry/" class="nav-link">Stories &amp; Proof</a></li>
       <li><a href="../blog/" class="nav-link">Field Notes</a></li>
-      <li><a href="../brand/" class="nav-link">Brand</a></li>
       <li><a href="https://github.com/kuasha420/agyis-harness/tree/main/docs" class="nav-link" target="_blank" rel="noopener noreferrer">Docs<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
       <li><a href="https://github.com/kuasha420/agyis-harness" class="nav-link" target="_blank" rel="noopener noreferrer">GitHub<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
     </ul>
@@ -73,21 +70,28 @@
 <!-- /agyis:partial:nav -->
 
   <main>
-    <section class="subpage-banner subpage-banner--dual depth-stage depth-stage--banner" aria-labelledby="main-content">
-      <picture class="depth-layer depth-layer--scene polarity-dark">
-        <source srcset="../assets/art/art-cockpit-director.webp" type="image/webp">
-        <img src="../assets/art/art-cockpit-director.jpg" alt="Dark glass control tower deck overlooking cobalt and cyan optical flight corridors" width="1344" height="756" fetchpriority="high">
-      </picture>
-      <img class="depth-layer depth-layer--scene polarity-light" src="../assets/art/art-cockpit-director-light.webp" alt="Sunlit architectural glass control tower deck overlooking sapphire and teal optical flight corridors" width="1344" height="756">
-      <img class="depth-layer depth-layer--mid polarity-dark" src="../assets/art/art-cockpit-mid.svg" alt="" aria-hidden="true" width="3840" height="2160">
-      <img class="depth-layer depth-layer--mid polarity-light" src="../assets/art/art-cockpit-mid-light.svg" alt="" aria-hidden="true" width="3840" height="2160">
-      <div class="depth-scrim" aria-hidden="true"></div>
-      <div class="subpage-banner-inner container depth-content">
-        <h1 id="main-content" tabindex="-1">Stay in the pilot's seat</h1>
-        <p>9 built-in roles. 12 deterministic routes. Zero custom agent drift.</p>
+    <section class="regent-hero" aria-labelledby="main-content">
+      <div class="container builder-split">
+        <div class="stack-md">
+          <h1 id="main-content" tabindex="-1">Steer your AI crew without losing the wheel</h1>
+          <p>A plain-English guide to Agyis workflows: 9 built-in roles, 12 predictable routes, overnight <code>/pause</code>, clean <code>/crosstalk</code> handoffs, and 31 on-demand skills.</p>
+          <div class="hero-actions">
+            <a href="#crew" class="btn-primary">Meet the Crew</a>
+            <a href="#runway" class="btn-secondary">Context Runway</a>
+          </div>
+        </div>
+        <figure class="studio-figure">
+          <picture class="polarity-dark">
+            <source srcset="../assets/studio/pilot-desk-dark.webp" type="image/webp">
+            <img src="../assets/studio/pilot-desk-dark.jpg" alt="Focused builder desk in dark lighting steering a multi-agent workflow" width="1344" height="756" fetchpriority="high">
+          </picture>
+          <picture class="polarity-light">
+            <source srcset="../assets/studio/pilot-desk-light.webp" type="image/webp">
+            <img src="../assets/studio/pilot-desk-light.jpg" alt="Focused builder desk in daylight steering a multi-agent workflow" width="1344" height="756">
+          </picture>
+          <figcaption>You set direction and approve merges. Nine specialists handle the heavy lifting.</figcaption>
+        </figure>
       </div>
-      <img class="depth-layer depth-layer--near polarity-dark" src="../assets/art/art-cockpit-near.svg" alt="" aria-hidden="true" width="3840" height="2160">
-      <img class="depth-layer depth-layer--near polarity-light" src="../assets/art/art-cockpit-near-light.svg" alt="" aria-hidden="true" width="3840" height="2160">
     </section>
 
     <div class="container">
@@ -106,12 +110,12 @@
         </div>
         <div class="metric-cell">
           <span class="metric-figure tabular-num" id="cog-kpi-skills" data-metric="skills_count">31</span>
-          <span class="metric-label">Modular skills</span>
+          <span class="metric-label">On-demand skills</span>
         </div>
       </div>
     </div>
 
-    <nav class="subnav" aria-label="Pilot's Seat sections">
+    <nav class="subnav" aria-label="Workflows and Crew sections">
       <div class="container subnav-inner">
         <ul class="subnav-links">
           <li><a href="#crew">Crew</a></li>
@@ -128,13 +132,13 @@
       <div class="container stack-md">
         <div class="section-header reveal-up" style="--stagger: 0">
           <h2 id="crew-heading">Meet your flight crew</h2>
-          <p>Whether you are building a weekend app or steering a production refactor, you set direction while nine focused specialists handle the heavy lifting. <a href="../blog/self-rehab-v1-to-v2/" class="text-link">See them in the self-rehab field note</a></p>
+          <p>Whether you are building a weekend app or rescuing a production repo, you set direction while nine focused specialists handle scouting, coding, and verification. <a href="../blog/self-rehab-v1-to-v2/" class="text-link">See them in the self-rehab story</a></p>
         </div>
 
         <div class="crew-duo reveal-up" style="--stagger: 1" aria-label="You and your Flight Director">
           <article class="crew-duo-card">
             <h3>You, the Pilot</h3>
-            <p>Set intent, approve merges, steer trade-offs, and pause anytime without losing context.</p>
+            <p>Set intent, approve merges, steer trade-offs, and pause anytime with <code>/pause</code> without losing context.</p>
           </article>
           <article class="crew-duo-card">
             <h3>Your Flight Director <code>coordinator</code></h3>
@@ -360,7 +364,7 @@
       <div class="container stack-md">
         <div class="section-header reveal-up" style="--stagger: 0">
           <h2 id="codex-heading">Rules your runtime actually enforces</h2>
-          <p>Eight universal invariants and one cleanroom domain rule keep every session empirically verifiable.</p>
+          <p>Eight universal invariants and one cleanroom rule keep every session verifiable on HEAD.</p>
         </div>
 
         <div id="codex-accordion" class="hairline-accordion reveal-up" style="--stagger: 1" aria-label="Agyis Codex invariants"></div>
@@ -380,7 +384,7 @@
                 <button type="button" class="segmented-opt" role="radio" aria-checked="false" data-window="1M">1M</button>
               </div>
             </div>
-            <p class="methodology-note">Drag pressure across 256k, 512k, or 1M windows to preview amber convergence and red checkpoints.</p>
+            <p class="methodology-note">Drag pressure across 256k, 512k, or 1M windows to preview amber warnings and red checkpoints.</p>
 
             <div class="runway-readout" id="runway-readout">
               <strong class="tabular-num" id="runway-pct">45%</strong>
@@ -402,7 +406,7 @@
               <div class="runway-alert crossfade-pane" id="runway-alert" aria-hidden="true" inert></div>
             </div>
 
-            <p class="methodology-note">Pause overnight with <code>/pause</code>, resume live with <code>/resume</code>, or hand off cleanly.</p>
+            <p class="methodology-note">Pause overnight with <code>/pause</code>, resume live with <code>/resume</code>, or hand off cleanly with <code>/crosstalk</code>.</p>
           </div>
 
           <div class="inspector-panel stack-md reveal-up" style="--stagger: 1">
@@ -439,7 +443,7 @@
       <div class="container stack-md">
         <div class="section-header reveal-up" style="--stagger: 0">
           <h2 id="skills-heading">Install only the skills you need</h2>
-          <p>Modular skills link from one global source without duplicating files into your repository.</p>
+          <p>On-demand skills link from one global source without duplicating files into your repository.</p>
         </div>
 
         <div class="preset-box reveal-up" style="--stagger: 1">
@@ -529,11 +533,11 @@
           <h3>Navigate</h3>
           <ul class="footer-col-list">
             <li><a href="../">Home</a></li>
+            <li><a href="../xray/">Fleet &amp; X-Ray</a></li>
+            <li><a href="../hud-re/">Live UI &amp; Tools</a></li>
+            <li><a href="../cognitive/" aria-current="page">Workflows</a></li>
+            <li><a href="../telemetry/">Stories &amp; Proof</a></li>
             <li><a href="../regent/">Regent</a></li>
-            <li><a href="../xray/">X-Ray</a></li>
-            <li><a href="../telemetry/">Proof</a></li>
-            <li><a href="../cognitive/" aria-current="page">Pilot's Seat</a></li>
-            <li><a href="../hud-re/">HUD &amp; RE</a></li>
             <li><a href="../blog/">Field Notes</a></li>
             <li><a href="../brand/">Brand</a></li>
           </ul>
