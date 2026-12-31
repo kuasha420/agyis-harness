@@ -12130,8 +12130,9 @@ main {
 
 .hero-video-control {
   position: absolute;
-  inset-block-end: 1rem;
+  inset-block-start: 4.75rem;
   inset-inline-end: 1rem;
+  inset-block-end: auto;
   z-index: 4;
   display: inline-flex;
   align-items: center;
@@ -12309,10 +12310,23 @@ main {
   }
 
   .hero-video-control {
-    inset-block-end: 0.9rem;
+    inset-block-start: 4.75rem;
     inset-inline-end: 0.9rem;
+    inset-block-end: auto;
     padding: 0.3rem 0.65rem;
     font-size: 0.75rem;
+  }
+}
+
+@media (max-width: 640px) {
+  .hero-video-control {
+    inset-block-start: 4.75rem;
+    inset-inline-end: 1rem;
+    inset-block-end: auto;
+  }
+
+  .quickstart-ribbon-band {
+    margin-block-start: 0;
   }
 }
 
