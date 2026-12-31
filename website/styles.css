@@ -11937,3 +11937,156 @@
     transition: none;
   }
 }
+
+/* ==========================================================================
+   Post-Merge Design System Polish (v2.2.0 X-Ray)
+   Styles newly merged classes across all 9 audited routes in Light & Dark,
+   ensures zero horizontal overflow at 390px, and uses explicit transitions.
+   ========================================================================== */
+
+/* Hero Studio Backdrop & Fallback Layering */
+.hero-studio-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  background-color: var(--studio-bg);
+  pointer-events: none;
+}
+
+.hero-studio-backdrop::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background: var(--studio-scrim);
+  pointer-events: none;
+}
+
+.hero-studio-backdrop .studio-video-frame {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.hero-studio-backdrop .studio-video-frame::after {
+  display: none;
+}
+
+.hero-studio-backdrop .video-toggle-btn {
+  pointer-events: auto;
+  z-index: 4;
+}
+
+.hero-studio-fallback {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  margin: 0;
+}
+
+.hero-studio-fallback img {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+  object-position: center;
+}
+
+/* Blog Masthead (/blog/) */
+.blog-masthead {
+  padding-block-start: clamp(5.25rem, 8vw, 6.75rem);
+  padding-block-end: clamp(1.75rem, 3vw, 2.5rem);
+  border-block-end: 1px solid var(--studio-hairline);
+  background-color: var(--studio-bg);
+  color: var(--studio-ink);
+}
+
+.blog-masthead h1 {
+  font-family: var(--studio-font-sans);
+  font-size: clamp(2rem, 3.8vw, 3rem);
+  font-weight: 700;
+  line-height: 1.08;
+  letter-spacing: -0.03em;
+  color: var(--studio-ink);
+}
+
+.blog-masthead-lead {
+  max-inline-size: var(--studio-measure);
+  font-size: var(--studio-text-lg);
+  line-height: 1.55;
+  color: var(--studio-ink-muted);
+}
+
+/* HUD & RE Drawer Stack (/hud-re/) */
+.drawer-stack {
+  display: grid;
+  gap: 0.65rem;
+  min-inline-size: 0;
+}
+
+/* Guardrails Workbench Scope (/) */
+.workbench-scope {
+  min-inline-size: 0;
+}
+
+/* Telemetry Archetype Segment Count & Inline Sub-Code (/telemetry/) */
+.archetype-seg-count {
+  font-family: var(--studio-font-mono);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  margin-inline-start: 0.25rem;
+}
+
+.sub-code {
+  display: inline-block;
+  margin-inline-start: 0.35rem;
+  padding: 0.12rem 0.42rem;
+  border-radius: var(--studio-radius-control);
+  border: 1px solid var(--studio-hairline);
+  background-color: var(--studio-surface);
+  color: var(--studio-ink-muted);
+  font-family: var(--studio-font-mono);
+  font-size: 0.78em;
+  font-weight: 500;
+  vertical-align: middle;
+}
+
+/* Mobile 390px Horizontal Overflow Guard */
+body,
+main {
+  overflow-x: clip;
+}
+
+.hero-studio-inner > *,
+.story-grid > *,
+.builder-split > *,
+.ecosystem-grid > * {
+  min-inline-size: 0;
+}
+
+@media (max-width: 640px) {
+  .hero-studio {
+    padding-block-start: 4.75rem;
+    padding-block-end: 2.25rem;
+  }
+
+  .hero-studio-title {
+    font-size: clamp(1.9rem, 8.2vw, 2.5rem);
+  }
+
+  .blog-masthead {
+    padding-block-start: 4.75rem;
+    padding-block-end: 1.5rem;
+  }
+
+  .hero-studio-backdrop .video-toggle-btn {
+    inset-block-end: 0.55rem;
+    inset-inline-end: 0.55rem;
+  }
+}
