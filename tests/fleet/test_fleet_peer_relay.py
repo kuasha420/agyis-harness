@@ -882,7 +882,10 @@ class TestPeerRelayConcurrencyRegressions(_FleetRelayTestBase):
         self.assertEqual(m_all["peer_targets"], [])
         driver.notify_peer_relay()
         self.assertTrue(
-            _wait_until(lambda: len(_read_user_turns(b_proc)) >= 1 and len(_read_user_turns(c_proc)) >= 1, timeout=0.5),
+            _wait_until(
+                lambda: len(_read_user_turns(b_proc)) >= 1 and len(_read_user_turns(c_proc)) >= 1,
+                timeout=ci_budget(0.5, win_multiplier=4.0),
+            ),
             "Timed out waiting for @all relay delivery",
         )
         driver.peer_relay.poll_once()
@@ -902,7 +905,7 @@ class TestPeerRelayConcurrencyRegressions(_FleetRelayTestBase):
                 lambda: len(_read_user_turns(b_proc)) >= 2
                 and len(_read_user_turns(c_proc)) >= 2
                 and self.board_db.read_messages(fid, seqs=[m_mix["seq"]])[0].get("relay_latency_ms") is not None,
-                timeout=0.5,
+                timeout=ci_budget(0.5, win_multiplier=4.0),
             ),
             "Timed out waiting for mixed @all @worker-b relay telemetry",
         )

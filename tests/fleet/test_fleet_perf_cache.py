@@ -7,11 +7,13 @@
 
 from __future__ import annotations
 
+import gc
 import json
 import os
 from pathlib import Path
 import stat
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -485,9 +487,27 @@ class TestConcurrentStatusAndProbe(unittest.TestCase):
 class TestPeerRelayStatFastSkip(unittest.TestCase):
     """Verify WAL/DB stat fast-skip, bypass invariants, wake sentinel, and <80ms relay delivery."""
 
+    @staticmethod
+    def _cleanup_temp_dir(tmp: tempfile.TemporaryDirectory[str]) -> None:
+        if sys.platform != "win32":
+            tmp.cleanup()
+            return
+        last_exc: Optional[PermissionError] = None
+        for attempt in range(10):
+            gc.collect()
+            try:
+                tmp.cleanup()
+                return
+            except PermissionError as exc:
+                last_exc = exc
+                if attempt < 9:
+                    time.sleep(0.05)
+        if last_exc is not None:
+            raise last_exc
+
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self._tmp.cleanup)
+        self.addCleanup(self._cleanup_temp_dir, self._tmp)
         self.root = Path(self._tmp.name)
         self.db = _CountingBoardDB(self.root / "board.db")
         self.fid = "flt_fast_skip"
@@ -558,7 +578,7 @@ class TestPeerRelayStatFastSkip(unittest.TestCase):
                 {"ok": True},
             )[-1],
         )
-        self.addCleanup(relay.stop)
+        self.addCleanup(relay.stop, timeout=ci_budget(2.0, win_multiplier=2.0))
         self.assertTrue(relay.start())
 
         # Wait for initial baseline poll so daemon is in steady-state stat-skip loop

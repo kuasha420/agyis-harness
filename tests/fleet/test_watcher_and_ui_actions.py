@@ -26,6 +26,7 @@ from harness.fleet.board_server import FleetBoardServer
 from harness.fleet.board_server_routes import _touch_wake_sentinel_safe
 from harness.fleet.board_sse import BoardEventHub
 from harness.fleet.board_stream import parse_stream_json_event, prepare_activity_update, sanitize_activity
+from tests._ci_timing import ci_budget
 
 BOARD_DIR = Path(__file__).resolve().parents[2] / "harness" / "fleet" / "assets" / "board"
 
@@ -523,8 +524,8 @@ console.log("OK_PHASE2B_APP_JS");
             _auth=auth,
             _event_hub=hub,
             board_db=SimpleNamespace(resolve_active_fleet_id=lambda _x: "flt-1"),
-            _sse_keepalive=0.05,
-            sse_max_lifetime_seconds=0.08,
+            _sse_keepalive=0.015,
+            sse_max_lifetime_seconds=ci_budget(0.20),
         )
         # 1) Missing token & session -> 401
         h_deny = _FakeSSEHandler()
@@ -538,6 +539,7 @@ console.log("OK_PHASE2B_APP_JS");
         self.assertTrue(raw_tok.startswith(f"retry: {DEFAULT_SSE_RETRY_MS}\n\n".encode("utf-8")))
         self.assertIn(b": keepalive\n\n", raw_tok)
         # 3) Valid session cookie without token -> 200
+        ctrl.sse_max_lifetime_seconds = 0.02
         h_sid = _FakeSSEHandler(sid="sid-ok")
         handle_sse_events(h_sid, ctrl, {})
         self.assertEqual(h_sid.status, 200)

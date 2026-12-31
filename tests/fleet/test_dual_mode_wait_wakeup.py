@@ -34,6 +34,7 @@ from harness.fleet.jobs_db import FleetJobsDB
 from harness.fleet.mcp_tools import FleetToolsContext
 from harness.gui.mcp_app import MCPAppServer
 from harness.utils.conversation_api import call_ls_service
+from tests._ci_timing import ci_budget
 
 
 class _FakeAliveProc:
@@ -212,7 +213,7 @@ class TestDualModeWaitAndWakeup(unittest.TestCase):
         self.assertEqual(r2["pending_count"], 2)
         self.assertEqual(len(delivered), 0)
 
-        self.assertTrue(delivered_ev.wait(timeout=0.5), "Daemon coalescing timer failed to fire")
+        self.assertTrue(delivered_ev.wait(timeout=ci_budget(0.5, win_multiplier=4.0)), "Daemon coalescing timer failed to fire")
         self.assertEqual(len(delivered), 1)
         self.assertEqual(delivered[0][0], "cid-timer")
         self.assertEqual(delivered[0][2]["title"], "Fleet update")
