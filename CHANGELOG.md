@@ -17,6 +17,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.2.0] - 2027-01-01
+
+Curated General Availability release of **Agyis Harness `v2.2.0` "X-Ray"** — **399 commits** since `v2.1.6`, delivering flagship multi-machine `/fleet` orchestration, surgical KV-cache & code-index efficiency, full 3-OS native parity, the **Phosphor X-Ray** release-era theme (`ADR-036`), a completely revamped builder-first website, and a SHA-256 verified `7,080`-session empirical telemetry SSOT. (Historical `v2.2.0-rc0`–`rc16` entries are preserved below.)
+
+### Flagship Multi-Machine `/fleet` & Native `/swarm` Parity
+- Pure-stdlib `sidecar://agyis-harness/fleet_board/` server backed by WAL `board.db` and `9` `fleet_*` MCP tools, with zero-RAM suspend/revive and nested `/swarm` leads.
+- Interactive Hive, Board, Members, Overview, and Raw UI with external browser pop-out (`#197`) and SSE pool + `/btw` fallback hardening (`#196`).
+- Ultra-low-latency `PeerWakeupRelay`, stale monitor cursor watchdog & silent burn cap (`#198`), requested vs. effective model fidelity tracking (`#199`), and coordinator/board `relay_latency_ms` telemetry with `--fleet`/`--fleet-id` CLI parity (`#200`).
+- Standalone `agyis fleet onboard` / `agyis fleet node` discovery (`#190`) and `agy`/optional binary preflight checks (`#187`).
+
+### Surgical Token Efficiency & `agyis code` Index
+- 3-layer `read_file` compactor (`-83.19%` / `-97.79%` / `-99.52%`) and silent nominal hooks (`0` hook-caused KV-cache busts across `10,945` soak calls).
+- Skills diet (`35 -> 31` modular skills `<=130` L, `audit prefix` `71.2ms`) and Gemini-first pool-aware quota gating.
+- Zero-dependency SQLite + FTS5 `agyis code` index (`22.66ms` warm lookup) across `34` CLI subcommands.
+
+### Full 3-OS Native Parity & 30-Second Guided FTUE
+- Fail-closed SHA-256 `install.sh`, native PowerShell 5.1+/7+ `install.ps1`, and `INSTALL.md` agentic setup contract.
+- Native macOS `arm64` `launchd` + CPython bootstrap (`PR #188`), native Windows 10/11 OpenSSH + Task Scheduler + CP1252 hardening (`PR #191`), and 4-OS Python 3.14 CI matrix (`ubuntu-latest`, `archlinux:latest`, `macos-latest`, `windows-latest`).
+- Telemetry Hub v2 (`idx_tool_calls_uniq` 250,000x index, incremental size/rank transcript extraction, `--pull-self`).
+
+### Phosphor X-Ray Theme (`ADR-036`), Website Revamp & `7,080`-Session Telemetry SSOT
+- `6` paired Desktop themes across `3` eras (`Orbital Aegis`, `Crimson Regent`, `Phosphor X-Ray`).
+- Revamped builder-first website with real Fleet Board & HUD UI captures, studio hardware photography, Omni 1.2 Flash studio loops, and pure-stdlib microblog (`11` Field Notes).
+- SHA-256 verified `7,080`-session telemetry SSOT (`1,168,351` steps / `636,416` tool calls / `2.86%` adjusted error rate).
+
+### Verification
+- `4,060` hermetic tests across `317` modules, `AFF 100.0/100` (`403` Py / `24` JS, `0` cycles, `0` baseline entries), `0` anti-synthetic warnings/rejections, and `agy plugin validate --strict` `0` findings.
+
+---
+
 ## [2.2.0-rc16] - 2026-12-31
 
 ### Fixed
@@ -35,7 +65,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [2.2.0-rc14] - 2026-12-31
 
-*No changes.*
+### Fixed
+- Fix macOS SSE keepalive CI timing margin and cross-OS fleet test CI timing budgets (`78792c58`, `tests/fleet/test_dual_mode_wait_wakeup.py`).
 
 ---
 
@@ -1507,7 +1538,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial release candidate for Agyis Harness for Google Antigravity™.
 - Autonomous agent runtime harness, empirical audit telemetry pipeline, and lifecycle hooks immune system.
 
-[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc16...HEAD
+[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0...HEAD
+[2.2.0]: https://github.com/kuasha420/agyis-harness/compare/v2.1.6...v2.2.0
 [2.2.0-rc16]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc15...v2.2.0-rc16
 [2.2.0-rc15]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc14...v2.2.0-rc15
 [2.2.0-rc14]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc13...v2.2.0-rc14
