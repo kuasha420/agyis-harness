@@ -876,6 +876,11 @@
       "description": "Cleanroom reverse engineering, .dirtyroom quarantine, pre-analyzed Ghidra direct-mount, and 4-vector verification (PSL-RE-001)."
     },
     {
+      "name": "regent",
+      "category": "workflow",
+      "description": "Conversation-level Regent Governor for zero-mutation swarm supervision, D6-guarded [REGENT-V1] steering, adaptive one-shot scheduling, and 70% self-succession."
+    },
+    {
       "name": "remote-ops",
       "category": "ops",
       "description": "Multiplexed SSH execution, login-shell promotion, zero-disk stdin script streaming, and <2KB remote triage for VPS and fleet hosts."
@@ -964,20 +969,19 @@
     "codename": "X-Ray"
   },
   "tests": {
-    "live_tests": 4060,
-    "live_modules": 317
+    "live_tests": 4127,
+    "live_modules": 328
   },
   "inventory": {
-    "skills_count": 31,
+    "skills_count": 32,
     "roles_count": 9,
     "agents_count": 0,
     "hooks_count": 5,
-    "cli_subcommands": 34,
+    "cli_subcommands": 35,
     "fleet_mcp_tools": 9,
     "re_subcommands": 26,
     "themes_count": 6,
-    "sidecars_count": 1,
-    "aff": 100.0
+    "sidecars_count": 1
   },
   "re_commands": [
     {

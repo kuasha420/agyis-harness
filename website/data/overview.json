@@ -28,7 +28,7 @@
   },
   "workspace_inventory": {
     "skills": {
-      "count": 31,
+      "count": 32,
       "names": [
         "agent-builder",
         "agyis-audit-toolkit",
@@ -52,6 +52,7 @@
         "onboard",
         "pause",
         "re-ops",
+        "regent",
         "remote-ops",
         "resume",
         "sec-forensics",

@@ -59,7 +59,7 @@ class TestSSOTSyncAndFreeze(unittest.TestCase):
         self.assertEqual(inv["fleet_mcp_tools"], len(FLEET_MCP_TOOL_NAMES))
         self.assertEqual(inv["fleet_mcp_tools"], 9)
         self.assertEqual(inv["re_subcommands"], 26)
-        self.assertEqual(inv["skills_count"], 31)
+        self.assertEqual(inv["skills_count"], 32)
         self.assertEqual(inv["roles_count"], 9)
         self.assertEqual(inv["agents_count"], 0)
         self.assertEqual(inv["hooks_count"], 5)

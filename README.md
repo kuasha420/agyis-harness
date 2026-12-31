@@ -9,7 +9,7 @@
 
 [![Version](https://img.shields.io/badge/Version-v2.2.0-brightgreen.svg)](https://github.com/kuasha420/agyis-harness/releases/tag/v2.2.0)
 [![Platform](https://img.shields.io/badge/Platform-Google_Antigravity_v2.43.1-4285F4.svg)](https://antigravity.google)
-[![Tests](https://img.shields.io/badge/Tests-4060_Hermetic_Passing-brightgreen.svg)](docs/official-specs/testing-contracts.md)
+[![Tests](https://img.shields.io/badge/Tests-4127_Hermetic_Passing-brightgreen.svg)](docs/official-specs/testing-contracts.md)
 [![AFF](https://img.shields.io/badge/AFF-100%2F100-brightgreen.svg)](docs/taxonomy/project-ledger.md)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 
@@ -162,7 +162,7 @@ Explore the **[Documentation Hub](docs/README.md)** or the complete **[34-Comman
         ▼
 [User ~/.gemini/config/]      ── Personal preferences, credentials & standalone user skills
         ▼
-[Global Agyis Plugin]         ── 5 hooks.json blocks (9 member guards), 31 modular skills, 1 sidecar, 9 role playbooks (0 custom .md agents)
+[Global Agyis Plugin]         ── 5 hooks.json blocks (9 member guards), 32 modular skills, 1 sidecar, 9 role playbooks (0 custom .md agents)
 ```
 
 Global skills and rules stay in one place so your repositories never pay duplicate token overhead (`~4,500` tokens/turn saved via single-source symlinks and `agyis skills --prune-duplicates`). All runtime hook state lives cleanly outside your repo (`/tmp/agyis_harness_state_{uid}`, overridable via `AGYIS_HARNESS_STATE_DIR` or `PLUGIN_DATA`).

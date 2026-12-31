@@ -596,7 +596,7 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
         inv = overview["workspace_inventory"]
         for key in ("skills", "agents", "hooks", "aff"):
             self.assertIn(key, inv)
-        self.assertEqual(inv["skills"]["count"], 31)
+        self.assertEqual(inv["skills"]["count"], 32)
         self.assertEqual(inv["aff"]["scanned_files"], 403)
         self.assertEqual(inv["aff"]["scanned_assets"], 24)
         sidecar_manifests = sorted((REPO_ROOT / "sidecars").glob("*/sidecar.json"))
@@ -662,7 +662,7 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
             1 for p in (REPO_ROOT / "harness" / "skills").glob("*/SKILL.md") if p.is_file()
         )
         self.assertEqual(len(surfaces["skills"]), live_skills_count)
-        self.assertEqual(len(surfaces["skills"]), 31)
+        self.assertEqual(len(surfaces["skills"]), 32)
 
         json_files = sorted(DATA_DIR.glob("*.json"))
         self.assertEqual(len(json_files), 9)
@@ -886,8 +886,8 @@ class TestWebsiteRoutesAndSync(unittest.TestCase):
 
         live_tests = int(report["tests"]["live_tests"])
         live_modules = int(report["tests"]["live_modules"])
-        self.assertEqual(live_tests, 4060)
-        self.assertEqual(live_modules, 317)
+        self.assertEqual(live_tests, 4127)
+        self.assertEqual(live_modules, 328)
 
         index_text = self._read_cached(WEBSITE_DIR / "index.html")
         matched_counts: List[int] = []
