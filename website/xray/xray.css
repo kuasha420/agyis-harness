@@ -1100,3 +1100,52 @@ body[data-route="xray"] .xray-ring-group text {
     animation: none;
   }
 }
+
+/* ==========================================================================
+   Builder Studio Harmonization for /xray/ (v2.2.0)
+   Crisp architectural framing, quiet labels, compositor-only motion.
+   ========================================================================== */
+
+body[data-route="xray"] .xray-hero-stage,
+body[data-route="xray"] .xray-soak-card,
+body[data-route="xray"] .xray-rings-stage,
+body[data-route="xray"] .xray-ring-inspector,
+body[data-route="xray"] .xray-fleet-plate {
+  border-radius: var(--studio-radius-card, 10px);
+  border-color: var(--border-strong);
+  box-shadow: none;
+}
+
+body[data-route="xray"] .xray-soak-kicker,
+body[data-route="xray"] .xray-ring-btn-kicker,
+body[data-route="xray"] .xray-fork-step {
+  font-size: 0.78rem;
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+body[data-route="xray"] .xray-pill {
+  border-radius: var(--studio-radius-control, 7px);
+  font-weight: 500;
+}
+
+body[data-route="xray"] .xray-fleet-plate {
+  background-color: var(--surface-card);
+}
+
+body[data-route="xray"] .xray-studio-frame {
+  border-radius: var(--studio-radius-frame, 14px);
+  border: 1px solid var(--border-strong);
+  background-color: var(--surface-card);
+  overflow: hidden;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  body[data-route="xray"] .xray-ring-btn:hover {
+    transform: translate3d(0, -1px, 0);
+    transition-property: border-color, background-color, transform;
+    transition-duration: 140ms;
+    transition-timing-function: var(--ease-out);
+  }
+}

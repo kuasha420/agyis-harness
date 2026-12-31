@@ -1,21 +1,18 @@
 <header class="site-header">
   <nav id="site-nav" class="container nav-inner" aria-label="Primary">
     <a href="{{root}}/" class="brand-link">
-      <img src="{{root}}/{{logo}}" alt="" width="30" height="30">
+      <img src="{{root}}/{{logo}}" alt="" width="28" height="28">
       <span class="brand-name">{{site_name}}</span>
     </a>
     <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="site-nav-links" aria-label="Toggle navigation menu">Menu</button>
     <ul id="site-nav-links" class="nav-links">
       <li><a href="{{root}}/" class="nav-link{{active_home_cls}}"{{active_home_aria}}>Home</a></li>
-      <li><a href="{{root}}/regent/" class="nav-link{{active_regent_cls}}"{{active_regent_aria}}>Regent</a></li>
-      <li><a href="{{root}}/xray/" class="nav-link{{active_xray_cls}}"{{active_xray_aria}}>X-Ray</a></li>
-      <li><a href="{{root}}/telemetry/" class="nav-link{{active_telemetry_cls}}"{{active_telemetry_aria}}>Proof</a></li>
-      <li><a href="{{root}}/cognitive/" class="nav-link{{active_cognitive_cls}}"{{active_cognitive_aria}}>Pilot's Seat</a></li>
-      <li><a href="{{root}}/hud-re/" class="nav-link{{active_hud_re_cls}}"{{active_hud_re_aria}}>HUD &amp; RE</a></li>
+      <li><a href="{{root}}/xray/" class="nav-link{{active_xray_cls}}"{{active_xray_aria}}>Fleet &amp; X-Ray</a></li>
+      <li><a href="{{root}}/hud-re/" class="nav-link{{active_hud_re_cls}}"{{active_hud_re_aria}}>Live UI &amp; Tools</a></li>
+      <li><a href="{{root}}/telemetry/" class="nav-link{{active_telemetry_cls}}"{{active_telemetry_aria}}>Stories &amp; Proof</a></li>
       <li><a href="{{root}}/blog/" class="nav-link{{active_blog_cls}}"{{active_blog_aria}}>Field Notes</a></li>
-      <li><a href="{{root}}/brand/" class="nav-link{{active_brand_cls}}"{{active_brand_aria}}>Brand</a></li>
-      <li><a href="https://github.com/kuasha420/agyis-harness/tree/main/docs" class="nav-link" target="_blank" rel="noopener noreferrer">Docs<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
-      <li><a href="https://github.com/kuasha420/agyis-harness" class="nav-link" target="_blank" rel="noopener noreferrer">GitHub<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+      <li><a href="https://github.com/kuasha420/agyis-harness/tree/main/docs" class="nav-link nav-link--ext" target="_blank" rel="noopener noreferrer">Docs<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
+      <li><a href="https://github.com/kuasha420/agyis-harness" class="nav-link nav-link--ext" target="_blank" rel="noopener noreferrer">GitHub<svg class="ext-mark" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a></li>
     </ul>
     <div class="nav-actions">
       <button type="button" class="theme-toggle" id="theme-toggle">
