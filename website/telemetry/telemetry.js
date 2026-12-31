@@ -629,8 +629,8 @@ function hydrateKpisAndProvenance(manifest, overview, fleet, eras, deep) {
   if (Number.isFinite(Number(comp["2kb_savings_pct"]))) {
     setText("kpi-compaction", formatPct(comp["2kb_savings_pct"], 2));
   }
-  if (Number.isFinite(Number(totals.overall_tool_error_rate_pct))) {
-    setText("kpi-error-rate", formatPct(totals.overall_tool_error_rate_pct, 2));
+  if (Number.isFinite(Number(totals.adjusted_fail_rate_pct))) {
+    setText("kpi-error-rate", formatPct(totals.adjusted_fail_rate_pct, 2));
   }
 
   const devs = fleet?.developers || {};
