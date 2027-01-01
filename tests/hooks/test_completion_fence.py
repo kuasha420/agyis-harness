@@ -3194,5 +3194,109 @@ class TestClearSpecDirtyAllAndStopTerminationBypass(unittest.TestCase):
         self.assertEqual(evaluate_stop(conv_id="c3", state_dir=sdir, payload={"error": "stream closed"}), {"decision": "allow"})
 
 
+from hypothesis import HealthCheck, given, settings, strategies as st
+
+_PBT_TIERS = list(TIER_RANKS.keys())
+_PBT_OPS = st.one_of(
+    st.tuples(st.just("edit_code"), st.sampled_from(["src/a.py", "src/b.ts", "harness/mod.py"])),
+    st.tuples(st.just("edit_spec"), st.sampled_from(["docs/specs/a.md", "docs/specs/b.md"])),
+    st.tuples(st.just("verify"), st.sampled_from(_PBT_TIERS)),
+)
+
+
+@pytest.mark.unit
+class TestFenceStateProperties(unittest.TestCase):
+    """Hypothesis property-based invariants for completion fence state transitions."""
+
+    _tmp: tempfile.TemporaryDirectory[str]
+    _state_dir: Path
+    _seq: int = 0
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls._tmp = tempfile.TemporaryDirectory()
+        cls._state_dir = Path(cls._tmp.name)
+        cls._seq = 0
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls._tmp.cleanup()
+
+    def _next_conv(self) -> str:
+        type(self)._seq += 1
+        return f"pbt-fence-{type(self)._seq}"
+
+    @settings(max_examples=50, deadline=None, derandomize=True, suppress_health_check=[HealthCheck.too_slow])
+    @given(ops=st.lists(_PBT_OPS, min_size=1, max_size=15))
+    def test_state_machine_monotonicity_invalidation_and_spec_isolation(self, ops: list[tuple[str, str]]) -> None:
+        conv_id = self._next_conv()
+        for op, arg in ops:
+            before = load_state(conv_id=conv_id, state_dir=self._state_dir)
+            if op == "edit_code":
+                after = record_edit(arg, conv_id=conv_id, state_dir=self._state_dir)
+                # Edit invalidation: non-scratch code edit ALWAYS dirties code and clears tier/mutation.
+                self.assertTrue(after["code_dirty"])
+                self.assertIsNone(after["verified_tier"])
+                self.assertFalse(after["mutation_verified"])
+            elif op == "edit_spec":
+                after = record_edit(arg, conv_id=conv_id, state_dir=self._state_dir)
+                self.assertTrue(after["spec_dirty"])
+                self.assertIsNone(after["verified_tier"])
+            else:
+                tier = arg
+                after = record_verification(success=True, tier=tier, conv_id=conv_id, state_dir=self._state_dir)
+                # Tier monotonicity on clean tree: consecutive passes never decrease verified_tier rank.
+                if not before["code_dirty"] and before["verified_tier"] is not None:
+                    self.assertGreaterEqual(
+                        TIER_RANKS.get(after["verified_tier"] or "", 0),
+                        TIER_RANKS.get(before["verified_tier"], 0),
+                    )
+                # Spec isolation: tier='spec' never clears code_dirty; partial code tiers never clear spec_dirty.
+                if tier == "spec" and before["code_dirty"]:
+                    self.assertTrue(after["code_dirty"])
+                if tier in ("diff", "affected", "pkg") and before["spec_dirty"]:
+                    self.assertTrue(after["spec_dirty"])
+
+            # Round-trip persistence check on final state fields.
+            reloaded = load_state(conv_id=conv_id, state_dir=self._state_dir)
+            for key in ("code_dirty", "spec_dirty", "verified_tier", "mutation_verified", "block_count", "last_modified_files"):
+                self.assertEqual(reloaded[key], after[key])
+
+    @settings(max_examples=50, deadline=None, derandomize=True, suppress_health_check=[HealthCheck.too_slow])
+    @given(
+        code_dirty=st.booleans(),
+        spec_dirty=st.booleans(),
+        mutation_verified=st.booleans(),
+        verified_tier=st.one_of(st.none(), st.sampled_from(_PBT_TIERS)),
+        block_count=st.integers(min_value=0, max_value=5),
+        files=st.lists(st.sampled_from(["src/a.py", "src/b.py", "docs/specs/s.md"]), max_size=4, unique=True),
+    )
+    def test_save_load_state_roundtrip(
+        self,
+        code_dirty: bool,
+        spec_dirty: bool,
+        mutation_verified: bool,
+        verified_tier: str | None,
+        block_count: int,
+        files: list[str],
+    ) -> None:
+        conv_id = self._next_conv()
+        state = load_state(conv_id=conv_id, state_dir=self._state_dir)
+        state.update(
+            {
+                "code_dirty": code_dirty,
+                "spec_dirty": spec_dirty,
+                "mutation_verified": mutation_verified,
+                "verified_tier": verified_tier,
+                "block_count": block_count,
+                "last_modified_files": files,
+            }
+        )
+        save_state(state, conv_id=conv_id, state_dir=self._state_dir)
+        reloaded = load_state(conv_id=conv_id, state_dir=self._state_dir)
+        for key in ("code_dirty", "spec_dirty", "mutation_verified", "verified_tier", "block_count", "last_modified_files"):
+            self.assertEqual(reloaded[key], state[key])
+
+
 if __name__ == "__main__":
     unittest.main()

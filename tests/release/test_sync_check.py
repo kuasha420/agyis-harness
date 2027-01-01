@@ -693,5 +693,74 @@ class TestSSOTSyncAndFreeze(unittest.TestCase):
             self.assertEqual((t_count, m_count), (2, 1))
 
 
+from hypothesis import HealthCheck, given, settings, strategies as st
+import re as _re
+
+from harness.release.ssot_common import FROZEN_HTML_MARKER, SEMVER_PATTERN
+
+_SEMVER_FULL_RE = _re.compile(rf"^{SEMVER_PATTERN}$")
+_VALID_SEMVER_ST = st.builds(
+    lambda maj, mn, pat, pre: f"{maj}.{mn}.{pat}{pre}",
+    st.integers(min_value=0, max_value=99),
+    st.integers(min_value=0, max_value=99),
+    st.integers(min_value=0, max_value=99),
+    st.one_of(
+        st.just(""),
+        st.integers(min_value=0, max_value=20).map(lambda n: f"-rc{n}"),
+        st.integers(min_value=0, max_value=20).map(lambda n: f"-dev{n}"),
+    ),
+)
+_ASSET_EXT_ST = st.sampled_from(["css", "js"])
+_ASSET_ATTR_ST = st.sampled_from(["href", "src"])
+_PATH_ST = st.one_of(
+    st.text(alphabet="abcdefghijklmnopqrstuvwxyz0123456789-_/", min_size=1, max_size=30),
+    st.from_regex(r"website/blog/[a-z0-9-]{1,12}/index\.html", fullmatch=True),
+    st.just("website/blog/index.html"),
+    st.just("website/index.html"),
+)
+
+
+@pytest.mark.unit
+class TestSsotCommonProperties(unittest.TestCase):
+    """Hypothesis property-based invariants for ssot_common helpers and regexes."""
+
+    @settings(max_examples=50, deadline=None, derandomize=True, suppress_health_check=[HealthCheck.too_slow])
+    @given(rel_path=_PATH_ST, body=st.text(max_size=120))
+    def test_frozen_html_predicate_determinism_and_monotonicity(self, rel_path: str, body: str) -> None:
+        first = common_is_historically_frozen_html(rel_path, body)
+        second = common_is_historically_frozen_html(rel_path, body)
+        self.assertIs(first, second)
+        marked = f'<body {FROZEN_HTML_MARKER}>{body}</body>'
+        self.assertTrue(common_is_historically_frozen_html(rel_path, marked))
+
+    @settings(max_examples=50, deadline=None, derandomize=True, suppress_health_check=[HealthCheck.too_slow])
+    @given(
+        old_ver=_VALID_SEMVER_ST,
+        new_ver=_VALID_SEMVER_ST,
+        attr=_ASSET_ATTR_ST,
+        ext=_ASSET_EXT_ST,
+        stem=st.text(alphabet="abcdefghijklmnopqrstuvwxyz0123456789-_", min_size=1, max_size=12),
+    )
+    def test_asset_query_version_substitution_idempotent(
+        self, old_ver: str, new_ver: str, attr: str, ext: str, stem: str
+    ) -> None:
+        html = f'<tag {attr}="assets/{stem}.{ext}?v={old_ver}">'
+        once = ASSET_QUERY_VER_SUB_RE.sub(rf"\g<1>{new_ver}\g<2>", html)
+        twice = ASSET_QUERY_VER_SUB_RE.sub(rf"\g<1>{new_ver}\g<2>", once)
+        self.assertEqual(once, twice)
+        matches = [m.group("ver") for m in ASSET_QUERY_VER_MATCH_RE.finditer(once)]
+        self.assertEqual(matches, [new_ver])
+
+    @settings(max_examples=50, deadline=None, derandomize=True, suppress_health_check=[HealthCheck.too_slow])
+    @given(ver=_VALID_SEMVER_ST)
+    def test_semver_pattern_accepts_valid_semver(self, ver: str) -> None:
+        self.assertIsNotNone(_SEMVER_FULL_RE.fullmatch(ver))
+
+    @settings(max_examples=50, deadline=None, derandomize=True, suppress_health_check=[HealthCheck.too_slow])
+    @given(garbage=st.text(alphabet="abcdefghijklmnopqrstuvwxyz !@#$%^&*()", max_size=30))
+    def test_semver_pattern_rejects_non_version_garbage(self, garbage: str) -> None:
+        self.assertIsNone(_SEMVER_FULL_RE.fullmatch(garbage))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -665,6 +665,126 @@ class TestCliAndDoctorAffIntegration(unittest.TestCase):
         self.assertEqual(rep["scanned_tests"], 2)
 
 
+from hypothesis import HealthCheck, given, settings, strategies as st
+
+from harness.runtime.aff import (
+    MAX_MODULE_LINES,
+    MAX_TOP_LEVEL_DEFS,
+    WARN_MODULE_LINES,
+    _evaluate_cycles,
+    _evaluate_smells,
+)
+
+
+def _is_dag_oracle(n: int, edges: set[tuple[int, int]]) -> bool:
+    """Kahn's topological sort oracle: returns True iff directed graph is acyclic."""
+    indeg = [0] * n
+    adj: list[list[int]] = [[] for _ in range(n)]
+    for u, v in edges:
+        if u != v:
+            adj[u].append(v)
+            indeg[v] += 1
+    queue = [i for i in range(n) if indeg[i] == 0]
+    visited = 0
+    while queue:
+        u = queue.pop()
+        visited += 1
+        for v in adj[u]:
+            indeg[v] -= 1
+            if indeg[v] == 0:
+                queue.append(v)
+    return visited == n
+
+
+def _score_smells(smells: list[SmellDefect]) -> float:
+    score = 100.0
+    for s in smells:
+        score -= 25.0 if s.severity == "CRITICAL" else (10.0 if s.severity == "MAJOR" else 0.0)
+    return max(0.0, min(100.0, score))
+
+
+@st.composite
+def _digraph_strategy(draw: st.DrawFn) -> tuple[int, set[tuple[int, int]]]:
+    n = draw(st.integers(min_value=2, max_value=6))
+    pairs = [(u, v) for u in range(n) for v in range(n) if u != v]
+    edges = draw(st.sets(st.sampled_from(pairs), max_size=min(10, len(pairs))))
+    return n, edges
+
+
+@pytest.mark.unit
+class TestAffProperties(unittest.TestCase):
+    """Hypothesis property-based invariants for AFF cycle detection and scoring."""
+
+    @settings(max_examples=50, deadline=None, derandomize=True, suppress_health_check=[HealthCheck.too_slow])
+    @given(graph=_digraph_strategy())
+    def test_cycle_detection_soundness_and_completeness(self, graph: tuple[int, set[tuple[int, int]]]) -> None:
+        n, edges = graph
+        root = Path("/virtual_aff_root")
+        py_files = [root / "pkg" / f"m{i}.py" for i in range(n)]
+        facts: dict[Path, dict[str, object]] = {}
+        for i in range(n):
+            imports = [
+                (False, j + 1, 0, 0, "", (f"pkg.m{v}",))
+                for j, (u, v) in enumerate(sorted(edges))
+                if u == i
+            ]
+            facts[py_files[i]] = {"imports": imports, "parse_defect": None, "exempt": False}
+
+        defects = _evaluate_cycles(root, py_files, facts)
+        is_dag = _is_dag_oracle(n, edges)
+        if is_dag:
+            self.assertEqual(len(defects), 0)
+        else:
+            self.assertGreaterEqual(len(defects), 1)
+
+    @settings(max_examples=50, deadline=None, derandomize=True, suppress_health_check=[HealthCheck.too_slow])
+    @given(
+        lines_a=st.integers(min_value=1, max_value=2500),
+        lines_b=st.integers(min_value=1, max_value=2500),
+        defs_a=st.integers(min_value=1, max_value=80),
+        defs_b=st.integers(min_value=1, max_value=80),
+    )
+    def test_aff_v3_threshold_monotonicity_and_score_bounds(
+        self, lines_a: int, lines_b: int, defs_a: int, defs_b: int
+    ) -> None:
+        lo_lines, hi_lines = sorted((lines_a, lines_b))
+        lo_defs, hi_defs = sorted((defs_a, defs_b))
+        root = Path("/virtual_aff_root")
+        py_file = root / "pkg" / "mod.py"
+
+        def _eval(lines: int, defs: int) -> tuple[list[SmellDefect], float]:
+            facts = {
+                py_file: {
+                    "parse_defect": None,
+                    "exempt": False,
+                    "total_lines": lines,
+                    "top_level_defs": defs,
+                    "class_methods": (),
+                    "smells": (),
+                }
+            }
+            smells = _evaluate_smells(root, [py_file], [], facts)
+            return smells, _score_smells(smells)
+
+        _, score_lo = _eval(lo_lines, lo_defs)
+        smells_hi, score_hi = _eval(hi_lines, hi_defs)
+        self.assertGreaterEqual(score_lo, score_hi)
+        self.assertTrue(0.0 <= score_lo <= 100.0)
+        self.assertTrue(0.0 <= score_hi <= 100.0)
+
+        # Verify exact AFF v3 bands on hi_lines / hi_defs
+        line_smells, line_score = _eval(hi_lines, 1)
+        if WARN_MODULE_LINES < hi_lines <= MAX_MODULE_LINES:
+            self.assertTrue(any(s.severity == "WARNING" for s in line_smells))
+            self.assertEqual(line_score, 100.0)
+        elif hi_lines > MAX_MODULE_LINES:
+            self.assertTrue(any(s.severity == "MAJOR" for s in line_smells))
+            self.assertLess(line_score, 100.0)
+
+        if hi_defs > MAX_TOP_LEVEL_DEFS:
+            self.assertTrue(any(s.severity == "MAJOR" for s in smells_hi))
+
+
 if __name__ == "__main__":
     unittest.main()
 

@@ -264,5 +264,61 @@ class TestAstCompactor(unittest.TestCase):
         self.assertIsNone(fold_code(bare_expr, file_path="big.py"))
 
 
+from hypothesis import HealthCheck, given, settings, strategies as st
+
+
+@pytest.mark.unit
+class TestAstCompactorProperties(unittest.TestCase):
+    """Hypothesis property-based invariants for fold_code."""
+
+    @settings(max_examples=50, deadline=None, derandomize=True, suppress_health_check=[HealthCheck.too_slow])
+    @given(
+        raw=st.text(max_size=300),
+        ext=st.sampled_from([".py", ".ts", ".rs", ".go", ".cpp", ".txt"]),
+    )
+    def test_fold_code_never_crashes_on_arbitrary_text(self, raw: str, ext: str) -> None:
+        res = fold_code(raw, file_path=f"sample{ext}")
+        self.assertTrue(res is None or isinstance(res, str))
+
+    @settings(max_examples=50, deadline=None, derandomize=True, suppress_health_check=[HealthCheck.too_slow])
+    @given(
+        n_funcs=st.integers(min_value=1, max_value=8),
+        n_classes=st.integers(min_value=0, max_value=4),
+        body_lines=st.integers(min_value=10, max_value=24),
+    )
+    def test_python_signature_preservation_compression_and_stability(
+        self, n_funcs: int, n_classes: int, body_lines: int
+    ) -> None:
+        parts: list[str] = ['"""Synthetic module."""\n\n']
+        expected_names: list[str] = []
+        for i in range(n_funcs):
+            name = f"foo_{i}"
+            expected_names.append(name)
+            parts.append(f"def {name}(x: int) -> int:\n")
+            for k in range(body_lines):
+                parts.append(f"    v_{k} = x + {k}\n")
+            parts.append("    return v_0\n\n")
+        for i in range(n_classes):
+            name = f"Bar_{i}"
+            expected_names.append(name)
+            parts.append(f"class {name}:\n")
+            parts.append("    def run(self, x: int) -> int:\n")
+            for k in range(body_lines):
+                parts.append(f"        w_{k} = x * {k + 1}\n")
+            parts.append("        return w_0\n\n")
+
+        src = "".join(parts)
+        folded = fold_code(src, file_path="synthetic.py")
+        if folded is not None:
+            for name in expected_names:
+                self.assertIn(name, folded)
+            if len(src) > 2048:
+                self.assertLessEqual(len(folded), len(src))
+            # Re-folding an already-folded summary must never crash or expand unboundedly.
+            refolded = fold_code(folded, file_path="synthetic.py")
+            if refolded is not None:
+                self.assertLessEqual(len(refolded), len(folded))
+
+
 if __name__ == "__main__":
     unittest.main()
