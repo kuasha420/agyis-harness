@@ -12,6 +12,9 @@ import tempfile
 import unittest
 
 from harness.fleet.board_db import FleetBoardDB
+import pytest
+
+pytestmark = pytest.mark.unit
 
 
 class TestFleetCloseoutState(unittest.TestCase):

@@ -19,6 +19,9 @@ from harness.fleet import board_client
 from harness.fleet.dispatch import exec_on_node, format_exec_command
 from harness.fleet.manifest import FleetManifest, FleetNode
 from harness.fleet.win_probes import build_win_python_stdin_runner_command
+import pytest
+
+pytestmark = pytest.mark.unit
 
 
 def _posix_manifest() -> FleetManifest:

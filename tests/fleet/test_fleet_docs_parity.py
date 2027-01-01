@@ -18,6 +18,9 @@ from harness.commands.fleet import register_fleet_parser
 from harness.fleet import board_server_routes
 from harness.fleet.mcp_tools import build_fleet_tool_definitions
 from harness.skills import parse_frontmatter
+import pytest
+
+pytestmark = pytest.mark.unit
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 

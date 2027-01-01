@@ -17,9 +17,16 @@ import subprocess
 import tempfile
 import unittest
 
+import pytest
+
+from tests.helpers.fixtures import require_node
+
+pytestmark = pytest.mark.integration
+
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 BOARD_DIR = REPO_ROOT / "harness" / "fleet" / "assets" / "board"
 GUI_ASSETS_DIR = REPO_ROOT / "harness" / "gui" / "assets"
+MOCK_DOM_JS_PATH = REPO_ROOT / "tests" / "fixtures" / "mock_dom.js"
 
 _EXTERNAL_URL_RE = re.compile(r"https?://", re.IGNORECASE)
 _PERSONAL_PATH_RE = re.compile(r"/(?:home|Users)/[A-Za-z0-9_.-]+/")
@@ -38,119 +45,32 @@ _ESM_INLINE_RE = re.compile(
     re.MULTILINE,
 )
 
-_MOCK_DOM_FACTORY_JS = r"""
-const SVG_NS = "http://www.w3.org/2000/svg";
-function mkClassList(init = "", onChange = null) {
-  const s = new Set(String(init).split(/\s+/).filter(Boolean));
-  const sync = () => { if (onChange) onChange([...s].join(" ")); };
-  return {
-    add(...cs){ cs.forEach((c) => { if (c) s.add(c); }); sync(); },
-    remove(...cs){ cs.forEach((c) => s.delete(c)); sync(); },
-    contains(c){ return s.has(c); },
-    toggle(c, f){ if (f === undefined) { s.has(c) ? s.delete(c) : s.add(c); } else if (f) s.add(c); else s.delete(c); sync(); },
-    _replace(str){ s.clear(); String(str || "").split(/\s+/).filter(Boolean).forEach((c) => s.add(c)); },
-    toString(){ return [...s].join(" "); },
-  };
-}
-function mkNode(tag, id = "", ns = null) {
-  const isSvg = ns === SVG_NS || String(tag).toLowerCase() === "svg";
-  const attrs = {}, listeners = {}, styleProps = {};
-  const classList = mkClassList("", (str) => { attrs["class"] = str; });
-  const node = {
-    nodeType: 1, tagName: String(tag).toUpperCase(), namespaceURI: isSvg ? SVG_NS : "http://www.w3.org/1999/xhtml",
-    id, textContent: "", value: "", checked: false,
-    disabled: false, src: "", alt: "", selected: false, max: "0", scrollTop: 0, scrollHeight: 100, clientHeight: 100,
-    dataset: {}, children: [], _beginCalls: 0,
-    style: {
-      position: "", opacity: "", transform: "", clipPath: "", left: "", colorScheme: "",
-      setProperty(k, v){ styleProps[k] = v; },
-      getPropertyValue(k){ return styleProps[k] || ""; },
-      _props: styleProps,
-    },
-    classList,
-    get firstChild(){ return this.children[0] || null; },
-    appendChild(c){
-      const idx = this.children.indexOf(c);
-      if (idx >= 0) this.children.splice(idx, 1);
-      this.children.push(c); c.parentNode = this; return c;
-    },
-    insertBefore(c, ref){
-      const idx = this.children.indexOf(c);
-      if (idx >= 0) this.children.splice(idx, 1);
-      const rIdx = ref ? this.children.indexOf(ref) : -1;
-      if (rIdx >= 0) this.children.splice(rIdx, 0, c);
-      else this.children.push(c);
-      c.parentNode = this; return c;
-    },
-    removeChild(c){ const i = this.children.indexOf(c); if (i >= 0) { this.children.splice(i, 1); c.parentNode = null; } return c; },
-    setAttribute(k, v){
-      const s = String(v);
-      attrs[k] = s;
-      if (k === "class") classList._replace(s);
-    },
-    getAttribute(k){ return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null; },
-    removeAttribute(k){
-      delete attrs[k];
-      if (k === "class") classList._replace("");
-    },
-    addEventListener(ev, fn){ (listeners[ev] ||= []).push(fn); },
-    removeEventListener(ev, fn){ listeners[ev] = (listeners[ev] || []).filter((f) => f !== fn); },
-    dispatch(ev, payload = {}){ for (const fn of (listeners[ev] || []).slice()) fn({ preventDefault(){}, stopPropagation(){}, target: node, ...payload }); },
-    querySelector(sel){
-      const m = sel.match(/^\[([^=]+)="([^"]+)"\]$/);
-      if (!m) return null;
-      return walk(node).find((x) => x.getAttribute && x.getAttribute(m[1]) === m[2]) || null;
-    },
-    beginElement(){ node._beginCalls += 1; },
-    getBoundingClientRect(){ return { top: node._rectTop ?? 0, bottom: (node._rectTop ?? 0) + 40 }; },
-    scrollIntoView(){ node._scrolled = true; },
-  };
-  if (isSvg) {
-    Object.defineProperty(node, "className", {
-      enumerable: true,
-      get(){ return { get baseVal(){ return classList.toString(); }, get animVal(){ return classList.toString(); } }; },
-      set(){ throw new TypeError("Cannot set property className of #<SVGElement> which has only a getter"); },
-    });
-  } else {
-    Object.defineProperty(node, "className", {
-      enumerable: true,
-      get(){ return classList.toString(); },
-      set(v){ const s = String(v || ""); attrs["class"] = s; classList._replace(s); },
-    });
-  }
-  return node;
-}
-function walk(n, out = []) {
-  out.push(n);
-  for (const c of n.children || []) walk(c, out);
-  return out;
-}
-function collectText(n) {
-  return walk(n).map((x) => x.textContent || "").join(" ");
-}
+_MOCK_DOM_FACTORY_JS = (
+    f"const {{ SVG_NS, createMockDom, createMockNode: mkNode, createFakeTimers, walk, collectText }} = require({json.dumps(str(MOCK_DOM_JS_PATH.resolve()))});\n"
+    + r"""
+const _BOARD_DOM_IDS = [
+  "loading","empty-state","board","fleet-select","live-pill","live-label","scope-pill","quota-pill","nodes-pill","theme-toggle","open-external",
+  "workspace-strip","workspace-label","workspace-clear","tab-badge-overview","tab-count-board","tab-count-members",
+  "tab-overview","tab-board","tab-members","tab-graph","tab-raw",
+  "ov-alerts","ov-goal","ov-threads","ov-harvests","ov-shots",
+  "f-search","f-expand-msgs","f-follow","channel-pills","feed","btn-jump-latest",
+  "composer","composer-channel","composer-input","composer-send","composer-status",
+  "m-summary","m-hide-killed","members-list",
+  "view-hive","view-graph","hive-zoom-controls","h-zoom-out","h-zoom-pct","h-zoom-in","h-zoom-fit","h-unfocus",
+  "hive-shimmer-strip","hive-stage","hive-viewport","hive-svg","graph-stage",
+  "fleet-graph","g-slider","g-step-start","g-step-back","g-play","g-step-fwd","g-live","g-pace","g-speed",
+  "g-expand-all","g-hide-killed","g-replay-label","g-caption",
+  "raw-search","raw-matches","raw-diff-only","raw-diff-badge","raw-pin","raw-sections","raw-expand","raw-collapse","raw-meta","raw-copy","raw-copy-full","raw-json",
+  "inspector-drawer","insp-title","insp-badges","insp-close","insp-meta","insp-shimmer","insp-actions",
+  "insp-subworkers","insp-feed","insp-shots","insp-steer-form","insp-steer-target","insp-steer-input",
+  "insp-steer-dryrun","insp-steer-send","insp-steer-status",
+  "lightbox","lightbox-img","lightbox-caption","lightbox-seq","lightbox-close","lb-prev","lb-next",
+  "lb-compare-btn","lb-compare-stage","lb-compare-before","lb-compare-after","lb-compare-line","lb-compare-range","lb-strip",
+  "toast","qs-copy-slash","qs-copy-cli","empty-retry"
+];
 function createBoardDom(search = "?token=tok_xyz_99&conversationId=cid-coord-1") {
-  const byId = {};
-  const ids = [
-    "loading","empty-state","board","fleet-select","live-pill","live-label","scope-pill","quota-pill","nodes-pill","theme-toggle","open-external",
-    "workspace-strip","workspace-label","workspace-clear","tab-badge-overview","tab-count-board","tab-count-members",
-    "tab-overview","tab-board","tab-members","tab-graph","tab-raw",
-    "ov-alerts","ov-goal","ov-threads","ov-harvests","ov-shots",
-    "f-search","f-expand-msgs","f-follow","channel-pills","feed","btn-jump-latest",
-    "composer","composer-channel","composer-input","composer-send","composer-status",
-    "m-summary","m-hide-killed","members-list",
-    "view-hive","view-graph","hive-zoom-controls","h-zoom-out","h-zoom-pct","h-zoom-in","h-zoom-fit","h-unfocus",
-    "hive-shimmer-strip","hive-stage","hive-viewport","hive-svg","graph-stage",
-    "fleet-graph","g-slider","g-step-start","g-step-back","g-play","g-step-fwd","g-live","g-pace","g-speed",
-    "g-expand-all","g-hide-killed","g-replay-label","g-caption",
-    "raw-search","raw-matches","raw-diff-only","raw-diff-badge","raw-pin","raw-sections","raw-expand","raw-collapse","raw-meta","raw-copy","raw-copy-full","raw-json",
-    "inspector-drawer","insp-title","insp-badges","insp-close","insp-meta","insp-shimmer","insp-actions",
-    "insp-subworkers","insp-feed","insp-shots","insp-steer-form","insp-steer-target","insp-steer-input",
-    "insp-steer-dryrun","insp-steer-send","insp-steer-status",
-    "lightbox","lightbox-img","lightbox-caption","lightbox-seq","lightbox-close","lb-prev","lb-next",
-    "lb-compare-btn","lb-compare-stage","lb-compare-before","lb-compare-after","lb-compare-line","lb-compare-range","lb-strip",
-    "toast","qs-copy-slash","qs-copy-cli","empty-retry"
-  ];
-  for (const id of ids) byId[id] = mkNode((id === "fleet-graph" || id === "hive-svg") ? "svg" : "div", id, (id === "fleet-graph" || id === "hive-svg") ? SVG_NS : null);
+  const dom = createMockDom({ ids: _BOARD_DOM_IDS, svgIds: ["fleet-graph", "hive-svg"], search, title: "Fleet Board" });
+  const { byId, doc } = dom;
   for (const hid of ["empty-state","board","graph-stage","inspector-drawer","lightbox","lb-compare-stage","toast"]) {
     byId[hid].className = hid + " hidden";
   }
@@ -170,52 +90,19 @@ function createBoardDom(search = "?token=tok_xyz_99&conversationId=cid-coord-1")
   for (const cid of ["raw-search","raw-matches","raw-diff-only","raw-diff-badge","raw-pin","raw-sections","raw-expand","raw-collapse","raw-meta","raw-copy","raw-copy-full","raw-json"]) byId["tab-raw"].appendChild(byId[cid]);
   for (const hid of ["raw-matches","raw-diff-badge","raw-copy-full"]) byId[hid].className = "hidden";
   byId["f-follow"].checked = true;
-
   const tabBtns = ["overview","board","members","graph","raw"].map((t) => {
-    const b = mkNode("button", "tabbtn-" + t); b.setAttribute("data-tab", t); return b;
+    const b = doc.createElement("button");
+    b.id = "tabbtn-" + t;
+    b.setAttribute("data-tab", t);
+    return b;
   });
-  const hostPosts = [], winListeners = {}, docListeners = {}, copied = [], observers = [], lsStore = {};
-  const localStorage = {
-    getItem(k){ return Object.prototype.hasOwnProperty.call(lsStore, k) ? lsStore[k] : null; },
-    setItem(k, v){ lsStore[k] = String(v); },
-    removeItem(k){ delete lsStore[k]; },
-  };
-  class MockMutationObserver {
-    constructor(cb){ this.cb = cb; this.disconnected = false; observers.push(this); }
-    observe(target, opts){ this.target = target; this.opts = opts; }
-    disconnect(){ this.disconnected = true; }
-    trigger(){ if (!this.disconnected) this.cb([]); }
-  }
-  const doc = {
-    hidden: false,
-    title: "Fleet Board",
-    documentElement: mkNode("html", "root"),
-    body: mkNode("body", "body"),
-    getElementById: (id) => byId[id] || null,
-    createElement: (tag) => mkNode(tag),
-    createElementNS: (ns, tag) => mkNode(tag, "", ns),
-    createTextNode: (t) => ({ nodeType: 3, textContent: String(t), children: [] }),
-    querySelectorAll: (sel) => (sel === ".tab" ? tabBtns : []),
-    addEventListener: (ev, fn) => { (docListeners[ev] ||= []).push(fn); },
-    removeEventListener: () => {},
-    execCommand: (cmd) => { if (cmd === "copy") { copied.push(doc.body.children.slice(-1)[0]?.value || ""); return true; } return false; },
-  };
-  const win = {
-    location: { search },
-    localStorage,
-    parent: { postMessage(m){ hostPosts.push(m); } },
-    navigator: { clipboard: { async writeText(t){ copied.push(t); } } },
-    MutationObserver: MockMutationObserver,
-    getComputedStyle: (node) => ({
-      getPropertyValue: (k) => node?.style?.getPropertyValue?.(k) || "",
-      backgroundColor: node?.style?.getPropertyValue?.("--background") || "",
-    }),
-    addEventListener: (ev, fn) => { (winListeners[ev] ||= []).push(fn); },
-    removeEventListener: (ev, fn) => { winListeners[ev] = (winListeners[ev] || []).filter((f) => f !== fn); },
-  };
-  return { byId, tabBtns, hostPosts, winListeners, docListeners, copied, observers, lsStore, doc, win };
+  const baseQsa = doc.querySelectorAll.bind(doc);
+  doc.querySelectorAll = (sel) => (sel === ".tab" ? tabBtns : baseQsa(sel));
+  return { ...dom, tabBtns };
 }
+const flushMicrotasks = async (ticks = 10) => { for (let i = 0; i < ticks; i += 1) await Promise.resolve(); };
 """
+)
 
 
 def _sample_fleet_snapshot() -> dict:
@@ -484,9 +371,7 @@ class TestFleetBoardAssets(unittest.TestCase):
             self.assertEqual(val.get("findings"), [])
 
     def test_node_syntax_check_on_all_js_assets(self) -> None:
-        node_bin = shutil.which("node")
-        self.assertIsNotNone(node_bin, "Node.js is required for JS syntax validation")
-        assert node_bin is not None
+        node_bin = require_node()
         js_paths = [
             str(BOARD_DIR / "bridge.js"),
             str(BOARD_DIR / "dom.js"),
@@ -504,9 +389,7 @@ class TestFleetBoardAssets(unittest.TestCase):
         self.assertEqual(res.returncode, 0, f"JS syntax check failed: {res.stderr}")
 
     def test_node_vm_classic_script_execution_and_cjs_dom_harness(self) -> None:
-        node_bin = shutil.which("node")
-        self.assertIsNotNone(node_bin, "Node.js is required for DOM harness tests")
-        assert node_bin is not None
+        node_bin = require_node()
 
         snap = _sample_fleet_snapshot()
         driver = (
@@ -773,7 +656,7 @@ async function runClassicBrowserVmScenario(responsePayload, label, withEventSour
   // Submit Steer -> posts UI-authenticated POST /api/action with action:"steer"
   nextResponse = { unchanged: true };
   byId["insp-steer-form"].dispatch("submit");
-  await new Promise((r) => setTimeout(r, 10));
+  await flushMicrotasks();
   const steerCall = fetchCalls.find((c) => c.url === "/api/action" && c.body?.action === "steer");
   if (!steerCall || steerCall.headers["X-Sidecar-Token"] !== "tok_xyz_99" || steerCall.body.target_cid !== "cid-sub-ui" || steerCall.body.member_name !== "sub-ui" || steerCall.body.dry_run !== true) {
     throw new Error("Steer POST payload/auth mismatch: " + JSON.stringify(steerCall));
@@ -837,18 +720,18 @@ async function runClassicBrowserVmScenario(responsePayload, label, withEventSour
   const recoverPodBtn = walk(byId["hive-svg"]).find((n) => n.getAttribute && n.getAttribute("data-action") === "recover" && !n.classList.contains("hidden"));
   if (!recoverPodBtn) throw new Error("Missing visible Recover button on unreachable deck-node pod");
   recoverPodBtn.dispatch("click");
-  await new Promise((r) => setTimeout(r, 10));
+  await flushMicrotasks();
   if (!fetchCalls.some((c) => c.url === "/api/action" && c.body?.action === "recover" && c.body?.node_alias === "deck-node")) {
     throw new Error("Hive Recover button did not POST action:recover for deck-node");
   }
 
   const sshBtn = walk(byId["members-list"]).find((n) => n.tagName === "BUTTON" && n.textContent === "Copy SSH Attach" && !n.classList.contains("hidden"));
   if (!sshBtn) throw new Error("Missing visible Copy SSH Attach button for remote worker");
-  copied.length = 0; sshBtn.dispatch("click"); await new Promise((r) => setTimeout(r, 10));
+  copied.length = 0; sshBtn.dispatch("click"); await flushMicrotasks();
   if (copied[0] !== "ssh -t laptop-node 'cd '\\''/srv/my repo/.worktrees/fleet-flt-1-worker-gpu'\\'' && exec \"$SHELL\" -l'") throw new Error("SSH attach mismatch: " + copied[0]);
 
   const mergeBtn = walk(byId["ov-harvests"]).find((n) => n.tagName === "BUTTON" && n.textContent === "Copy GPG Merge");
-  copied.length = 0; mergeBtn.dispatch("click"); await new Promise((r) => setTimeout(r, 10));
+  copied.length = 0; mergeBtn.dispatch("click"); await flushMicrotasks();
   if (copied[0] !== "git merge --no-ff -S refs/remotes/fleet/flt-1/worker-gpu") throw new Error("GPG merge cmd mismatch");
 
   // Plan object normalization + Wave 8A resolved_node/m.hw fallback
@@ -1029,7 +912,7 @@ async function runClassicBrowserVmScenario(responsePayload, label, withEventSour
   };
   nextResponse = staleDoneSnap; // Deliberately return stale snapshot to verify infinite-loop guard!
   app.applySnapshot(staleDoneSnap);
-  await new Promise((r) => setTimeout(r, 15));
+  await flushMicrotasks();
   const optValues = byId["fleet-select"].children.map((o) => o.value);
   if (JSON.stringify(optValues) !== JSON.stringify(["flt-act-newest", "flt-act-older", "flt-old"])) {
     throw new Error("#fleet-select options not sorted active-newest-first: " + JSON.stringify(optValues));
@@ -1044,14 +927,14 @@ async function runClassicBrowserVmScenario(responsePayload, label, withEventSour
   fetchCalls.length = 0;
   byId["fleet-select"].value = "flt-old";
   byId["fleet-select"].dispatch("change");
-  await new Promise((r) => setTimeout(r, 15));
+  await flushMicrotasks();
   if (app.state.userPinnedFleet !== true) throw new Error("Manual selection of non-active fleet did not set userPinnedFleet=true");
   if (fetchCalls.some((c) => c.url.includes("fleet_id=flt-act-newest"))) throw new Error("Pinned non-active fleet unexpectedly auto-switched");
 
   // Manually select active fleet -> resets userPinnedFleet = false; unchanged:true with newer active fleet auto-switches
   byId["fleet-select"].value = "flt-act-newest";
   byId["fleet-select"].dispatch("change");
-  await new Promise((r) => setTimeout(r, 15));
+  await flushMicrotasks();
   if (app.state.userPinnedFleet !== false) throw new Error("Manual selection of active fleet did not reset userPinnedFleet=false");
   fetchCalls.length = 0;
   nextResponse = { unchanged: true };
@@ -1063,7 +946,7 @@ async function runClassicBrowserVmScenario(responsePayload, label, withEventSour
       { fleet_id: "flt-act-newest", title: "Wave 12 Live", status: "done", updated_at: "2026-12-26 10:00:00" },
     ],
   });
-  await new Promise((r) => setTimeout(r, 15));
+  await flushMicrotasks();
   if (!fetchCalls.some((c) => c.url.includes("fleet_id=flt-act-v2"))) throw new Error("unchanged:true snapshot with new active fleet did not auto-switch");
 
   // Wave 12.1 Fix #1: Local headless_stream monitor lands in ring1 (Hive + Graph) with zero dangling edges & ring:host pod keys
@@ -1323,7 +1206,7 @@ async function runClassicBrowserVmScenario(responsePayload, label, withEventSour
   const inspNodeShim = collectText(byId["insp-shimmer"]);
   if (!inspNodeShim.includes("Host online")) throw new Error("Inspector online node shimmer missing Host online: " + inspNodeShim);
   byId["raw-copy"].dispatch("click");
-  await new Promise((r) => setTimeout(r, 10));
+  await flushMicrotasks();
   if (byId["raw-copy"].textContent !== "Copied!") throw new Error("Clicking #raw-copy did not show Copied!, got: " + byId["raw-copy"].textContent);
 
   // Deduplicated snapshot.sub_swarms hydration + Hive/Graph non-overlapping direct peer pills, st units, & Graph sub/step/curve spacing
@@ -1772,55 +1655,79 @@ async function runClassicBrowserVmScenario(responsePayload, label, withEventSour
     visApp.destroy(); visBridge.destroy();
 
     // B) BroadcastChannel leader dedup: follower receives ticks without opening a second EventSource
-    const bcBus = [];
-    class FakeBC {
-      constructor() { this.onmessage = null; bcBus.push(this); }
-      postMessage(data) { for (const peer of bcBus) if (peer !== this && peer.onmessage) peer.onmessage({ data }); }
-      close() { const i = bcBus.indexOf(this); if (i >= 0) bcBus.splice(i, 1); }
-    }
-    const bcES = [];
-    class SharedES {
-      constructor(url) { this.url = url; this.closed = false; this.l = {}; bcES.push(this); }
-      addEventListener(k, fn) { (this.l[k] = this.l[k] || []).push(fn); }
-      close() { this.closed = true; }
-    }
-    const d1 = createBoardDom(""), d2 = createBoardDom("");
-    d1.win.BroadcastChannel = d2.win.BroadcastChannel = FakeBC;
-    d1.win.EventSource = d2.win.EventSource = SharedES;
-    const b1 = createFleetBridge(d1.win, d1.doc), b2 = createFleetBridge(d2.win, d2.doc);
-    const t1 = [], t2 = [];
-    const h1 = b1.connectEvents("/api/events", { onTick: (p) => t1.push(p) });
-    await new Promise((r) => setTimeout(r, 150));
-    const h2 = b2.connectEvents("/api/events", { onTick: (p) => t2.push(p) });
-    await new Promise((r) => setTimeout(r, 150));
-    if (bcES.length !== 1) throw new Error("Expected 1 leader EventSource with BroadcastChannel, got " + bcES.length);
-    (bcES[0].l.tick || []).forEach((fn) => fn({ data: JSON.stringify({ kind: "post", head_seq: 7 }) }));
-    if (t1.length !== 1 || t2.length !== 1 || t2[0].head_seq !== 7) throw new Error("Follower did not receive BroadcastChannel tick");
-    // Simulate split-brain lower-id beat -> incumbent leader steps down and closes ES
-    bcBus[0].onmessage({ data: { type: "beat", id: "00000000" } });
-    if (!bcES[0].closed) throw new Error("Incumbent leader did not step down on lower-id beat");
-    h1.close(); h2.close(); b1.destroy(); b2.destroy();
+    const bcTimers = createFakeTimers();
+    const origTimers = {
+      setTimeout: globalThis.setTimeout,
+      clearTimeout: globalThis.clearTimeout,
+      setInterval: globalThis.setInterval,
+      clearInterval: globalThis.clearInterval,
+    };
+    globalThis.setTimeout = bcTimers.setTimeout;
+    globalThis.clearTimeout = bcTimers.clearTimeout;
+    globalThis.setInterval = bcTimers.setInterval;
+    globalThis.clearInterval = bcTimers.clearInterval;
+    try {
+      const bcBus = [];
+      class FakeBC {
+        constructor() { this.onmessage = null; bcBus.push(this); }
+        postMessage(data) { for (const peer of bcBus) if (peer !== this && peer.onmessage) peer.onmessage({ data }); }
+        close() { const i = bcBus.indexOf(this); if (i >= 0) bcBus.splice(i, 1); }
+      }
+      const bcES = [];
+      class SharedES {
+        constructor(url) { this.url = url; this.closed = false; this.l = {}; bcES.push(this); }
+        addEventListener(k, fn) { (this.l[k] = this.l[k] || []).push(fn); }
+        close() { this.closed = true; }
+      }
+      const d1 = createBoardDom(""), d2 = createBoardDom("");
+      d1.win.BroadcastChannel = d2.win.BroadcastChannel = FakeBC;
+      d1.win.EventSource = d2.win.EventSource = SharedES;
+      const b1 = createFleetBridge(d1.win, d1.doc), b2 = createFleetBridge(d2.win, d2.doc);
+      const t1 = [], t2 = [];
+      const h1 = b1.connectEvents("/api/events", { onTick: (p) => t1.push(p) });
+      bcTimers.advanceTimersByTime(150);
+      await flushMicrotasks();
+      const h2 = b2.connectEvents("/api/events", { onTick: (p) => t2.push(p) });
+      bcTimers.advanceTimersByTime(150);
+      await flushMicrotasks();
+      if (bcES.length !== 1) throw new Error("Expected 1 leader EventSource with BroadcastChannel, got " + bcES.length);
+      (bcES[0].l.tick || []).forEach((fn) => fn({ data: JSON.stringify({ kind: "post", head_seq: 7 }) }));
+      if (t1.length !== 1 || t2.length !== 1 || t2[0].head_seq !== 7) throw new Error("Follower did not receive BroadcastChannel tick");
+      // Simulate split-brain lower-id beat -> incumbent leader steps down and closes ES
+      bcBus[0].onmessage({ data: { type: "beat", id: "00000000" } });
+      if (!bcES[0].closed) throw new Error("Incumbent leader did not step down on lower-id beat");
+      h1.close(); h2.close(); b1.destroy(); b2.destroy();
 
-    // B2) Resign triggers follower takeover after jitter
-    const bcES2 = [];
-    class TakeoverES {
-      constructor(url) { this.url = url; this.closed = false; this.l = {}; bcES2.push(this); }
-      addEventListener(k, fn) { (this.l[k] = this.l[k] || []).push(fn); }
-      close() { this.closed = true; }
+      // B2) Resign triggers follower takeover after jitter
+      bcTimers.reset();
+      const bcES2 = [];
+      class TakeoverES {
+        constructor(url) { this.url = url; this.closed = false; this.l = {}; bcES2.push(this); }
+        addEventListener(k, fn) { (this.l[k] = this.l[k] || []).push(fn); }
+        close() { this.closed = true; }
+      }
+      const td1 = createBoardDom(""), td2 = createBoardDom("");
+      td1.win.BroadcastChannel = td2.win.BroadcastChannel = FakeBC;
+      td1.win.EventSource = td2.win.EventSource = TakeoverES;
+      const tb1 = createFleetBridge(td1.win, td1.doc), tb2 = createFleetBridge(td2.win, td2.doc);
+      const th1 = tb1.connectEvents("/api/events", {});
+      bcTimers.advanceTimersByTime(150);
+      await flushMicrotasks();
+      const th2 = tb2.connectEvents("/api/events", {});
+      bcTimers.advanceTimersByTime(150);
+      await flushMicrotasks();
+      if (bcES2.length !== 1) throw new Error("Takeover setup expected 1 ES, got " + bcES2.length);
+      th1.close();
+      bcTimers.advanceTimersByTime(140);
+      await flushMicrotasks();
+      if (bcES2.length !== 2 || bcES2[1].closed) throw new Error("Follower did not take over after leader resign");
+      th2.close(); tb1.destroy(); tb2.destroy();
+    } finally {
+      globalThis.setTimeout = origTimers.setTimeout;
+      globalThis.clearTimeout = origTimers.clearTimeout;
+      globalThis.setInterval = origTimers.setInterval;
+      globalThis.clearInterval = origTimers.clearInterval;
     }
-    const td1 = createBoardDom(""), td2 = createBoardDom("");
-    td1.win.BroadcastChannel = td2.win.BroadcastChannel = FakeBC;
-    td1.win.EventSource = td2.win.EventSource = TakeoverES;
-    const tb1 = createFleetBridge(td1.win, td1.doc), tb2 = createFleetBridge(td2.win, td2.doc);
-    const th1 = tb1.connectEvents("/api/events", {});
-    await new Promise((r) => setTimeout(r, 150));
-    const th2 = tb2.connectEvents("/api/events", {});
-    await new Promise((r) => setTimeout(r, 150));
-    if (bcES2.length !== 1) throw new Error("Takeover setup expected 1 ES, got " + bcES2.length);
-    th1.close();
-    await new Promise((r) => setTimeout(r, 140));
-    if (bcES2.length !== 2 || bcES2[1].closed) throw new Error("Follower did not take over after leader resign");
-    th2.close(); tb1.destroy(); tb2.destroy();
 
     // C) Workspace fallback renders fleet + shows #scope-pill, and pollOnce sends BOTH conversation_id & workspace
     const fb = createBoardDom("?conversationId=cid-btw&workspace=file:///srv/ws-both");
@@ -1876,7 +1783,7 @@ async function runClassicBrowserVmScenario(responsePayload, label, withEventSour
     const embApp = createFleetBoardApp({ doc: emb.doc, win: emb.win, bridge: embBridge, autoPoll: false });
     if (emb.byId["open-external"].hidden) throw new Error("#open-external must be visible when embedded");
     emb.byId["open-external"].dispatch("click");
-    await new Promise((r) => setTimeout(r, 20));
+    await flushMicrotasks();
     const extMsg = postedHost.find((m) => m.type === "open-external");
     if (!extMsg || !String(extMsg.payload?.url || "").includes("/auth/bootstrap?code=one_time_code") || String(extMsg.payload?.url || "").includes("tok_emb_secret")) {
       throw new Error("Bad open-external IPC payload: " + JSON.stringify(extMsg));

@@ -23,6 +23,9 @@ from harness.cli import main as cli_main
 from harness.fleet.manifest import FleetManifest, FleetNode, VirtualTarget, save_manifest
 from harness.fleet.ops import keepawake_node, recover_node, route_task, sidecar_install, sidecar_status
 from harness.fleet.status import _build_gpu_probe_snippet, build_node_probe_command, parse_node_probe_output
+import pytest
+
+pytestmark = pytest.mark.integration
 from harness.fleet.sync_git import sync_node_git
 
 

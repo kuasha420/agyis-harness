@@ -16,9 +16,14 @@ import subprocess
 import tempfile
 import unittest
 
+import pytest
+
 from harness.fleet.board_db import FleetBoardDB
 from harness.fleet.board_server import FleetBoardServer
 from harness.fleet.board_server_routes import MAX_MEMBER_LOGS_BYTES, MAX_MEMBER_LOGS_LINES
+from tests.helpers.fixtures import require_node
+
+pytestmark = pytest.mark.integration
 
 BOARD_DIR = Path(__file__).resolve().parents[2] / "harness" / "fleet" / "assets" / "board"
 
@@ -302,9 +307,7 @@ class TestPhase3CSidecarControls(unittest.TestCase):
         for css_needle in (":focus-visible", ".btn-warn", ".btn-ok", ".insp-model-form", ".insp-logs-output", "scrollbar-color"):
             self.assertIn(css_needle, css)
 
-        node_bin = shutil.which("node")
-        self.assertIsNotNone(node_bin, "Node.js is required for app.js UI control tests")
-        assert node_bin is not None
+        node_bin = require_node()
 
         script = r"""
 require("./bridge.js");

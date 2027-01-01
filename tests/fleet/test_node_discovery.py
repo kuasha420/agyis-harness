@@ -16,6 +16,9 @@ from unittest.mock import patch
 from harness.fleet import node_discovery as nd
 from harness.fleet import node_onboarding as no
 from harness.remote.runner import RemoteRunner
+import pytest
+
+pytestmark = pytest.mark.unit
 
 
 class TestNodeDiscovery(unittest.TestCase):
