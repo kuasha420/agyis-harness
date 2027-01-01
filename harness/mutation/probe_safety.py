@@ -37,6 +37,7 @@ MUTATABLE_EXTENSIONS: Set[str] = {".py", ".ts", ".tsx", ".js", ".jsx", ".rs", ".
 _SHELL_FORBIDDEN_TOKENS = frozenset({";", "|", "||", "&", ">", ">>", "<", "<<", "`"})
 _MAX_BASELINE_CACHE = 64
 DEFAULT_BASELINE_TIMEOUT_SEC: float = 60.0
+DEFAULT_WALLCLOCK_BUDGET_SEC: float = 90.0
 MIN_AUTO_MUTANT_TIMEOUT_SEC: float = 10.0
 AUTO_MUTANT_TIMEOUT_MULTIPLIER: float = 3.0
 

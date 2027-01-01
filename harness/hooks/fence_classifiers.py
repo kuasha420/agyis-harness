@@ -59,7 +59,8 @@ CODE_EXTENSIONS: frozenset[str] = frozenset({
 })
 
 COMMAND_PREFIX: str = (
-    r"(?:^|[;&|(]\s*)(?:\b(?:sudo|nohup|exec|time|command)\s+|\benv\s+)?(?:\b[A-Za-z_][A-Za-z0-9_]*=[^\s]+\s+)*\s*"
+    r"(?:^|[;&|(]\s*)(?:\b(?:sudo|nohup|exec|time|command)\s+|\benv\s+)?(?:\b[A-Za-z_][A-Za-z0-9_]*=[^\s]+\s+)*"
+    r"(?:\b(?:uv\s+run|poetry\s+run|pdm\s+run|mise\s+exec)(?:\s+(?:--?[A-Za-z0-9_=-]+|--))*\s+)?\s*"
 )
 
 UNIVERSAL_TEST_RUNNER_PATTERNS: tuple[re.Pattern, ...] = (

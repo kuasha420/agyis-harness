@@ -43,7 +43,12 @@ def _is_python_test_path(rel_path: str) -> bool:
     if name.endswith("_test.py"):
         return True
     if p.parts and any(part in ("tests", "test") for part in p.parts[:-1]):
-        return p.suffix in (".py", ".pyi")
+        if p.suffix in (".py", ".pyi"):
+            if name.startswith("_") or name == "conftest.py":
+                return False
+            if "helpers" in p.parts[:-1]:
+                return False
+            return True
     return False
 
 

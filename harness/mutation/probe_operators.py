@@ -22,6 +22,7 @@ from harness.mutation.probe_safety import (
     ACTIVE_BACKUPS,
     AUTO_MUTANT_TIMEOUT_MULTIPLIER,
     DEFAULT_BASELINE_TIMEOUT_SEC,
+    DEFAULT_WALLCLOCK_BUDGET_SEC,
     MAX_MUTABLE_LINE_LENGTH,
     MIN_AUTO_MUTANT_TIMEOUT_SEC,
     MUTATABLE_EXTENSIONS,
@@ -65,6 +66,7 @@ __all__ = [
     "AUTO_MUTANT_TIMEOUT_MULTIPLIER",
     "CANONICAL_OPERATORS",
     "DEFAULT_BASELINE_TIMEOUT_SEC",
+    "DEFAULT_WALLCLOCK_BUDGET_SEC",
     "FunctionMutant",
     "MAX_MUTABLE_LINE_LENGTH",
     "MIN_AUTO_MUTANT_TIMEOUT_SEC",
@@ -181,12 +183,13 @@ class MutationResult:
 class MutationConfig:
     """Configuration options for micro-mutation execution."""
     max_mutants_per_function: int = 6
-    max_mutants_total: int = 20
+    max_mutants_total: int = 10
     max_mutants_explicit: bool = False
     operators: Optional[List[str]] = None
     timeout_sec: Optional[float] = None
     baseline_timeout_sec: Optional[float] = None
-    fail_fast: bool = False
+    wallclock_budget_sec: float = DEFAULT_WALLCLOCK_BUDGET_SEC
+    fail_fast: bool = True
     repo_root: Optional[Path] = None
     verbose: bool = False
     strict_cap: bool = False

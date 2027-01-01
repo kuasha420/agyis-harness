@@ -255,7 +255,7 @@ def save_test_verification_receipt(
         return None
     repo_key = str(top)
     target_dirs = _iter_bridge_state_dirs(_resolve_state_dir(state_dir), _has_explicit_state_override(state_dir))
-    valid_pass = isinstance(exit_code, int) and not isinstance(exit_code, bool) and exit_code == 0 and TIER_RANKS.get(tier or "", 0) >= TIER_RANKS["pkg"]
+    valid_pass = isinstance(exit_code, int) and not isinstance(exit_code, bool) and exit_code == 0 and TIER_RANKS.get(tier or "", 0) >= TIER_RANKS["diff"]
     receipt: Optional[dict] = None
     if valid_pass:
         tree_sig = compute_repo_tree_sig(top)
@@ -271,6 +271,9 @@ def save_test_verification_receipt(
                 continue
             entries.pop(repo_key, None)
         else:
+            prev = entries.get(repo_key)
+            if isinstance(prev, dict) and prev.get("tree_sig") == receipt["tree_sig"] and prev.get("exit_code") == 0 and TIER_RANKS.get(str(prev.get("tier") or ""), 0) > TIER_RANKS.get(tier or "", 0) and (_finite_ts(prev.get("ts")) or 0.0) >= (receipt["ts"] - _DEFAULT_TEST_RECEIPT_MAX_AGE_S):
+                continue
             entries.pop(repo_key, None)
             entries[repo_key] = receipt
             if len(entries) > _MAX_TEST_RECEIPT_ENTRIES:
@@ -283,13 +286,14 @@ def save_test_verification_receipt(
 
 
 def load_valid_test_receipt(
-    repo_root: Path | str, *, state_dir: Path | None = None, max_age_s: float = _DEFAULT_TEST_RECEIPT_MAX_AGE_S, now: Optional[float] = None,
+    repo_root: Path | str, *, state_dir: Path | None = None, max_age_s: float = _DEFAULT_TEST_RECEIPT_MAX_AGE_S, now: Optional[float] = None, min_tier: str = "pkg",
 ) -> Optional[dict]:
-    """Return a fresh exit-0 pkg/full receipt iff live repo tree_sig matches bit-for-bit."""
+    """Return a fresh exit-0 receipt (>= min_tier) iff live repo tree_sig matches bit-for-bit."""
     top = _resolve_git_repo_root(repo_root)
     cur_now = float(time.time() if now is None else now)
     if top is None or not math.isfinite(cur_now) or not math.isfinite(float(max_age_s)) or max_age_s < 0:
         return None
+    min_rank = TIER_RANKS.get(min_tier, TIER_RANKS["pkg"])
     repo_key = str(top)
     candidates: List[dict] = []
     for target_dir in _iter_bridge_state_dirs(_resolve_state_dir(state_dir), _has_explicit_state_override(state_dir)):
@@ -299,7 +303,7 @@ def load_valid_test_receipt(
         ec, tier, sig, ts_val = entry.get("exit_code"), entry.get("tier"), entry.get("tree_sig"), _finite_ts(entry.get("ts"))
         if not (isinstance(ec, int) and not isinstance(ec, bool) and ec == 0):
             continue
-        if not isinstance(tier, str) or TIER_RANKS.get(tier, 0) < TIER_RANKS["pkg"]:
+        if not isinstance(tier, str) or TIER_RANKS.get(tier, 0) < min_rank:
             continue
         if ts_val is not None and 0.0 <= cur_now - ts_val <= float(max_age_s) and isinstance(sig, str) and bool(_HEX64_RE.fullmatch(sig)):
             candidates.append(entry)
@@ -505,10 +509,13 @@ def record_verification(
     """
     state = load_state(conv_id=conv_id, state_dir=state_dir)
     if success:
+        was_code_dirty = bool(state.get("code_dirty", False))
+        existing_tier = state.get("verified_tier")
         if tier == "spec":
             state["spec_dirty"] = False
             state["last_verified_at"] = datetime.now(timezone.utc).isoformat()
-            state["verified_tier"] = "spec"
+            if TIER_RANKS.get(existing_tier or "", 0) < TIER_RANKS.get("spec", 0) or not existing_tier:
+                state["verified_tier"] = "spec"
             state["last_modified_files"] = [
                 f for f in state.get("last_modified_files", [])
                 if not is_cleanroom_contract_file(f)
@@ -550,11 +557,11 @@ def record_verification(
                 state["mutation_receipt"] = mutation_receipt
             state["surviving_mutants"] = []
             state["last_mutation_timestamp"] = datetime.now(timezone.utc).isoformat()
-            existing_tier = state.get("verified_tier")
             if TIER_RANKS.get(existing_tier or "", 0) < TIER_RANKS.get("mutation", 0):  # agyis: no-mutant semantically equivalent rank update
                 state["verified_tier"] = "mutation"
         else:
-            state["verified_tier"] = tier
+            if was_code_dirty or TIER_RANKS.get(tier or "", 0) >= TIER_RANKS.get(existing_tier or "", 0):
+                state["verified_tier"] = tier
         if state.get("verified_tier") in ("pkg", "full") and state.get("session_modified_files"):  # agyis: no-mutant pkg/full tier check
             if state.get("mutation_verified", False) or _is_git_clean_on_head(state.get("cwd"))[0]:  # agyis: no-mutant mutation_verified or clean HEAD check
                 state["session_modified_files"] = []

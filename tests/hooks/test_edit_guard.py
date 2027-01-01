@@ -263,6 +263,8 @@ class TestEditGuard(unittest.TestCase):
         self.assertEqual(len(advs), 1)
         self.assertIn("calculate_settlement_fee", advs[0])
         self.assertIn("10000.0", advs[0])
+        self.assertIn("AST-folded", advs[0])
+        self.assertIn("StartLine=", advs[0])
         self.assertLessEqual(len(advs[0]), eg.MAX_EDIT_HINT_CHARS)
 
     def test_main_fail_open_on_invalid_stdin(self) -> None:

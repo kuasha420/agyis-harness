@@ -37,7 +37,12 @@ def register_mutation_test_flags(parser: argparse.ArgumentParser) -> None:
         type=int,
         default=None,
         metavar="N",
-        help="Maximum mutants executed per run (default 20, clamped >= 1)",
+        help="Maximum mutants executed per run (default 10, clamped >= 1)",
+    )
+    parser.add_argument(
+        "--all-mutants",
+        action="store_true",
+        help="Run all selected mutants without failing fast on the first surviving mutant",
     )
     parser.add_argument(
         "--sample",
