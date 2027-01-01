@@ -28,6 +28,7 @@ from harness.fleet.harvest import (
 from harness.fleet.harvest_gates import normalize_repo_rel_path
 from harness.fleet.jobs_db import FleetJobsDB
 from harness.runtime.aff import audit_architectural_fitness
+from harness.runtime.aff_models import MAX_FUNCTION_LINES
 from harness.runtime.aff_test_fitness import audit_test_fitness
 
 
@@ -68,7 +69,7 @@ def _ok_gate(cmd: Sequence[str], _cwd: Path, _timeout: float) -> subprocess.Comp
     )
 
 
-def _make_long_py_func(func_name: str, body_lines: int = 212) -> str:
+def _make_long_py_func(func_name: str, body_lines: int = MAX_FUNCTION_LINES + 12) -> str:
     body = "\n".join(f"    total += {i}" for i in range(body_lines))
     return f"def {func_name}() -> int:\n    total = 0\n{body}\n    return total\n"
 

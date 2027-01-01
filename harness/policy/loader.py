@@ -12,8 +12,9 @@ import os
 from pathlib import Path
 import re
 import sys
+import threading
 import tomllib
-from typing import Any, Dict, Mapping, Optional, Tuple, Union
+from typing import Any, Dict, Mapping, Optional, Set, Tuple, Union
 import warnings
 
 from harness.policy.models import (
@@ -175,6 +176,25 @@ _SECTION_CLASSES = {
 }
 
 _VALID_TOP_LEVEL = frozenset({"schema_version", *_SECTION_SPECS.keys()})
+_WARNED_V1_SOURCES_LOCK = threading.Lock()
+_WARNED_V1_SOURCES: Set[str] = set()
+_MAX_WARNED_V1_SOURCES = 64
+
+
+def _warn_v1_schema_deprecated(source: str) -> None:
+    """Emit a DeprecationWarning for schema_version = 1 at most once per resolved source path."""
+    with _WARNED_V1_SOURCES_LOCK:
+        if source in _WARNED_V1_SOURCES:
+            return
+        if len(_WARNED_V1_SOURCES) >= _MAX_WARNED_V1_SOURCES:
+            _WARNED_V1_SOURCES.clear()
+        _WARNED_V1_SOURCES.add(source)
+    warnings.warn(
+        f"{source}: .agyis/policy.toml schema_version = 1 is deprecated and will be removed in v3.0; "
+        f"migrate to schema_version = {POLICY_SCHEMA_VERSION}.",
+        DeprecationWarning,
+        stacklevel=4,
+    )
 
 
 def _validate_value(
@@ -349,12 +369,7 @@ def _validate_policy_dict(raw: Mapping[str, Any], source: str) -> Dict[str, Any]
                 f"{source}: schema_version must be one of ({supported}), got {ver!r}"
             )
         if ver == 1:
-            warnings.warn(
-                f"{source}: .agyis/policy.toml schema_version = 1 is deprecated and will be removed in v3.0; "
-                f"migrate to schema_version = {POLICY_SCHEMA_VERSION}.",
-                DeprecationWarning,
-                stacklevel=3,
-            )
+            _warn_v1_schema_deprecated(source)
         normalized["schema_version"] = ver
 
     for section, table in raw.items():

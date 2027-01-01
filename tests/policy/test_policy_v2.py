@@ -193,12 +193,15 @@ class TestPolicySchemaV2(unittest.TestCase):
         self.assertEqual(policy.fleet, FleetPolicy())
         self.assertEqual(policy.cloud, CloudPolicy())
 
-        # Direct explicit load also succeeds and warns about v1 deprecation
+        # Direct explicit load of the same v1_path also succeeds and deduplicates the warning per source
         with warnings.catch_warnings(record=True) as caught_direct:
             warnings.simplefilter("always", DeprecationWarning)
             direct = load_policy(policy_path=v1_path)
         self.assertEqual(direct, policy)
-        self.assertTrue(any(issubclass(w.category, DeprecationWarning) for w in caught_direct))
+        self.assertEqual(
+            [w for w in caught_direct if issubclass(w.category, DeprecationWarning)],
+            [],
+        )
 
     def test_v2_full_parsing_and_render_round_trip(self) -> None:
         """Full v2/v3 TOML overrides parse accurately and render_default_policy_toml round-trips."""
