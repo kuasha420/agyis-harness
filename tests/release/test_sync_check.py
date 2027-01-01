@@ -188,7 +188,7 @@ class TestSyncCheckUplift(unittest.TestCase):
         ci_text = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
         rel_text = (REPO_ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
 
-        self.assertIn("uv run --frozen python3 -m harness.cli audit sync-check --include-site", verify_text)
+        self.assertIn("uv run --frozen python3 -m harness.cli verify --ci-static --include-site", verify_text)
         self.assertIn("uses: ./.github/workflows/_verify.yml", ci_text)
         self.assertIn("uses: ./.github/workflows/_verify.yml", rel_text)
         self.assertIn('release check --version "$TAG" --include-site', rel_text)

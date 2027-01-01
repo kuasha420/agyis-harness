@@ -129,13 +129,10 @@ class TestReleaseWorkflowAndLockHygiene(unittest.TestCase):
         self.assertIn("refs/tags/$TAG", wf_text)
 
         for gate in (
-            "uv run --frozen python3 -m harness.cli verify --spec",
-            "uv run --frozen python3 -m harness.cli agents validate --json",
-            "uv run --frozen python3 -m harness.cli rules --lint",
-            "uv run --frozen python3 -m harness.cli audit aff --tests",
-            "uv run --frozen python3 -m harness.cli verify --anti-synthetic",
-            "uv run --frozen python3 -m harness.cli audit sync-check --include-site",
-            "uv run --frozen pytest -n auto --dist loadfile",
+            "uv run --frozen python3 -m harness.cli verify --ci-static --include-site",
+            'uv run --frozen pytest -n auto --dist loadfile -m "not cleanroom and not slow"',
+            "uv run --frozen pytest -n auto --dist loadfile -m cleanroom",
+            "wheel-smoke:",
         ):
             self.assertIn(gate, verify_text)
 
@@ -198,11 +195,10 @@ class TestReleaseWorkflowAndLockHygiene(unittest.TestCase):
             "fetch-tags: true",
             "uv lock --check",
             "uv sync --frozen --extra dev",
-            "uv run --frozen python3 -m harness.cli verify --spec",
-            "uv run --frozen python3 -m harness.cli agents validate --json",
-            "uv run --frozen python3 -m harness.cli rules --lint",
-            "uv run --frozen python3 -m harness.cli audit aff --tests",
-            "uv run --frozen pytest -n auto --dist loadfile",
+            "uv run --frozen python3 -m harness.cli verify --ci-static --include-site",
+            'uv run --frozen pytest -n auto --dist loadfile -m "not cleanroom and not slow"',
+            "uv run --frozen pytest -n auto --dist loadfile -m cleanroom",
+            "wheel-smoke:",
             "uv build --clear",
         ):
             self.assertIn(required, verify_text)
