@@ -29,6 +29,7 @@
    - Maintain clean branch/worktree hygiene across `/swarm`, `run_workflow`, and `/boost` refactors.
    - **Rule, Skill & Scratch Hygiene**: Audit `scratch/` and `.agents/artifacts/scratch/`; ensure zero uncommitted scratch files, zero orphaned worktrees, and zero stale debris (invoke `agyis clean` when needed). Verify `agyis rules --lint`, `agyis rules --dedup`, and `agyis skills --prune-duplicates`.
    - **Live-Reality Commit Gate (`PSL-INV-007`)**: Scan staged diffs to confirm zero static snapshot bakes in dynamic diagnostic views, zero hardcoded test session UUIDs in production routes, and mandatory stale DOM cleanup in mounting routines before sealing commits.
+   - **KV-Cache TTL Verification Choreography (`>=240s` Rule)**: Run heavy verification (`--mutation`, full suite, `agyis audit certify`) off the active swarm critical path — in a dedicated short-lived `custodian`/`verifier` after retiring/releasing builders, or asynchronously while builders keep progressing (`97.0%` cache hit `<60s` drops to `86.2%` at `240–300s` and `61.6%` `>600s`; `267` `read_board` cold busts observed). Default `custodian` to `Helium` (`~7.8s/turn`) unless the operator specifies another model.
 
 3. **Communication & Toolgroup Boundaries (`drift_guards.py`)**:
    - Always report commit gate outcomes, DRY defect reports, or stage status directly to the caller via `send_message`. Text outside `send_message` is not seen.
