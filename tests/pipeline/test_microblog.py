@@ -7,7 +7,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+import re
 import sys
 import tempfile
 import unittest
@@ -146,6 +148,49 @@ Takeaway line.
         self.assertNotIn("plane:**", html_out)
 
 
+_ASSET_REF_RE = re.compile(r"""(?:href|src)=["']([^"']+)["']""")
+_ASSET_VER_NORM_RE = re.compile(
+    r"(\.(?:css|js)\?v=)\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?"
+)
+
+# Deterministic SHA-256 baselines for historically frozen posts (cache-bust ?v=<semver> normalized).
+_FROZEN_POST_SHA256_BASELINES: dict[str, str] = {
+    "fleet-five-days-five-machines": "20aa47d25e7257066f5ebf7017f57308657cd0b40a95ed0b37af288630f8b64f",
+    "guardrails-said-no-274-times": "8da7f981dc2b7f2940282489c938293ecad9c61c52c796c40178de6de3262b39",
+    "steering-1164-agent-hours": "cdb7e63c493ea348ffefda04ad2254fc81935e3394e0af1fb238a840b65f6173",
+    "immortal-4-77b-fleet-qa": "6e25da0183fe059f2eb49776128f7775b74a45858210292b8ca3eda8ee45bdfa",
+    "agyis-v2-0-ga": "8a7a0af08e11b6c46be68009eda220cd71a15b881ebc51ab2a610c7f55c1daa9",
+    "antigravity-quota-telemetry-benchmark": "98816693a4d0309e2e08e90eaca640638f3a8951a2d4e459eb99214c578a459c",
+    "nextjs-production-rescue": "9a30958cae296dca94d9dc5934509051d4c6526b49ba483cbd8c00a03c2d2f63",
+    "project-immortal-cleanroom-re": "58b8b6f843f41a0157b4ad22b830d8decf1dc1f9f82b02ab6ee1e38690982406",
+    "regent-990m-field-study": "92bef4f2df4379798b527ed3137127e627439c0064f190ff5676b029975fcd08",
+    "regent-v2-1-field-note": "908e73a25675b3fb353f9b28f9e5727ad2f76829185fffb7cdac3ecddeb9ec2c",
+    "self-rehab-v1-to-v2": "cf79372947de32f3df2e9acf5afe9d76c36aef2619b71f4eeef5e383c034d734",
+}
+
+
+def _normalized_post_sha256(html_text: str) -> str:
+    """Hash rendered HTML with LF newlines and normalized `?v=<semver>` cache-busters."""
+    normalized = _ASSET_VER_NORM_RE.sub(r"\g<1>VERSION", html_text.replace("\r\n", "\n"))
+    return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+
+
+def _assert_valid_html_and_relative_links(tc: unittest.TestCase, html_path: Path, html_text: str) -> None:
+    """Assert basic structural HTML validity and that every local relative href/src resolves."""
+    tc.assertTrue(html_text.lstrip().startswith("<!DOCTYPE html>"), f"{html_path} missing DOCTYPE")
+    tc.assertIn("<html", html_text, f"{html_path} missing <html>")
+    tc.assertIn("</html>", html_text, f"{html_path} missing </html>")
+    tc.assertIn("<main", html_text, f"{html_path} missing <main>")
+    for raw_ref in _ASSET_REF_RE.findall(html_text):
+        if raw_ref.startswith(("http://", "https://", "mailto:", "data:", "#")):
+            continue
+        clean = raw_ref.split("#", 1)[0].split("?", 1)[0]
+        if not clean:
+            continue
+        target = (html_path.parent / clean).resolve()
+        tc.assertTrue(target.exists(), f"{html_path} has broken relative link/asset: {raw_ref}")
+
+
 class TestMicroblogBuildAndCheck(unittest.TestCase):
     """Verify full static site build, Atom XML, posts.json, era locks, and --check drift."""
 
@@ -255,49 +300,57 @@ Body text here.
         tree = ET.fromstring(feed_xml)
         ns = {"a": "http://www.w3.org/2005/Atom"}
         entries = tree.findall("a:entry", ns)
-        self.assertEqual(len(entries), 12)
+        self.assertGreater(len(entries), 0)
 
         manifest = json.loads((cfg.output_dir / cfg.manifest_filename).read_text(encoding="utf-8"))
-        self.assertEqual(manifest["count"], 12)
-        slugs = [p["slug"] for p in manifest["posts"]]
-        self.assertIn("immortal-4-77b-fleet-qa", slugs)
-        entry_ids = [e.findtext("a:id", default="", namespaces=ns) for e in entries]
-        self.assertIn(
-            "https://kuasha420.github.io/agyis-harness/blog/immortal-4-77b-fleet-qa/",
-            entry_ids,
-        )
-        dates = [p["date"] for p in manifest["posts"]]
+        posts = manifest["posts"]
+        self.assertEqual(manifest["count"], len(posts))
+        self.assertEqual(len(entries), len(posts))
+
+        entry_ids = {e.findtext("a:id", default="", namespaces=ns) for e in entries}
+        dates = [p["date"] for p in posts]
         self.assertEqual(dates, sorted(dates, reverse=True))
-        self.assertTrue(all(d for d in dates))
+        self.assertTrue(all(dates))
 
-        index_html = (cfg.output_dir / "index.html").read_text(encoding="utf-8")
-        self.assertIn('data-filter="Field Study"', index_html)
+        index_path = cfg.output_dir / "index.html"
+        index_html = index_path.read_text(encoding="utf-8")
+        _assert_valid_html_and_relative_links(self, index_path, index_html)
         self.assertIn("application/atom+xml", index_html)
+        self.assertIn("data-filter=", index_html)
 
-        v20 = (cfg.output_dir / "agyis-v2-0-ga" / "index.html").read_text(encoding="utf-8")
-        self.assertIn('data-historical-freeze="true"', v20)
+        posts_dir = cfg.output_dir / "posts"
+        source_meta_by_slug: dict[str, dict] = {}
+        for md_path in sorted(posts_dir.glob("*.md")):
+            meta, _ = parse_frontmatter(md_path.read_text(encoding="utf-8"), md_path)
+            source_meta_by_slug[str(meta["slug"])] = meta
 
-        v21 = (cfg.output_dir / "regent-v2-1-field-note" / "index.html").read_text(encoding="utf-8")
-        self.assertIn('data-historical-freeze="true"', v21)
+        for post in posts:
+            slug = str(post["slug"])
+            expected_id = f"{cfg.base_url.rstrip('/')}{cfg.blog_path}{slug}/"
+            self.assertIn(expected_id, entry_ids)
 
-        study = (cfg.output_dir / "regent-990m-field-study" / "index.html").read_text(encoding="utf-8")
-        self.assertIn("burn-curve-svg", study)
-        self.assertIn('data-historical-freeze="true"', study)
+            post_path = cfg.output_dir / slug / "index.html"
+            self.assertTrue(post_path.is_file(), f"Missing rendered post HTML: {post_path}")
+            post_html = post_path.read_text(encoding="utf-8")
+            _assert_valid_html_and_relative_links(self, post_path, post_html)
 
-        immortal = (cfg.output_dir / "project-immortal-cleanroom-re" / "index.html").read_text(encoding="utf-8")
-        self.assertIn("<!DOCTYPE html>", immortal)
+            is_frozen = bool(source_meta_by_slug.get(slug, {}).get("historical_freeze"))
+            if is_frozen:
+                self.assertIn('data-historical-freeze="true"', post_html, f"Frozen post {slug} missing freeze marker")
+                if slug in _FROZEN_POST_SHA256_BASELINES:
+                    actual_sha = _normalized_post_sha256(post_html)
+                    self.assertEqual(
+                        actual_sha,
+                        _FROZEN_POST_SHA256_BASELINES[slug],
+                        f"Frozen historical post {slug} mutated (sha256 mismatch)",
+                    )
+            else:
+                self.assertNotIn('data-historical-freeze="true"', post_html, f"Live post {slug} unexpectedly frozen")
 
-        xray = (cfg.output_dir / "xray-v2-2-field-note" / "index.html").read_text(encoding="utf-8")
-        self.assertIn("Windows 11", xray)
-        self.assertIn("fleet_*", xray)
-        self.assertNotIn('data-historical-freeze="true"', xray)
-
-        immortal_post = (cfg.output_dir / "immortal-4-77b-fleet-qa" / "index.html").read_text(encoding="utf-8")
-        self.assertIn("xray-theme-lock", immortal_post)
-        self.assertIn('data-historical-freeze="true"', immortal_post)
-        self.assertIn("4.77B", immortal_post)
-        self.assertIn("immortal-burn-svg", immortal_post)
-        self.assertIn("immortal-prog-svg", immortal_post)
+        # Every pinned baseline must still exist as a frozen post.
+        for frozen_slug in _FROZEN_POST_SHA256_BASELINES:
+            self.assertIn(frozen_slug, source_meta_by_slug)
+            self.assertTrue(bool(source_meta_by_slug[frozen_slug].get("historical_freeze")))
 
 
 if __name__ == "__main__":

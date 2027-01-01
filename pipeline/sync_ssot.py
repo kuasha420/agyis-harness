@@ -25,12 +25,20 @@ import json
 from pathlib import Path
 import re
 import sys
-import tomllib
 from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+from harness.release.ssot_common import (
+    ASSET_QUERY_VER_SUB_RE,
+    FROZEN_HTML_MARKER,
+    SEMVER_PATTERN,
+    is_historically_frozen_html,
+    read_json_safe,
+    read_pyproject_version,
+)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
-_SEMVER_RE = r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?"
+_SEMVER_RE = SEMVER_PATTERN
 _FACT_MARKER_RE = re.compile(
     r"(<!--\s*agyis:fact:(?P<key>[A-Za-z0-9_.-]+)\s*-->)(?P<val>.*?)(<!--\s*/agyis:fact\s*-->)",
     re.DOTALL,
@@ -38,16 +46,14 @@ _FACT_MARKER_RE = re.compile(
 _DATA_METRIC_RE = re.compile(
     r'(<(?P<tag>[A-Za-z][A-Za-z0-9]*)\b[^>]*\bdata-metric="(?P<key>[A-Za-z0-9_.-]+)"[^>]*>)(?P<val>[^<]*)(</(?P=tag)>)'
 )
-_ASSET_QUERY_VER_RE = re.compile(
-    rf'((?:href|src)=["\'][^"\']+\.(?:css|js)\?v=){_SEMVER_RE}(["\'])'
-)
+_ASSET_QUERY_VER_RE = ASSET_QUERY_VER_SUB_RE
 _PARTIAL_BLOCK_RE = re.compile(
     r"(<!--\s*agyis:partial:(?P<name>[A-Za-z0-9_-]+)(?P<attrs>[^>]*)-->)(?P<body>.*?)(<!--\s*/agyis:partial:(?P=name)\s*-->)",
     re.DOTALL,
 )
 _ATTR_RE = re.compile(r'([A-Za-z0-9_-]+)\s*=\s*"([^"]*)"')
 _PLACEHOLDER_RE = re.compile(r"\{\{\s*([A-Za-z0-9_-]+)\s*\}\}")
-_FROZEN_MARKER = 'data-historical-freeze="true"'
+_FROZEN_MARKER = FROZEN_HTML_MARKER
 
 DEFAULT_DOC_TARGETS: Tuple[str, ...] = (
     "README.md",
@@ -62,30 +68,8 @@ DEFAULT_DOC_TARGETS: Tuple[str, ...] = (
 )
 
 
-def _read_json_safe(path: Path) -> Dict[str, Any]:
-    if not path.is_file():
-        return {}
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else {}
-    except (OSError, json.JSONDecodeError, ValueError):
-        return {}
-
-
-def _read_pyproject_version(root: Path) -> str:
-    py_file = root / "pyproject.toml"
-    if not py_file.is_file():
-        return ""
-    raw = py_file.read_text(encoding="utf-8", errors="replace")
-    try:
-        doc = tomllib.loads(raw)
-        ver = doc.get("project", {}).get("version")
-        if isinstance(ver, str):
-            return ver.strip()
-    except (tomllib.TOMLDecodeError, ValueError):
-        pass
-    m = re.search(r'^version\s*=\s*"([^"]+)"', raw, re.M)
-    return m.group(1).strip() if m else ""
+_read_json_safe = read_json_safe
+_read_pyproject_version = read_pyproject_version
 
 
 def _fmt_int(value: Any) -> Optional[str]:
@@ -210,14 +194,7 @@ def load_ssot_facts(repo_root: Path) -> Dict[str, str]:
 
 def is_frozen_path(rel_posix: str, content: str) -> bool:
     """Return True for historical Field Notes and post source files that must never be mutated."""
-    norm = rel_posix.replace("\\", "/").lstrip("./")
-    if _FROZEN_MARKER in content:
-        return True
-    if norm.startswith("website/blog/posts/"):
-        return True
-    if norm.startswith("website/blog/") and norm != "website/blog/index.html" and norm.endswith("/index.html"):
-        return True
-    return False
+    return is_historically_frozen_html(rel_posix, content, include_blog_posts_dir=True)
 
 
 _NAV_KEYS: Tuple[str, ...] = (

@@ -14,7 +14,19 @@ import tempfile
 import unittest
 
 from harness.fleet.mcp_tools import FLEET_MCP_TOOL_NAMES
-from harness.release.release_bump import plan_release_bump
+from harness.release.release_bump import _is_historically_frozen_html, plan_release_bump
+from harness.release.ssot_common import (
+    ASSET_QUERY_VER_MATCH_RE,
+    ASSET_QUERY_VER_SUB_RE,
+    count_cli_logical_subcommands_safe,
+    count_cli_subcommands,
+    count_live_tests_and_modules,
+    is_historically_frozen_html as common_is_historically_frozen_html,
+    read_json_safe,
+    read_pyproject_meta,
+    read_pyproject_release_meta,
+    read_pyproject_version,
+)
 from harness.release.sync_check import is_historically_frozen_html, run_sync_check
 from harness.release.sync_check_site import (
     build_website_surfaces_payload,
@@ -23,7 +35,7 @@ from harness.release.sync_check_site import (
     extract_re_commands,
 )
 from pipeline.export_website_metrics import export_website_surfaces_only
-from pipeline.sync_ssot import run_sync_ssot
+from pipeline.sync_ssot import is_frozen_path, run_sync_ssot
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -209,6 +221,8 @@ class TestSSOTSyncAndFreeze(unittest.TestCase):
         self.assertIn("styles.css?v=2.3.0", blog_edit.updated_text)
         self.assertIn("2027-01-15 (`v2.3.0` baseline", by_path["roadmap.md"].updated_text)
 
+        self._assert_ssot_common_shared_helpers()
+
     def test_surfaces_only_never_overwrites_overview_or_advances_corpus_timestamp(self) -> None:
         out_dir = self.root / "website" / "data"
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -318,6 +332,54 @@ class TestSSOTSyncAndFreeze(unittest.TestCase):
         clean = run_sync_ssot(self.root, apply=False)
         self.assertEqual(clean["status"], "SYNCED")
         self.assertEqual(clean["drifted"], [])
+
+    def _assert_ssot_common_shared_helpers(self) -> None:
+        self.assertIs(is_historically_frozen_html, common_is_historically_frozen_html)
+        self.assertIs(_is_historically_frozen_html, common_is_historically_frozen_html)
+
+        self.assertTrue(common_is_historically_frozen_html("website/blog/post-a/index.html", ""))
+        self.assertFalse(common_is_historically_frozen_html("website/blog/index.html", ""))
+        self.assertFalse(common_is_historically_frozen_html("website/blog/posts/a.md", ""))
+        self.assertTrue(common_is_historically_frozen_html("website/blog/posts/a.md", "", include_blog_posts_dir=True))
+        self.assertTrue(is_frozen_path("website/blog/posts/a.md", ""))
+        self.assertTrue(common_is_historically_frozen_html("website/custom.html", '<body data-historical-freeze="true">'))
+
+        sample_html = '<link href="app.css?v=2.2.1"><script src="main.js?v=2.3.0-rc1"></script>'
+        found = [m.group("ver") for m in ASSET_QUERY_VER_MATCH_RE.finditer(sample_html)]
+        self.assertEqual(found, ["2.2.1", "2.3.0-rc1"])
+        rewritten = ASSET_QUERY_VER_SUB_RE.sub(r"\g<1>3.0.0\g<2>", sample_html)
+        self.assertEqual(rewritten, '<link href="app.css?v=3.0.0"><script src="main.js?v=3.0.0"></script>')
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp_root = Path(tmpdir)
+            self.assertEqual(read_json_safe(tmp_root / "missing.json"), {})
+            _write(tmp_root, "bad.json", "{not json")
+            self.assertEqual(read_json_safe(tmp_root / "bad.json"), {})
+            _write(tmp_root, "arr.json", "[1, 2]")
+            self.assertEqual(read_json_safe(tmp_root / "arr.json"), {})
+            _write(tmp_root, "ok.json", '{"k": 1}')
+            self.assertEqual(read_json_safe(tmp_root / "ok.json"), {"k": 1})
+
+            _write(tmp_root, "pyproject.toml", '[project]\nname = "demo-pkg"\nversion = "2.5.0"\n')
+            self.assertEqual(read_pyproject_meta(tmp_root), ("2.5.0", "demo-pkg"))
+            self.assertEqual(read_pyproject_version(tmp_root), "2.5.0")
+            self.assertEqual(
+                read_pyproject_release_meta(tmp_root, codename_by_minor={"2.5": "Cobalt"}),
+                {"version": "2.5.0", "codename": "Cobalt"},
+            )
+
+            subparsers, logical = count_cli_subcommands()
+            self.assertGreater(logical, 0)
+            self.assertGreaterEqual(subparsers, logical)
+            self.assertEqual(count_cli_logical_subcommands_safe(), logical)
+
+            _write(
+                tmp_root,
+                "tests/test_sample_unit.py",
+                "import unittest\nclass T(unittest.TestCase):\n    def test_a(self): pass\n    def test_b(self): pass\n",
+            )
+            t_count, m_count = count_live_tests_and_modules(tmp_root / "tests", tmp_root)
+            self.assertEqual((t_count, m_count), (2, 1))
 
 
 if __name__ == "__main__":

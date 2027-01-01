@@ -29,6 +29,12 @@ from harness.release.changelog import (
     upsert_changelog_document,
 )
 from harness.release.plugin_validate import run_agy_plugin_validate
+from harness.release.ssot_common import (
+    ASSET_QUERY_VER_SUB_RE,
+    FROZEN_HTML_MARKER,
+    SEMVER_PATTERN,
+    is_historically_frozen_html,
+)
 from harness.release.release_notes import (
     DEFAULT_REPO_URL,
     find_previous_tag,
@@ -39,7 +45,7 @@ from harness.release.release_notes import (
 )
 from harness.utils import theme
 
-_SV = r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?"
+_SV = SEMVER_PATTERN
 _SV_BADGE = r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+?)?(?:\+[0-9A-Za-z.-]+)?"
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
@@ -53,7 +59,7 @@ EXCLUDED_RELEASE_PATHS: Tuple[str, ...] = (
 )
 
 _HTML_ASSET_QUERY_RULES: Tuple[Tuple[re.Pattern[str], str], ...] = (
-    (re.compile(rf'((?:href|src)=["\'][^"\']+\.(?:css|js)\?v=){_SV}(["\'])'), r"\g<1>{ver}\g<2>"),
+    (ASSET_QUERY_VER_SUB_RE, r"\g<1>{ver}\g<2>"),
 )
 
 _HTML_RULE_SPECS: Tuple[Tuple[re.Pattern[str], str], ...] = (
@@ -67,15 +73,8 @@ _HTML_RULE_SPECS: Tuple[Tuple[re.Pattern[str], str], ...] = (
     *_HTML_ASSET_QUERY_RULES,
 )
 
-_FROZEN_HTML_MARKER = 'data-historical-freeze="true"'
-
-
-def _is_historically_frozen_html(rel_posix: str, content: str) -> bool:
-    """Return True for historical Field Notes whose prose/titles must never be mutated."""
-    norm = rel_posix.replace("\\", "/").lstrip("./")
-    if _FROZEN_HTML_MARKER in content:
-        return True
-    return norm.startswith("website/blog/") and norm != "website/blog/index.html" and norm.endswith("/index.html")
+_FROZEN_HTML_MARKER = FROZEN_HTML_MARKER
+_is_historically_frozen_html = is_historically_frozen_html
 
 _OG_SVG_RULE = (
     re.compile(rf"(\bVersion\s+){_SV}(\s*(?:·|&#183;|&middot;)\s*(?:agyis-harness\.io|kuasha420\.github\.io/agyis-harness))"),

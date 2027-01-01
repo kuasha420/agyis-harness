@@ -16,9 +16,13 @@ import hashlib
 import json
 from pathlib import Path
 import re
-import tomllib
 from typing import Any, Dict, List, Optional, Tuple
 
+from harness.release.ssot_common import (
+    count_cli_logical_subcommands_safe,
+    count_live_tests_and_modules,
+    read_pyproject_release_meta,
+)
 from harness.subagents.roles import CANONICAL_ROLES
 from harness.skills.presets import (
     ARCHITECTURAL_ROLE_PRESETS,
@@ -162,71 +166,17 @@ def extract_re_commands() -> List[Dict[str, str]]:
 
 def _read_release_meta(root: Path) -> Dict[str, str]:
     """Read release version and codename from pyproject.toml (fallback to minor-series map)."""
-    py_file = root / "pyproject.toml"
-    version = ""
-    codename = ""
-    if py_file.is_file():
-        raw = py_file.read_text(encoding="utf-8", errors="replace")
-        try:
-            doc = tomllib.loads(raw)
-            proj = doc.get("project") if isinstance(doc, dict) else None
-            if isinstance(proj, dict) and isinstance(proj.get("version"), str):
-                version = proj["version"].strip()
-            tool = doc.get("tool") if isinstance(doc, dict) else None
-            agyis_cfg = tool.get("agyis") if isinstance(tool, dict) else None
-            if isinstance(agyis_cfg, dict) and isinstance(agyis_cfg.get("codename"), str):
-                codename = agyis_cfg["codename"].strip()
-        except (tomllib.TOMLDecodeError, ValueError):
-            m = re.search(r'^version\s*=\s*"([^"]+)"', raw, re.M)
-            if m:
-                version = m.group(1).strip()
-    if not codename and version:
-        parts = version.split(".")
-        if len(parts) >= 2:
-            codename = _CODENAME_BY_MINOR.get(f"{parts[0]}.{parts[1]}", "")
-    return {"version": version, "codename": codename}
+    return read_pyproject_release_meta(root, codename_by_minor=_CODENAME_BY_MINOR)
 
 
 def _count_cli_subcommands_safe() -> Optional[int]:
     """Count registered logical CLI subcommands directly from leaf parsers (acyclic)."""
-    import argparse
-
-    try:
-        from harness.cli_parsers_core import register_core_parsers
-        from harness.cli_parsers_ops import register_ops_parsers
-        from harness.commands.code import register_code_parser
-        from harness.commands.fleet import register_fleet_parser
-
-        parser = argparse.ArgumentParser(prog="agyis", add_help=False)
-        subparsers = parser.add_subparsers(dest="command")
-        register_core_parsers(subparsers)
-        register_ops_parsers(subparsers)
-        register_code_parser(subparsers)
-        register_fleet_parser(subparsers)
-        name_map = getattr(subparsers, "_name_parser_map", {})
-        return len({id(p) for p in name_map.values()})
-    except (ImportError, AttributeError, TypeError, ValueError, RuntimeError):
-        return None
+    return count_cli_logical_subcommands_safe()
 
 
 def _count_tests_offline(tests_dir: Path, workspace_root: Path) -> Tuple[int, int]:
     """Discover unittest count and test_*.py module count offline without importing sync_check."""
-    import sys
-    import unittest
-
-    if not tests_dir.is_dir():
-        return 0, 0
-    mod_count = sum(1 for p in tests_dir.rglob("test_*.py") if p.is_file())
-    top_dir = workspace_root if (tests_dir / "__init__.py").is_file() else tests_dir
-    orig_path = list(sys.path)
-    try:
-        for p_ins in (str(top_dir), str(workspace_root)):
-            if p_ins not in sys.path:
-                sys.path.insert(0, p_ins)
-        suite = unittest.TestLoader().discover(start_dir=str(tests_dir), top_level_dir=str(top_dir))
-        return suite.countTestCases(), mod_count
-    finally:
-        sys.path[:] = orig_path
+    return count_live_tests_and_modules(tests_dir, workspace_root)
 
 
 def _count_product_themes(root: Path) -> int:

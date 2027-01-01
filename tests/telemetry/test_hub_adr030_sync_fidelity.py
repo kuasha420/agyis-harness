@@ -17,6 +17,7 @@ import unittest
 from unittest.mock import patch
 import urllib.error
 import urllib.parse
+import warnings
 
 from harness.cli_parsers_core import _register_sync_parser
 from harness.commands.sync import cmd_sync
@@ -31,7 +32,15 @@ from server.storage import Storage
 from server.storage_queries import _session_upsert_sql
 
 try:
-    from starlette.testclient import TestClient
+    from starlette.exceptions import StarletteDeprecationWarning
+
+    with warnings.catch_warnings():
+        warnings.filterwarnings(
+            "ignore",
+            message=r".*httpx.*starlette\.testclient.*httpx2.*",
+            category=StarletteDeprecationWarning,
+        )
+        from starlette.testclient import TestClient
 
     from server import auth as server_auth
     from server.app import create_app
