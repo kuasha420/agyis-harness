@@ -17,6 +17,8 @@ import time
 import unittest
 from unittest.mock import patch
 
+import pytest
+
 from harness import __version__
 from harness.fleet.board_db import FleetBoardDB
 from harness.gui.server import _ALLOWED_PLAYBACK_ASSETS, TrajectoryRequestHandler, TrajectoryServer
@@ -31,6 +33,9 @@ from harness.gui.watchtower_data import (
     save_cockpit_prefs,
 )
 from tests.helpers.env import isolated_feature_env
+from tests.helpers.fixtures import symlink_or_skip
+
+pytestmark = pytest.mark.unit
 
 
 def _seed_workspace(ws: Path, state_dir: Path, brain_dir: Path) -> None:
@@ -428,7 +433,7 @@ class TestWatchtowerV2Server(unittest.TestCase):
                 parse_re_artifact_file(bad_json, workspace_root=ws)
 
             link = ws / "evil.rekb"
-            link.symlink_to(rekb)
+            symlink_or_skip(self, link, rekb)
             with self.assertRaises(ValueError):
                 parse_re_artifact_file(link, workspace_root=ws)
 

@@ -12,17 +12,23 @@ import importlib.resources
 import json
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import tempfile
 import threading
 import time
 import unittest
 
+import pytest
+
 from harness.fleet.board_server import FleetBoardServer
 from harness.gui.server import TrajectoryServer
 from harness.watchtower.fleet_cloud import collect_watchtower_fleet_cloud, load_live_board_http_url
 from tests.helpers.env import isolated_feature_env
+from tests.helpers.fixtures import require_node
+
+pytestmark = pytest.mark.integration
+
+_MOCK_DOM_JS = json.dumps(str(Path(__file__).resolve().parents[1] / "fixtures" / "mock_dom.js"))
 
 
 def _read_gui_asset(name: str) -> str:
@@ -149,13 +155,15 @@ class TestWatchtowerV2QaFixes(unittest.TestCase):
         self.assertIn("transition: none", _extract_css_block(mcp_html, ".tab-btn"))
 
     def test_node_dom_theme_footer_table_cells_and_standalone_board_http_url(self) -> None:
-        node_bin = shutil.which("node")
-        self.assertIsNotNone(node_bin, "Node.js is required for Watchtower DOM verification")
-        assert node_bin is not None
+        node_bin = require_node()
 
         wt_js = _read_gui_asset("watchtower_v2.js")
-        driver = r"""
-const WT_JS = """ + json.dumps(wt_js) + r""";
+        driver = (
+            f"const __mockDom = require({_MOCK_DOM_JS});\n"
+            "const __timers = __mockDom.createFakeTimers();\n"
+            "const __flushAsync = async () => { __timers.flushTimers(); await __timers.flushMicrotasks(10); };\n"
+            "const WT_JS = "
+        ) + json.dumps(wt_js) + r""";
 const vm = require("vm");
 
 function runScenario(protocol, boardHttpUrl) {
@@ -232,7 +240,9 @@ function runScenario(protocol, boardHttpUrl) {
     observe(target, opts){ this.observeTarget = target; this.observeOpts = opts; }
   }
   const sandbox = {
-    console, setTimeout, clearTimeout, setInterval: () => 1, clearInterval: () => {},
+    console,
+    setTimeout: __timers.setTimeout, clearTimeout: __timers.clearTimeout,
+    setInterval: () => 1, clearInterval: () => {},
     MutationObserver: MockMutationObserver,
     navigator: { clipboard: { writeText(t){ copied.push(t); return Promise.resolve(); } } },
     document: {
@@ -267,7 +277,7 @@ function walk(n, out = []) { out.push(n); for (const c of n.children || []) walk
 (async () => {
   // 1) Standalone HTTP browser with live loopback board_http_url
   const s1 = runScenario("http:", "http://127.0.0.1:41234/");
-  await new Promise((r) => setTimeout(r, 25));
+  await __flushAsync();
 
   if (s1.cssVars["--wt-header-h"] !== "45px") throw new Error("Expected --wt-header-h=45px, got: " + s1.cssVars["--wt-header-h"]);
   if (s1.themeLbl.textContent !== "Radiograph Obsidian") throw new Error("Initial dark footer label mismatch");
@@ -319,14 +329,14 @@ function walk(n, out = []) { out.push(n); for (const c of n.children || []) walk
 
   // 2) Non-loopback evil URL is rejected & reverts to sidecar://
   const s2 = runScenario("http:", "https://evil.example/");
-  await new Promise((r) => setTimeout(r, 25));
+  await __flushAsync();
   if (s2.headerLink.href !== "sidecar://agyis-harness/fleet_board/" || s2.headerLink.target) {
     throw new Error("Non-loopback board_http_url was not rejected: " + s2.headerLink.href);
   }
 
   // 3) Desktop/MCP non-HTTP protocol keeps sidecar:// even when board_http_url is live
   const s3 = runScenario("vscode-webview:", "http://127.0.0.1:41234/");
-  await new Promise((r) => setTimeout(r, 25));
+  await __flushAsync();
   if (s3.headerLink.href !== "sidecar://agyis-harness/fleet_board/") {
     throw new Error("Non-HTTP protocol overwrote sidecar:// URI: " + s3.headerLink.href);
   }

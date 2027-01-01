@@ -14,7 +14,11 @@ from __future__ import annotations
 
 import importlib.resources
 import json
-import shutil
+import pytest
+
+from tests.helpers.fixtures import require_node
+
+pytestmark = pytest.mark.integration
 import subprocess
 import unittest
 
@@ -69,9 +73,7 @@ class TestBugBashGuiRpc(unittest.TestCase):
     """Real Node.js ConnectRPC (hud_stream.js + hud_rpc.js) E2E tests (F12)."""
 
     def _run_node(self, js_body: str) -> dict:
-        node_bin = shutil.which("node")
-        if not node_bin:
-            self.skipTest("node binary unavailable in PATH")
+        node_bin = require_node()
         script = f"{_RPC_PREAMBLE}\n(async () => {{\n{js_body}\n}})();\n"
         proc = subprocess.run([node_bin, "-e", script], capture_output=True, text=True, timeout=5, check=False)
         self.assertEqual(proc.returncode, 0, f"Node harness failed:\nSTDOUT:{proc.stdout}\nSTDERR:{proc.stderr}")

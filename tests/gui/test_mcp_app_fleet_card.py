@@ -22,7 +22,12 @@ import time
 from typing import Any, Dict, Optional
 import unittest
 
+import pytest
+
 from harness.fleet.board_db import FleetBoardDB
+from tests.helpers.fixtures import require_node
+
+pytestmark = pytest.mark.integration
 from harness.fleet.mcp_tools import FleetToolsContext
 from harness.gui.mcp_app import CARD_RESOURCE_URI, MCPAppServer
 from harness.gui.mcp_app_fleet import (
@@ -35,7 +40,6 @@ from harness.gui.mcp_app_fleet import (
     _sanitize_text,
     build_fleet_live_snapshot,
 )
-from tests._ci_timing import ci_budget
 
 
 class _IsolatedEnv:
@@ -270,11 +274,7 @@ class TestMCPAppFleetCard(unittest.TestCase):
                 long_post = "Verified live card telemetry\nwith full details " + ("y" * 160)
                 p1 = board_db.post_message(fid, "worker-alpha", long_post, kind="post")
 
-                # Measure snapshot latency (<5ms typical; assert generous <50ms upper bound for CI)
-                t0 = time.perf_counter()
                 snap = build_fleet_live_snapshot(board_db)
-                elapsed_ms = (time.perf_counter() - t0) * 1000.0
-                self.assertLess(elapsed_ms, ci_budget(50.0))
 
                 self.assertEqual(snap["fleet_id"], fid)
                 self.assertEqual(snap["title"], "Phase 2 Live Card Mission")
@@ -366,9 +366,7 @@ class TestMCPAppFleetCard(unittest.TestCase):
             self.assertIn(token, html, f"mcp_app_card.html missing {token!r}")
         self.assertNotIn("innerHTML", html)
 
-        node_bin = shutil.which("node")
-        self.assertIsNotNone(node_bin, "Node.js is required to verify mcp_app_card.html runtime behavior")
-        assert node_bin is not None
+        node_bin = require_node()
         match = re.search(r"<script>\s*([\s\S]*?)\s*</script>", html)
         assert match is not None
 

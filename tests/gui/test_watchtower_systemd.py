@@ -18,6 +18,8 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+import pytest
+
 from harness.cli_parsers_ops import register_ops_parsers
 from harness.commands.gui import _run_watchtower_service_mode, cmd_gui
 from harness.gui.systemd import (
@@ -29,6 +31,8 @@ from harness.gui.systemd import (
     render_watchtower_unit,
     watchtower_service_status,
 )
+
+pytestmark = pytest.mark.unit
 
 
 def _ok_proc(stdout: str = "", returncode: int = 0, stderr: str = "") -> subprocess.CompletedProcess[str]:

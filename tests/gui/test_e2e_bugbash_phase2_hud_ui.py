@@ -22,12 +22,17 @@ import tempfile
 import time
 import unittest
 
+import pytest
+
 from harness.gui.trajectory_hud import (
     atc_context_layout,
     get_recent_conversations,
     load_conversation_trajectory,
     ztc_row_count,
 )
+from tests.helpers.fixtures import require_node
+
+pytestmark = pytest.mark.integration
 
 
 _UI_DOM_PREAMBLE = r"""
@@ -175,9 +180,7 @@ class TestPhase2HudUiAndContextBar(unittest.TestCase):
         self.temp_dir.cleanup()
 
     def _run_node(self, js_body: str) -> dict:
-        node_bin = shutil.which("node")
-        if not node_bin:
-            self.skipTest("node binary unavailable in PATH")
+        node_bin = require_node()
         script = f"{_UI_DOM_PREAMBLE}\n(async () => {{\n{js_body}\n}})();\n"
         proc = subprocess.run([node_bin, "-e", script], capture_output=True, text=True, timeout=5, check=False)
         self.assertEqual(proc.returncode, 0, f"Node harness failed:\nSTDOUT:{proc.stdout}\nSTDERR:{proc.stderr}")

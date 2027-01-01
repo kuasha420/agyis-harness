@@ -14,7 +14,11 @@ import tempfile
 from typing import Any, Dict
 import unittest
 
+import pytest
+
 from harness.gui.mcp_app import MCPAppServer
+
+pytestmark = pytest.mark.unit
 
 
 def _write_checkpointed_brain(root: Path, convo_id: str = "convo-cp-1") -> Path:

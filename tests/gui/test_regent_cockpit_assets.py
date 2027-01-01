@@ -8,10 +8,19 @@
 from __future__ import annotations
 
 import importlib.resources
+import json
+from pathlib import Path
 import re
-import shutil
 import subprocess
 import unittest
+
+import pytest
+
+from tests.helpers.fixtures import require_node
+
+pytestmark = pytest.mark.integration
+
+_MOCK_DOM_JS = json.dumps(str(Path(__file__).resolve().parents[1] / "fixtures" / "mock_dom.js"))
 
 _BANNED_MCP_ASSET_RE = re.compile(
     r"#(?:18181b|121214|141416|202023|27272a|3f3f46|71717a|a1a1aa|f4f4f5|fbbf24|eab308|f59e0b|ef4444|38bdf8|22c55e)\b"
@@ -106,9 +115,7 @@ class TestRegentCockpitAssets(unittest.TestCase):
         self.assertIn("appCapabilities: {}", html)
         self.assertIn("ui/notifications/size-changed", html)
 
-        node_bin = shutil.which("node")
-        self.assertIsNotNone(node_bin, "Node.js is required to verify mcp_app_card.html runtime behavior")
-        assert node_bin is not None
+        node_bin = require_node()
         match = re.search(r"<script>\s*([\s\S]*?)\s*</script>", html)
         assert match is not None
         card_harness = r"""
@@ -233,9 +240,7 @@ console.log("CARD_SEP1865_OK");
         self.assertIn("#DC143C", css.upper())
 
     def test_mcp_app_hud_runtime_queue_and_aux_pane_fix(self) -> None:
-        node_bin = shutil.which("node")
-        self.assertIsNotNone(node_bin, "Node.js is required to verify mcp_app_hud.html runtime behavior")
-        assert node_bin is not None
+        node_bin = require_node()
 
         html = _read_asset("mcp_app_hud.html")
         match = re.search(r"<script>\s*([\s\S]*?)\s*</script>", html)
@@ -469,14 +474,18 @@ global.document = {
         self.assertLess(total_bytes, 950 * 1024, f"GUI asset bundle exceeded 950 KiB: {total_bytes} B")
 
     def test_mcp_app_hud_runtime_gauges_quota_subagents_and_prefs(self) -> None:
-        node_bin = shutil.which("node")
-        self.assertIsNotNone(node_bin)
-        assert node_bin is not None
+        node_bin = require_node()
         html = _read_asset("mcp_app_hud.html")
         match = re.search(r"<script>\s*([\s\S]*?)\s*</script>", html)
         assert match is not None
 
-        harness_js = r"""
+        harness_js = (
+            f"const __mockDom = require({_MOCK_DOM_JS});\n"
+            "const __timers = __mockDom.createFakeTimers();\n"
+            "const __flushAsync = async () => { __timers.flushTimers(); await __timers.flushMicrotasks(10); };\n"
+            "global.setTimeout = __timers.setTimeout;\n"
+            "global.clearTimeout = __timers.clearTimeout;\n"
+        ) + r"""
 const posted = [];
 const listeners = {};
 const elements = {};
@@ -628,7 +637,8 @@ global.document = {
   const keyListeners = listeners["win:keydown"] || [];
   if (keyListeners.length) {
     keyListeners[0]({ key: "5", altKey: true, ctrlKey: false, metaKey: false, target: null, preventDefault() {} });
-    await new Promise((r) => setTimeout(r, 300));
+    __timers.advanceTimersByTime(350);
+    await __timers.flushMicrotasks(10);
     const savePrefMsg = posted.filter((m) => m.method === "tools/call" && m.params && m.params.name === "app_save_cockpit_prefs").slice(-1)[0];
     if (!savePrefMsg || savePrefMsg.params.arguments.active_tab !== "fleet_cloud") {
       throw new Error("Expected fleet_cloud pref save without coercion, got " + JSON.stringify(savePrefMsg));
@@ -758,7 +768,13 @@ global.document = {
 
         # DOM-mounted Watchtower v2 renderPricingRefTable verification (Pro + Ultra 20x + 5-tier basis)
         wt_js = _read_asset("watchtower_v2.js")
-        wt_harness = r"""
+        wt_harness = (
+            f"const __mockDom = require({_MOCK_DOM_JS});\n"
+            "const __timers = __mockDom.createFakeTimers();\n"
+            "const __flushAsync = async () => { __timers.flushTimers(); await __timers.flushMicrotasks(10); };\n"
+            "global.setTimeout = __timers.setTimeout;\n"
+            "global.clearTimeout = __timers.clearTimeout;\n"
+        ) + r"""
 const elements = {};
 const listeners = {};
 class FakeNode {}
@@ -814,7 +830,7 @@ global.fetch = async (url) => ({
 """ + wt_js + r"""
 (async () => {
   for (const fn of (listeners["tab-mcp:click"] || [])) fn();
-  await new Promise((r) => setTimeout(r, 25));
+  await __flushAsync();
   const txt = collectText(elements["panel-mcp"]);
   for (const req of [
     "Pro Gemini 5h: $30.00",
@@ -845,9 +861,7 @@ global.fetch = async (url) => ({
         self.assertIn("WT_PRICING_DOM_OK", wt_proc.stdout)
 
     def test_mcp_app_hud_host_re_artifact_loader_security_dedup_and_ordering(self) -> None:
-        node_bin = shutil.which("node")
-        self.assertIsNotNone(node_bin, "Node.js is required to verify host RE artifact viewer behavior")
-        assert node_bin is not None
+        node_bin = require_node()
 
         html = _read_asset("mcp_app_hud.html")
         match = re.search(r"<script>\s*([\s\S]*?)\s*</script>", html)

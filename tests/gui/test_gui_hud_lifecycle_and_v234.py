@@ -20,24 +20,33 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from harness.gui.trajectory_hud import (
     atc_context_layout,
     build_trajectory_hud_script,
     load_conversation_trajectory,
     ztc_row_count,
 )
+from tests.helpers.fixtures import require_node
+
+pytestmark = pytest.mark.integration
+
+_MOCK_DOM_JS = json.dumps(str(Path(__file__).resolve().parents[1] / "fixtures" / "mock_dom.js"))
 
 
 class TestHudJsDynamicContextAndCheckpoints(unittest.TestCase):
     """Track 6: End-to-end Node.js evaluation of hud.js checkpoint boundaries and dynamic context capacity."""
 
-    def test_hud_js_checkpoint_splitting_nested_cwm_and_dynamic_rows_in_node(self) -> None:
-        import shutil
-        import subprocess
+    _BATCH_RESULT: dict | None = None
 
-        if not shutil.which("node"):
-            self.skipTest("node binary unavailable")
+    @classmethod
+    def _ensure_batch(cls) -> dict:
+        if cls._BATCH_RESULT is not None:
+            return cls._BATCH_RESULT
+        import importlib.resources
 
+        node_bin = require_node()
         script = build_trajectory_hud_script(
             convo_id="init-convo",
             trajectory_data={"conversation_id": "init-convo", "steps": []},
@@ -45,9 +54,19 @@ class TestHudJsDynamicContextAndCheckpoints(unittest.TestCase):
             open_view=True,
             toggle=False,
         )
+        assets = importlib.resources.files("harness.gui.assets")
+        hud_js = assets.joinpath("hud.js").read_text(encoding="utf-8")
+        hud_stream_js = assets.joinpath("hud_stream.js").read_text(encoding="utf-8")
+        hud_rpc_js = assets.joinpath("hud_rpc.js").read_text(encoding="utf-8")
 
         # Build a hermetic Node DOM/fetch harness that runs the actual compiled hud.js script
-        harness_prefix = """
+        harness_prefix = (
+            f"const __mockDom = require({_MOCK_DOM_JS});\n"
+            "const __timers = __mockDom.createFakeTimers();\n"
+            "const setTimeout = __timers.setTimeout;\n"
+            "const clearTimeout = __timers.clearTimeout;\n"
+            "const __flushAsync = async () => { __timers.flushTimers(); await __timers.flushMicrotasks(10); };\n"
+        ) + """
 const createdEls = [];
 function mkEl(tag) {
     return {
@@ -262,10 +281,10 @@ async function fetch(url, opts) {
     };
     window.location.pathname = "/c/route_test_1";
     window.dispatchEvent(new Event("agyis:routechange"));
-    await new Promise(r => setTimeout(r, 15));
+    await __flushAsync();
     window.location.pathname = "/c/route-test-2";
     window.dispatchEvent(new Event("popstate"));
-    await new Promise(r => setTimeout(r, 15));
+    await __flushAsync();
     window.__agyis_hud_state.filterQuery = '" onfocus="alert(2)';
     window.__agyis_hud_render();
     const htmlEscaped = hudContainer.innerHTML;
@@ -356,14 +375,124 @@ async function fetch(url, opts) {
     }));
 })();
 """
+        sub_scripts = json.dumps({
+            "hud_js": hud_js,
+            "hud_stream_js": hud_stream_js,
+            "hud_rpc_js": hud_rpc_js,
+        })
+        batch_extra = f"""
+(() => {{
+    const vm = require("vm");
+    const ASSETS = {sub_scripts};
+    const makeHudSandbox = (winLoc) => {{
+        const ctx = {{
+            console, JSON, Date, Math, Number, String, Boolean, Array, Object, RegExp, Error,
+            Set, Map, URLSearchParams, Promise,
+            setTimeout: __timers.setTimeout, clearTimeout: __timers.clearTimeout,
+            document: {{
+                getElementById() {{ return null; }},
+                createElement() {{ return {{ id: "", style: {{}}, appendChild() {{}}, remove() {{}} }}; }},
+                head: {{ appendChild() {{}} }},
+                body: {{ appendChild() {{}} }},
+                querySelector() {{ return null; }},
+                querySelectorAll() {{ return []; }},
+                addEventListener() {{}},
+                removeEventListener() {{}},
+            }},
+            window: {{
+                location: winLoc,
+                addEventListener() {{}},
+                removeEventListener() {{}},
+            }},
+        }};
+        ctx.global = ctx;
+        ctx.globalThis = ctx;
+        return ctx;
+    }};
+
+    // Sub-check A: extract_hud_focused_convo_id_precedence
+    const cA = makeHudSandbox({{ origin: "https://127.0.0.1:40623", pathname: "/c/init-convo", search: "" }});
+    vm.runInNewContext(ASSETS.hud_js, cA);
+    cA.window.location = {{ pathname: "/c/uuid-route-1234-5678", search: "" }};
+    cA.document.querySelector = (sel) => sel.includes("data-pane-id") ? {{ getAttribute: (a) => a === "data-pane-id" ? "pane-1" : null }} : null;
+    const prec1 = cA.window.__agyis_extract_convo_id();
+    cA.window.location = {{ pathname: "/", search: "" }};
+    cA.document.querySelector = () => ({{ getAttribute: (a) => a === "data-pane-id" ? "e8c67662-8c67-4674-b4f0-4760bd3fec59" : null }});
+    const prec2 = cA.window.__agyis_extract_convo_id();
+    cA.window.location = {{ pathname: "/", search: "?cascadeId=cascade-uuid-9999" }};
+    cA.document.querySelector = () => ({{ getAttribute: (a) => a === "data-pane-id" ? "pane-2" : null }});
+    const prec3 = cA.window.__agyis_extract_convo_id();
+    cA.window.location = {{ pathname: "/c/parent-uuid-1111", search: "?tab=subagent_convo__b5796a47-98bf-499f-b185-2d2f5f7977e0" }};
+    const prec4 = cA.window.__agyis_extract_convo_id();
+
+    // Sub-check B: subagent_convo_id_extraction_with_hud_loaded
+    const cB = makeHudSandbox({{ origin: "https://127.0.0.1:33315", pathname: "/c/parent-1111", search: "?tab=subagent_convo__sub-2222" }});
+    vm.runInNewContext(ASSETS.hud_js, cB);
+    const sub1 = cB.window.__agyis_extract_convo_id();
+    cB.window.location.search = "";
+    cB.window.location.pathname = "/c/parent-1111";
+    const sub2 = cB.window.__agyis_extract_convo_id();
+
+    // Sub-check C: hud_rpc_dynamic_port_fallback
+    const cC = {{
+        console, JSON, Math, Date, Number, String, Boolean, Array, Object, RegExp, Error, URLSearchParams,
+        window: {{
+            location: {{ protocol: "https:", hostname: "127.0.0.1", port: "33315", origin: "https://127.0.0.1:33315" }},
+            __APP_CONFIG__: {{ csrfToken: "csrf-test" }},
+        }},
+    }};
+    cC.global = cC; cC.globalThis = cC;
+    vm.runInNewContext(ASSETS.hud_stream_js + "\\n" + ASSETS.hud_rpc_js, cC);
+    const client1 = new cC.window.InSituConnectClient();
+    cC.window.location = {{ protocol: "https:", hostname: "localhost", port: "49999", origin: "https://localhost:49999" }};
+    const client2 = new cC.window.InSituConnectClient();
+
+    // Sub-check D: stream_render_coordinator_raf_batching
+    const rafCallbacks = [];
+    const cD = {{
+        console, JSON, Math, Date, Number, String, Boolean, Array, Object, RegExp, Error,
+        window: {{}},
+        requestAnimationFrame: (cb) => {{ rafCallbacks.push(cb); return rafCallbacks.length; }},
+    }};
+    cD.global = cD; cD.globalThis = cD;
+    vm.runInNewContext(ASSETS.hud_stream_js + "\\n" + ASSETS.hud_rpc_js, cD);
+    let renderCallCount = 0;
+    let lastRenderedState = null;
+    const coordinator = new cD.window.StreamRenderCoordinator((state) => {{ renderCallCount++; lastRenderedState = state; }});
+    for (let i = 0; i < 5; i++) {{
+        coordinator.ingestUpdate({{
+            conversationId: "test-convo-stream",
+            mainTrajectoryUpdate: {{ stepsUpdate: {{ indices: [i], steps: [{{ stepIndex: i, type: "MODEL_OUTPUT", content: "Delta frame #" + i }}] }} }}
+        }});
+    }}
+    const rafLenBefore = rafCallbacks.length;
+    const renderBefore = renderCallCount;
+    rafCallbacks.shift()();
+    console.log(JSON.stringify({{
+        __batch_extra: {{
+            precedence: [prec1, prec2, prec3, prec4],
+            subagent: [sub1, sub2],
+            ports: [client1.port, client1.baseUrl, client2.port, client2.baseUrl],
+            raf: [rafLenBefore, renderBefore, renderCallCount, lastRenderedState ? lastRenderedState.stepsInSlice.length : null],
+        }},
+    }}));
+}})();
+"""
         res = subprocess.run(
-            ["node", "-"],
-            input=harness_prefix + "\n" + script + "\n" + harness_suffix,
+            [node_bin, "-"],
+            input=harness_prefix + "\n" + script + "\n" + harness_suffix + "\n" + batch_extra,
             capture_output=True,
             text=True,
             check=True,
         )
-        out = json.loads(res.stdout.strip())
+        lines = [json.loads(ln.strip()) for ln in res.stdout.splitlines() if ln.strip()]
+        extra = next(obj["__batch_extra"] for obj in lines if "__batch_extra" in obj)
+        main = next(obj for obj in lines if "__batch_extra" not in obj)
+        cls._BATCH_RESULT = {"main": main, "extra": extra}
+        return cls._BATCH_RESULT
+
+    def test_hud_js_checkpoint_splitting_nested_cwm_and_dynamic_rows_in_node(self) -> None:
+        out = self._ensure_batch()["main"]
 
         # Scenario 1 assertions (374,475 / 512,000 -> ceil(374475 / 128000) = 3 rows: 0k, 128k, 256k)
         self.assertEqual(out["s1_checkpoints"], 1, "chatStartMetadata.checkpointIndex must NOT split checkpoints")
@@ -435,274 +564,31 @@ async function fetch(url, opts) {
         self.assertIn("Active Context: <b class=\"agyis-context-active-count\">56,000</b>", out["s6_cp1_html"])
 
     def test_extract_hud_focused_convo_id_precedence_in_node(self) -> None:
-        import importlib.resources
-        import shutil
-        import subprocess
-
-        if not shutil.which("node"):
-            self.skipTest("node binary unavailable")
-
-        assets = importlib.resources.files("harness.gui.assets")
-        hud_js = assets.joinpath("hud.js").read_text(encoding="utf-8")
-
-        node_script = """
-global.document = {
-    getElementById(id) { return null; },
-    createElement(tag) { return { id: "", style: {}, appendChild() {}, remove() {} }; },
-    head: { appendChild() {} },
-    body: { appendChild() {} },
-    querySelector() { return null; },
-    addEventListener() {},
-    removeEventListener() {},
-};
-global.window = {
-    location: { origin: "https://127.0.0.1:40623", pathname: "/c/init-convo", search: "" },
-    addEventListener() {},
-    removeEventListener() {},
-};
-""" + hud_js + """
-
-// Test Case 1: Route UUID should take precedence over generic pane ID like "pane-1"
-window.location = { pathname: "/c/uuid-route-1234-5678", search: "" };
-global.document.querySelector = function(sel) {
-    if (sel.includes("data-pane-id")) {
-        return { getAttribute(a) { return a === "data-pane-id" ? "pane-1" : null; } };
-    }
-    return null;
-};
-const res1 = window.__agyis_extract_convo_id();
-if (res1 !== "uuid-route-1234-5678") {
-    console.error("FAIL 1: expected route uuid, got " + res1);
-    process.exit(1);
-}
-
-// Test Case 2: If no route, but pane has a valid UUID, use pane UUID
-window.location = { pathname: "/", search: "" };
-global.document.querySelector = function(sel) {
-    return { getAttribute(a) { return a === "data-pane-id" ? "e8c67662-8c67-4674-b4f0-4760bd3fec59" : null; } };
-};
-const res2 = window.__agyis_extract_convo_id();
-if (res2 !== "e8c67662-8c67-4674-b4f0-4760bd3fec59") {
-    console.error("FAIL 2: expected valid pane uuid, got " + res2);
-    process.exit(1);
-}
-
-// Test Case 3: If no route and generic pane ID "pane-2", reject pane ID and fallback to search param
-window.location = { pathname: "/", search: "?cascadeId=cascade-uuid-9999" };
-global.document.querySelector = function(sel) {
-    return { getAttribute(a) { return a === "data-pane-id" ? "pane-2" : null; } };
-};
-const res3 = window.__agyis_extract_convo_id();
-if (res3 !== "cascade-uuid-9999") {
-    console.error("FAIL 3: expected search param fallback, got " + res3);
-    process.exit(1);
-}
-
-// Test Case 4: If viewing a subagent tab, subagent tab UUID takes precedence over parent route UUID
-window.location = { pathname: "/c/parent-uuid-1111", search: "?tab=subagent_convo__b5796a47-98bf-499f-b185-2d2f5f7977e0" };
-const res4 = window.__agyis_extract_convo_id();
-if (res4 !== "b5796a47-98bf-499f-b185-2d2f5f7977e0") {
-    console.error("FAIL 4: expected subagent tab uuid, got " + res4);
-    process.exit(1);
-}
-
-console.log("PASS");
-"""
-        proc = subprocess.run(
-            ["node", "-"],
-            input=node_script,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
+        prec = self._ensure_batch()["extra"]["precedence"]
+        self.assertEqual(
+            prec,
+            [
+                "uuid-route-1234-5678",
+                "e8c67662-8c67-4674-b4f0-4760bd3fec59",
+                "cascade-uuid-9999",
+                "b5796a47-98bf-499f-b185-2d2f5f7977e0",
+            ],
         )
-        self.assertEqual(proc.returncode, 0, f"Node extraction failed: {proc.stderr}")
-        self.assertIn("PASS", proc.stdout)
 
     def test_subagent_convo_id_extraction_with_hud_loaded(self) -> None:
         """Asserts subagent convo ID extraction in hud.js (DEF-BB-010)."""
-        import importlib.resources
-        import shutil
-        import subprocess
-
-        if not shutil.which("node"):
-            self.skipTest("node binary unavailable")
-
-        assets = importlib.resources.files("harness.gui.assets")
-        hud_js = assets.joinpath("hud.js").read_text(encoding="utf-8")
-
-        node_script = """
-global.document = {
-    getElementById(id) { return null; },
-    createElement(tag) { return { id: "", style: {}, appendChild() {}, remove() {} }; },
-    head: { appendChild() {} },
-    body: { appendChild() {} },
-    querySelector() { return null; },
-    querySelectorAll() { return []; },
-    addEventListener() {},
-    removeEventListener() {},
-};
-global.window = {
-    location: { origin: "https://127.0.0.1:33315", pathname: "/c/parent-1111", search: "?tab=subagent_convo__sub-2222" },
-    addEventListener() {},
-    removeEventListener() {},
-};
-""" + hud_js + """
-// 1. hud.js returns subagent ID when tab parameter is present
-const detectedFromHud = window.__agyis_extract_convo_id();
-if (detectedFromHud !== "sub-2222") {
-    console.error("FAIL: __agyis_extract_convo_id returned " + detectedFromHud + ", expected sub-2222");
-    process.exit(1);
-}
-
-// 2. When subagent tab is absent, fall back to pathname /c/:id
-window.location.search = "";
-window.location.pathname = "/c/parent-1111";
-const parentFromHud = window.__agyis_extract_convo_id();
-if (parentFromHud !== "parent-1111") {
-    console.error("FAIL: expected parent-1111 from hud, got " + parentFromHud);
-    process.exit(1);
-}
-
-console.log("PASS");
-"""
-        proc = subprocess.run(
-            ["node", "-"],
-            input=node_script,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-        )
-        self.assertEqual(proc.returncode, 0, f"Node subagent extraction failed: {proc.stderr}")
-        self.assertIn("PASS", proc.stdout)
+        sub = self._ensure_batch()["extra"]["subagent"]
+        self.assertEqual(sub, ["sub-2222", "parent-1111"])
 
     def test_hud_rpc_dynamic_port_fallback(self) -> None:
         """Asserts InSituConnectClient port fallback reads window.location.port on loopback https (DEF-BB-012)."""
-        import importlib.resources
-        import shutil
-        import subprocess
-
-        if not shutil.which("node"):
-            self.skipTest("node binary unavailable")
-
-        assets = importlib.resources.files("harness.gui.assets")
-        hud_stream_js = assets.joinpath("hud_stream.js").read_text(encoding="utf-8")
-        hud_rpc_js = assets.joinpath("hud_rpc.js").read_text(encoding="utf-8")
-
-        node_script = """
-global.window = {
-    location: { protocol: "https:", hostname: "127.0.0.1", port: "33315", origin: "https://127.0.0.1:33315" },
-    __APP_CONFIG__: { csrfToken: "csrf-test" },
-};
-""" + hud_stream_js + "\n" + hud_rpc_js + """
-const client1 = new window.InSituConnectClient();
-if (client1.port !== 33315) {
-    console.error("FAIL: client1.port expected 33315, got " + client1.port);
-    process.exit(1);
-}
-if (client1.baseUrl !== "https://127.0.0.1:33315") {
-    console.error("FAIL: client1.baseUrl expected https://127.0.0.1:33315, got " + client1.baseUrl);
-    process.exit(1);
-}
-
-// Loopback with localhost
-window.location = { protocol: "https:", hostname: "localhost", port: "49999", origin: "https://localhost:49999" };
-const client2 = new window.InSituConnectClient();
-if (client2.port !== 49999) {
-    console.error("FAIL: client2.port expected 49999, got " + client2.port);
-    process.exit(1);
-}
-if (client2.baseUrl !== "https://localhost:49999") {
-    console.error("FAIL: client2.baseUrl expected https://localhost:49999, got " + client2.baseUrl);
-    process.exit(1);
-}
-
-console.log("PASS");
-"""
-        proc = subprocess.run(
-            ["node", "-"],
-            input=node_script,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-        )
-        self.assertEqual(proc.returncode, 0, f"Dynamic port fallback test failed: {proc.stderr}")
-        self.assertIn("PASS", proc.stdout)
+        ports = self._ensure_batch()["extra"]["ports"]
+        self.assertEqual(ports, [33315, "https://127.0.0.1:33315", 49999, "https://localhost:49999"])
 
     def test_stream_render_coordinator_raf_batching_in_node(self) -> None:
         """Asserts StreamRenderCoordinator batches deltas at 60 FPS via rAF queue (DEF-BB-011)."""
-        import importlib.resources
-        import shutil
-        import subprocess
-
-        if not shutil.which("node"):
-            self.skipTest("node binary unavailable")
-
-        assets = importlib.resources.files("harness.gui.assets")
-        hud_stream_js = assets.joinpath("hud_stream.js").read_text(encoding="utf-8")
-        hud_rpc_js = assets.joinpath("hud_rpc.js").read_text(encoding="utf-8")
-
-        node_script = """
-let rafCallbacks = [];
-global.requestAnimationFrame = function(cb) {
-    rafCallbacks.push(cb);
-    return rafCallbacks.length;
-};
-global.window = {};
-""" + hud_stream_js + "\n" + hud_rpc_js + """
-let renderCallCount = 0;
-let lastRenderedState = null;
-const coordinator = new window.StreamRenderCoordinator((state, dirty) => {
-    renderCallCount++;
-    lastRenderedState = state;
-});
-
-// Rapidly ingest 5 delta updates in a single frame
-for (let i = 0; i < 5; i++) {
-    coordinator.ingestUpdate({
-        conversationId: "test-convo-stream",
-        mainTrajectoryUpdate: {
-            stepsUpdate: {
-                indices: [i],
-                steps: [{ stepIndex: i, type: "MODEL_OUTPUT", content: "Delta frame #" + i }]
-            }
-        }
-    });
-}
-
-// Before rAF fires: exactly 1 rAF request scheduled, 0 renders executed
-if (rafCallbacks.length !== 1) {
-    console.error("FAIL: expected 1 rAF callback scheduled, got " + rafCallbacks.length);
-    process.exit(1);
-}
-if (renderCallCount !== 0) {
-    console.error("FAIL: render should not be called synchronously before rAF, called: " + renderCallCount);
-    process.exit(1);
-}
-
-// Fire the scheduled rAF frame
-const frameCallback = rafCallbacks.shift();
-frameCallback();
-
-if (renderCallCount !== 1) {
-    console.error("FAIL: expected 1 batched render call, got " + renderCallCount);
-    process.exit(1);
-}
-if (!lastRenderedState || lastRenderedState.stepsInSlice.length !== 5) {
-    console.error("FAIL: expected 5 steps in slice after batch, got " + (lastRenderedState ? lastRenderedState.stepsInSlice.length : null));
-    process.exit(1);
-}
-
-console.log("PASS");
-"""
-        proc = subprocess.run(
-            ["node", "-"],
-            input=node_script,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-        )
-        self.assertEqual(proc.returncode, 0, f"StreamRenderCoordinator test failed: {proc.stderr}")
-        self.assertIn("PASS", proc.stdout)
+        raf = self._ensure_batch()["extra"]["raf"]
+        self.assertEqual(raf, [1, 0, 1, 5])
 
 class TestV234GuiAndHudCompatibility(unittest.TestCase):
     """Regression tests for Antigravity v2.34.0+ HUD JS asset contracts."""
