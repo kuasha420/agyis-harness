@@ -426,6 +426,16 @@ def register_verify_parser(subparsers: argparse._SubParsersAction) -> None:
         help="Scaffold a typed .agents/ledger/obligation_ledger.json adhering to REA 6.9.0 schema",
     )
     p_verify.add_argument(
+        "--ci-static",
+        action="store_true",
+        help="Run bundled static governance gates (spec, agents validate, rules lint, AFF + cached test smells, optional --include-site) in one process",
+    )
+    p_verify.add_argument(
+        "--include-site",
+        action="store_true",
+        help="Include website SSOT sync-check when running --ci-static",
+    )
+    p_verify.add_argument(
         "--anti-synthetic",
         action="store_true",
         help="Verify test suites against anti-synthetic AST smells (SM001-SM005) and diff assertion evasion (SM006)",

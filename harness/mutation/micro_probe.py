@@ -61,6 +61,7 @@ from harness.mutation.probe_diff import (
     generate_mutants_for_function,
     run_micro_mutation_probe,
 )
+from harness.mutation.probe_safety import filter_risk_path_files, should_trigger_mutation
 from harness.mutation.probe_operators import (
     ACTIVE_BACKUPS,
     CANONICAL_OPERATORS,
@@ -130,6 +131,7 @@ __all__ = [
     "clear_backup",
     "detect_ecosystem_tools",
     "extract_diff_mutation_candidates",
+    "filter_risk_path_files",
     "generate_function_mutants",
     "generate_mutants_for_diff",
     "generate_mutants_for_file",
@@ -146,6 +148,7 @@ __all__ = [
     "register_backup",
     "run_micro_mutation",
     "run_micro_mutation_probe",
+    "should_trigger_mutation",
 ]
 
 

@@ -1205,3 +1205,107 @@ class TestSlowMonolithicSuiteGuardrail(unittest.TestCase):
             self.assertEqual(res_manifest.total_mutants, 3)
             self.assertTrue(res_manifest.sampled)
             self.assertIn("Slow baseline", err_manifest)
+
+
+class TestRiskTriggeredMutation(unittest.TestCase):
+    """Verify Policy v3 risk-path mutation filtering and --risk-only CLI skipping."""
+
+    def test_filter_risk_path_files_segments_and_substrings(self) -> None:
+        from harness.mutation.probe_safety import filter_risk_path_files
+
+        files = [
+            "docs/readme.md",
+            "harness/hooks/fence_state.py",
+            "src\\auth\\login.py",
+            "harness/cli_parsers_core.py",
+            "harness/utils/theme.py",
+            "harness/release/sync_check.py",
+            "harness/hooks/fence_state.py",  # duplicate
+        ]
+        risk_paths = ("auth", "crypto", "hooks", "state", "parsers", "release")
+        matched = filter_risk_path_files(files, risk_paths)
+        self.assertEqual(
+            matched,
+            [
+                "harness/hooks/fence_state.py",
+                "src\\auth\\login.py",
+                "harness/cli_parsers_core.py",
+                "harness/release/sync_check.py",
+            ],
+        )
+        self.assertEqual(filter_risk_path_files(files, ()), [])
+
+    def test_should_trigger_mutation_across_profiles_and_force(self) -> None:
+        from harness.mutation.probe_safety import should_trigger_mutation
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            # external profile (no .agyis/)
+            ok, reason, matched = should_trigger_mutation(root, ["harness/hooks/x.py"])
+            self.assertFalse(ok)
+            self.assertEqual(reason, "profile=external")
+            self.assertEqual(matched, [])
+
+            # dev profile (default when .agyis/ exists)
+            (root / ".agyis").mkdir()
+            ok_dev, reason_dev, matched_dev = should_trigger_mutation(root, ["harness/hooks/x.py"])
+            self.assertFalse(ok_dev)
+            self.assertEqual(reason_dev, "profile=dev")
+            self.assertEqual(matched_dev, [])
+
+            # strict profile with low-risk diff -> skip
+            (root / ".agyis" / "policy.toml").write_text(
+                'schema_version = 3\n\n[verification]\nprofile = "strict"\n',
+                encoding="utf-8",
+            )
+            ok_low, reason_low, matched_low = should_trigger_mutation(root, ["harness/utils/theme.py"])
+            self.assertFalse(ok_low)
+            self.assertEqual(reason_low, "no_risk_paths")
+            self.assertEqual(matched_low, [])
+
+            # strict profile with risk path -> trigger only matched risk files
+            ok_risk, reason_risk, matched_risk = should_trigger_mutation(
+                root, ["harness/utils/theme.py", "harness/auth/token.py"]
+            )
+            self.assertTrue(ok_risk)
+            self.assertEqual(reason_risk, "risk_paths")
+            self.assertEqual(matched_risk, ["harness/auth/token.py"])
+
+            # force overrides profile and risk-path filtering
+            ok_force, reason_force, matched_force = should_trigger_mutation(
+                root, ["harness/utils/theme.py"], force=True
+            )
+            self.assertTrue(ok_force)
+            self.assertEqual(reason_force, "explicit")
+            self.assertEqual(matched_force, ["harness/utils/theme.py"])
+
+    def test_run_mutation_step_risk_only_skips_low_risk_cleanly(self) -> None:
+        import json
+
+        parser = build_parser("agyis")
+        args = parser.parse_args(["test", "--mutation", "--risk-only", "--json"])
+        stdout_buf = io.StringIO()
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / ".agyis").mkdir()
+            (root / ".agyis" / "policy.toml").write_text(
+                'schema_version = 3\n\n[verification]\nprofile = "strict"\n',
+                encoding="utf-8",
+            )
+            with patch(
+                "harness.commands.test_runners._collect_mutation_candidate_files",
+                return_value=["harness/utils/theme.py"],
+            ), patch("sys.stdout", stdout_buf):
+                test_mod = sys.modules["harness.commands.test"]
+                rc = run_mutation_step(root, args, as_json=True, test_mod=test_mod)
+        self.assertEqual(rc, 0)
+        payload = json.loads(stdout_buf.getvalue())
+        self.assertEqual(payload["status"], "skipped_low_risk")
+        self.assertTrue(payload["passed"])
+        self.assertEqual(payload["total_mutants"], 0)
+        self.assertEqual(payload["skipped_reason"], "no_risk_paths")
+
+        # CLI flags --risk-only / --force forward in delegated test command
+        delegated = _build_delegated_test_cmd("python3", parser.parse_args(["test", "--mutation", "--risk-only", "--force"]))
+        self.assertIn("--risk-only", delegated)
+        self.assertIn("--force", delegated)

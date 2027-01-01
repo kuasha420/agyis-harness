@@ -19,7 +19,7 @@ import subprocess
 import sys
 import threading
 import time
-from typing import Any, Callable, Dict, Iterator, List, Optional, Set, Tuple
+from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Set, Tuple
 
 from harness.discovery_py_imports import resolve_runnable_pytest_fallback_cmd
 from harness.discovery_subpkg import is_ambient_declaration_file
@@ -560,3 +560,50 @@ def extract_diff_mutation_candidates(diff_text: str) -> List[MutationCandidate]:
         if not is_arid_line(content) and not has_no_mutant_pragma(content):
             candidates.append(MutationCandidate(file_path=file_path, line_number=line_no, content=content))
     return candidates
+
+
+def filter_risk_path_files(files: Sequence[str], risk_paths: Sequence[str]) -> List[str]:
+    """Filter candidate files matching normalized POSIX risk path segments or substrings."""
+    tokens = [
+        tok
+        for raw in risk_paths
+        if (tok := str(raw).replace("\\", "/").strip("/").lower())
+    ]
+    if not tokens:
+        return []
+    matched: List[str] = []
+    seen: Set[str] = set()
+    for raw_file in files:
+        norm = str(raw_file).replace("\\", "/").strip()
+        if not norm or norm in seen:
+            continue
+        lower_norm = norm.lower()
+        parts = {part for part in lower_norm.split("/") if part and part != "."}
+        if any(tok in parts or tok in lower_norm for tok in tokens):
+            seen.add(norm)
+            matched.append(raw_file)
+    return matched
+
+
+def should_trigger_mutation(
+    repo_root: Path,
+    candidate_files: Sequence[str],
+    *,
+    force: bool = False,
+) -> Tuple[bool, str, List[str]]:
+    """Decide whether micro-mutation should run for candidate_files under Policy v3.
+
+    Returns ``(should_run, reason, matched_files)``.
+    """
+    if force:
+        return True, "explicit", list(candidate_files)
+    from harness.policy import load_policy_safe, resolve_effective_profile
+
+    policy = load_policy_safe(workspace_root=repo_root)
+    profile = resolve_effective_profile(repo_root, policy=policy)
+    if profile not in policy.verification.mutation_enabled_profiles:
+        return False, f"profile={profile}", []
+    matched = filter_risk_path_files(candidate_files, policy.verification.mutation_risk_paths)
+    if not matched:
+        return False, "no_risk_paths", []
+    return True, "risk_paths", matched

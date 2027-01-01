@@ -56,6 +56,18 @@ def register_mutation_test_flags(parser: argparse.ArgumentParser) -> None:
         help="Fail fast with exit 1 when candidates exceed --max-mutants (equivalent to --sample none)",
     )
     parser.add_argument(
+        "--risk-only",
+        dest="risk_only",
+        action="store_true",
+        help="Skip --mutation cleanly when the active policy profile or diff touches zero risk paths",
+    )
+    parser.add_argument(
+        "--force",
+        dest="force",
+        action="store_true",
+        help="Force --mutation even when --risk-only or policy profile would skip it",
+    )
+    parser.add_argument(
         "--timeout",
         type=float,
         default=None,
