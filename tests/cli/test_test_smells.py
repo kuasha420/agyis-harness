@@ -1215,5 +1215,153 @@ class TestPragmaSM004(unittest.TestCase):
         self.assertEqual(exit_code, 1)
 
 
+class TestSharedCacheAndRustSM006AndGrabBag(unittest.TestCase):
+    """Tests Wave 0 shared blake2b cache, Rust SM006 evasion, and SM007 grab-bag advisory."""
+
+    def test_shared_blake2b_cache_hit_and_invalidation(self):
+        from harness.runtime.aff_test_fitness import audit_test_fitness
+        from harness.test_smells import cache as smell_cache
+
+        with tempfile.TemporaryDirectory() as td, tempfile.TemporaryDirectory() as state_td:
+            root = Path(td)
+            tests_dir = root / "tests"
+            tests_dir.mkdir()
+            for idx in range(9):
+                (tests_dir / f"test_mod_{idx}.py").write_text(
+                    f"def test_ok_{idx}():\n    assert {idx} + 1 == {idx + 1}\n",
+                    encoding="utf-8",
+                )
+            with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": state_td}):
+                # Cold AFF scan populates the shared cache with full smell fields.
+                aff_res = audit_test_fitness(workspace_root=root)
+                self.assertEqual(aff_res["status"], "PASS")
+                cache_file = smell_cache.get_test_facts_cache_file()
+                self.assertTrue(cache_file.is_file())
+
+                # Warm anti-synthetic scan reuses cache without calling extract_test_file_facts.
+                with patch.object(
+                    smell_cache,
+                    "extract_test_file_facts",
+                    side_effect=AssertionError("expected shared cache hit"),
+                ):
+                    report = audit_workspace_test_smells(
+                        workspace_root=root,
+                        include_assertion_evasion=False,
+                    )
+                self.assertTrue(report.passed)
+                self.assertEqual(report.scanned_files, 9)
+                self.assertEqual(report.scanned_tests, 9)
+
+                # Mutating a file invalidates only its blake2b entry and surfaces the smell.
+                bad_file = tests_dir / "test_mod_0.py"
+                bad_file.write_text(
+                    "from unittest.mock import MagicMock\n"
+                    "def test_ok_0():\n"
+                    "    m = MagicMock()\n"
+                    "    m.run()\n"
+                    "    m.run.assert_called_once()\n",
+                    encoding="utf-8",
+                )
+                report_after = audit_workspace_test_smells(
+                    workspace_root=root,
+                    include_assertion_evasion=False,
+                )
+                self.assertFalse(report_after.passed)
+                self.assertEqual(len(report_after.hard_rejections), 1)
+                self.assertEqual(report_after.hard_rejections[0].rule_id, SmellType.ZERO_STATE_TAUTOLOGY.value)
+
+    def test_rust_sm006_assertion_evasion_variants(self):
+        from harness.test_smells.assertion_evasion import scan_diff_for_assertion_evasion
+
+        diff_deleted = "\n".join([
+            "diff --git a/crates/core/tests/math_test.rs b/crates/core/tests/math_test.rs",
+            "--- a/crates/core/tests/math_test.rs",
+            "+++ b/crates/core/tests/math_test.rs",
+            "@@ -1,5 +1,4 @@ fn test_add()",
+            " #[test]",
+            " fn test_add() {",
+            "-    assert_eq!(add(1, 2), 3);",
+            "-    assert_ne!(add(1, 2), 0);",
+            "-    debug_assert!(true);",
+            "+    let _ = add(1, 2);",
+            " }",
+        ])
+        smells = scan_diff_for_assertion_evasion(diff_deleted)
+        self.assertEqual(len(smells), 1)
+        self.assertEqual(smells[0].rule_id, SmellType.ASSERTION_EVASION.value)
+        self.assertEqual(smells[0].severity, SmellSeverity.HARD_REJECTION.value)
+        self.assertEqual(smells[0].metrics["evasion_kind"], "assertion_deletion")
+
+        diff_should_panic = "\n".join([
+            "diff --git a/src/lib.rs b/src/lib.rs",
+            "--- a/src/lib.rs",
+            "+++ b/src/lib.rs",
+            "@@ -10,4 +10,3 @@ fn test_panics()",
+            " #[test]",
+            "-#[should_panic(expected = \"boom\")]",
+            " fn test_panics() {",
+            "     run_check();",
+            " }",
+        ])
+        # Single-file inline Rust test removal with no non-test hunk still triggers SM006.
+        smells_sp = scan_diff_for_assertion_evasion(diff_should_panic)
+        self.assertEqual(len(smells_sp), 1)
+        self.assertEqual(smells_sp[0].rule_id, SmellType.ASSERTION_EVASION.value)
+
+        diff_ignore = "\n".join([
+            "diff --git a/tests/integration.rs b/tests/integration.rs",
+            "--- a/tests/integration.rs",
+            "+++ b/tests/integration.rs",
+            "@@ -1,4 +1,5 @@ fn test_conn()",
+            " #[test]",
+            "+#[ignore = \"flaky\"]",
+            " fn test_conn() {",
+            "     assert!(connect().is_ok());",
+            " }",
+        ])
+        smells_ig = scan_diff_for_assertion_evasion(diff_ignore)
+        self.assertEqual(len(smells_ig), 1)
+        self.assertEqual(smells_ig[0].metrics["evasion_kind"], "skip_addition")
+
+        diff_comment = "\n".join([
+            "diff --git a/tests/integration.rs b/tests/integration.rs",
+            "--- a/tests/integration.rs",
+            "+++ b/tests/integration.rs",
+            "@@ -1,4 +1,4 @@ fn test_conn()",
+            " #[test]",
+            " fn test_conn() {",
+            "-    assert!(connect().is_ok());",
+            "+    // assert!(connect().is_ok());",
+            " }",
+        ])
+        smells_cm = scan_diff_for_assertion_evasion(diff_comment)
+        self.assertEqual(len(smells_cm), 1)
+        self.assertEqual(smells_cm[0].metrics["evasion_kind"], "commented_assertion")
+
+    def test_grab_bag_filename_advisory_only_on_newly_added_files(self):
+        from harness.test_smells.assertion_evasion import scan_diff_for_assertion_evasion
+
+        diff_new_grab_bag = "\n".join([
+            "diff --git a/tests/fleet/test_v221_soak_fixes.py b/tests/fleet/test_v221_soak_fixes.py",
+            "new file mode 100644",
+            "--- /dev/null",
+            "+++ b/tests/fleet/test_v221_soak_fixes.py",
+            "@@ -0,0 +1,2 @@",
+            "+def test_ok():",
+            "+    assert 1 + 1 == 2",
+            "diff --git a/tests/hooks/test_wave1_existing.py b/tests/hooks/test_wave1_existing.py",
+            "--- a/tests/hooks/test_wave1_existing.py",
+            "+++ b/tests/hooks/test_wave1_existing.py",
+            "@@ -1,2 +1,2 @@",
+            "-def test_a(): assert 1 == 1",
+            "+def test_a(): assert 2 + 2 == 4",
+        ])
+        smells = scan_diff_for_assertion_evasion(diff_new_grab_bag)
+        sm007 = [s for s in smells if s.rule_id == SmellType.GRAB_BAG_TEST_FILE.value]
+        self.assertEqual(len(sm007), 1)
+        self.assertEqual(sm007[0].severity, SmellSeverity.WARNING.value)
+        self.assertIn("test_v221_soak_fixes.py", sm007[0].message)
+
+
 if __name__ == "__main__":
     unittest.main()

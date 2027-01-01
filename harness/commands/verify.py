@@ -35,9 +35,24 @@ def _is_legacy_manifest_file(path: Path) -> bool:
 
 
 def _verify_anti_synthetic(args: argparse.Namespace, workspace: Path, is_json: bool) -> int:
-    """Runs anti-synthetic and assertion-evasion verification (SM001-SM006)."""
+    """Runs anti-synthetic and assertion-evasion verification (SM001-SM007).
+
+    Deprecated in v2.3.x (A3): shares the blake2b disk cache with
+    `agyis audit aff --tests`; will become an alias in v3.0.
+    """
     from harness.test_smells.smell_models import print_ansi_smell_report
     from harness.test_smells.test_smells import audit_workspace_test_smells
+
+    if not is_json:
+        print(
+            theme.badge(
+                "WARN",
+                "Deprecation note (v2.3.x): 'agyis verify --anti-synthetic' shares the blake2b cache with "
+                "'agyis audit aff --tests' and will become an alias in v3.0.",
+                stream=sys.stderr,
+            ),
+            file=sys.stderr,
+        )
 
     test_path = getattr(args, "test_path", None)
     report = audit_workspace_test_smells(
