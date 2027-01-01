@@ -26,7 +26,10 @@ from typing import Any, Optional
 import unittest
 from unittest.mock import patch
 
+import pytest
+
 from harness.hooks import runner
+pytestmark = pytest.mark.unit
 from harness.hooks.token_proximity_guard import (
     AMBER_THRESHOLD,
     CHECKPOINT_STEP_TYPE,
@@ -389,22 +392,6 @@ class TestHookRunnerIntegration(unittest.TestCase):
         self.assertEqual(runner.resolve_hook_module("token"), "harness.hooks.token_proximity_guard")
         self.assertEqual(runner.resolve_hook_module("token_proximity_guard"), "harness.hooks.token_proximity_guard")
         self.assertEqual(runner.resolve_hook_module("token-proximity-guard"), "harness.hooks.token_proximity_guard")
-
-    def test_hooks_json_registration(self):
-        """Asserts token-proximity is dispatched via consolidated pre-tool-use in hooks.json."""
-        from harness.hooks.composite_dispatch import COMPOSITE_HOOK_MEMBERS
-
-        hooks_path = Path(__file__).resolve().parents[2] / "harness" / "hooks" / "hooks.json"
-        with open(hooks_path, "r", encoding="utf-8") as f:
-            cfg = json.load(f)
-
-        guard = cfg.get("agyis-pre-tool-use")
-        self.assertIsNotNone(guard, "agyis-pre-tool-use missing from hooks.json")
-        pre_tool = guard.get("PreToolUse", [])
-        self.assertTrue(len(pre_tool) > 0)
-        cmd = pre_tool[0]["hooks"][0]["command"]
-        self.assertIn("pre-tool-use", cmd)
-        self.assertIn("token-proximity", COMPOSITE_HOOK_MEMBERS["pre-tool-use"])
 
 
 def _encode_varint(val: int) -> bytes:

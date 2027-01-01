@@ -21,6 +21,8 @@ import types
 import unittest
 from unittest.mock import patch
 
+import pytest
+
 from harness.commands.checkpoint import _checkpoint_prep
 from harness.hooks.pre_invocation_hook import evaluate_pre_invocation
 from harness.hooks.pre_invocation_steps import (
@@ -37,6 +39,8 @@ from harness.trajectory.wakeup_envelope import (
     read_wakeup_envelope,
     write_wakeup_envelope,
 )
+
+pytestmark = pytest.mark.unit
 
 
 def _make_fake_knowledge_module(manifest: dict) -> types.ModuleType:

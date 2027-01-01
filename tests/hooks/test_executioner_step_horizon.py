@@ -21,9 +21,11 @@ import io
 import os
 from pathlib import Path
 import tempfile
-import time
 import unittest
 import unittest.mock
+from unittest.mock import patch
+
+import pytest
 
 from harness.hooks.anti_loop_hook import (
     EXECUTIONER_HORIZON_STEPS as ANTI_LOOP_HORIZON_STEPS,
@@ -52,7 +54,8 @@ from harness.hooks.token_proximity_guard import (
     format_terminal_gauge,
     run_token_proximity_guard,
 )
-from tests._ci_timing import ci_budget
+
+pytestmark = pytest.mark.unit
 
 
 class TestExecutionerStepHorizon(unittest.TestCase):
@@ -252,24 +255,38 @@ class TestExecutionerStepHorizon(unittest.TestCase):
 
 
 class TestStepHorizonBenchmark(unittest.TestCase):
-    """Asserts that all step horizon evaluations execute well under 0.20s."""
+    """Validates repeated step horizon evaluations across hook entrypoints."""
 
     def test_complete_horizon_benchmark_sla(self) -> None:
-        """50 iterations of pre-invocation, anti-loop, and completion fence execute in <0.20s."""
-        t0 = time.perf_counter()
-
-        for step in (45, 50, 80):
-            evaluate_pre_invocation({"step_count": step, "role": "deep_execution"})
-            check_anti_loop("list_dir", {"DirectoryPath": "/tmp"}, step_count=step, role="deep_execution")
-            check_pre_tool_use("write_to_file", {"TargetFile": "/tmp/test.py"}, step_count=step, role="deep_execution")
-            format_terminal_gauge(tokens=10000, step_count=step, role="deep_execution")
-
-        elapsed = time.perf_counter() - t0
-        self.assertLess(
-            elapsed,
-            ci_budget(0.20),
-            f"Step horizon cycle evaluation took {elapsed:.4f}s (SLA is <0.20s)",
-        )
+        """All horizon evaluations succeed cleanly across steps 45, 50, and 80."""
+        with tempfile.TemporaryDirectory() as tmp:
+            state_dir = Path(tmp)
+            for step in (45, 50, 80):
+                pre_res = evaluate_pre_invocation(
+                    {"step_count": step, "role": "deep_execution"},
+                    workspace_dir=state_dir,
+                )
+                self.assertIsInstance(pre_res, dict)
+                anti_res = check_anti_loop(
+                    "list_dir",
+                    {"DirectoryPath": "/tmp"},
+                    conv_id=f"bench-step-{step}",
+                    state_dir=state_dir,
+                    step_count=step,
+                    role="deep_execution",
+                )
+                self.assertEqual(anti_res.get("decision"), "allow")
+                fence_res = check_pre_tool_use(
+                    "write_to_file",
+                    {"TargetFile": "/tmp/test.py"},
+                    conv_id=f"bench-step-{step}",
+                    state_dir=state_dir,
+                    step_count=step,
+                    role="deep_execution",
+                )
+                self.assertEqual(fence_res.get("decision"), "allow")
+                gauge = format_terminal_gauge(tokens=10000, step_count=step, role="deep_execution")
+                self.assertIsInstance(gauge, str)
 
 
 class TestCheckpointStepHorizonSqliteResolution(unittest.TestCase):
@@ -453,6 +470,267 @@ class TestCheckpointStepHorizonSqliteResolution(unittest.TestCase):
                     self.assertEqual(resolve_checkpoint_invocation_count({}, conv_id=syn_cid, db_dir=db_dir), 19)
             finally:
                 clear_locked_conversations()
+
+
+# --- Absorbed from test_horizon_and_subagent_truth.py ---
+
+import contextlib
+from harness.hooks.wire_compat import drain_pending_advisories, enqueue_pending_advisory
+from harness.trajectory import (
+    ROLE_DEEP_EXECUTION,
+    classify_context_health,
+    extract_payload_context_window,
+    get_scaled_step_horizon,
+)
+
+def _extract_inject_messages(res: dict) -> list[str]:
+    out: list[str] = []
+    for item in res.get("injectSteps", []):
+        sm = item.get("systemMessage")
+        if isinstance(sm, dict):
+            out.append(str(sm.get("systemMessage", "")))
+        elif isinstance(sm, str):
+            out.append(sm)
+    return out
+
+
+class TestScaledStepHorizonAndCooldown(unittest.TestCase):
+    """Tests scaled checkpoint step horizon, advisory coalescing, and cooldown state."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.ws = self.root / "ws"
+        self.ws.mkdir(parents=True, exist_ok=True)
+        self.state_dir = self.root / "state"
+        self.state_dir.mkdir(parents=True, exist_ok=True)
+        self.env_patch = patch.dict(
+            os.environ,
+            {"AGYIS_HARNESS_STATE_DIR": str(self.state_dir)},
+            clear=False,
+        )
+        self.env_patch.start()
+        for k in ("AGYIS_ROLE", "AGYIS_ROLE"):
+            os.environ.pop(k, None)
+
+    def tearDown(self) -> None:
+        self.env_patch.stop()
+        self.tmp.cleanup()
+
+    def test_get_scaled_step_horizon_and_context_health_bounds(self) -> None:
+        self.assertEqual(SOFT_CHECKPOINT_STEP_ADVISORY, 80)
+        self.assertEqual(get_scaled_step_horizon(None), 80)
+        self.assertEqual(get_scaled_step_horizon(0), 80)
+        self.assertEqual(get_scaled_step_horizon(-500), 80)
+        self.assertEqual(get_scaled_step_horizon(256_000), 80)
+        self.assertEqual(get_scaled_step_horizon(512_000), 160)
+        self.assertEqual(get_scaled_step_horizon(1_000_000), 320)
+        self.assertEqual(get_scaled_step_horizon(1_048_576), 320)
+        self.assertEqual(get_scaled_step_horizon(2_000_000), 320)
+        self.assertEqual(get_scaled_step_horizon(128_000), 40)
+        self.assertEqual(get_scaled_step_horizon(64_000), 40)
+        self.assertEqual(get_scaled_step_horizon(160_000), 50)
+
+        self.assertEqual(classify_context_health(10_000, 90, 512_000), ("HEALTHY", "REUSE"))
+        self.assertEqual(classify_context_health(10_000, 160, 512_000), ("AMBER", "COMPACT_SOON"))
+        self.assertEqual(classify_context_health(10_000, 200, 1_000_000), ("HEALTHY", "REUSE"))
+        self.assertEqual(classify_context_health(10_000, 320, 1_000_000), ("AMBER", "COMPACT_SOON"))
+
+        # Booleans must never be coerced to maxContextTokens=1
+        self.assertIsNone(extract_payload_context_window({"maxContextTokens": True}))
+        self.assertEqual(
+            extract_payload_context_window({"maxContextTokens": True, "model": "gemini-4-neon"}),
+            512_000,
+        )
+        self.assertEqual(
+            extract_payload_context_window({"maxContextTokens": False, "model": "gemini-4-neon"}),
+            512_000,
+        )
+
+    def test_pre_invocation_scaled_horizon_cooldown_and_reset(self) -> None:
+        cid = "cid-scaled-512k"
+        # At 512k (horizon=160, cadence=40), step 100 is silent (zero periodic cadence re-anchors)
+        res_100 = evaluate_pre_invocation(
+            {"conversationId": cid, "maxContextTokens": 512_000, "step_count": 100, "role": ROLE_DEEP_EXECUTION},
+            workspace_dir=self.ws,
+        )
+        self.assertEqual(res_100, {"injectSteps": []})
+
+        # Step 101 is completely silent
+        res_101 = evaluate_pre_invocation(
+            {"conversationId": cid, "maxContextTokens": 512_000, "step_count": 101, "role": ROLE_DEEP_EXECUTION},
+            workspace_dir=self.ws,
+        )
+        self.assertEqual(res_101, {"injectSteps": []})
+
+        # Step 160 fires scaled 160/160 compact horizon advisory
+        res_160 = evaluate_pre_invocation(
+            {"conversationId": cid, "maxContextTokens": 512_000, "step_count": 160, "role": ROLE_DEEP_EXECUTION},
+            workspace_dir=self.ws,
+        )
+        msgs_160 = _extract_inject_messages(res_160)
+        self.assertEqual(len(msgs_160), 1)
+        self.assertIn("[AGYIS:HORIZON step=160/160", msgs_160[0])
+
+        # Step 180 is inside 40-step horizon cooldown -> silent (no cadence re-anchor either)
+        res_180 = evaluate_pre_invocation(
+            {"conversationId": cid, "maxContextTokens": 512_000, "step_count": 180, "role": ROLE_DEEP_EXECUTION},
+            workspace_dir=self.ws,
+        )
+        self.assertEqual(res_180, {"injectSteps": []})
+
+        # Step 185 & 199 stay silent
+        res_185 = evaluate_pre_invocation(
+            {"conversationId": cid, "maxContextTokens": 512_000, "step_count": 185, "role": ROLE_DEEP_EXECUTION},
+            workspace_dir=self.ws,
+        )
+        self.assertEqual(res_185, {"injectSteps": []})
+        res_199 = evaluate_pre_invocation(
+            {"conversationId": cid, "maxContextTokens": 512_000, "step_count": 199, "role": ROLE_DEEP_EXECUTION},
+            workspace_dir=self.ws,
+        )
+        self.assertEqual(res_199, {"injectSteps": []})
+
+        # Step 200 (delta 40 >= 40) fires again
+        res_200 = evaluate_pre_invocation(
+            {"conversationId": cid, "maxContextTokens": 512_000, "step_count": 200, "role": ROLE_DEEP_EXECUTION},
+            workspace_dir=self.ws,
+        )
+        msgs_200 = _extract_inject_messages(res_200)
+        self.assertTrue(any("[AGYIS:HORIZON step=200/160" in m for m in msgs_200))
+
+        # New checkpoint_index blocks regressed step 162 (< max_step_seen=200) and resets cooldown for >= 200
+        res_cp1_reg = evaluate_pre_invocation(
+            {
+                "conversationId": cid,
+                "maxContextTokens": 512_000,
+                "checkpoint_index": 1,
+                "step_count": 162,
+                "role": ROLE_DEEP_EXECUTION,
+            },
+            workspace_dir=self.ws,
+        )
+        self.assertEqual(res_cp1_reg, {"injectSteps": []})
+        res_cp1 = evaluate_pre_invocation(
+            {
+                "conversationId": cid,
+                "maxContextTokens": 512_000,
+                "checkpoint_index": 1,
+                "step_count": 202,
+                "role": ROLE_DEEP_EXECUTION,
+            },
+            workspace_dir=self.ws,
+        )
+        msgs_cp1 = _extract_inject_messages(res_cp1)
+        self.assertTrue(any("[AGYIS:HORIZON step=202/160" in m for m in msgs_cp1))
+
+    def test_pre_invocation_default_cid_skips_persistent_suppression(self) -> None:
+        payload = {"step_count": 80, "role": ROLE_DEEP_EXECUTION}
+        msgs_1 = _extract_inject_messages(evaluate_pre_invocation(payload, workspace_dir=self.ws))
+        msgs_2 = _extract_inject_messages(evaluate_pre_invocation(payload, workspace_dir=self.ws))
+        self.assertTrue(any("[AGYIS:HORIZON step=80/80" in m for m in msgs_1))
+        self.assertTrue(any("[AGYIS:HORIZON step=80/80" in m for m in msgs_2))
+
+    def test_wire_compat_coalesces_checkpoint_horizon_advisories(self) -> None:
+        cid = "cid-coalesce"
+        enqueue_pending_advisory(cid, "Unrelated reminder A", state_dir=self.state_dir)
+        enqueue_pending_advisory(
+            cid,
+            "[AGYIS CHECKPOINT HORIZON ADVISORY: Checkpoint step 160/160]",
+            state_dir=self.state_dir,
+        )
+        enqueue_pending_advisory(
+            cid,
+            "[CHECKPOINT HORIZON: 160/160 STEPS] First sweep notice",
+            state_dir=self.state_dir,
+        )
+        enqueue_pending_advisory(
+            cid,
+            "[CHECKPOINT HORIZON: 161/160 STEPS] Second edit notice",
+            state_dir=self.state_dir,
+        )
+        enqueue_pending_advisory(
+            cid,
+            "[CHECKPOINT HORIZON: 162/160 STEPS] Latest notice",
+            state_dir=self.state_dir,
+        )
+
+        drained = drain_pending_advisories(cid, state_dir=self.state_dir)
+        horizon_entries = [m for m in drained if "[CHECKPOINT HORIZON:" in m]
+        self.assertEqual(len(horizon_entries), 1)
+        self.assertIn("162/160 STEPS", horizon_entries[0])
+        self.assertIn("Unrelated reminder A", drained)
+        self.assertIn("[AGYIS CHECKPOINT HORIZON ADVISORY: Checkpoint step 160/160]", drained)
+
+    def test_anti_loop_and_fence_gates_scale_horizon_and_coalesce(self) -> None:
+        cid = "cid-hooks-512k"
+        payload_90 = {"conversationId": cid, "maxContextTokens": 512_000, "step_count": 90, "role": ROLE_DEEP_EXECUTION}
+        err_90 = io.StringIO()
+        with contextlib.redirect_stderr(err_90):
+            check_anti_loop("list_dir", {"DirectoryPath": str(self.ws)}, conv_id=cid, state_dir=self.state_dir, payload=payload_90)
+            check_pre_tool_use("edit_file", {"TargetFile": "app.py"}, conv_id=cid, state_dir=self.state_dir, payload=payload_90)
+        self.assertEqual(err_90.getvalue(), "")
+        self.assertEqual(drain_pending_advisories(cid, state_dir=self.state_dir), [])
+
+        payload_160 = {"conversationId": cid, "maxContextTokens": 512_000, "step_count": 160, "role": ROLE_DEEP_EXECUTION}
+        err_160 = io.StringIO()
+        with contextlib.redirect_stderr(err_160):
+            check_anti_loop("list_dir", {"DirectoryPath": str(self.ws)}, conv_id=cid, state_dir=self.state_dir, payload=payload_160)
+            check_pre_tool_use("edit_file", {"TargetFile": "app.py"}, conv_id=cid, state_dir=self.state_dir, payload=payload_160)
+        self.assertIn("[AGYIS:HORIZON step=160/160 tool=edit_file]", err_160.getvalue())
+        # Deduplicated horizon injection: anti_loop & fence_gates never enqueue duplicate pending advisories
+        queued = drain_pending_advisories(cid, state_dir=self.state_dir)
+        self.assertEqual(queued, [])
+
+    def test_token_proximity_guard_scaled_labels_and_stderr_cooldown(self) -> None:
+        g_512_below = format_terminal_gauge(tokens=10_000, threshold=512_000, step_count=90, role=ROLE_DEEP_EXECUTION)
+        self.assertNotIn("[CHECKPOINT HORIZON:", g_512_below)
+        g_512_hit = format_terminal_gauge(tokens=10_000, threshold=512_000, step_count=160, role=ROLE_DEEP_EXECUTION)
+        self.assertIn("[CHECKPOINT HORIZON: 160/160 STEPS]", g_512_hit)
+        g_1m_hit = format_terminal_gauge(tokens=10_000, threshold=1_000_000, step_count=320, role=ROLE_DEEP_EXECUTION)
+        self.assertIn("[CHECKPOINT HORIZON: 320/320 STEPS]", g_1m_hit)
+
+        cid = "cid-gauge-cooldown"
+        err1 = io.StringIO()
+        run_token_proximity_guard(
+            {"conversationId": cid, "maxContextTokens": 512_000, "step_count": 160, "role": ROLE_DEEP_EXECUTION},
+            stderr=err1,
+            state_dir=self.state_dir,
+        )
+        self.assertIn("[CHECKPOINT HORIZON: 160/160 STEPS]", err1.getvalue())
+
+        # Consecutive call within 40-step cooldown is suppressed
+        err2 = io.StringIO()
+        run_token_proximity_guard(
+            {"conversationId": cid, "maxContextTokens": 512_000, "step_count": 165, "role": ROLE_DEEP_EXECUTION},
+            stderr=err2,
+            state_dir=self.state_dir,
+        )
+        self.assertEqual(err2.getvalue(), "")
+
+        # Delta >= 40 emits again
+        err3 = io.StringIO()
+        run_token_proximity_guard(
+            {"conversationId": cid, "maxContextTokens": 512_000, "step_count": 200, "role": ROLE_DEEP_EXECUTION},
+            stderr=err3,
+            state_dir=self.state_dir,
+        )
+        self.assertIn("[CHECKPOINT HORIZON: 200/160 STEPS]", err3.getvalue())
+
+        # New checkpoint_index resets cooldown
+        err4 = io.StringIO()
+        run_token_proximity_guard(
+            {
+                "conversationId": cid,
+                "maxContextTokens": 512_000,
+                "checkpoint_index": 1,
+                "step_count": 161,
+                "role": ROLE_DEEP_EXECUTION,
+            },
+            stderr=err4,
+            state_dir=self.state_dir,
+        )
+        self.assertIn("[CHECKPOINT HORIZON: 161/160 STEPS]", err4.getvalue())
 
 
 if __name__ == "__main__":

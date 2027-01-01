@@ -19,6 +19,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import pytest
+
 from harness.hooks import anti_drift_hook, command_safety_hook, completion_fence_hook
 from harness.hooks.resource_semaphore import (
     MATRIX_JSON_PATH,
@@ -31,13 +33,13 @@ from harness.hooks.resource_semaphore import (
     resolve_semaphore_lock_path,
     wrap_with_concurrency_semaphore,
 )
+from tests.helpers.hooks import invoke_hook_main
+
+pytestmark = pytest.mark.unit
 
 
 def _invoke_hook_main(hook_mod, payload: dict) -> dict:
-    stdout_buf = io.StringIO()
-    with patch("sys.stdin", io.StringIO(json.dumps(payload))), patch("sys.stdout", stdout_buf):
-        hook_mod.main()
-    return json.loads(stdout_buf.getvalue().strip())
+    return invoke_hook_main(hook_mod, payload).json_output
 
 
 class TestMatrixThresholdsAndClassifier(unittest.TestCase):
@@ -168,6 +170,7 @@ class TestCrossWorktreeConcurrencySemaphore(unittest.TestCase):
                 self.assertFalse(did_env)
                 self.assertEqual(unchanged, "next build")
 
+    @pytest.mark.integration
     def test_real_two_process_serialization_across_git_worktrees_zero_repo_dirt(self) -> None:
         git_bin = shutil.which("git")
         if not git_bin:
@@ -200,15 +203,17 @@ class TestCrossWorktreeConcurrencySemaphore(unittest.TestCase):
             self.assertEqual(lock_main, lock_wt)
             self.assertEqual(lock_main.parent.resolve(), state_dir.resolve())
 
-            # Run two real child processes concurrently via the portable Python CLI runner
+            # Run two real child processes with a file-sentinel + stdin-release handshake
             # verifying strict non-overlapping critical sections + exact exit code forwarding
             py_exe = sys.executable
             repo_root = str(Path(__file__).resolve().parents[2])
             child_env = {**os.environ, "PYTHONPATH": repo_root}
+            ready_flag = root / "a_ready.flag"
             cmd_a = (
-                f'{py_exe} -c "import time; '
+                f'{py_exe} -c "import pathlib, sys; '
                 f'open({str(event_log)!r}, \'a\').write(\'A_START\\n\'); '
-                f'time.sleep(0.12); '
+                f'pathlib.Path({str(ready_flag)!r}).write_text(\'ok\'); '
+                f'sys.stdin.readline(); '
                 f'open({str(event_log)!r}, \'a\').write(\'A_END\\n\')"'
             )
             cmd_b = (
@@ -221,13 +226,30 @@ class TestCrossWorktreeConcurrencySemaphore(unittest.TestCase):
             proc_a = subprocess.Popen(
                 [py_exe, "-m", "harness.hooks.resource_semaphore", "--lock", str(lock_main), "--wait", "5", "--cmd", cmd_a],
                 env=child_env,
+                stdin=subprocess.PIPE,
             )
-            proc_b = subprocess.Popen(
-                [py_exe, "-m", "harness.hooks.resource_semaphore", "--lock", str(lock_wt), "--wait", "5", "--cmd", cmd_b],
-                env=child_env,
-            )
-            rc_a = proc_a.wait(timeout=5)
-            rc_b = proc_b.wait(timeout=5)
+            proc_b = None
+            try:
+                while not ready_flag.exists():
+                    if proc_a.poll() is not None:
+                        self.fail(f"Worker A exited early with rc={proc_a.returncode}")
+                proc_b = subprocess.Popen(
+                    [py_exe, "-m", "harness.hooks.resource_semaphore", "--lock", str(lock_wt), "--wait", "5", "--cmd", cmd_b],
+                    env=child_env,
+                )
+                assert proc_a.stdin is not None
+                proc_a.stdin.write(b"\n")
+                proc_a.stdin.flush()
+                proc_a.stdin.close()
+                rc_a = proc_a.wait(timeout=5)
+                rc_b = proc_b.wait(timeout=5)
+            finally:
+                if proc_a.poll() is None:
+                    proc_a.kill()
+                    proc_a.wait(timeout=5)
+                if proc_b is not None and proc_b.poll() is None:
+                    proc_b.kill()
+                    proc_b.wait(timeout=5)
 
             self.assertEqual(rc_a, 0)
             self.assertEqual(rc_b, 42)

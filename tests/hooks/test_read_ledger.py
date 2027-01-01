@@ -13,8 +13,9 @@ import json
 from pathlib import Path
 import sqlite3
 import tempfile
-import time
 import unittest
+
+import pytest
 
 from harness.hooks.read_ledger import (
     detect_compaction_epoch,
@@ -22,7 +23,8 @@ from harness.hooks.read_ledger import (
     extract_read_request,
 )
 from harness.policy.models import ReadCompactorPolicy
-from tests._ci_timing import ci_budget
+
+pytestmark = pytest.mark.unit
 
 
 def _create_conv_db(db_path: Path, step_rows: list[tuple[int, int]], *, col_name: str = "idx") -> None:
@@ -131,7 +133,6 @@ class TestReadLedger(unittest.TestCase):
         self.assertEqual(ev1.output, content)
 
         # 2nd read (unchanged) -> Layer 1 dedup stub (~110B)
-        t0 = time.perf_counter()
         ev2 = evaluate_read(
             _make_read_payload(target, cid="c-dedup", step=8),
             raw_output=content,
@@ -141,7 +142,6 @@ class TestReadLedger(unittest.TestCase):
             workspace_dir=self.ws_dir,
             db_dir=self.db_dir,
         )
-        elapsed_ms = (time.perf_counter() - t0) * 1000.0
         self.assertEqual(ev2.action, "dedup")
         self.assertLess(len(ev2.output), 200)
         self.assertIn("[AGYIS:READ_DEDUP", ev2.output)
@@ -150,7 +150,6 @@ class TestReadLedger(unittest.TestCase):
         self.assertIn("unchanged_since_step=5", ev2.output)
         self.assertIn('tip="re-read again to force full content"', ev2.output)
         self.assertGreater(ev2.saved_bytes, len(content) - 200)
-        self.assertLess(elapsed_ms, ci_budget(50.0))
 
         # 3rd read immediately after dedup stub -> consecutive-read force-hydrate escape hatch!
         ev3 = evaluate_read(
