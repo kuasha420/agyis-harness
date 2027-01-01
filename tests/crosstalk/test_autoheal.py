@@ -18,6 +18,8 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+import pytest
+
 from harness.cli_parsers_crosstalk import register_crosstalk_parser
 from harness.commands.crosstalk import _handle_autoheal, cmd_crosstalk
 from harness.crosstalk.autoheal import (
@@ -34,6 +36,8 @@ from harness.crosstalk.autoheal import (
     run_dispatch_cycle,
     update_policy,
 )
+
+pytestmark = pytest.mark.unit
 
 
 def _health_p0(

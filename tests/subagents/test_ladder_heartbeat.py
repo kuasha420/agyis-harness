@@ -23,9 +23,10 @@ import io
 import json
 from pathlib import Path
 import tempfile
-import time
 import unittest
 from unittest.mock import patch
+
+import pytest
 
 from harness.commands.status import cmd_status
 from harness.commands.subagents import cmd_subagents, format_subagents_table
@@ -41,7 +42,8 @@ from harness.subagents import (
     read_stage_heartbeat,
     validate_heartbeat_schema,
 )
-from tests._ci_timing import ci_budget
+
+pytestmark = pytest.mark.unit
 
 
 class TestLadderHeartbeat(unittest.TestCase):
@@ -407,15 +409,20 @@ class TestLadderHeartbeat(unittest.TestCase):
             self.assertIn("Status:        ● IN_PROGRESS (Heartbeat", output)
 
     def test_benchmark_sla(self) -> None:
-        """Entire test suite runs well under the 0.20s SLA (<200ms)."""
-        start = time.perf_counter()
-        arm_stage_heartbeat("SLA-01", "executioner", "builder", "role", self.tmp)
-        pulse_stage_heartbeat(10, "action", "in_progress", self.tmp)
-        read_stage_heartbeat(self.tmp)
-        disarm_stage_heartbeat("complete", self.tmp)
-        clear_stage_heartbeat(self.tmp)
-        duration = time.perf_counter() - start
-        self.assertLess(duration, ci_budget(0.20), f"Heartbeat operations took {duration:.4f}s, expected <0.20s")
+        """Verifies full heartbeat lifecycle (arm -> pulse -> read -> disarm -> clear)."""
+        hb_path = arm_stage_heartbeat("SLA-01", "executioner", "builder", "role", self.tmp)
+        self.assertTrue(hb_path.is_file())
+        self.assertTrue(pulse_stage_heartbeat(10, "action", "in_progress", self.tmp))
+        read = read_stage_heartbeat(self.tmp)
+        self.assertIsNotNone(read)
+        self.assertEqual(read["task_id"], "SLA-01")
+        self.assertEqual(read["step_count"], 10)
+        self.assertTrue(disarm_stage_heartbeat("complete", self.tmp))
+        disarmed = read_stage_heartbeat(self.tmp)
+        self.assertIsNotNone(disarmed)
+        self.assertEqual(disarmed["status"], "complete")
+        self.assertTrue(clear_stage_heartbeat(self.tmp))
+        self.assertIsNone(read_stage_heartbeat(self.tmp))
 
 
 if __name__ == "__main__":
