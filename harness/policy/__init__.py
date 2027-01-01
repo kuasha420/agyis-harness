@@ -11,12 +11,14 @@ from harness.policy.loader import (
     load_policy,
     load_policy_safe,
     render_default_policy_toml,
+    resolve_effective_profile,
 )
 from harness.policy.models import (
     POLICY_SCHEMA_VERSION,
     SUPPORTED_POLICY_SCHEMA_VERSIONS,
     VALID_FLEET_DISPATCH_MODES,
     VALID_MCP_PRUNER_PROFILES,
+    VALID_VERIFICATION_PROFILES,
     AgyisPolicy,
     CloudPolicy,
     EditGuardPolicy,
@@ -28,6 +30,7 @@ from harness.policy.models import (
     ReadCompactorPolicy,
     RePolicy,
     SubagentsPolicy,
+    VerificationPolicy,
 )
 
 __all__ = [
@@ -46,7 +49,10 @@ __all__ = [
     "SubagentsPolicy",
     "VALID_FLEET_DISPATCH_MODES",
     "VALID_MCP_PRUNER_PROFILES",
+    "VALID_VERIFICATION_PROFILES",
+    "VerificationPolicy",
     "load_policy",
     "load_policy_safe",
     "render_default_policy_toml",
+    "resolve_effective_profile",
 ]

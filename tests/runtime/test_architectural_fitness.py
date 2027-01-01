@@ -250,26 +250,26 @@ class TestArchitecturalFitnessEngine(unittest.TestCase):
         self.assertIn("assets/", foreign_smells[0].remediation)
 
     def test_god_component_definitions_smell_and_aff_exempt(self) -> None:
-        """Module with >30 top-level definitions triggers GOD_COMPONENT unless @aff_exempt."""
+        """Module with >60 top-level definitions triggers GOD_COMPONENT unless @aff_exempt."""
         pkg = self.workspace / "god"
         pkg.mkdir(parents=True, exist_ok=True)
         (pkg / "__init__.py").write_text("", encoding="utf-8")
 
         def_lines = []
-        for i in range(35):
+        for i in range(65):
             def_lines.append(f"def operation_{i}():\n    return {i}\n")
         (pkg / "monolith.py").write_text("\n".join(def_lines), encoding="utf-8")
 
         smells = audit_structural_smells(root_dir=self.workspace, target_pkg="god")
         god_smells = [s for s in smells if s.smell_type == "GOD_COMPONENT"]
         self.assertEqual(len(god_smells), 1)
-        self.assertIn("35 top-level definitions", god_smells[0].description)
+        self.assertIn("65 top-level definitions", god_smells[0].description)
 
-        # Now exempt 10 definitions with @aff_exempt so remaining count is 25 (<=30)
+        # Now exempt 10 definitions with @aff_exempt so remaining count is 55 (<=60)
         exempt_lines = ["from harness.runtime.aff import aff_exempt\n"]
         for i in range(10):
             exempt_lines.append(f"@aff_exempt\ndef operation_{i}():\n    return {i}\n")
-        for i in range(10, 35):
+        for i in range(10, 65):
             exempt_lines.append(f"def operation_{i}():\n    return {i}\n")
         (pkg / "monolith.py").write_text("\n".join(exempt_lines), encoding="utf-8")
 
@@ -576,27 +576,36 @@ class TestCliAndDoctorAffIntegration(unittest.TestCase):
         self.assertEqual(cache_smells[0].file, "cache_unrelated/handler.py")
 
     def test_god_component_line_limit_and_js_asset_enforcement(self) -> None:
-        """Python modules and JS assets exceeding 800 lines or >25 defs trigger GOD_COMPONENT."""
+        """AFF v3: >1000L warns, >2000L or >60 defs triggers MAJOR GOD_COMPONENT."""
         pkg = self.workspace / "tight_pkg"
         assets = pkg / "assets"
         assets.mkdir(parents=True, exist_ok=True)
         (pkg / "__init__.py").write_text("", encoding="utf-8")
 
-        # 26 top-level defs triggers (>25 threshold)
-        (pkg / "many_defs.py").write_text(
+        # 26 top-level defs passes under AFF v3 (<= 60); 61 triggers MAJOR
+        (pkg / "ok_defs.py").write_text(
             "\n".join(f"def fn_{i}():\n    return {i}" for i in range(26)) + "\n",
             encoding="utf-8",
         )
-        # 805 lines triggers (>800 line limit)
-        (pkg / "long_py.py").write_text("\n".join(f"X_{i} = {i}" for i in range(805)) + "\n", encoding="utf-8")
-        # 805-line JS asset triggers (>800 line limit)
-        (assets / "big_hud.js").write_text("\n".join(f"const v{i} = {i};" for i in range(805)) + "\n", encoding="utf-8")
+        (pkg / "many_defs.py").write_text(
+            "\n".join(f"def fn_{i}():\n    return {i}" for i in range(61)) + "\n",
+            encoding="utf-8",
+        )
+        # 1005 lines emits WARNING (not MAJOR); 2005 lines emits MAJOR
+        (pkg / "warn_py.py").write_text("\n".join(f"X_{i} = {i}" for i in range(1005)) + "\n", encoding="utf-8")
+        (pkg / "long_py.py").write_text("\n".join(f"X_{i} = {i}" for i in range(2005)) + "\n", encoding="utf-8")
+        # 1005-line JS asset emits WARNING; 2005-line JS asset emits MAJOR
+        (assets / "warn_hud.js").write_text("\n".join(f"const v{i} = {i};" for i in range(1005)) + "\n", encoding="utf-8")
+        (assets / "big_hud.js").write_text("\n".join(f"const v{i} = {i};" for i in range(2005)) + "\n", encoding="utf-8")
 
         smells = audit_structural_smells(root_dir=self.workspace, target_pkg="tight_pkg")
-        god_files = {s.file for s in smells if s.smell_type == "GOD_COMPONENT"}
-        self.assertIn("tight_pkg/many_defs.py", god_files)
-        self.assertIn("tight_pkg/long_py.py", god_files)
-        self.assertIn("tight_pkg/assets/big_hud.js", god_files)
+        by_file = {s.file: s for s in smells if s.smell_type == "GOD_COMPONENT"}
+        self.assertNotIn("tight_pkg/ok_defs.py", by_file)
+        self.assertEqual(by_file["tight_pkg/many_defs.py"].severity, "MAJOR")
+        self.assertEqual(by_file["tight_pkg/warn_py.py"].severity, "WARNING")
+        self.assertEqual(by_file["tight_pkg/long_py.py"].severity, "MAJOR")
+        self.assertEqual(by_file["tight_pkg/assets/warn_hud.js"].severity, "WARNING")
+        self.assertEqual(by_file["tight_pkg/assets/big_hud.js"].severity, "MAJOR")
 
     def test_aff_test_fitness_skips_symlink_to_dir_and_tracks_ancestor_gitignore(self) -> None:
         """Symlink-to-dir named test_*.py is skipped cleanly and nested .gitignore invalidates cache."""

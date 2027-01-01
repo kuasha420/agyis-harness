@@ -72,16 +72,16 @@ class TestPolicyToml(unittest.TestCase):
         self.assertEqual(policy.local_llm.gemini_api_model, "gemma-4-26b-a4b-it")
 
         serialized = policy.to_dict()
-        self.assertEqual(serialized["schema_version"], 2)
+        self.assertEqual(serialized["schema_version"], 3)
         self.assertEqual(serialized["mcp_pruner"]["allow_servers"], [])
 
         with self.assertRaises(FrozenInstanceError):
-            policy.schema_version = 3  # type: ignore[misc]
+            policy.schema_version = 4  # type: ignore[misc]
 
     def test_render_default_policy_toml_round_trip(self) -> None:
         rendered = render_default_policy_toml()
         parsed = tomllib.loads(rendered)
-        self.assertEqual(parsed["schema_version"], 2)
+        self.assertEqual(parsed["schema_version"], 3)
         self.assertEqual(parsed["mcp_pruner"]["profile"], "lossless")
         self.assertTrue(parsed["post_invocation"]["enabled"])
         self.assertTrue(parsed["read_compactor"]["enabled"])
@@ -152,7 +152,7 @@ class TestPolicyToml(unittest.TestCase):
             ("unknown_section", "[unknown_sec]\nfoo = 1\n"),
             ("unknown_key", "[re]\nno_such_key = 42\n"),
             ("non_table_section", "re = 123\n"),
-            ("bad_schema_version_high", "schema_version = 3\n"),
+            ("bad_schema_version_high", "schema_version = 4\n"),
             ("bad_schema_version_zero", "schema_version = 0\n"),
             ("bool_as_schema_version", "schema_version = true\n"),
             ("bool_as_int", "[re]\nlarge_binary_mb = true\n"),

@@ -20,6 +20,7 @@ from harness.runtime.aff import (
     DEFAULT_AFF_BASELINE_REL_PATH,
     MAX_FUNCTION_CC,
     MAX_FUNCTION_LINES,
+    WARN_FUNCTION_LINES,
     _AFF_CACHE_VERSION,
     _collect_pkg_facts,
     _discover_workspace_files,
@@ -63,7 +64,8 @@ class TestAffV2Ratchet(unittest.TestCase):
 
     def test_v2_constants_and_cache_version(self) -> None:
         self.assertEqual(_AFF_CACHE_VERSION, 2)
-        self.assertEqual(MAX_FUNCTION_LINES, 200)
+        self.assertEqual(WARN_FUNCTION_LINES, 200)
+        self.assertEqual(MAX_FUNCTION_LINES, 300)
         self.assertEqual(MAX_FUNCTION_CC, 50)
         self.assertEqual(DEFAULT_AFF_BASELINE_REL_PATH, ".agyis/aff_baseline.json")
 
@@ -127,22 +129,31 @@ class TestAffV2Ratchet(unittest.TestCase):
         pkg = self.root / "harness"
         pkg.mkdir(parents=True)
         (pkg / "__init__.py").write_text("", encoding="utf-8")
-        (pkg / "big.py").write_text(_make_long_function("too_long", 205), encoding="utf-8")
+        (pkg / "big.py").write_text(_make_long_function("too_long", 305), encoding="utf-8")
+        (pkg / "warn.py").write_text(_make_long_function("advisory_long", 205), encoding="utf-8")
         (pkg / "branchy.py").write_text(_make_high_cc_function("too_branchy", 52), encoding="utf-8")
 
         report = audit_architectural_fitness(workspace_root=self.root, target_pkg="harness")
         self.assertEqual(report.status, "FAIL")
         self.assertLess(report.score, 100.0)
-        cx_smells = [s for s in report.smell_defects if s.smell_type == "FUNCTION_COMPLEXITY"]
-        self.assertEqual(len(cx_smells), 2)
-        self.assertTrue(all(s.severity == "MAJOR" for s in cx_smells))
+        major_cx = [
+            s for s in report.smell_defects
+            if s.smell_type == "FUNCTION_COMPLEXITY" and s.severity == "MAJOR"
+        ]
+        warn_cx = [
+            s for s in report.smell_defects
+            if s.smell_type == "FUNCTION_COMPLEXITY" and s.severity == "WARNING"
+        ]
+        self.assertEqual(len(major_cx), 2)
+        self.assertEqual(len(warn_cx), 1)
+        self.assertIn("advisory_long", warn_cx[0].description)
 
     def test_baseline_grandfathering_regression_and_strict_mode(self) -> None:
         pkg = self.root / "harness"
         pkg.mkdir(parents=True)
         (pkg / "__init__.py").write_text("", encoding="utf-8")
         mod_path = pkg / "legacy.py"
-        mod_path.write_text(_make_long_function("legacy_fn", 205), encoding="utf-8")
+        mod_path.write_text(_make_long_function("legacy_fn", 305), encoding="utf-8")
 
         baseline_path = self.root / DEFAULT_AFF_BASELINE_REL_PATH
         py_files, _ = _discover_workspace_files(pkg)
@@ -168,7 +179,7 @@ class TestAffV2Ratchet(unittest.TestCase):
         self.assertTrue(any(s.smell_type == "FUNCTION_COMPLEXITY" for s in strict_report.smell_defects))
 
         # Regression above baseline fails with COMPLEXITY_REGRESSION
-        mod_path.write_text(_make_long_function("legacy_fn", 215), encoding="utf-8")
+        mod_path.write_text(_make_long_function("legacy_fn", 315), encoding="utf-8")
         reg_report = audit_architectural_fitness(workspace_root=self.root, target_pkg="harness")
         self.assertEqual(reg_report.status, "FAIL")
         self.assertTrue(any(s.smell_type == "COMPLEXITY_REGRESSION" for s in reg_report.smell_defects))
@@ -177,7 +188,7 @@ class TestAffV2Ratchet(unittest.TestCase):
         pkg = self.root / "harness"
         pkg.mkdir(parents=True)
         (pkg / "__init__.py").write_text("", encoding="utf-8")
-        (pkg / "legacy.py").write_text(_make_long_function("legacy_fn", 205), encoding="utf-8")
+        (pkg / "legacy.py").write_text(_make_long_function("legacy_fn", 305), encoding="utf-8")
 
         baseline_path = self.root / DEFAULT_AFF_BASELINE_REL_PATH
         baseline_path.parent.mkdir(parents=True, exist_ok=True)
@@ -203,8 +214,8 @@ class TestAffV2Ratchet(unittest.TestCase):
         (pkg / "__init__.py").write_text("", encoding="utf-8")
         f1 = pkg / "m1.py"
         f2 = pkg / "m2.py"
-        f1.write_text(_make_long_function("fn_one", 220), encoding="utf-8")
-        f2.write_text(_make_long_function("fn_two", 210), encoding="utf-8")
+        f1.write_text(_make_long_function("fn_one", 320), encoding="utf-8")
+        f2.write_text(_make_long_function("fn_two", 310), encoding="utf-8")
 
         baseline_path = self.root / DEFAULT_AFF_BASELINE_REL_PATH
         py_files, _ = _discover_workspace_files(pkg)
@@ -216,7 +227,7 @@ class TestAffV2Ratchet(unittest.TestCase):
 
         # Reject adding a new unbaselined violation without mutating baseline file
         f3 = pkg / "m3.py"
-        f3.write_text(_make_long_function("fn_three", 205), encoding="utf-8")
+        f3.write_text(_make_long_function("fn_three", 305), encoding="utf-8")
         before_bytes = baseline_path.read_bytes()
         py_files_3, _ = _discover_workspace_files(pkg)
         rej_new = update_aff_baseline(
@@ -227,7 +238,7 @@ class TestAffV2Ratchet(unittest.TestCase):
         f3.unlink()
 
         # Reject raising ceiling on existing function
-        f1.write_text(_make_long_function("fn_one", 230), encoding="utf-8")
+        f1.write_text(_make_long_function("fn_one", 330), encoding="utf-8")
         py_files_reg, _ = _discover_workspace_files(pkg)
         rej_reg = update_aff_baseline(
             self.root, py_files_reg, _collect_pkg_facts(py_files_reg, workspace_root=self.root), baseline_path
@@ -235,8 +246,8 @@ class TestAffV2Ratchet(unittest.TestCase):
         self.assertFalse(rej_reg["ok"])
         self.assertEqual(baseline_path.read_bytes(), before_bytes)
 
-        # Shrink: tighten fn_one to 205 and resolve fn_two below 200
-        f1.write_text(_make_long_function("fn_one", 205), encoding="utf-8")
+        # Shrink: tighten fn_one to 305 and resolve fn_two below 300
+        f1.write_text(_make_long_function("fn_one", 305), encoding="utf-8")
         f2.write_text(_make_long_function("fn_two", 10), encoding="utf-8")
         py_files_shrunk, _ = _discover_workspace_files(pkg)
         shrunk_res = update_aff_baseline(
@@ -252,7 +263,7 @@ class TestAffV2Ratchet(unittest.TestCase):
         loaded = load_aff_baseline(baseline_path)
         self.assertIsNotNone(loaded)
         self.assertEqual(list(loaded.keys()), ["harness/m1.py::fn_one"])
-        self.assertLess(loaded["harness/m1.py::fn_one"]["loc"], 220)
+        self.assertLess(loaded["harness/m1.py::fn_one"]["loc"], 320)
 
     def test_dynamic_imports_trigger_boundary_without_false_cycles(self) -> None:
         pkg = self.root / "harness"
@@ -305,7 +316,7 @@ class TestAffV2Ratchet(unittest.TestCase):
         pkg = self.root / "harness"
         pkg.mkdir(parents=True)
         (pkg / "__init__.py").write_text("", encoding="utf-8")
-        long_branch = _make_long_function("dup_fn", 205)
+        long_branch = _make_long_function("dup_fn", 305)
         high_cc = _make_high_cc_function("dup_fn", 52)
         (pkg / "dup.py").write_text(f"{long_branch}\n{high_cc}\n", encoding="utf-8")
         py_files, _ = _discover_workspace_files(pkg)

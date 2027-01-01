@@ -16,20 +16,24 @@ import tempfile
 import tomllib
 import unittest
 from unittest.mock import patch
+import warnings
 
 from harness.policy import (
     POLICY_SCHEMA_VERSION,
     SUPPORTED_POLICY_SCHEMA_VERSIONS,
     VALID_FLEET_DISPATCH_MODES,
+    VALID_VERIFICATION_PROFILES,
     AgyisPolicy,
     CloudPolicy,
     EditGuardPolicy,
     FleetPolicy,
     PolicyValidationError,
     ReadCompactorPolicy,
+    VerificationPolicy,
     load_policy,
     load_policy_safe,
     render_default_policy_toml,
+    resolve_effective_profile,
 )
 
 
@@ -65,13 +69,14 @@ class TestPolicySchemaV2(unittest.TestCase):
         return path
 
     def test_v2_defaults_and_frozen_models(self) -> None:
-        """All v2.2 sections expose locked defaults and remain deeply immutable."""
-        self.assertEqual(POLICY_SCHEMA_VERSION, 2)
-        self.assertEqual(SUPPORTED_POLICY_SCHEMA_VERSIONS, frozenset({1, 2}))
+        """All v2/v3 sections expose locked defaults and remain deeply immutable."""
+        self.assertEqual(POLICY_SCHEMA_VERSION, 3)
+        self.assertEqual(SUPPORTED_POLICY_SCHEMA_VERSIONS, frozenset({1, 2, 3}))
         self.assertEqual(VALID_FLEET_DISPATCH_MODES, frozenset({"auto", "visible", "headless"}))
+        self.assertEqual(VALID_VERIFICATION_PROFILES, frozenset({"external", "dev", "strict"}))
 
         policy = load_policy(workspace_root=self.workspace)
-        self.assertEqual(policy.schema_version, 2)
+        self.assertEqual(policy.schema_version, 3)
 
         # [read_compactor]
         self.assertEqual(policy.read_compactor, ReadCompactorPolicy())
@@ -119,8 +124,20 @@ class TestPolicySchemaV2(unittest.TestCase):
         self.assertEqual(policy.local_llm.model, "gemma4:26b")
         self.assertEqual(policy.local_llm.gemini_api_model, "gemma-4-26b-a4b-it")
 
+        # [verification] (v3)
+        self.assertEqual(policy.verification, VerificationPolicy())
+        self.assertEqual(policy.verification.profile, "dev")
+        self.assertEqual(
+            policy.verification.mutation_risk_paths,
+            ("auth", "crypto", "hooks", "state", "parsers", "release"),
+        )
+        self.assertEqual(policy.verification.mutation_enabled_profiles, ("strict",))
+        self.assertTrue(policy.verification.require_node)
+
         with self.assertRaises(FrozenInstanceError):
             policy.fleet.default_dispatch_mode = "headless"  # type: ignore[misc]
+        with self.assertRaises(FrozenInstanceError):
+            policy.verification.profile = "strict"  # type: ignore[misc]
 
     def test_v1_backward_compatibility(self) -> None:
         """Legacy v1 TOML files load cleanly with v2 sections populated from defaults."""
@@ -148,7 +165,17 @@ class TestPolicySchemaV2(unittest.TestCase):
             timeout_seconds = 15.0
             """,
         )
-        policy = load_policy(workspace_root=self.workspace)
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always", DeprecationWarning)
+            policy = load_policy(workspace_root=self.workspace)
+        self.assertTrue(
+            any(
+                issubclass(w.category, DeprecationWarning)
+                and "schema_version = 1 is deprecated" in str(w.message)
+                for w in caught
+            ),
+            f"Expected DeprecationWarning for schema_version=1, got {[str(w.message) for w in caught]}",
+        )
         self.assertEqual(policy.schema_version, 1)
         self.assertEqual(policy.mcp_pruner.profile, "compact")
         self.assertEqual(policy.mcp_pruner.max_inline_refs, 25)
@@ -166,16 +193,19 @@ class TestPolicySchemaV2(unittest.TestCase):
         self.assertEqual(policy.fleet, FleetPolicy())
         self.assertEqual(policy.cloud, CloudPolicy())
 
-        # Direct explicit load also succeeds
-        direct = load_policy(policy_path=v1_path)
+        # Direct explicit load also succeeds and warns about v1 deprecation
+        with warnings.catch_warnings(record=True) as caught_direct:
+            warnings.simplefilter("always", DeprecationWarning)
+            direct = load_policy(policy_path=v1_path)
         self.assertEqual(direct, policy)
+        self.assertTrue(any(issubclass(w.category, DeprecationWarning) for w in caught_direct))
 
     def test_v2_full_parsing_and_render_round_trip(self) -> None:
-        """Full v2 TOML overrides parse accurately and render_default_policy_toml round-trips."""
+        """Full v2/v3 TOML overrides parse accurately and render_default_policy_toml round-trips."""
         rendered = render_default_policy_toml()
         parsed = tomllib.loads(rendered)
-        self.assertEqual(parsed["schema_version"], 2)
-        for sec in ("read_compactor", "edit_guard", "subagents", "fleet", "cloud", "local_llm"):
+        self.assertEqual(parsed["schema_version"], 3)
+        for sec in ("read_compactor", "edit_guard", "subagents", "fleet", "cloud", "local_llm", "verification"):
             self.assertIn(sec, parsed)
         rt_path = self._write_toml("rt.toml", rendered)
         self.assertEqual(load_policy(policy_path=rt_path), AgyisPolicy())
@@ -271,8 +301,11 @@ class TestPolicySchemaV2(unittest.TestCase):
         """Out-of-bounds numbers, invalid enums, NaN/Inf, and inverted quota floors raise PolicyValidationError."""
         invalid_cases = [
             ("schema_v0", "schema_version = 0\n"),
-            ("schema_v3", "schema_version = 3\n"),
-            ("schema_str", 'schema_version = "2"\n'),
+            ("schema_v4", "schema_version = 4\n"),
+            ("schema_str", 'schema_version = "3"\n'),
+            ("verification_bad_profile", '[verification]\nprofile = "turbo"\n'),
+            ("verification_bad_mut_profile", '[verification]\nmutation_enabled_profiles = ["dev", "nope"]\n'),
+            ("verification_bad_require_node", '[verification]\nrequire_node = "yes"\n'),
             ("diff_ratio_zero", "[read_compactor]\ndiff_stub_max_ratio = 0.0\n"),
             ("diff_ratio_neg", "[read_compactor]\ndiff_stub_max_ratio = -0.2\n"),
             ("diff_ratio_gt_one", "[read_compactor]\ndiff_stub_max_ratio = 1.01\n"),
@@ -312,6 +345,64 @@ class TestPolicySchemaV2(unittest.TestCase):
             pol = load_policy_safe(workspace_root=self.workspace)
         self.assertEqual(pol, AgyisPolicy())
         self.assertIn("[AGYIS POLICY] Warning:", stderr.getvalue())
+
+    def test_v3_verification_round_trip_and_effective_profile(self) -> None:
+        """v3 [verification] parses cleanly and resolve_effective_profile handles external/dev/strict."""
+        # No .agyis/ directory -> automatically resolves to "external"
+        external_dir = self.root / "external_oss_repo"
+        external_dir.mkdir(parents=True)
+        self.assertEqual(resolve_effective_profile(cwd=external_dir), "external")
+
+        # Onboarded repo with .agyis/ and no policy.toml -> defaults to "dev"
+        self.assertEqual(resolve_effective_profile(cwd=self.workspace), "dev")
+
+        # Explicit schema v3 with strict profile + custom risk paths
+        v3_path = self._write_toml(
+            "workspace/.agyis/policy.toml",
+            """
+            schema_version = 3
+
+            [verification]
+            profile = "strict"
+            mutation_risk_paths = ["auth", "billing", "hooks"]
+            mutation_enabled_profiles = ["strict"]
+            require_node = true
+            """,
+        )
+        loaded = load_policy(policy_path=v3_path)
+        self.assertEqual(loaded.schema_version, 3)
+        self.assertEqual(loaded.verification.profile, "strict")
+        self.assertEqual(loaded.verification.mutation_risk_paths, ("auth", "billing", "hooks"))
+        self.assertEqual(loaded.verification.mutation_enabled_profiles, ("strict",))
+        self.assertTrue(loaded.verification.require_node)
+        self.assertEqual(resolve_effective_profile(cwd=self.workspace), "strict")
+        self.assertEqual(
+            resolve_effective_profile(cwd=self.workspace, policy=loaded),
+            "strict",
+        )
+        # Even if caller passes a strict policy object, absent .agyis/ stays "external"
+        self.assertEqual(
+            resolve_effective_profile(cwd=external_dir, policy=loaded),
+            "external",
+        )
+
+        # Explicit external profile in onboarded repo
+        self._write_toml(
+            "workspace/.agyis/policy.toml",
+            'schema_version = 3\n[verification]\nprofile = "external"\nrequire_node = false\n',
+        )
+        ext_pol = load_policy(workspace_root=self.workspace)
+        self.assertEqual(resolve_effective_profile(cwd=self.workspace, policy=ext_pol), "external")
+        self.assertFalse(ext_pol.verification.require_node)
+
+        # v2 policy still loads without DeprecationWarning and gets default VerificationPolicy
+        v2_path = self._write_toml("v2_compat.toml", "schema_version = 2\n")
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always", DeprecationWarning)
+            v2_pol = load_policy(policy_path=v2_path)
+        self.assertEqual(v2_pol.schema_version, 2)
+        self.assertEqual(v2_pol.verification, VerificationPolicy())
+        self.assertEqual(caught, [])
 
 
 if __name__ == "__main__":

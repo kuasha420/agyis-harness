@@ -3,18 +3,19 @@
 # Corporate Stewardship & Infrastructure: Purrfect Software Limited (PSL)
 # Governed by: ICARO-42/b Ordinance (Company-Supported Personal IP Framework)
 
-"""Frozen dataclass models for .agyis/policy.toml (v2.2.0, backward-compatible with v1)."""
+"""Frozen dataclass models for .agyis/policy.toml (v2.3.0 / schema v3, backward-compatible with v1 and v2)."""
 
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
 from typing import Any, Dict, Tuple
 
-POLICY_SCHEMA_VERSION = 2
-SUPPORTED_POLICY_SCHEMA_VERSIONS = frozenset({1, 2})
+POLICY_SCHEMA_VERSION = 3
+SUPPORTED_POLICY_SCHEMA_VERSIONS = frozenset({1, 2, 3})
 VALID_MCP_PRUNER_PROFILES = frozenset({"lossless", "compact", "off"})
 VALID_FLEET_DISPATCH_MODES = frozenset({"auto", "visible", "headless"})
 VALID_REGENT_AUTONOMY_MODES = frozenset({"advisory", "armed", "disarmed"})
+VALID_VERIFICATION_PROFILES = frozenset({"external", "dev", "strict"})
 
 
 class PolicyValidationError(ValueError):
@@ -194,6 +195,23 @@ class RegentPolicy:
 
 
 @dataclass(frozen=True)
+class VerificationPolicy:
+    """Declarative verification profile and mutation risk configuration (schema v3)."""
+
+    profile: str = "dev"
+    mutation_risk_paths: Tuple[str, ...] = (
+        "auth",
+        "crypto",
+        "hooks",
+        "state",
+        "parsers",
+        "release",
+    )
+    mutation_enabled_profiles: Tuple[str, ...] = ("strict",)
+    require_node: bool = True
+
+
+@dataclass(frozen=True)
 class AgyisPolicy:
     """Root declarative policy container loaded from .agyis/policy.toml."""
 
@@ -208,6 +226,7 @@ class AgyisPolicy:
     cloud: CloudPolicy = field(default_factory=CloudPolicy)
     local_llm: LocalLlmPolicy = field(default_factory=LocalLlmPolicy)
     regent: RegentPolicy = field(default_factory=RegentPolicy)
+    verification: VerificationPolicy = field(default_factory=VerificationPolicy)
 
     def to_dict(self) -> Dict[str, Any]:
         """Serialize policy to a plain nested dictionary (tuples as lists)."""
@@ -222,4 +241,9 @@ class AgyisPolicy:
             {**item, "protect_pids": list(item["protect_pids"])}
             for item in probes["process_watchlist"]
         ]
+        verification = raw["verification"]
+        verification["mutation_risk_paths"] = list(verification["mutation_risk_paths"])
+        verification["mutation_enabled_profiles"] = list(
+            verification["mutation_enabled_profiles"]
+        )
         return raw

@@ -51,6 +51,8 @@ from .aff_models import (
     MAX_MODULE_LINES,
     MAX_SCANNED_FILES,
     MAX_TOP_LEVEL_DEFS,
+    WARN_FUNCTION_LINES,
+    WARN_MODULE_LINES,
     SmellDefect,
     _AFF_CACHE_VERSION,
     _EXTRA_IGNORED_DIRS,
@@ -65,6 +67,7 @@ __all__ = [
     "DEFAULT_AFF_BASELINE_REL_PATH", "DEFAULT_BOUNDARY_RULES", "IGNORED_DIRS",
     "MAX_AFF_DISK_CACHE", "MAX_FUNCTION_CC", "MAX_FUNCTION_LINES", "MAX_JS_ASSETS",
     "MAX_MODULE_LINES", "MAX_SCANNED_FILES", "MAX_TOP_LEVEL_DEFS",
+    "WARN_FUNCTION_LINES", "WARN_MODULE_LINES",
     "SmellDefect", "aff_exempt", "audit_architectural_fitness", "audit_dependency_cycles",
     "audit_import_boundaries", "audit_structural_smells", "audit_test_fitness", "filter_gitignored_paths",
 ]
@@ -396,6 +399,12 @@ def _evaluate_smells(root_path: Path, py_files: List[Path], js_files: List[Path]
                 f"Module exceeds {MAX_MODULE_LINES} lines ({total_lines} lines). High structural complexity.",
                 "Decompose module into cohesive submodules or encapsulate into a dedicated subpackage.",
             ))
+        elif total_lines > WARN_MODULE_LINES:
+            smells.append(SmellDefect(
+                rel_posix, 1, "GOD_COMPONENT", "WARNING",
+                f"Module exceeds advisory {WARN_MODULE_LINES}-line threshold ({total_lines} lines; hard limit {MAX_MODULE_LINES}).",
+                f"Consider decomposing cohesive responsibilities if the module grows past {MAX_MODULE_LINES} lines.",
+            ))
         top_defs = facts.get("top_level_defs", 0)
         if top_defs > MAX_TOP_LEVEL_DEFS:
             smells.append(SmellDefect(
@@ -425,7 +434,13 @@ def _evaluate_smells(root_path: Path, py_files: List[Path], js_files: List[Path]
                 smells.append(SmellDefect(
                     rel_posix, 1, "GOD_COMPONENT", "MAJOR",
                     f"JS asset exceeds {MAX_MODULE_LINES} lines ({js_lines} lines). High frontend complexity.",
-                    "Modularize frontend JS asset into focused ES submodules under assets/ <= 800 lines.",
+                    f"Modularize frontend JS asset into focused ES submodules under assets/ <= {MAX_MODULE_LINES} lines.",
+                ))
+            elif js_lines > WARN_MODULE_LINES:
+                smells.append(SmellDefect(
+                    rel_posix, 1, "GOD_COMPONENT", "WARNING",
+                    f"JS asset exceeds advisory {WARN_MODULE_LINES}-line threshold ({js_lines} lines; hard limit {MAX_MODULE_LINES}).",
+                    f"Consider modularizing frontend JS asset if it grows past {MAX_MODULE_LINES} lines.",
                 ))
             for line_no, stype, sev, desc, rem in _extract_js_cache_smells(rel_posix, js_content):
                 smells.append(SmellDefect(rel_posix, line_no, stype, sev, desc, rem))
@@ -521,7 +536,7 @@ def audit_architectural_fitness(
     for c in cycle_defects:
         score -= 25.0 if c.severity == "CRITICAL" else 10.0
     for s in smell_defects:
-        score -= 25.0 if s.severity == "CRITICAL" else (10.0 if s.severity == "MAJOR" else 5.0)
+        score -= 25.0 if s.severity == "CRITICAL" else (10.0 if s.severity == "MAJOR" else 0.0)
     score = max(0.0, min(100.0, score))
 
     all_defects = boundary_defects + cycle_defects + smell_defects
