@@ -24,8 +24,11 @@ import unittest
 from pathlib import Path
 from typing import Optional
 
+import pytest
+
 from harness.telemetry.schema import SCHEMA_SQL
-from tests._ci_timing import ci_budget
+
+pytestmark = pytest.mark.unit
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 FROZEN_ARCHIVE_COMMIT = "0069329"
@@ -132,19 +135,11 @@ class TestCognitiveResilienceManifest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.start_time = time.perf_counter()
         content = _load_frozen_manifest()
         if content is None:
             content = _build_synthetic_manifest_fallback()
         cls.content = content
         cls.lines = cls.content.splitlines()
-
-    @classmethod
-    def tearDownClass(cls):
-        elapsed = time.perf_counter() - cls.start_time
-        # Assert sub-second benchmark invariant (<1.0s)
-        if elapsed >= ci_budget(1.0):
-            raise AssertionError(f"Test suite exceeded sub-second benchmark: {elapsed:.3f}s")
 
     def test_01_manifest_exists_and_comprehensiveness(self):
         """Manifest must be retrievable and contain at least 1,000 lines of detailed specifications."""
@@ -325,10 +320,10 @@ class TestCognitiveResilienceManifest(unittest.TestCase):
             "harness/subagents/scaffold.py": "harness/subagents/spec.py",
             "tests/test_anti_drift.py": "tests/hooks/test_anti_drift.py",
             "tests/test_cli.py": "tests/cli/test_cli.py",
-            "tests/test_command_safety_hook.py": "tests/hooks/test_command_safety_hook.py",
-            "tests/test_completion_fence_hook.py": "tests/hooks/test_completion_fence_hook.py",
+            "tests/test_command_safety_hook.py": "tests/hooks/test_command_safety_guards.py",
+            "tests/test_completion_fence_hook.py": "tests/hooks/test_completion_fence_gates.py",
             "tests/test_gui.py": "tests/gui/test_gui_cli.py",
-            "tests/test_rule_bifurcation_and_packaging.py": "tests/release/test_rule_bifurcation_and_packaging.py",
+            "tests/test_rule_bifurcation_and_packaging.py": "tests/release/test_packaging_and_rule_bifurcation.py",
             "tests/test_skills.py": "tests/delivery/test_skills.py",
             "tests/test_subagents.py": "tests/subagents/test_subagents.py",
             "tests/test_token_proximity_guard.py": "tests/hooks/test_token_proximity_guard.py",

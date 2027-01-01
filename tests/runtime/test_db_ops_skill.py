@@ -39,6 +39,10 @@ from unittest.mock import MagicMock, call, patch
 
 from tests.helpers import REPO_ROOT
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 # Load db-ops script without mutating sys.path
 SCRIPT_DIR = REPO_ROOT / "harness" / "skills" / "db-ops" / "scripts"
 _SPEC = importlib.util.spec_from_file_location(

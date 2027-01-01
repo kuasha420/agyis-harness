@@ -29,6 +29,10 @@ from harness.subagents.verdict import (
     validate_audit_verdict,
 )
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 
 class TestAuditVerdict(unittest.TestCase):
     """Hermetic unit tests for AuditVerdict data model and validation."""

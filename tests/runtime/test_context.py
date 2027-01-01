@@ -24,6 +24,10 @@ from harness.utils.context import (
     get_active_workspace,
 )
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 
 class TestContextResolution(unittest.TestCase):
     """Hermetic unit tests for context resolution priority hierarchy."""

@@ -29,6 +29,8 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from harness.discovery import get_git_modified_files, is_ephemeral_scratch_path
 from harness.hooks import anti_loop_hook, command_safety_hook, completion_fence_hook
 from harness.hooks.fence_classifiers import classify_test_tier
@@ -39,9 +41,12 @@ from harness.hooks.pre_invocation_hook import MAX_PAYLOAD_BYTES
 from harness.hooks.runner import run_hook
 from harness.telemetry.extractor import ensure_volume_columns, extract_session
 from harness.telemetry.schema import ensure_sync_columns
+from tests.helpers.hooks import invoke_hook_main
+
+pytestmark = pytest.mark.unit
 
 
-class TestSquad3DefectRemediations(unittest.TestCase):
+class TestBoundaryHardening(unittest.TestCase):
     def setUp(self):
         self.tmp_dir = tempfile.TemporaryDirectory()
         self.state_dir = Path(self.tmp_dir.name)
@@ -63,25 +68,16 @@ class TestSquad3DefectRemediations(unittest.TestCase):
     def test_def_bb_029_completion_fence_binary_stdin_graceful(self):
         """DEF-BB-029: Non-UTF-8 binary stdin does not raise UnicodeDecodeError with exit code 1."""
         raw_binary = b"\xff\xfe\x00\x00invalid-utf8"
-        fake_stdin = io.BytesIO(raw_binary)
-
-        with patch("sys.stdin", io.TextIOWrapper(fake_stdin, encoding="latin-1")), \
-             patch("sys.stdout", new_callable=io.StringIO) as fake_stdout:
-            completion_fence_hook.main()
-            output = fake_stdout.getvalue()
-            self.assertTrue(len(output) > 0)
-            parsed = json.loads(output)
-            self.assertIn(parsed.get("decision"), ("allow", "continue"))
+        res = invoke_hook_main(completion_fence_hook, raw_binary)
+        self.assertGreater(len(res.stdout), 0)
+        self.assertIn(res.json_output.get("decision"), ("allow", "continue"))
 
     def test_def_bb_052_command_safety_non_dict_json(self):
         """DEF-BB-052: Non-dict JSON payloads do not raise AttributeError."""
         for non_dict in ([1, 2, 3], "string_payload", 12345, True):
             with self.subTest(payload=non_dict):
-                with patch("sys.stdin", io.StringIO(json.dumps(non_dict))), \
-                     patch("sys.stdout", new_callable=io.StringIO) as fake_stdout:
-                    command_safety_hook.main()
-                    parsed = json.loads(fake_stdout.getvalue())
-                    self.assertEqual(parsed.get("decision"), "allow")
+                res = invoke_hook_main(command_safety_hook, json.dumps(non_dict))
+                self.assertEqual(res.json_output.get("decision"), "allow")
 
     def test_def_bb_053_anti_loop_metadata_drift_normalization(self):
         """DEF-BB-053: Tool argument comparison ignores non-functional metadata keys."""
@@ -181,6 +177,7 @@ class TestSquad3DefectRemediations(unittest.TestCase):
         self.assertTrue(reloaded["code_dirty"])
         self.assertEqual(reloaded["verified_tier"], "spec")
 
+    @pytest.mark.integration
     def test_def_bb_033_submodule_and_ephemeral_scratch_filtered(self):
         """DEF-BB-033: Submodules and ephemeral scratch files are filtered from git modified checks."""
         repo_dir = self.state_dir / "test_repo"

@@ -37,6 +37,10 @@ from harness.runtime.tool_checks_cua import (
     parse_cua_version,
 )
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 

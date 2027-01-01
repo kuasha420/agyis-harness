@@ -33,6 +33,10 @@ from harness.utils import launchd as launchd_mod
 from harness.utils import launchd_services as launchd_svc
 from harness.watchtower import scanners as wt_scanners
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 

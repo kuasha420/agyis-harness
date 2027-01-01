@@ -34,6 +34,10 @@ from harness.runtime.aff_test_fitness import (
     _extract_test_file_facts,
 )
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 
 def _make_long_function(name: str, body_lines: int) -> str:
     body = "\n".join(f"    x += {i}" for i in range(body_lines))

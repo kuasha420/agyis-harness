@@ -33,6 +33,10 @@ from harness.runtime.feature_flags import (
 
 from tests.helpers.env import isolated_feature_env as _IsolatedFeatureEnv
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 
 class TestFeatureFlagsRegistryAndChannels(unittest.TestCase):
     """Verify seeded registry invariants and channel resolution precedence."""

@@ -14,6 +14,10 @@ import unittest
 
 from harness.runtime.aff import audit_architectural_fitness
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 
 class TestAffJsTsDiscovery(unittest.TestCase):
     """Verify JS/TS source discovery, declaration/build exclusions, and >800L GOD_COMPONENT checks."""

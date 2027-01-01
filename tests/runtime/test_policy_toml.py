@@ -25,6 +25,10 @@ from harness.policy import (
     render_default_policy_toml,
 )
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 
 class TestPolicyToml(unittest.TestCase):
     """Tests for declarative TOML policy loading, merging, and validation."""

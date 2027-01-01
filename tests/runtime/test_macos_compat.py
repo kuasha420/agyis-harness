@@ -64,6 +64,10 @@ from harness.utils.launchd_services import (
 )
 from harness.utils.systemd import is_transient_working_dir
 
+import pytest
+
+pytestmark = pytest.mark.integration
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 

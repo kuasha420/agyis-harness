@@ -24,6 +24,10 @@ from harness.automation.templates import (
 )
 from harness.commands.automation import cmd_automation
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 
 class TestAutomationTemplates(unittest.TestCase):
     def test_detect_local_iana_timezone_valid_or_utc(self) -> None:

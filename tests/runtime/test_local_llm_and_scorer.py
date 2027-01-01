@@ -39,6 +39,10 @@ from harness.re.summarize import (
 from harness.telemetry.schema import SCHEMA_SQL as TELEMETRY_SCHEMA_SQL
 from pipeline.local_scorer import LiteRTScorerAdapter, score_telemetry_batch
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 
 def _find_closed_port() -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
