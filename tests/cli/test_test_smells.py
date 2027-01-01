@@ -1358,5 +1358,150 @@ class TestSharedCacheAndRustSM006AndGrabBag(unittest.TestCase):
         self.assertIn("test_v221_soak_fixes.py", sm007[0].message)
 
 
+# ── Migrated W2B-1 tests ─────────────────────────────────────────────────────
+from harness.test_smells.rust_smell_scanner import RustTestSmellScanner
+from harness.test_smells.test_smells import audit_file_smells, audit_workspace_test_smells
+
+class TestIssue184TestSmellsDiscoveryAndRust(unittest.TestCase):
+
+    def test_manifest_agents_scripts_and_rust_discovery_plus_low_coverage_warn(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td)
+            (ws / "Cargo.toml").write_text("[workspace]\nmembers = ['crates/core']\n", encoding="utf-8")
+            (ws / ".agyis").mkdir(parents=True)
+            (ws / ".agyis" / "test_manifest.json").write_text(
+                json.dumps({"test_roots": ["custom_tests"]}), encoding="utf-8"
+            )
+            (ws / "custom_tests").mkdir()
+            (ws / "custom_tests" / "test_manifest_root.py").write_text("def test_ok():\n    assert 1 + 1 == 2\n", encoding="utf-8")
+            (ws / ".agents" / "commands" / "tests").mkdir(parents=True)
+            (ws / ".agents" / "commands" / "tests" / "test_cmd.py").write_text("def test_cmd():\n    val = 3\n    assert val == 3\n", encoding="utf-8")
+            (ws / ".agents" / "artifacts").mkdir(parents=True)
+            (ws / ".agents" / "artifacts" / "test_ignored.py").write_text("def test_bad():\n    assert True\n", encoding="utf-8")
+            (ws / "scripts" / "tools" / "tests").mkdir(parents=True)
+            (ws / "scripts" / "tools" / "tests" / "test_tool.py").write_text("def test_tool():\n    res = len('abc')\n    assert res == 3\n", encoding="utf-8")
+            (ws / "crates" / "core" / "src").mkdir(parents=True)
+            (ws / "crates" / "core" / "src" / "lib.rs").write_text(
+                "#[cfg(test)]\nmod tests {\n  fn check_val(v: i32) { assert_eq!(v, 4); }\n"
+                "  #[test]\n  fn uses_helper() { let x = 2 + 2; check_val(x); }\n}\n",
+                encoding="utf-8",
+            )
+            (ws / "crates" / "core" / "src" / "helpers.rs").write_text("pub fn add(a: i32, b: i32) -> i32 { a + b }\n", encoding="utf-8")
+            (ws / "crates" / "core" / "tests").mkdir(parents=True)
+            (ws / "crates" / "core" / "tests" / "integration.rs").write_text(
+                "#[tokio::test]\nasync fn empty_one() {}\n"
+                "#[test]\nfn no_asserts() { let _x = 1 + 2; println!(\"hi\"); }\n"
+                "#[test]\nfn tautology() { assert!(true); }\n",
+                encoding="utf-8",
+            )
+
+            report = audit_workspace_test_smells(workspace_root=ws, include_assertion_evasion=False)
+            self.assertEqual(report.by_language["python"]["files"], 3)
+            self.assertEqual(report.by_language["rust"]["files"], 2)
+            rules = {str(s.rule_id) for s in report.issues}
+            self.assertIn("RS-SM001", rules)
+            self.assertIn("RS-SM002", rules)
+            self.assertIn("RS-SM003", rules)
+            # uses_helper called check_val (file-local asserting helper) -> no RS-SM002 for uses_helper
+            no_assert_names = {s.test_name for s in report.issues if s.rule_id == "RS-SM002"}
+            self.assertNotIn("uses_helper", no_assert_names)
+            self.assertIn("no_asserts", no_assert_names)
+
+            # Single-file Cargo workspace emits SM000 low-discovery warning
+            sparse = Path(td) / "sparse"
+            (sparse / "tests").mkdir(parents=True)
+            (sparse / "Cargo.toml").write_text("[package]\nname = 'solo'\n", encoding="utf-8")
+            (sparse / "tests" / "test_only.py").write_text("def test_one():\n    x = 2\n    assert x == 2\n", encoding="utf-8")
+            sparse_rep = audit_workspace_test_smells(workspace_root=sparse, include_assertion_evasion=False)
+            self.assertTrue(any(w.rule_id == "SM000" for w in sparse_rep.warnings))
+
+
+    def test_rust_existence_only_and_pil_image_buffer_vrt(self) -> None:
+        rs_code = (
+            "#[test]\nfn fake_vrt() { assert!(std::path::Path::new(\"shot.png\").exists()); }\n"
+            "#[test]\n#[should_panic]\nfn panics_ok() { panic!(\"boom\"); }\n"
+            "#[test]\nfn real_bytes() { let b = std::fs::read(\"shot.png\").unwrap(); assert!(!b.is_empty()); }\n"
+            "#[test]\nfn match_panic_ok() {\n"
+            "    match decode() {\n"
+            "        Err(DecodeError::InvalidMagic(0x55AA)) => {}\n"
+            "        other => panic!(\"Expected InvalidMagic, got {:?}\", other),\n"
+            "    }\n"
+            "}\n"
+            "#[test]\nfn if_unreachable_ok() { if false { unreachable!(\"impossible\"); } }\n"
+            "#[test]\nfn bare_panic_warns() { panic!(\"unconditional\"); }\n"
+        )
+        smells, count = RustTestSmellScanner("vrt.rs", rs_code).scan()
+        self.assertEqual(count, 6)
+        self.assertEqual(
+            [(s.test_name, str(s.rule_id)) for s in smells],
+            [("fake_vrt", "RS-SM003"), ("bare_panic_warns", "RS-SM002")],
+        )
+
+        with tempfile.TemporaryDirectory() as td:
+            rs_file = Path(td) / "sample.rs"
+            rs_file.write_text("#[test]\nfn bad_empty() {}\n", encoding="utf-8")
+            rs_direct = audit_file_smells(rs_file)
+            self.assertEqual([str(s.rule_id) for s in rs_direct], ["RS-SM001"])
+
+            py_test = Path(td) / "test_pil.py"
+            py_test.write_text(
+                "from pathlib import Path\nfrom PIL import Image\nimport PIL.Image\n"
+                "def test_img_bytes():\n"
+                "    p = Path('shot.png')\n"
+                "    assert p.exists()\n"
+                "    assert Image.open(p).tobytes() == b'px'\n"
+                "def test_img_size():\n"
+                "    p = Path('shot.png')\n"
+                "    assert p.exists()\n"
+                "    assert Image.open(p).size == (10, 10)\n"
+                "def test_pil_with_alias_size():\n"
+                "    out_jpg = Path('out.jpg')\n"
+                "    assert out_jpg.is_file()\n"
+                "    with Image.open(out_jpg) as saved:\n"
+                "        assert saved.size == (320, 180)\n"
+                "def test_pil_with_qualified_and_getpixel():\n"
+                "    out_png = Path('out.png')\n"
+                "    assert out_png.is_file()\n"
+                "    with PIL.Image.open(out_png) as alias:\n"
+                "        rgb = alias.convert('RGB')\n"
+                "        assert rgb.getpixel((0, 0)) == (0, 0, 0)\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(audit_file_smells(py_test), [])
+
+            # Non-image .size (direct or assigned from non-call expression) must NOT suppress SM003 fake-VRT detection
+            py_df = Path(td) / "test_df_size.py"
+            py_df.write_text(
+                "from pathlib import Path\n"
+                "def test_fake_with_df_size():\n"
+                "    other = df\n"
+                "    p = Path('shot.png')\n"
+                "    assert p.exists()\n"
+                "    assert other.size > 0\n",
+                encoding="utf-8",
+            )
+            self.assertTrue(any(str(s.rule_id) == "SM003" for s in audit_file_smells(py_df)))
+
+        # Rust char literal '"', raw string, string fixture containing assert!(true), tuple helper, and nested fn inside #[test]
+        rs_edge = (
+            "fn tuple_helper((a, b): (i32, i32)) { assert_eq!(a, b); }\n"
+            "#[test]\nfn uses_tuple_helper() { let c = '\"'; let _s = r#\"assert!(true); // not comment\"#; let _ = c; tuple_helper((1, 1)); }\n"
+            "#[test]\nfn string_not_tautology() { let s = \"assert!(true)\"; assert!(!s.is_empty()); }\n"
+            "#[test]\nfn outer_with_nested() {\n    fn noop() {}\n    noop();\n    assert_eq!(1 + 1, 2);\n}\n"
+        )
+        edge_smells, edge_count = RustTestSmellScanner("edge.rs", rs_edge).scan()
+        self.assertEqual(edge_count, 3)
+        self.assertEqual(edge_smells, [])
+
+        # Repo inside an ancestor named `tests/` must not misclassify non-test src/lib.rs
+        with tempfile.TemporaryDirectory() as td:
+            nested = Path(td) / "tests" / "repo"
+            (nested / "src").mkdir(parents=True)
+            (nested / "Cargo.toml").write_text("[package]\nname = 'solo'\n", encoding="utf-8")
+            (nested / "src" / "lib.rs").write_text("pub fn add(a: i32, b: i32) -> i32 { a + b }\n", encoding="utf-8")
+            nested_rep = audit_workspace_test_smells(workspace_root=nested, include_assertion_evasion=False)
+            self.assertEqual(nested_rep.by_language.get("rust", {}).get("files", 0), 0)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -474,5 +474,505 @@ class TestHookRunner(unittest.TestCase):
         self.assertEqual(res, {"injectSteps": []})
 
 
+# ── Migrated W2B-1 tests ─────────────────────────────────────────────────────
+import time
+from unittest import mock
+from harness.hooks import pre_invocation_hook
+from harness.hooks.completion_fence_hook import _is_pre_tool_denied_by_guards
+from harness.hooks.fence_gates import _has_dispatched_subagents
+from harness.hooks.pre_invocation_hook import main as pre_invocation_main
+from harness.hooks.runner import is_post_tool_use_context, is_pre_invocation_context, run_hook
+from harness.utils import state as state_utils
+from harness.utils.state import load_history
+
+def _xt_isolated_env(state_dir: Path, **extra: str) -> dict[str, str]:
+    home = str(state_dir.parent)
+    env = {
+        "PATH": os.environ.get("PATH", ""),
+        "HOME": home,
+        "USERPROFILE": home,
+        "AGYIS_HARNESS_STATE_DIR": str(state_dir),
+    }
+    env.update(extra)
+    return env
+
+
+class TestRunnerFenceAndStateBranding(unittest.TestCase):
+    """Unified [AGYIS] fence, pre-invocation, runner, and state prefixes."""
+
+    def test_fence_preinvocation_runner_and_state_prefixes(self) -> None:
+        err_fence = io.StringIO()
+        with patch("sys.stderr", err_fence), patch("harness.hooks.anti_drift_hook.check_plan_mode_lock", side_effect=RuntimeError("boom")):
+            _is_pre_tool_denied_by_guards("edit_file", {}, {}, None)
+        self.assertIn("[AGYIS FENCE] Warning:", err_fence.getvalue())
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tw = Path(tmp) / ".agents" / "teamwork"
+            tw.mkdir(parents=True, exist_ok=True)
+            err_tw = io.StringIO()
+            with patch("sys.stderr", err_tw), patch("pathlib.Path.iterdir", side_effect=OSError("perm")):
+                _has_dispatched_subagents(tmp, None)
+            self.assertIn("[AGYIS FENCE] Warning:", err_tw.getvalue())
+
+            hist = Path(tmp) / "history_bad_hist.json"
+            hist.write_text("{invalid", encoding="utf-8")
+            err_state = io.StringIO()
+            with patch("sys.stderr", err_state):
+                self.assertEqual(load_history("bad_hist", target_dir=Path(tmp)), [])
+            self.assertIn("[AGYIS STATE] Warning:", err_state.getvalue())
+
+        err_pre = io.StringIO()
+        out_pre = io.StringIO()
+        with patch("harness.hooks.pre_invocation_hook.evaluate_pre_invocation", side_effect=RuntimeError("boom")), \
+             patch("sys.stdin", io.StringIO("{}")), \
+             patch("sys.stdout", out_pre), \
+             patch("sys.stderr", err_pre):
+            self.assertEqual(pre_invocation_main([]), 0)
+        self.assertIn("[AGYIS PRE-INVOCATION HOOK] Error:", err_pre.getvalue())
+
+        err_run = io.StringIO()
+        out_run = io.StringIO()
+        with patch("sys.stdout", out_run), patch("sys.stderr", err_run):
+            rc = run_hook("nonexistent-hook-xyz", payload_str="{}")
+        self.assertEqual(rc, 0)
+        self.assertIn("[AGYIS FAIL-OPEN HOOK RUNNER]", err_run.getvalue())
+
+
+
+class TestRunnerHookEventNameRecognition(unittest.TestCase):
+    """Runner hookEventName recognition for PreInvocation and PostToolUse."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.state_dir = Path(self.tmp.name)
+
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+
+    def test_runner_hook_event_name_recognition(self) -> None:
+        self.assertTrue(is_pre_invocation_context("pre-invocation", json.dumps({"hookEventName": "PreInvocation"})))
+        self.assertTrue(is_post_tool_use_context("verification-fence", json.dumps({"hookEventName": "PostToolUse"})))
+        self.assertFalse(is_post_tool_use_context("verification-fence", json.dumps({"hookEventName": "PreToolUse"})))
+
+
+
+class TestRunnerAndUserMarkdownBadges(unittest.TestCase):
+    """Tests Stop termination keys and high-signal metadata.user_markdown badges."""
+
+    def test_runner_stop_termination_and_continuation_keys(self) -> None:
+        from harness.hooks.runner import is_post_tool_use_context
+
+        self.assertFalse(is_post_tool_use_context("stop-fence", json.dumps({"terminationReason": "completed"})))
+        self.assertFalse(is_post_tool_use_context("hook", json.dumps({"terminationReason": "USER_CANCELED", "toolCall": {"name": "x"}, "output": "ok"})))
+        self.assertFalse(is_post_tool_use_context("hook", json.dumps({"termination_reason": "completed", "toolCall": {"name": "x"}, "output": "ok"})))
+        self.assertFalse(is_post_tool_use_context("hook", json.dumps({"continuationActive": True, "toolCall": {"name": "x"}, "output": "ok"})))
+        self.assertFalse(is_post_tool_use_context("hook", json.dumps({"continuation_active": True, "toolCall": {"name": "x"}, "output": "ok"})))
+
+
+    def test_high_signal_user_markdown_badges(self) -> None:
+        from harness.hooks.compaction_advisory import evaluate_red_zone_advisory, evaluate_safety_retry_advisory
+        from harness.hooks.pre_invocation_steps import _build_pinning_and_reanchor_steps, _maybe_emit_horizon_advisory
+        from harness.hooks.session_start_hook import evaluate_session_start
+        from harness.trajectory import get_scaled_step_horizon
+
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td)
+            # 1. Horizon badge vs routine step 20 (zero periodic cadence re-anchors)
+            horizon_256k = get_scaled_step_horizon(256_000)
+            steps_h: list[dict] = []
+            _maybe_emit_horizon_advisory(
+                inject_steps=steps_h,
+                prompt_state={},
+                role="deep_execution",
+                conv_id="default",
+                cp_idx=0,
+                max_ctx=256_000,
+                step_count=horizon_256k,
+                state_dir=None,
+            )
+            self.assertIn("user_markdown", steps_h[0]["systemMessage"].get("metadata", {}))
+
+            steps_c: list[dict] = []
+            _maybe_emit_horizon_advisory(
+                inject_steps=steps_c,
+                prompt_state={},
+                role="deep_execution",
+                conv_id="default",
+                cp_idx=0,
+                max_ctx=256_000,
+                step_count=20,
+                state_dir=None,
+            )
+            self.assertEqual(steps_c, [])
+
+            # 2. Post-compaction badge vs Turn-0 persona prompt
+            pc_steps, _, _ = _build_pinning_and_reanchor_steps(
+                role="deep_execution",
+                conv_id="cid-pc",
+                cp_idx=1,
+                cp_rel=".agents/artifacts/checkpoints/cid-pc.md",
+                max_ctx=256_000,
+                has_explicit_step=True,
+                step_count=0,
+                is_post_compaction=True,
+                is_fallback=False,
+                defer_fallback_step0=False,
+                state_dir=ws / "state",
+                alert_file=None,
+                existing_alert={},
+                workspace_dir=ws,
+            )
+            self.assertIn("user_markdown", pc_steps[0]["systemMessage"].get("metadata", {}))
+
+            t0_steps, _, _ = _build_pinning_and_reanchor_steps(
+                role="deep_execution",
+                conv_id="default",
+                cp_idx=0,
+                cp_rel="",
+                max_ctx=256_000,
+                has_explicit_step=True,
+                step_count=0,
+                is_post_compaction=False,
+                is_fallback=False,
+                defer_fallback_step0=False,
+                state_dir=None,
+                alert_file=None,
+                existing_alert={},
+                workspace_dir=ws,
+            )
+            self.assertNotIn("user_markdown", t0_steps[0]["systemMessage"].get("metadata", {}))
+
+            # 3. Red-Zone & safety retry badges (512k & 0 max_ctx edge)
+            rz = evaluate_red_zone_advisory(
+                conv_id="cid-rz",
+                cp_idx=0,
+                role="deep_execution",
+                tokens=470_000,
+                eff_thresh=460_000,
+                max_ctx=512_000,
+                cp_rel=".agents/artifacts/checkpoints/cid-rz.md",
+                is_subagent=False,
+                suppress_red_gauge=False,
+                step_count=10,
+                state_dir=ws / "state",
+                alert_file=ws / "state" / "alert.json",
+                existing_alert={},
+                eff_ws=None,
+                brain_path=None,
+            )
+            rz_md = rz[0]["systemMessage"]["metadata"]["user_markdown"]
+            self.assertIn("/ 512,000", rz_md)
+            self.assertIn("92%", rz_md)
+
+            rz_zero = evaluate_red_zone_advisory(
+                conv_id="cid-rz-zero",
+                cp_idx=0,
+                role="deep_execution",
+                tokens=100,
+                eff_thresh=100,
+                max_ctx=0,
+                cp_rel=".agents/artifacts/checkpoints/cid-rz-zero.md",
+                is_subagent=False,
+                suppress_red_gauge=False,
+                step_count=1,
+                state_dir=ws / "state",
+                alert_file=ws / "state" / "alert_zero.json",
+                existing_alert={},
+                eff_ws=None,
+                brain_path=None,
+            )
+            self.assertIn("0%", rz_zero[0]["systemMessage"]["metadata"]["user_markdown"])
+
+            t_dir = ws / "brain" / ".system_generated" / "logs"
+            t_dir.mkdir(parents=True)
+            (t_dir / "transcript.jsonl").write_text("{}\n", encoding="utf-8")
+            with patch(
+                "harness.hooks.compaction_advisory.inspect_safety_retry_tail",
+                return_value={
+                    "safety_warning": True,
+                    "safety_retry_streak": 2,
+                    "last_error_step_index": 6,
+                    "safety_retries_remaining": 3,
+                },
+            ):
+                sr = evaluate_safety_retry_advisory(conv_id="cid-sr", brain_path=ws / "brain", state_dir=ws / "state")
+            self.assertIn("user_markdown", sr[0]["systemMessage"].get("metadata", {}))
+
+            # 4. Pause gate session-start banner (explicit workspace & None fallback)
+            from harness.hooks.session_start_hook import _build_pause_gate_session_step
+
+            self.assertIsNone(_build_pause_gate_session_step([], None))
+            gate = ws / ".agents" / "artifacts" / "pause_gate.json"
+            gate.parent.mkdir(parents=True)
+            gate.write_text(json.dumps({"status": "paused"}), encoding="utf-8")
+            self.assertIsNotNone(_build_pause_gate_session_step([], ws))
+            ss_res = evaluate_session_start({"hookEventName": "SessionStart", "workspace": str(ws)}, workspace_dir=ws)
+            self.assertTrue(any("Pause Gate Active" in (s.get("systemMessage", {}).get("metadata", {}).get("user_markdown") or "") for s in ss_res["injectSteps"]))
+
+
+    def test_ui_only_update_notice_emits_empty_system_message_while_steering_keeps_text(self) -> None:
+        from harness.hooks.compaction_advisory import evaluate_red_zone_advisory
+        from harness.hooks.pre_invocation_steps import _maybe_emit_horizon_advisory
+        from harness.hooks.session_start_hook import _build_update_notice_step
+
+        with tempfile.TemporaryDirectory() as td:
+            state_dir = Path(td)
+            fake_notice = {
+                "update_available": True,
+                "installed_version": "2.0.0-rc4",
+                "latest_version": "2.0.0",
+                "channel": "rc",
+            }
+            with patch("harness.delivery.upgrade_notifier.is_update_check_disabled", return_value=False), \
+                 patch("harness.delivery.upgrade_notifier.read_cached_update_notice", return_value=fake_notice):
+                step = _build_update_notice_step("cid-ui-only", state_dir)
+
+            self.assertIsNotNone(step)
+            assert step is not None
+            self.assertEqual(step["systemMessage"]["systemMessage"], "")
+            self.assertIn("Agyis Update Available", step["systemMessage"]["metadata"]["user_markdown"])
+
+            # Steering nudges retain non-empty model-facing systemMessage alongside user_markdown
+            horizon_steps: list[dict] = []
+            _maybe_emit_horizon_advisory(
+                inject_steps=horizon_steps,
+                prompt_state={},
+                role="deep_execution",
+                conv_id="default",
+                cp_idx=0,
+                max_ctx=256_000,
+                step_count=80,
+                state_dir=None,
+            )
+            self.assertTrue(horizon_steps[0]["systemMessage"]["systemMessage"].strip())
+            self.assertTrue(horizon_steps[0]["systemMessage"]["metadata"]["user_markdown"].strip())
+
+            rz = evaluate_red_zone_advisory(
+                conv_id="cid-steer-rz",
+                cp_idx=0,
+                role="deep_execution",
+                tokens=235_000,
+                eff_thresh=230_000,
+                max_ctx=256_000,
+                cp_rel=".agents/artifacts/checkpoints/cid-steer-rz.md",
+                is_subagent=False,
+                suppress_red_gauge=False,
+                step_count=10,
+                state_dir=state_dir,
+                alert_file=state_dir / "alert.json",
+                existing_alert={},
+                eff_ws=None,
+                brain_path=None,
+            )
+            self.assertTrue(rz[0]["systemMessage"]["systemMessage"].strip())
+            self.assertTrue(rz[0]["systemMessage"]["metadata"]["user_markdown"].strip())
+
+
+
+class TestPluginDataStatePrecedence(unittest.TestCase):
+
+    def test_state_dir_env_precedence_and_uid_fallback(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            agyis_dir = root / "agyis_state"
+            psl_dir = root / "psl_state"
+            plugin_dir = root / "plugin_data"
+
+            with mock.patch.dict(os.environ, {
+                "AGYIS_HARNESS_STATE_DIR": str(agyis_dir),
+                "PSL_HARNESS_STATE_DIR": str(psl_dir),
+                "PLUGIN_DATA": str(plugin_dir),
+            }, clear=True):
+                self.assertEqual(state_utils.get_state_dir(), agyis_dir)
+
+            with mock.patch.dict(os.environ, {
+                "PSL_HARNESS_STATE_DIR": str(psl_dir),
+                "PLUGIN_DATA": str(plugin_dir),
+            }, clear=True):
+                self.assertEqual(state_utils.get_state_dir(), plugin_dir / "state")
+
+            with mock.patch.dict(os.environ, {"PLUGIN_DATA": str(plugin_dir)}, clear=True):
+                resolved = state_utils.get_state_dir()
+                self.assertEqual(resolved, plugin_dir / "state")
+                self.assertTrue(resolved.is_dir())
+                self.assertEqual(state_utils.get_state_dir("custom"), plugin_dir / "custom")
+
+            with mock.patch.dict(os.environ, {}, clear=True):
+                uid = os.getuid() if hasattr(os, "getuid") else 0
+                expected = Path(tempfile.gettempdir()) / f"agyis_harness_state_{uid}" if os.name == "nt" else Path(f"/tmp/agyis_harness_state_{uid}")
+                self.assertEqual(state_utils.get_state_dir(), expected)
+
+
+
+class TestSessionStartBatonAndUserMarkdown(unittest.TestCase):
+    """SessionStart inbound baton consumption and freshness/workspace matching."""
+
+    def test_session_start_consumes_inbound_cid_baton_once_with_user_markdown(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ws = root / "repo"
+            ws.mkdir()
+            state_dir = root / "state"
+            state_dir.mkdir()
+            xt_dir = ws / ".agents" / "artifacts" / "crosstalk"
+            xt_dir.mkdir(parents=True)
+
+            cid = "cid-target-001"
+            baton_path = xt_dir / f"inbound_{cid}.json"
+            baton_path.write_text(json.dumps({
+                "baton_id": "baton-1",
+                "from_cid": "cid-origin-999",
+                "from_title": "Root Director",
+                "from_project": "alpha-core",
+                "to_project": "agyis-harness",
+                "hop": 1,
+                "max_hops": 2,
+                "role_hint": "reviewer",
+                "redacted": True,
+                "checkpoint_path": ".agents/artifacts/checkpoints/cid-origin-999.md",
+                "intent": "Verify Track C hook schema compliance.",
+            }), encoding="utf-8")
+
+            payload = {
+                "hookEventName": "SessionStart",
+                "conversationId": cid,
+                "workspacePaths": [str(ws)],
+            }
+            with mock.patch.dict(os.environ, _xt_isolated_env(state_dir), clear=True):
+                out1 = pre_invocation_hook.evaluate_pre_invocation(json.dumps(payload), workspace_dir=ws)
+                out2 = pre_invocation_hook.evaluate_pre_invocation(json.dumps(payload), workspace_dir=ws)
+
+            self.assertEqual(len(out1["injectSteps"]), 1)
+            step = out1["injectSteps"][0]
+            sys_obj = step["systemMessage"]
+            user_md = sys_obj["metadata"]["user_markdown"]
+            self.assertIn("[Root Director](conversation://cid-origin-999)", user_md)
+            self.assertIn("Hop `1/2`", user_md)
+            self.assertIn("Redacted OK", user_md)
+            self.assertIn("[Checkpoint](file://", user_md)
+            self.assertIn("[AGYIS CROSSTALK SESSION BOOT]", sys_obj["systemMessage"])
+            self.assertIn("Role Hint: reviewer", sys_obj["systemMessage"])
+
+            stored = json.loads(baton_path.read_text(encoding="utf-8"))
+            self.assertTrue(stored.get("consumed"))
+            self.assertEqual(stored.get("consumed_by"), cid)
+            self.assertEqual(out2, {"injectSteps": []})
+
+
+    def test_inbound_latest_matches_fresh_workspace_and_skips_stale_or_foreign(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ws_a = root / "ws_a"
+            ws_b = root / "ws_b"
+            ws_c = root / "ws_c"
+            state_dir = root / "state"
+            (ws_a / ".agents" / "artifacts" / "crosstalk").mkdir(parents=True)
+            (ws_b / ".agents" / "artifacts" / "crosstalk").mkdir(parents=True)
+            (ws_c / ".agents" / "artifacts" / "crosstalk").mkdir(parents=True)
+            state_dir.mkdir()
+
+            latest_a = ws_a / ".agents" / "artifacts" / "crosstalk" / "inbound_latest.json"
+            latest_a.write_text(json.dumps({
+                "baton_id": "latest-1",
+                "from_cid": "cid-origin-a",
+                "target_workspace": str(ws_a),
+                "created_at": time.time(),
+                "role_hint": "auditor",
+                "hop": 1,
+                "max_hops": 2,
+            }), encoding="utf-8")
+
+            stale_b = ws_b / ".agents" / "artifacts" / "crosstalk" / "inbound_latest.json"
+            stale_b.write_text(json.dumps({
+                "baton_id": "stale-1",
+                "from_cid": "cid-origin-b",
+                "target_workspace": str(ws_b),
+                "created_at": time.time() - 7200,
+                "hop": 1,
+                "max_hops": 2,
+            }), encoding="utf-8")
+
+            mismatch_c = ws_c / ".agents" / "artifacts" / "crosstalk" / "inbound_latest.json"
+            mismatch_c.write_text(json.dumps({
+                "baton_id": "mismatch-1",
+                "from_cid": "cid-origin-c",
+                "target_workspace": str(root / "other_project"),
+                "created_at": time.time(),
+                "hop": 1,
+                "max_hops": 2,
+            }), encoding="utf-8")
+
+            with mock.patch.dict(os.environ, _xt_isolated_env(state_dir), clear=True):
+                stale_res = pre_invocation_hook.evaluate_session_start(
+                    {"hookEventName": "SessionStart", "conversationId": "cid-2"},
+                    workspace_dir=ws_b,
+                )
+                self.assertEqual(stale_res, {"injectSteps": []})
+
+                mismatch_res = pre_invocation_hook.evaluate_session_start(
+                    {"hookEventName": "SessionStart", "conversationId": "cid-2", "workspacePaths": [str(ws_c)]},
+                )
+                self.assertEqual(mismatch_res, {"injectSteps": []})
+
+                matched = pre_invocation_hook.evaluate_session_start(
+                    {"hookEventName": "SessionStart", "conversationId": "cid-2", "workspacePaths": [str(ws_a)]},
+                    workspace_dir=ws_a,
+                )
+                self.assertEqual(len(matched["injectSteps"]), 1)
+                self.assertIn("user_markdown", matched["injectSteps"][0]["systemMessage"]["metadata"])
+
+
+
+class TestSessionStartTitleSanitization(unittest.TestCase):
+    """SessionStart sanitizes brackets/newlines in origin title and rejects invalid CIDs."""
+
+    def test_session_start_sanitizes_origin_title_brackets_and_invalid_cid(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ws = root / "repo"
+            state_dir = root / "state"
+            xt_dir = ws / ".agents" / "artifacts" / "crosstalk"
+            xt_dir.mkdir(parents=True)
+            state_dir.mkdir()
+
+            # Valid CID with nested [v1] brackets & newline inside origin title
+            cid_ok = "cid-target-ok"
+            (xt_dir / f"inbound_{cid_ok}.json").write_text(json.dumps({
+                "baton_id": "b-ok",
+                "from_cid": "cid-origin-ok",
+                "from_title": "Release [v1]\nVerify",
+                "to_project": "agyis-harness",
+            }), encoding="utf-8")
+
+            # Invalid CID must fall back cleanly without malformed conversation:// link
+            cid_bad = "cid-target-bad"
+            (xt_dir / f"inbound_{cid_bad}.json").write_text(json.dumps({
+                "baton_id": "b-bad",
+                "from_cid": "../bad cid?x=1",
+                "from_title": "Unsafe [v2]\nOrigin",
+                "to_project": "agyis-harness",
+            }), encoding="utf-8")
+
+            with mock.patch.dict(os.environ, _xt_isolated_env(state_dir), clear=True):
+                res_ok = pre_invocation_hook.evaluate_session_start(
+                    {"hookEventName": "SessionStart", "conversationId": cid_ok, "workspacePaths": [str(ws)]},
+                    workspace_dir=ws,
+                )
+                res_bad = pre_invocation_hook.evaluate_session_start(
+                    {"hookEventName": "SessionStart", "conversationId": cid_bad, "workspacePaths": [str(ws)]},
+                    workspace_dir=ws,
+                )
+
+            umd_ok = res_ok["injectSteps"][0]["systemMessage"]["metadata"]["user_markdown"]
+            self.assertIn("[Release (v1) Verify](conversation://cid-origin-ok)", umd_ok)
+            self.assertNotIn("[Release [v1]", umd_ok)
+
+            umd_bad = res_bad["injectSteps"][0]["systemMessage"]["metadata"]["user_markdown"]
+            self.assertIn("Unsafe (v2) Origin", umd_bad)
+            self.assertNotIn("conversation://", umd_bad)
+
+
 if __name__ == "__main__":
     unittest.main()

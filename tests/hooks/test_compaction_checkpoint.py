@@ -1544,6 +1544,117 @@ class TestSuccessionProtocol(unittest.TestCase):
         self.assertEqual(path.parent.name, "teamwork")
 
 
+# ── Migrated W2B-1 tests ─────────────────────────────────────────────────────
+from harness.delivery.workspace_probe import format_command_dictionary
+from harness.remote.triage import RemoteTriage
+from harness.subagents.routing import CANONICAL_ROUTES, format_route_briefing
+from harness.subagents.succession import build_succession_prompt
+from harness.trajectory.compaction_checkpoint import (
+    GitState,
+    SubagentEntry,
+    generate_compaction_checkpoint,
+    main as checkpoint_main,
+)
+from harness.utils.plan_parser import is_plan_completed, resolve_active_plan
+
+class TestMarkdownReportHarmonization(unittest.TestCase):
+    """Verifies single-width geometric glyphs and clean Markdown output across report generators."""
+
+    def test_compaction_checkpoint_markdown_and_cli_summary(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp)
+            plan = ws / ".agents" / "artifacts" / "implementation_plan.md"
+            plan.parent.mkdir(parents=True, exist_ok=True)
+            plan.write_text(
+                "# Test Plan\n\n"
+                "## Phase 1: Done\n- [x] Task A\n\n"
+                "## Phase 2: Active\n- [x] Task B\n- [ ] Task C\n\n"
+                "## Phase 3: Later\n- [ ] Task D\n",
+                encoding="utf-8",
+            )
+            fake_git = GitState("feat/b3", "1234567890abcdef", "1234567", True, ["a.py"], [], "1 file changed")
+            fake_subs = [
+                SubagentEntry("sub-1", "builder", 5, 1000, "HEALTHY", "KEEP"),
+                SubagentEntry("sub-2", "reviewer", 20, 195_000, "AMBER", "MONITOR"),
+                SubagentEntry("sub-3", "auditor", 40, 240_000, "RED_ALERT", "COMPACT"),
+            ]
+            with patch("harness.trajectory.compaction_checkpoint.inspect_git_state", return_value=fake_git), \
+                 patch("harness.trajectory.compaction_checkpoint.collect_active_subagents", return_value=fake_subs):
+                res = generate_compaction_checkpoint(ws, session_id="sess-brand-1")
+
+            self.assertIn("# ◆ Agyis Compaction & Succession Checkpoint", res.content)
+            self.assertIn("● HEALTHY", res.content)
+            self.assertIn("▲ AMBER", res.content)
+            self.assertIn("✕ RED_ALERT", res.content)
+            self.assertIn("◆ COMPLETED", res.content)
+            self.assertIn("● IN_PROGRESS", res.content)
+            self.assertIn("○ PENDING", res.content)
+            self.assertIn("▲ DIRTY", res.content)
+            for old in ("🧭", "🟢", "🟡", "🔴", "✅", "🔄", "⏳"):
+                self.assertNotIn(old, res.content)
+
+            out_main = io.StringIO()
+            with patch.dict(os.environ, {"AGYIS_WORKSPACE_DIR": str(ws)}), patch("sys.stdout", out_main):
+                self.assertEqual(checkpoint_main(), 0)
+            self.assertIn("● Checkpoint written:", out_main.getvalue())
+
+
+    def test_succession_triage_routing_and_probe_markdown(self) -> None:
+        prompt = build_succession_prompt(1, 2, "sess-1", 235_000, project_name="Agyis")
+        self.assertIn("# ◆ Generation 2 Succession Hand-Off (Agyis)", prompt)
+        self.assertIn("## Mandatory 6-Step Succession Boot Sequence", prompt)
+        self.assertNotIn("🚀", prompt)
+        self.assertNotIn("🛠️", prompt)
+
+        raw_triage = (
+            "Warning: banner text\n"
+            "=== HOST ===\nup 2 days\n"
+            "=== RESOURCES ===\nMem: 16G 4G 12G\n"
+            "=== PORTS ===\nLISTEN 0 128 0.0.0.0:80 0.0.0.0:*\n"
+            "=== SERVICES ===\nactive running unit\n"
+            "=== LOGS ===\nlog line 1\n"
+        )
+        triage_md = RemoteTriage.format_triage_markdown(raw_triage, "prod-vps")
+        self.assertIn("### ◆ Remote Triage Report: `prod-vps`", triage_md)
+        self.assertIn("#### ▲ Diagnostic & Connection Output", triage_md)
+        self.assertIn("#### Host & Resources", triage_md)
+        self.assertIn("#### Listening Sockets", triage_md)
+        self.assertIn("#### Services Status", triage_md)
+        self.assertIn("#### Diagnostic Logs", triage_md)
+        self.assertLess(len(triage_md.encode("utf-8")), 2048)
+        for old in ("🩺", "⚠️", "💻", "🌐", "⚙️", "📜"):
+            self.assertNotIn(old, triage_md)
+
+        briefing = format_route_briefing(CANONICAL_ROUTES[0])
+        self.assertIn("─" * 72, briefing)
+        self.assertIn("◆ ROUTE A:", briefing)
+        self.assertIn("- **Mode**:", briefing)
+        self.assertIn("### Stage Transition Dispatch Template (agyis_stage_transition_payload.json)", briefing)
+        for old in ("━", "🛫", "📋", "•"):
+            self.assertNotIn(old, briefing)
+
+        cmd_block = format_command_dictionary({"test": "pytest -q"})
+        self.assertTrue(cmd_block.startswith("# ◆ Project Verification & Native Toolchain\n"))
+        self.assertNotIn("🧪", cmd_block)
+
+
+
+class TestPlanParserStatusActiveAndInProgress(unittest.TestCase):
+    """Covers `status: active`, `- [/]`, and `is_plan_completed` with in-progress checkboxes (#94)."""
+
+    def test_in_progress_and_status_active_markers(self) -> None:
+        self.assertFalse(is_plan_completed("- [x] Done\n- [/] In progress\n"))
+        self.assertTrue(is_plan_completed("- [x] Done\n* [X] Also done\n"))
+
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td)
+            doc = ws / "ARCHITECTURE_REFACTORING_PLAN.md"
+            doc.write_text("---\nstatus: active\n---\n\n# Active Architecture Plan\n", encoding="utf-8")
+            resolved, src_type = resolve_active_plan(workspace_root=ws, allow_unmarked_root_plans=False)
+            self.assertEqual(resolved, doc)
+            self.assertEqual(src_type, "workspace_active_plan")
+
+
 if __name__ == "__main__":
     unittest.main()
 

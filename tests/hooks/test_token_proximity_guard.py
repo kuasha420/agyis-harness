@@ -1410,5 +1410,142 @@ class TestDynamicContextWindowScaling(unittest.TestCase):
                     self.assertEqual(gauge_data["checkpoint"], 0)
 
 
+# ── Migrated W2B-1 tests ─────────────────────────────────────────────────────
+from contextlib import closing
+from harness.hooks.token_proximity_guard import (
+    _velocity_from_telemetry_db,
+    format_terminal_gauge,
+    run_token_proximity_guard,
+)
+
+class _FakeTtyBuffer(io.StringIO):
+    """Minimal StringIO stub reporting isatty() == True for ANSI TTY tests."""
+
+    def isatty(self) -> bool:
+        return True
+
+
+class TestTokenGaugeAndBelRemoval(unittest.TestCase):
+    """Verifies zero ASCII BEL and Orbital Aegis TrueColor / 256 / NO_COLOR gauge modes."""
+
+    def test_no_color_and_dumb_term_emit_plain_gauge_without_bel(self) -> None:
+        for env in (
+            {"NO_COLOR": "1", "FORCE_COLOR": "1", "COLORTERM": "truecolor"},
+            {"TERM": "dumb", "NO_COLOR": "", "FORCE_COLOR": "1"},
+        ):
+            with patch.dict(os.environ, env):
+                for tokens in (10_000, 195_000, 245_000):
+                    gauge = format_terminal_gauge(tokens, threshold=256_000)
+                    self.assertIn("[AGYIS TOKEN GAUGE]", gauge)
+                    self.assertNotIn("\033[", gauge)
+                    self.assertNotIn("\a", gauge)
+
+
+    def test_truecolor_and_256_color_orbital_aegis_styles(self) -> None:
+        with patch.dict(os.environ, {"FORCE_COLOR": "1", "COLORTERM": "truecolor", "NO_COLOR": "", "TERM": "xterm-256color"}):
+            safe_tc = format_terminal_gauge(10_000, threshold=256_000)
+            warn_tc = format_terminal_gauge(195_000, threshold=256_000)
+            crit_tc = format_terminal_gauge(245_000, threshold=256_000)
+        self.assertIn("\033[38;2;42;208;137m", safe_tc)
+        self.assertIn("\033[38;2;245;183;79m", warn_tc)
+        self.assertIn("\033[38;2;255;107;107m", crit_tc)
+        for g in (safe_tc, warn_tc, crit_tc):
+            self.assertNotIn("\a", g)
+
+        with patch.dict(os.environ, {"FORCE_COLOR": "1", "COLORTERM": "", "NO_COLOR": "", "TERM": "xterm-256color"}):
+            safe_256 = format_terminal_gauge(10_000, threshold=256_000)
+            warn_256 = format_terminal_gauge(195_000, threshold=256_000)
+            crit_256 = format_terminal_gauge(245_000, threshold=256_000)
+        self.assertIn("\033[38;5;42m", safe_256)
+        self.assertIn("\033[38;5;214m", warn_256)
+        self.assertIn("\033[38;5;203m", crit_256)
+        for g in (safe_256, warn_256, crit_256):
+            self.assertNotIn("\a", g)
+
+
+    def test_tty_stream_styled_while_pipe_stays_plain(self) -> None:
+        tty_buf = _FakeTtyBuffer()
+        pipe_buf = io.StringIO()
+        with patch.dict(os.environ, {"NO_COLOR": "", "FORCE_COLOR": "", "CLICOLOR_FORCE": "", "COLORTERM": "truecolor", "TERM": "xterm"}):
+            tty_gauge = format_terminal_gauge(245_000, threshold=256_000, stream=tty_buf)
+            pipe_gauge = format_terminal_gauge(245_000, threshold=256_000, stream=pipe_buf)
+        self.assertIn("\033[38;2;255;107;107m", tty_gauge)
+        self.assertNotIn("\033[", pipe_gauge)
+        self.assertNotIn("\a", tty_gauge)
+        self.assertNotIn("\a", pipe_gauge)
+
+
+    def test_hooks_directory_contains_zero_bel_characters(self) -> None:
+        hooks_dir = Path(__file__).resolve().parents[2] / "harness" / "hooks"
+        for py_file in sorted(hooks_dir.glob("*.py")):
+            text = py_file.read_text(encoding="utf-8")
+            self.assertNotIn("\a", text, f"Raw ASCII BEL found in {py_file.name}")
+            self.assertNotIn('"\\a"', text, f"Escaped BEL literal found in {py_file.name}")
+            self.assertNotIn("'\\a'", text, f"Escaped BEL literal found in {py_file.name}")
+
+
+    def test_run_token_proximity_guard_no_bel_on_critical_payload(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            conv_id = "brand-critical-conv"
+            db_dir = Path(tmp)
+            import sqlite3
+            db_path = db_dir / f"{conv_id}.db"
+            conn = sqlite3.connect(db_path)
+            conn.execute("CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data TEXT)")
+            conn.execute(
+                "INSERT INTO gen_metadata VALUES (1, ?)",
+                (json.dumps({"chatStartMetadata": {"contextWindowMetadata": {"estimatedTokensUsed": 245_000, "maxContextTokens": 256_000}}}),),
+            )
+            conn.commit()
+            conn.close()
+            err = io.StringIO()
+            with patch.dict(os.environ, {"ANTIGRAVITY_CONVERSATIONS_DIR": str(db_dir), "NO_COLOR": "1"}):
+                res = run_token_proximity_guard({"conversationId": conv_id}, stderr=err)
+            self.assertEqual(res, {"decision": "allow"})
+            self.assertIn("[AGYIS TOKEN GAUGE]", err.getvalue())
+            self.assertNotIn("\a", err.getvalue())
+            self.assertNotIn("\033[", err.getvalue())
+
+
+
+class TestTokenProximityRealTelemetrySchema(unittest.TestCase):
+    """Telemetry DB schema compatibility for token_proximity_guard."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.state_dir = Path(self.tmp.name)
+
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+
+    def test_token_proximity_real_telemetry_schema(self) -> None:
+        db_path = self.state_dir / "telemetry.db"
+        with closing(sqlite3.connect(db_path)) as conn, conn:
+            conn.execute("""
+                CREATE TABLE sessions (
+                    session_id TEXT PRIMARY KEY,
+                    file_size_bytes INTEGER
+                )
+            """)
+            conn.execute("""
+                CREATE TABLE steps (
+                    session_id TEXT,
+                    step_index INTEGER,
+                    created_at TEXT,
+                    content_length INTEGER,
+                    thinking_length INTEGER
+                )
+            """)
+            conn.execute("INSERT INTO sessions VALUES ('sess-1', 40000)")
+            conn.execute("INSERT INTO steps VALUES ('sess-1', 0, '2026-11-22T10:00:00Z', 1000, 200)")
+            conn.execute("INSERT INTO steps VALUES ('sess-1', 1, '2026-11-22T10:01:00Z', 2000, 400)")
+
+        metrics = _velocity_from_telemetry_db(db_path, "sess-1", window_seconds=300)
+        self.assertIsNotNone(metrics)
+        self.assertEqual(metrics["tokens"], (1200 + 2400) // 4)
+
+
 if __name__ == "__main__":
     unittest.main()

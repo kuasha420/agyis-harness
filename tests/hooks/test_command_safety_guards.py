@@ -1356,5 +1356,193 @@ class TestShellGuardScratchSymmetryAndAdversarial(unittest.TestCase):
                         )
 
 
+# ── Migrated W2B-1 tests ─────────────────────────────────────────────────────
+import time
+from unittest import mock
+from harness.crosstalk.crosstalk import handoff_conversation
+from harness.crosstalk.crosstalk_baton import parse_crosstalk_envelope, serialize_crosstalk_envelope
+from harness.hooks.command_safety_hook import _dispatch_non_shell_tool, validate_swarm_add_args
+from harness.hooks.drift_auditor import _is_mutating_shell_command
+from harness.hooks.inline_script_guard import (
+    INLINE_EXEC_MAX_FILES,
+    _prune_inline_exec_dir,
+    promote_inline_script_to_scratch,
+)
+from harness.hooks.mcp_normalizer import _discover_known_mcp_servers, normalize_mcp_tool_call
+from harness.hooks.session_start_hook import evaluate_session_start
+
+class TestIssue184InlineScriptGuard(unittest.TestCase):
+
+    def test_20_probes_leave_zero_files_in_repo_scratch_and_lru_ttl_prune(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td).resolve()
+            ws = root / "repo"
+            (ws / "scratch").mkdir(parents=True)
+            state_dir = root / "state"
+            with mock.patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": str(state_dir)}):
+                for i in range(20):
+                    cmd = f"python3 -c \"x = {i}\nprint(x)\""
+                    dec, mod_cmd, _ = promote_inline_script_to_scratch(cmd, workspace_dir=ws)
+                    self.assertEqual(dec, "allow")
+                    self.assertIsNotNone(mod_cmd)
+                    self.assertIn(str(state_dir / "inline_exec"), mod_cmd or "")
+                self.assertEqual(list((ws / "scratch").iterdir()), [])
+                inline_dir = state_dir / "inline_exec"
+                self.assertEqual(len(list(inline_dir.glob("exec_*.py"))), 20)
+
+                # Seed 105 files (2 expired beyond TTL) and verify bounded pruning
+                old_ts = time.time() - (25 * 3600)
+                for j in range(105):
+                    fp = inline_dir / f"exec_seed_{j:03d}.py"
+                    fp.write_text("# seed\n", encoding="utf-8")
+                    ts = old_ts if j < 2 else (time.time() - (105 - j))
+                    os.utime(fp, (ts, ts))
+                _prune_inline_exec_dir(inline_dir, max_files=INLINE_EXEC_MAX_FILES)
+                remaining = list(inline_dir.glob("exec_*.py"))
+                self.assertLessEqual(len(remaining), INLINE_EXEC_MAX_FILES)
+                self.assertFalse((inline_dir / "exec_seed_000.py").exists())
+                self.assertFalse((inline_dir / "exec_seed_001.py").exists())
+
+
+    def test_ast_parse_skips_broken_python_without_syntax_error_file(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            state_dir = Path(td) / "state"
+            bad_cmd = 'python3 -c "x = 1\\nprint(x) \\ y"'
+            with mock.patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": str(state_dir)}):
+                dec, mod_cmd, hint = promote_inline_script_to_scratch(bad_cmd)
+                self.assertEqual(dec, "allow")
+                self.assertIsNone(mod_cmd)
+                self.assertIn("SyntaxError", hint or "")
+                inline_dir = state_dir / "inline_exec"
+                self.assertFalse(inline_dir.exists() and any(inline_dir.iterdir()))
+
+
+
+class TestCrosstalkModelTierAndSwarmNamePrevalidation(unittest.TestCase):
+    """Crosstalk model-tier advisory and swarm add name pre-validation."""
+
+    def test_crosstalk_model_tier_advisory_and_swarm_name_prevalidation(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            ws = root / "proj"
+            (ws / ".agents" / "artifacts" / "crosstalk").mkdir(parents=True)
+            cfg = root / "cfg"
+            (cfg / "projects").mkdir(parents=True)
+            (cfg / "projects" / "p1.json").write_text(
+                json.dumps({"id": "p1", "name": "demo-proj", "workspace_path": str(ws)}),
+                encoding="utf-8",
+            )
+            dry = handoff_conversation(
+                "demo-proj", "Check hooks", origin_model="pro", model="flash",
+                caller_cid="origin-1", source_ws=ws, config_dir=cfg, dry_run=True,
+            )
+            self.assertTrue(dry["success"])
+            self.assertEqual(dry["envelope"]["origin_model"], "pro")
+            self.assertEqual(dry["envelope"]["target_model"], "flash")
+            parsed = parse_crosstalk_envelope(serialize_crosstalk_envelope(dry["envelope"]))
+            self.assertEqual(parsed["origin_model"], "pro")
+
+            baton = {
+                "from_cid": "origin-1",
+                "from_project": "proj-a",
+                "to_project": "demo-proj",
+                "origin_model": "pro",
+                "hop": 1,
+                "max_hops": 2,
+                "consumed": False,
+            }
+            (ws / ".agents" / "artifacts" / "crosstalk" / "inbound_c-unset.json").write_text(
+                json.dumps(baton), encoding="utf-8"
+            )
+            res_unset = evaluate_session_start(
+                {"event": "SessionStart", "conversationId": "c-unset", "workspacePaths": [str(ws)]}
+            )
+            self.assertIn("Model Advisory:", res_unset["injectSteps"][0]["systemMessage"]["systemMessage"])
+
+            (ws / ".agents" / "artifacts" / "crosstalk" / "inbound_c-down.json").write_text(
+                json.dumps(baton), encoding="utf-8"
+            )
+            res_down = evaluate_session_start(
+                {"event": "SessionStart", "conversationId": "c-down", "workspacePaths": [str(ws)], "model": "flash"}
+            )
+            self.assertIn("downgraded", res_down["injectSteps"][0]["systemMessage"]["systemMessage"])
+
+            # Baton with only target_model (no origin_model) must NOT emit a false origin advisory
+            (ws / ".agents" / "artifacts" / "crosstalk" / "inbound_c-no-orig.json").write_text(
+                json.dumps({"from_cid": "origin-2", "from_project": "proj-a", "to_project": "demo-proj", "target_model": "flash", "hop": 1, "max_hops": 2, "consumed": False}),
+                encoding="utf-8",
+            )
+            res_no_orig = evaluate_session_start(
+                {"event": "SessionStart", "conversationId": "c-no-orig", "workspacePaths": [str(ws)]}
+            )
+            self.assertNotIn("Model Advisory:", res_no_orig["injectSteps"][0]["systemMessage"]["systemMessage"])
+
+            # Swarm name pre-validation
+            err_long = validate_swarm_add_args({"action": "add", "name": "this_worker_name_is_way_too_long_123"})
+            self.assertIsNotNone(err_long)
+            self.assertEqual(err_long["decision"], "deny")
+            self.assertIn("Try '", err_long["reason"])
+            self.assertIsNone(validate_swarm_add_args({"action": "add", "name": "worker-1"}))
+            self.assertEqual(validate_swarm_add_args({"action": "add", "name": "worker-1\n"})["decision"], "deny")
+            err_disp = _dispatch_non_shell_tool("swarm", {"action": "add", "name": "BadName!"}, {}, ws, "cid-1")
+            self.assertEqual(err_disp["decision"], "deny")
+
+
+
+class TestMcpLongestPrefixAndRecursiveShellGuards(unittest.TestCase):
+    """MCP longest-prefix discovery and recursive mutating shell/inline patterns."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+
+    def test_mcp_longest_prefix_discovery_and_env_dirs(self) -> None:
+        app_dir = self.root / "antigravity"
+        schema_dir = app_dir / "mcp" / "google-workspace"
+        schema_dir.mkdir(parents=True)
+        (app_dir / "mcp_config.json").write_text(
+            json.dumps({"mcpServers": {"google_workspace": {}, "google": {}}}),
+            encoding="utf-8",
+        )
+        (schema_dir / "search_gmail_messages.json").write_text(
+            json.dumps({"properties": {"query": {"type": "string"}, "maxResults": {"type": "integer"}}}),
+            encoding="utf-8",
+        )
+        with patch.dict(os.environ, {"ANTIGRAVITY_APP_DATA_DIR": str(app_dir)}, clear=False):
+            servers = _discover_known_mcp_servers()
+            self.assertIn("google_workspace", servers)
+            self.assertIn("google-workspace", servers)
+            self.assertLess(
+                servers.index("google_workspace"),
+                servers.index("google"),
+            )
+            dec, ow, reason = normalize_mcp_tool_call(
+                "mcp_google_workspace_search_gmail_messages",
+                {"Query": "from:ops", "max_results": 5},
+            )
+        self.assertEqual(dec, "allow")
+        self.assertIsNotNone(ow)
+        self.assertEqual(ow.get("query"), "from:ops")
+        self.assertEqual(ow.get("maxResults"), 5)
+        self.assertIn("normalized argument", reason or "")
+
+
+    def test_recursive_mutating_shell_and_inline_patterns(self) -> None:
+        self.assertTrue(_is_mutating_shell_command("bash -c 'rm -rf build/'"))
+        self.assertTrue(_is_mutating_shell_command('sh -lc "echo hi > out.py"'))
+        self.assertTrue(_is_mutating_shell_command('zsh -c "bash -c \'touch a.py\'"'))
+        self.assertTrue(_is_mutating_shell_command('bash -c "sh -c \'zsh -c \\"mkdir d\\"\'"'))
+        self.assertTrue(_is_mutating_shell_command('python3 -c "from pathlib import Path; Path(\'x.py\').write_text(\'a\')"'))
+        self.assertTrue(_is_mutating_shell_command('python3 -c "import os; os.chmod(\'x.py\', 0o755)"'))
+        self.assertTrue(_is_mutating_shell_command('node -e "fs.writeFileSync(\'x.py\', \'1\')"'))
+        self.assertFalse(_is_mutating_shell_command("bash -c 'git status && pwd'"))
+        self.assertFalse(_is_mutating_shell_command('zsh -c "cat README.md"'))
+
+
 if __name__ == "__main__":
     unittest.main()

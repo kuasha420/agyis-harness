@@ -449,5 +449,112 @@ class TestLiteRtOptInSummarizers(unittest.TestCase):
             self.assertIn("~/models/gemma4/model.litertlm", err_res["fallback_reason"])
 
 
+# ── Migrated W2B-1 tests ─────────────────────────────────────────────────────
+import subprocess
+from unittest import mock
+from harness.llm.litert import run_local_gemma_json
+
+class TestLiteRtMultimodalAttachmentsAndBackends(unittest.TestCase):
+    """LiteRT multimodal attachments, backend flags, and fail-closed fallback."""
+
+    def test_litert_multimodal_attachments_and_backends(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            home = root / "home"
+            model_dir = home / ".litert-lm" / "models" / "gemma4-26b"
+            model_dir.mkdir(parents=True)
+            (model_dir / "model.litertlm").write_bytes(b"stub")
+            img = root / "frame.png"
+            aud = root / "clip.wav"
+            img.write_bytes(b"png")
+            aud.write_bytes(b"wav")
+
+            seen_cmds: list[list[str]] = []
+
+            def _fake_run(cmd: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+                seen_cmds.append(cmd)
+                return subprocess.CompletedProcess(cmd, 0, stdout='{"ok": true}', stderr="")
+
+            with mock.patch("harness.llm.litert.shutil.which", return_value="/usr/bin/litert-lm"), \
+                 mock.patch("harness.llm.litert.subprocess.run", side_effect=_fake_run):
+                res = run_local_gemma_json(
+                    "Describe media",
+                    home_dir=home,
+                    prefer_backend="auto",
+                    probe_http=False,
+                    attachments=[img, aud],
+                    vision_backend="gpu",
+                    audio_backend="cpu",
+                )
+            self.assertTrue(res.ok)
+            self.assertEqual(res.backend, "litert")
+            self.assertEqual(len(seen_cmds), 1)
+            cmd = seen_cmds[0]
+            self.assertIn("--vision-backend", cmd)
+            self.assertIn("gpu", cmd)
+            self.assertIn("--audio-backend", cmd)
+            self.assertIn("cpu", cmd)
+            self.assertEqual(cmd.count("--attachment"), 2)
+
+            with self.assertRaises(ValueError):
+                run_local_gemma_json("x", home_dir=home, vision_backend="tpu", probe_http=False)
+
+            # Attachments in auto mode with explicit llm_client route to ready LiteRT (never calling llm_client)
+            fake_llm = mock.MagicMock()
+            with mock.patch("harness.llm.litert.shutil.which", return_value="/usr/bin/litert-lm"), \
+                 mock.patch("harness.llm.litert.subprocess.run", side_effect=_fake_run):
+                res_auto_att = run_local_gemma_json(
+                    "Describe media",
+                    home_dir=home,
+                    prefer_backend="auto",
+                    probe_http=False,
+                    llm_client=fake_llm,
+                    attachments=[img],
+                )
+            self.assertTrue(res_auto_att.ok)
+            self.assertEqual(res_auto_att.backend, "litert")
+            fake_llm.chat_completion.assert_not_called()
+
+            # Missing LiteRT with attachments must NOT silently fall back to text-only local_openai/gemini_api
+            with mock.patch.dict(os.environ, {"AGYIS_LITERT_MODEL_PATH": ""}), \
+                 mock.patch("harness.llm.litert.shutil.which", return_value=None):
+                res_no_fb = run_local_gemma_json(
+                    "Describe media",
+                    home_dir=root / "empty_home",
+                    prefer_backend="auto",
+                    probe_http=False,
+                    llm_client=fake_llm,
+                    attachments=[img],
+                )
+            self.assertFalse(res_no_fb.ok)
+            self.assertEqual(res_no_fb.backend, "heuristic")
+            self.assertIn("LiteRT runtime is not installed", res_no_fb.error)
+            fake_llm.chat_completion.assert_not_called()
+
+            # Missing probe_http defaults to False when attachments are provided (no unnecessary HTTP probe)
+            with mock.patch(
+                "harness.llm.litert.detect_local_gemma_runtime",
+                return_value={"litert_ready": False, "litert_cli": False, "local_openai_ready": False},
+            ) as mock_detect:
+                res_probe_check = run_local_gemma_json(
+                    "Describe media",
+                    home_dir=root / "empty_home",
+                    prefer_backend="auto",
+                    attachments=[img],
+                )
+            self.assertFalse(res_probe_check.ok)
+            self.assertEqual(mock_detect.call_args.kwargs.get("probe_http"), False)
+
+            res_bad_be = run_local_gemma_json(
+                "Describe media",
+                home_dir=home,
+                prefer_backend="local_openai",
+                probe_http=False,
+                attachments=[img],
+            )
+            self.assertFalse(res_bad_be.ok)
+            self.assertIn("does not support", res_bad_be.error)
+
+
 if __name__ == "__main__":
     unittest.main()

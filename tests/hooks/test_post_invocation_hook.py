@@ -920,5 +920,72 @@ class TestPostInvocationWireIntegration(unittest.TestCase):
             self.assertEqual(sum_data["symbol_name"], "fn_cached")
 
 
+# ── Migrated W2B-1 tests ─────────────────────────────────────────────────────
+from harness.hooks.drift_auditor import (
+    _is_exempt_redir_norm,
+    _is_exempt_scratch_dir_norm,
+    _is_mutating_shell_command,
+    check_auditor_write_block,
+)
+from harness.hooks.post_invocation_hook import evaluate_post_invocation
+
+class TestT4CtxGateAndInvestigatorScratchMkdir(unittest.TestCase):
+    """T4 context gate and investigator scratch mkdir/redirection contracts."""
+
+    def test_t4_ctx_gate_and_investigator_scratch_mkdir_redir(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            ws = root / "ws"
+            art = root / "art"
+            (ws / ".dirtyroom" / "ghidra").mkdir(parents=True)
+            (ws / ".dirtyroom" / "ghidra" / "cache.gpr").write_text("", encoding="utf-8")
+            sd = root / "state"
+            res = evaluate_post_invocation(
+                {
+                    "conversationId": "inv-low-ctx",
+                    "role": "investigator",
+                    "workspacePaths": [str(ws)],
+                    "initialNumSteps": 52,
+                    "totalTokens": 48_000,
+                    "maxContextTokens": 200_000,
+                },
+                state_dir=sd,
+            )
+            self.assertEqual(res["injectSteps"], [])
+
+            # mkdir -p and redirection inside artifact/repo/./scratch allowed; control-flow bypass, empty roots & sibling scratch denied
+            art_p = art.as_posix()
+            ws_p = ws.as_posix()
+            root_p = root.as_posix()
+            ok_cmd = f"mkdir -p {art_p}/scratch && echo probe > {art_p}/scratch/out.txt"
+            self.assertFalse(_is_mutating_shell_command("mkdir -p scratch/sub", allow_scratch=True))
+            self.assertFalse(_is_mutating_shell_command("mkdir -p ./scratch/sub && echo hi > ./scratch/out.txt", allow_scratch=True, scratch_roots=[f"{art_p}/scratch", "scratch"]))
+            self.assertFalse(_is_mutating_shell_command(ok_cmd, allow_scratch=True, scratch_roots=[f"{art_p}/scratch", "scratch"]))
+            self.assertTrue(_is_mutating_shell_command("if mkdir /etc/evil; then echo ok; fi", allow_scratch=True, scratch_roots=[f"{art_p}/scratch", "scratch"]))
+            self.assertTrue(_is_mutating_shell_command("mkdir -p /etc/scratch/pwn", allow_scratch=True, scratch_roots=[]))
+            self.assertTrue(_is_mutating_shell_command(f"mkdir -p {root_p}/other/scratch/sub", allow_scratch=True, scratch_roots=[f"{art_p}/scratch", "scratch"]))
+            self.assertTrue(_is_mutating_shell_command(f"mkdir -p {ws_p}/src/newdir", allow_scratch=True, scratch_roots=[f"{art_p}/scratch", "scratch"]))
+            self.assertTrue(_is_mutating_shell_command(f"mkdir -p {art_p}/scratch/../../escape", allow_scratch=True, scratch_roots=[f"{art_p}/scratch", "scratch"]))
+            allow_blk = check_auditor_write_block({
+                "role": "investigator",
+                "artifactDirectoryPath": str(art),
+                "workspacePaths": [str(ws)],
+                "toolCall": {"name": "run_command", "args": {"CommandLine": ok_cmd}},
+            })
+            self.assertIsNone(allow_blk)
+            self.assertFalse(_is_exempt_redir_norm("/tmp/foo/../etc/passwd", True))
+            self.assertFalse(_is_exempt_scratch_dir_norm("scratch/../escape"))
+            self.assertIsNone(check_auditor_write_block({
+                "role": "investigator",
+                "toolCall": {"name": "run_command", "args": {"CommandLine": "mkdir -p scratch/sub"}},
+            }))
+            deny_no_ws_abs = check_auditor_write_block({
+                "role": "investigator",
+                "toolCall": {"name": "run_command", "args": {"CommandLine": "mkdir -p /etc/scratch/pwn"}},
+            })
+            self.assertIsNotNone(deny_no_ws_abs)
+            self.assertEqual(deny_no_ws_abs["decision"], "deny")
+
+
 if __name__ == "__main__":
     unittest.main()

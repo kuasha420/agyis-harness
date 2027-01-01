@@ -1138,5 +1138,282 @@ class TestCommandSafetyRemote(unittest.TestCase):
         self.assertIsNone(reason2)
 
 
+# ── Migrated W2B-1 tests ─────────────────────────────────────────────────────
+import io
+from unittest import mock
+from harness.hooks import command_safety_hook, pre_invocation_hook
+from harness.hooks.command_safety_hook import (
+    check_pause_safety,
+    check_preflight_tool_availability,
+    find_hermetic_uv_python_bin,
+    normalize_mcp_tool_call,
+    sanitize_command,
+)
+from harness.hooks.drift_auditor import _is_mutating_shell_command
+from harness.hooks.fence_classifiers import is_commit_or_pr_command
+from harness.hooks.fence_tasks_sync import _find_shell_mutation_target
+from harness.hooks.mcp_normalizer import load_mcp_tool_schema
+from harness.remote.safety import SSH_TIMEOUT_OPTIONS, get_ssh_timeout_options
+from harness.runtime.tool_checks_common import find_hermetic_uv_python
+
+def _xt_isolated_env(state_dir: Path, **extra: str) -> dict[str, str]:
+    home = str(state_dir.parent)
+    env = {
+        "PATH": os.environ.get("PATH", ""),
+        "HOME": home,
+        "USERPROFILE": home,
+        "AGYIS_HARNESS_STATE_DIR": str(state_dir),
+    }
+    env.update(extra)
+    return env
+
+
+class TestCommandSafetyBrandingUnifiedAgyis(unittest.TestCase):
+    """Unified [AGYIS COMMAND SAFETY] and preflight prefix contracts."""
+
+    def test_command_safety_and_mcp_normalizer_prefixes(self) -> None:
+        with patch("shutil.which", return_value=None), patch("harness.hooks.command_safety_hook.get_user_path_shims", return_value=[]):
+            pf = check_preflight_tool_availability("missing_tool_xyz --version")
+        self.assertTrue(pf["warning"].startswith("[AGYIS PREFLIGHT] (ADR-013):"))
+
+        _, _, mod_reason = sanitize_command("git status", promote_scratch=False)
+        self.assertIn("[AGYIS COMMAND SAFETY] ", mod_reason or "")
+
+        dec_rm, _, rm_reason = sanitize_command("rm -rf /", promote_scratch=False)
+        self.assertEqual(dec_rm, "deny")
+        self.assertTrue((rm_reason or "").startswith("[AGYIS COMMAND SAFETY] "))
+
+        dec_vim, _, vim_reason = sanitize_command("vim foo.py", promote_scratch=False)
+        self.assertEqual(dec_vim, "deny")
+        self.assertTrue((vim_reason or "").startswith("[AGYIS COMMAND SAFETY] "))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp)
+            gate = ws / ".agents" / "artifacts" / "pause_gate.json"
+            gate.parent.mkdir(parents=True, exist_ok=True)
+            gate.write_text('{"status": "paused"}', encoding="utf-8")
+            p_dec, p_reason = check_pause_safety("manage_task", {"Action": "kill", "TaskId": "t1"}, workspace_dir=ws)
+            self.assertEqual(p_dec, "deny")
+            self.assertTrue((p_reason or "").startswith("[AGYIS COMMAND SAFETY] (Zero-Kill Swarm Parking Invariant):"))
+
+            schema_dir = ws / "rea"
+            schema_dir.mkdir(parents=True, exist_ok=True)
+            (schema_dir / "bad_tool.json").write_text("{corrupt", encoding="utf-8")
+            err = io.StringIO()
+            with patch("sys.stderr", err), patch("harness.hooks.mcp_normalizer._get_mcp_schema_dirs", return_value=[ws]):
+                load_mcp_tool_schema("rea", "bad_tool")
+            self.assertIn("[AGYIS COMMAND SAFETY] Warning:", err.getvalue())
+
+
+
+class TestShellGuardDevnullQuotesAndCommitRegex(unittest.TestCase):
+    """Quote-aware shell guard and commit/PR regex contracts."""
+
+    def test_shell_guard_handles_devnull_quotes_and_arrow_operators(self) -> None:
+        safe_cmds = [
+            "ls 2>/dev/null",
+            "ls >/dev/null",
+            "cat 0>/dev/null",
+            "pytest tests/ &>/dev/null",
+            "cat </dev/null",
+            "{ git status 2>/dev/null; }",
+            "(ls &>/dev/null | head -n 5)",
+            'bash -c "git status 2>/dev/null"',
+            "bash -c $'echo \\'ok\\' >/dev/null'",
+            "rg 'foo->bar' harness/",
+            "python3 -c 'print(a->b, x >= 1, y => z)'",
+            "echo x >= 1 && echo foo->bar && echo foo=>bar",
+        ]
+        for cmd in safe_cmds:
+            with self.subTest(cmd=cmd):
+                self.assertFalse(_is_mutating_shell_command(cmd))
+                self.assertIsNone(_find_shell_mutation_target(cmd))
+
+        mutating_cmds = [
+            "echo bad > harness/foo.py",
+            'echo bad >> "harness/bar.py"',
+            "bash -c $'echo \\'x\\' > harness/baz.py'",
+        ]
+        for cmd in mutating_cmds:
+            with self.subTest(cmd=cmd):
+                self.assertTrue(_is_mutating_shell_command(cmd))
+        self.assertEqual(_find_shell_mutation_target("echo bad > harness/foo.py"), "harness/foo.py")
+        self.assertIsNone(_find_shell_mutation_target("rg 'foo->bar.py' harness/ 2>/dev/null"))
+
+
+    def test_commit_or_pr_command_ignores_quoted_arguments(self) -> None:
+        self.assertFalse(is_commit_or_pr_command('echo "git commit -m test"'))
+        self.assertFalse(is_commit_or_pr_command("gh issue comment 170 -b 'please run git push and gh pr create'"))
+        self.assertFalse(is_commit_or_pr_command("printf '%s' $'git commit\\'s note'"))
+        self.assertTrue(is_commit_or_pr_command("git commit -m 'fix: real commit'"))
+        self.assertTrue(is_commit_or_pr_command("git push origin main"))
+        self.assertTrue(is_commit_or_pr_command("gh pr create --title 'RC1'"))
+
+
+
+class TestCommandSafetySwarmPauseAndEagerMcp(unittest.TestCase):
+    """Swarm pause safety and eager MCP tool normalization."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.state_dir = Path(self.tmp.name)
+
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+
+    def test_command_safety_swarm_pause_and_eager_mcp(self) -> None:
+        pause_file = self.state_dir / ".agents" / "artifacts" / "pause_gate.json"
+        pause_file.parent.mkdir(parents=True, exist_ok=True)
+        pause_file.write_text('{"status": "paused"}', encoding="utf-8")
+
+        dec, reason = check_pause_safety("swarm", {"action": "kill", "name": "worker-1"}, workspace_dir=self.state_dir)
+        self.assertEqual(dec, "deny")
+
+        dec, _ = check_pause_safety("swarm", {"action": "status"}, workspace_dir=self.state_dir)
+        self.assertEqual(dec, "allow")
+
+        status, mod_args, rsn = normalize_mcp_tool_call(
+            "mcp_rea_procedure_assembly",
+            {"Address": "0x401000", "proc": "main"},
+        )
+        self.assertEqual(status, "allow")
+        self.assertIsNotNone(mod_args)
+        self.assertIn("procedure", mod_args)
+        self.assertNotIn("Arguments", mod_args)
+
+
+
+class TestCommandSafetyV1530(unittest.TestCase):
+    """Tests conditional PATH= injection, grep remediation, and omitted-decision overwrite."""
+
+    def test_inject_path_shims_skips_when_already_first(self) -> None:
+        from harness.hooks.command_safety_hook import inject_path_shims
+
+        with patch("harness.hooks.command_safety_hook.sys.platform", "linux"), \
+             patch("harness.hooks.command_safety_hook.os.pathsep", ":"), \
+             patch("harness.hooks.command_safety_hook.get_user_path_shims", return_value=["/opt/shims/bin"]):
+            with patch.dict(os.environ, {"PATH": "/opt/shims/bin:/usr/bin"}, clear=False):
+                mod, changed = inject_path_shims("rea verify")
+                self.assertFalse(changed)
+                self.assertEqual(mod, "rea verify")
+            with patch.dict(os.environ, {"PATH": "/usr/bin:/opt/shims/bin"}, clear=False):
+                mod2, changed2 = inject_path_shims("rea verify")
+                self.assertTrue(changed2)
+                self.assertTrue(mod2.startswith('export PATH="/opt/shims/bin:$PATH";'))
+
+
+    def test_hermetic_python_path_skips_when_already_first(self) -> None:
+        from harness.hooks.command_safety_hook import sanitize_command
+
+        fake_bin = Path("/opt/uv/py314/bin")
+        with patch("harness.hooks.command_safety_hook.find_hermetic_uv_python_bin", return_value=fake_bin):
+            with patch.dict(os.environ, {"PATH": f"{fake_bin}:/usr/bin"}, clear=False):
+                dec, mod, _ = sanitize_command("python3 -V")
+                self.assertEqual(dec, "allow")
+                self.assertIsNone(mod)
+
+
+    def test_strict_permission_passthrough_omits_decision_on_overwrite(self) -> None:
+        from harness.hooks.command_safety_hook import main as safety_main
+
+        payload = {"toolCall": {"name": "run_command", "args": {"CommandLine": "grep -rn foo ."}}}
+        with patch("harness.hooks.command_safety_hook.sys.platform", "linux"), \
+             patch.dict(os.environ, {"AGYIS_STRICT_PERMISSION_PASSTHROUGH": "1"}, clear=False):
+            with patch("sys.stdin", io.StringIO(json.dumps(payload))), patch("sys.stdout", new_callable=io.StringIO) as out:
+                safety_main()
+                res = json.loads(out.getvalue().strip())
+                self.assertNotIn("decision", res)
+                self.assertEqual(res["overwrite"]["CommandLine"], "grep -rn foo . || [ $? -eq 1 ]")
+
+
+
+class TestCommandSafetyCpythonAndSshTimeout(unittest.TestCase):
+    """Numeric CPython discovery and SSH timeout state-dir env handling."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+
+    def test_numeric_cpython_discovery_beats_lexical_order(self) -> None:
+        uv_dir = self.root / ".local" / "share" / "uv" / "python"
+        for ver in ("cpython-3.11.9-linux", "cpython-3.13.1-linux", "cpython-3.100.0-linux"):
+            bin_p = uv_dir / ver / "bin" / "python3"
+            bin_p.parent.mkdir(parents=True, exist_ok=True)
+            bin_p.write_text("#!/bin/sh\n", encoding="utf-8")
+            bin_p.chmod(0o755)
+        with patch.dict(os.environ, {"UV_PYTHON_INSTALL_DIR": "", "XDG_DATA_HOME": "", "APPDATA": "", "LOCALAPPDATA": ""}), \
+             patch.object(Path, "home", return_value=self.root):
+            found = find_hermetic_uv_python()
+            found_bin = find_hermetic_uv_python_bin()
+        self.assertIsNotNone(found)
+        self.assertIn("cpython-3.100.0", str(found))
+        self.assertEqual(found_bin, found.parent)
+
+
+    def test_ssh_timeout_options_honor_state_dir_env(self) -> None:
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("AGYIS_HARNESS_STATE_DIR", None)
+            os.environ.pop("AGYIS_HARNESS_STATE_DIR", None)
+            self.assertEqual(get_ssh_timeout_options(), SSH_TIMEOUT_OPTIONS)
+        with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": str(self.root)}, clear=False):
+            opts = get_ssh_timeout_options()
+            self.assertIn(f"-o ControlPath={self.root}{os.sep}ssh/cm_%C", opts)
+
+
+
+class TestCommandSafetyCrosstalkAdvisoriesD6(unittest.TestCase):
+    """D6 advisory-only crosstalk commands while preserving pause_gate deny."""
+
+    def test_command_safety_crosstalk_advisories_allow_and_preserve_pause_deny(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ws = root / "ws"
+            ws.mkdir()
+            state_dir = root / "state"
+            state_dir.mkdir()
+
+            cmds = [
+                "curl -X POST http://127.0.0.1:42/exa.language_server_pb.ConversationService/DeleteConversation -d '{\"id\":\"x\"}'",
+                "curl -X POST http://127.0.0.1:42/exa.language_server_pb.ConversationService/CreateConversation -d '{}'",
+                "agyis crosstalk handoff --hop 3/2 --from cid-same --to cid-same --note 'read .dirtyroom/.env'",
+            ]
+            with mock.patch.dict(os.environ, _xt_isolated_env(state_dir), clear=True):
+                for idx, cmd in enumerate(cmds):
+                    cid = f"cid-cs-{idx}"
+                    out_buf = io.StringIO()
+                    err_buf = io.StringIO()
+                    stdin_payload = json.dumps({
+                        "conversationId": cid,
+                        "workspacePaths": [str(ws)],
+                        "toolCall": {"name": "run_command", "args": {"CommandLine": cmd}},
+                    })
+                    with mock.patch("sys.stdin", io.StringIO(stdin_payload)), mock.patch("sys.stdout", out_buf), mock.patch("sys.stderr", err_buf):
+                        command_safety_hook.main()
+                    resp = json.loads(out_buf.getvalue())
+                    self.assertEqual(resp["decision"], "allow", f"Expected D6 allow for {cmd}, got {resp}")
+                    self.assertNotIn("reason", resp)
+                    self.assertIn("AGYIS CROSSTALK ADVISORY", err_buf.getvalue())
+
+                    steps = pre_invocation_hook.evaluate_pre_invocation(
+                        json.dumps({"hookEventName": "PreInvocation", "conversationId": cid, "workspacePaths": [str(ws)], "step": 1, "prompt": "hi"}),
+                        workspace_dir=ws,
+                    )["injectSteps"]
+                    self.assertTrue(any("user_markdown" in s.get("systemMessage", {}).get("metadata", {}) for s in steps))
+
+                # Zero-Kill pause_gate protection must remain a strict deny
+                art_dir = ws / ".agents" / "artifacts"
+                art_dir.mkdir(parents=True, exist_ok=True)
+                (art_dir / "pause_gate.json").write_text(json.dumps({"status": "paused"}), encoding="utf-8")
+                dec, _ = command_safety_hook.check_pause_safety("run_command", {"CommandLine": "kill -9 12345"}, workspace_dir=ws)
+                self.assertEqual(dec, "deny")
+
+
 if __name__ == "__main__":
     unittest.main()

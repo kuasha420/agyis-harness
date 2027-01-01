@@ -233,5 +233,21 @@ class TestCliAndPipelineFixesV202(unittest.TestCase):
             )
 
 
+# ── Migrated W2B-1 tests ─────────────────────────────────────────────────────
+from harness.cli_parsers_core import register_core_parsers
+
+class TestRegisterCoreParsersIncludesUpgrade(unittest.TestCase):
+    """register_core_parsers registers upgrade subcommand."""
+
+    def test_register_core_parsers_includes_upgrade(self) -> None:
+        parser = argparse.ArgumentParser(prog="agyis")
+        subparsers = parser.add_subparsers(dest="command")
+        register_core_parsers(subparsers)
+        parsed = parser.parse_args(["upgrade", "--check", "--json"])
+        self.assertEqual(parsed.command, "upgrade")
+        self.assertTrue(parsed.check)
+        self.assertTrue(parsed.json)
+
+
 if __name__ == "__main__":
     unittest.main()

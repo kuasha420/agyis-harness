@@ -559,5 +559,173 @@ class TestReWakeupHydration(unittest.TestCase):
         self.assertTrue(env2_after["consumed"])
 
 
+# ── Migrated W2B-1 tests ─────────────────────────────────────────────────────
+import sqlite3
+from harness.hooks.post_invocation_hook import evaluate_post_invocation
+from harness.hooks.pre_invocation_hook import evaluate_pre_invocation
+from harness.hooks.pre_invocation_steps import _has_indexed_re_workspace
+from harness.trajectory import ROLE_DEEP_EXECUTION
+from harness.trajectory.wakeup_envelope import (
+    _collect_re_working_set,
+    _format_re_working_set_block,
+    format_wakeup_prompt_block,
+    write_wakeup_envelope,
+)
+
+def _create_empty_testbin_dirtyroom(ws: Path) -> Path:
+    """Reproduces the exact non-RE dirtyroom.db schema holding only a leftover 0-function test.bin row."""
+    dr = ws / ".dirtyroom"
+    (dr / "ghidra").mkdir(parents=True, exist_ok=True)
+    sym_dir = dr / "symbols"
+    sym_dir.mkdir(parents=True, exist_ok=True)
+    db_path = sym_dir / "dirtyroom.db"
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.executescript(
+            """
+            CREATE TABLE binaries (id INTEGER PRIMARY KEY, name TEXT, path TEXT, bits INTEGER, arch TEXT, format TEXT);
+            CREATE TABLE functions (id INTEGER PRIMARY KEY, binary_id INTEGER, name TEXT, va TEXT);
+            CREATE TABLE strings (id INTEGER PRIMARY KEY, binary_id INTEGER, value TEXT);
+            CREATE TABLE rtti_classes (id INTEGER PRIMARY KEY, binary_id INTEGER, name TEXT);
+            CREATE TABLE annotations (id INTEGER PRIMARY KEY, binary_id INTEGER, va TEXT, note TEXT);
+            CREATE TABLE structs (id INTEGER PRIMARY KEY, binary_id INTEGER, name TEXT);
+            CREATE TABLE unknowns (id INTEGER PRIMARY KEY, binary_id INTEGER, status TEXT, summary TEXT);
+            CREATE TABLE working_set (id INTEGER PRIMARY KEY, binary_id INTEGER, va TEXT);
+            CREATE TABLE packets (id INTEGER PRIMARY KEY, binary_id INTEGER, opcode TEXT);
+            INSERT INTO binaries (id, name, path, bits, arch, format) VALUES (1, 'test.bin', '/tmp/test.bin', 64, 'unknown', 'bin');
+            """
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    return db_path
+
+
+class TestStrictReGatingEmptyDirtyroom(unittest.TestCase):
+    """Strict workspace-scoped RE gating suppresses empty test.bin dirtyroom.db and SWE grep mentions."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        self.ws = self.root / "ws"
+        self.ws.mkdir(parents=True)
+        self.app_dir = self.root / "app"
+        self.brain_dir = self.app_dir / "brain"
+        self.db_dir = self.app_dir / "conversations"
+        self.state_dir = self.root / "state"
+        for d in (self.brain_dir, self.db_dir, self.state_dir):
+            d.mkdir(parents=True)
+
+        self._env = patch.dict(
+            os.environ,
+            {
+                "HOME": str(self.root),
+                "USERPROFILE": str(self.root),
+                "AGYIS_APP_DATA_DIR": str(self.app_dir),
+                "ANTIGRAVITY_APP_DATA_DIR": str(self.app_dir),
+                "AGYIS_BRAIN_DIR": str(self.brain_dir),
+                "ANTIGRAVITY_BRAIN_DIR": str(self.brain_dir),
+                "AGYIS_HARNESS_STATE_DIR": str(self.state_dir),
+                "AGYIS_DIRTYROOM": "",
+                "REA_DIRTYROOM": "",
+                "AGYIS_RE_ACTIVE": "",
+            },
+            clear=True,
+        )
+        self._env.start()
+        self.addCleanup(self._env.stop)
+
+
+    def test_strict_re_gating_suppresses_empty_test_bin_db_and_swe_dirtyroom_mentions(self) -> None:
+        """Non-RE workspace with leftover 0-function test.bin dirtyroom.db emits zero RE reminders/working-set/T4."""
+        db_path = _create_empty_testbin_dirtyroom(self.ws)
+        cid = "60000000-0000-4000-8000-000000000001"
+        (self.brain_dir / cid).mkdir(parents=True)
+
+        # 1. PreInvocation / wakeup_envelope reject empty test.bin-only dirtyroom.db
+        self.assertFalse(_has_indexed_re_workspace(self.ws))
+        self.assertIsNone(_collect_re_working_set(self.ws, cid, state_dir=self.state_dir))
+        self.assertEqual(
+            _format_re_working_set_block({"binary": "test.bin", "analyzed_total": 0, "items": []}),
+            "",
+        )
+
+        env = write_wakeup_envelope(
+            workspace_dir=self.ws,
+            conv_id=cid,
+            state_dir=self.state_dir,
+            brain_dir=self.brain_dir,
+        )
+        self.assertNotIn("re_working_set", env)
+        block = format_wakeup_prompt_block(env)
+        self.assertNotIn("[REGENT RE WORKING SET]", block)
+        self.assertNotIn("test.bin", block)
+
+        res_pc = evaluate_pre_invocation(
+            {"conversationId": cid, "role": ROLE_DEEP_EXECUTION, "isPostCompaction": True, "checkpoint_index": 1},
+            db_dir=self.db_dir,
+            workspace_dir=self.ws,
+        )
+        msg_pc = res_pc["injectSteps"][0]["systemMessage"]["systemMessage"]
+        self.assertNotIn("[AGYIS:RE_TOOLS", msg_pc)
+        self.assertNotIn("PSL-RE-001", msg_pc)
+        self.assertNotIn("test.bin", msg_pc)
+
+        # 2. PostInvocation T4 stays silent on SWE grep/read mentioning ".dirtyroom" AND when transcriptPath is omitted
+        t_swe = self.root / "swe_dirtyroom_grep.jsonl"
+        t_swe.write_text(
+            "\n".join([
+                json.dumps({"type": "USER_INPUT", "content": "Fix .dirtyroom gating in harness/hooks/post_invocation_hook.py"}),
+                json.dumps({"type": "PLANNER_RESPONSE", "tool_calls": [{"name": "run_command", "args": {"CommandLine": "grep -rn '.dirtyroom' harness/"}}]}),
+            ]) + "\n",
+            encoding="utf-8",
+        )
+        for extra in ({"transcriptPath": str(t_swe)}, {}):
+            res_t4_noop = evaluate_post_invocation(
+                {
+                    "conversationId": cid,
+                    "workspacePaths": [str(self.ws)],
+                    "initialNumSteps": 60,
+                    "totalTokens": 130_000,
+                    "maxContextTokens": 200_000,
+                    **extra,
+                },
+                state_dir=self.state_dir,
+            )
+            self.assertEqual(res_t4_noop, {"injectSteps": [], "terminationBehavior": ""})
+
+        # 3. Once DB contains real indexed functions AND transcript shows real rea MCP activity, gating activates
+        conn = sqlite3.connect(db_path)
+        try:
+            conn.execute("INSERT INTO functions (binary_id, name, va) VALUES (1, 'NetChannel::ProcessBunch', '0x140042a10')")
+            conn.commit()
+        finally:
+            conn.close()
+        self.assertTrue(_has_indexed_re_workspace(self.ws))
+
+        t_real_re = self.root / "real_re.jsonl"
+        t_real_re.write_text(
+            json.dumps({
+                "type": "PLANNER_RESPONSE",
+                "tool_calls": [{"name": "call_mcp_tool", "args": {"ServerName": "rea", "ToolName": "procedure_pseudo_code"}}],
+            }) + "\n",
+            encoding="utf-8",
+        )
+        res_t4_active = evaluate_post_invocation(
+            {
+                "conversationId": "60000000-0000-4000-8000-000000000002",
+                "workspacePaths": [str(self.ws)],
+                "transcriptPath": str(t_real_re),
+                "initialNumSteps": 60,
+                "totalTokens": 130_000,
+                "maxContextTokens": 200_000,
+            },
+            state_dir=self.state_dir,
+        )
+        self.assertEqual(len(res_t4_active["injectSteps"]), 1)
+        self.assertIn("[AGYIS:RE_MATERIALIZE", res_t4_active["injectSteps"][0]["systemMessage"]["systemMessage"])
+
+
 if __name__ == "__main__":
     unittest.main()

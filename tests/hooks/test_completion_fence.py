@@ -2991,5 +2991,208 @@ class TestIssue172ArtifactAndNonProjectCwdExemptions(unittest.TestCase):
         self.assertFalse(load_state(conv_id=conv_sync_art, state_dir=self.state_dir)["code_dirty"])
 
 
+# ── Migrated W2B-1 tests ─────────────────────────────────────────────────────
+from harness.hooks.completion_fence_hook import (
+    _handle_post_tool_run_command,
+    _handle_tool_call_event,
+)
+from harness.hooks.fence_classifiers import extract_exit_code, is_manifest_verified
+from harness.hooks.fence_gates import evaluate_stop
+from harness.hooks.fence_state import clear_spec_dirty, load_state, record_edit
+
+class TestCompletionFenceV234PayloadAndCleanroom(unittest.TestCase):
+    """v2.34 PostToolUse error/success/dict payload, continuationActive, and cleanroom dispositions."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.state_dir = Path(self.tmp.name)
+
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+
+    def test_completion_fence_error_payload_and_exit_code(self) -> None:
+        self.assertEqual(extract_exit_code({"error": "Command failed with exit code 127"}), 127)
+        self.assertEqual(extract_exit_code({"error": "process exited with code 2"}), 2)
+        self.assertEqual(extract_exit_code({"error": "exit status 1"}), 1)
+        self.assertEqual(extract_exit_code({"error": {"exitCode": 3}}), 3)
+
+        payload_err = {
+            "hookEventName": "PostToolUse",
+            "toolCall": {"name": "run_command", "args": {"CommandLine": "python3 -m unittest"}},
+            "error": "Command failed with exit code 1",
+            "result": "AssertionError",
+        }
+        res = _handle_tool_call_event(payload_err, conv_id="test-err", state_dir=self.state_dir, cwd=self.state_dir, turn_id="t1")
+        self.assertEqual(res, {})
+
+
+    def test_completion_fence_success_clears_code_dirty(self) -> None:
+        from harness.hooks.fence_state import load_state, save_state
+        save_state({"code_dirty": True, "active_turn_id": "t1"}, conv_id="test-clean", state_dir=self.state_dir)
+
+        payload_ok = {
+            "hookEventName": "PostToolUse",
+            "toolCall": {"name": "run_command", "args": {"CommandLine": "python3 -m harness.cli test"}},
+            "result": "Ran 10 tests in 0.1s\n\nOK",
+        }
+        _handle_post_tool_run_command(
+            "run_command",
+            {"CommandLine": "python3 -m harness.cli test"},
+            payload_ok,
+            cmd="python3 -m harness.cli test",
+            conv_id="test-clean",
+            state_dir=self.state_dir,
+            cwd=Path(__file__).resolve().parents[2],
+            turn_id="t1",
+        )
+        updated = load_state(conv_id="test-clean", state_dir=self.state_dir)
+        self.assertFalse(updated.get("code_dirty", True))
+
+
+    def test_completion_fence_nested_dict_error_keeps_code_dirty(self) -> None:
+        from harness.hooks.fence_state import load_state, save_state
+        from harness.hooks.fence_tasks import handle_post_tool_use
+
+        save_state({"code_dirty": True, "active_turn_id": "t1"}, conv_id="test-dict-err", state_dir=self.state_dir)
+        payload_err = {
+            "hookEventName": "PostToolUse",
+            "toolCall": {"name": "run_command", "args": {"CommandLine": "python3 -m harness.cli test"}},
+            "result": {"status": "error", "isError": True},
+        }
+        _handle_post_tool_run_command(
+            "run_command",
+            {"CommandLine": "python3 -m harness.cli test"},
+            payload_err,
+            cmd="python3 -m harness.cli test",
+            conv_id="test-dict-err",
+            state_dir=self.state_dir,
+            cwd=Path(__file__).resolve().parents[2],
+            turn_id="t1",
+        )
+        updated = load_state(conv_id="test-dict-err", state_dir=self.state_dir)
+        self.assertTrue(updated.get("code_dirty", False))
+
+        # Non-dict result passed directly to handle_post_tool_use must not crash
+        handle_post_tool_use(
+            "run_command",
+            {"CommandLine": "agyis verify --spec"},
+            "raw-non-dict",  # type: ignore[arg-type]
+            conv_id="test-dict-err",
+            state_dir=self.state_dir,
+        )
+
+
+    def test_continuation_active_allows_stop(self) -> None:
+        payload = {"continuationActive": True}
+        decision = evaluate_stop(conv_id="test-cont", state_dir=self.state_dir, payload=payload)
+        self.assertEqual(decision, {"decision": "allow"})
+
+
+    def test_rea_cleanroom_manifest_dispositions(self) -> None:
+        import hashlib
+        from harness.cleanroom.obligation import ReviewedObligation, scaffold_obligation_ledger
+        ledger_path = self.state_dir / ".agents" / "ledger" / "obligation_ledger.json"
+        scaffold_obligation_ledger(ledger_path)
+
+        bin_sha = hashlib.sha256(b"sample-cleanroom-binary").hexdigest()
+        ev_id = f"ev_{hashlib.sha256(b'evidence-record-1').hexdigest()}"
+        owner_sha = hashlib.sha256(b"owner-module").hexdigest()
+
+        def _make_ledger(disps: list[str]) -> dict:
+            obs = []
+            bindings = []
+            for idx, disp in enumerate(disps, start=1):
+                ob_id = f"OBL-{idx}"
+                obs.append(
+                    ReviewedObligation(
+                        obligation_id=ob_id,
+                        disposition=disp,
+                        title=f"Test {idx}",
+                        target={
+                            "artifact_sha256": bin_sha,
+                            "application_node_id": None,
+                            "semantic_node_id": None,
+                            "location": f"src/m{idx}.py:fn_{idx}",
+                        },
+                        review_evidence_ids=[ev_id],
+                    ).to_dict()
+                )
+                bindings.append({
+                    "obligation_id": ob_id,
+                    "owner": {"module_path": f"src/m{idx}.py", "symbol": f"fn_{idx}", "owner_sha256": owner_sha},
+                    "parser_type": None,
+                    "original_cases": [{"kind": "positive", "evidence_id": ev_id, "location": f"0x100{idx}"}],
+                    "fixtures": [{"fixture_id": f"FIX-{idx}", "case_kind": "positive", "authority": "unit", "evidence_ids": [ev_id]}],
+                    "verifier": {
+                        "verifier_id": f"VER-{idx}",
+                        "claim_id": f"CLM-{idx}",
+                        "command": "python3 -m unittest",
+                        "authority": "unit",
+                        "status": "pass",
+                        "result_evidence_id": ev_id,
+                        "enumerated_obligation_ids": [ob_id],
+                        "nondeterminism": {"mode": "total-order", "specification": "deterministic"},
+                    },
+                })
+            return {
+                "evidence_bundle": {
+                    "providers": [{"id": "rea", "name": "rea-agents", "version": "6.9.0"}],
+                    "records": [{
+                        "evidence_id": ev_id,
+                        "provider": {"id": "rea", "name": "rea-agents", "version": "6.9.0"},
+                        "subject": {"name": "sample.bin", "digest": {"sha256": bin_sha}, "format": "elf", "local_path": "sample.bin", "architecture": "x86_64"},
+                        "predicate_type": "decompile",
+                        "operation": "procedure_pseudo_code",
+                        "confidence": "observed",
+                        "authority": "shipped-artifact",
+                    }],
+                    "artifacts": [{"digest": {"sha256": bin_sha}, "format": "elf"}],
+                    "captures": [],
+                    "environments": [],
+                    "scenarios": [],
+                    "unknowns": [],
+                },
+                "reviewed_obligations": obs,
+                "manifest": {"bindings": bindings, "contradictions": []},
+            }
+
+        ledger_path.write_text(json.dumps(_make_ledger(["active", "out-of-scope"])), encoding="utf-8")
+        self.assertTrue(is_manifest_verified(self.state_dir))
+
+        ledger_path.write_text(json.dumps(_make_ledger(["satisfied"])), encoding="utf-8")
+        self.assertFalse(is_manifest_verified(self.state_dir))
+
+
+
+class TestClearSpecDirtyAllAndStopTerminationBypass(unittest.TestCase):
+    """clear_spec_dirty(clear_all=True) and Stop termination reason bypasses."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+
+    def test_clear_spec_dirty_all_and_stop_termination_bypass(self) -> None:
+        sdir = self.root / "fence_state"
+        record_edit("docs/specs/spec_a.md", conv_id="c1", state_dir=sdir)
+        record_edit("docs/specs/spec_b.md", conv_id="c2", state_dir=sdir)
+        record_edit("src/code.py", conv_id="c3", state_dir=sdir)
+        clear_spec_dirty(state_dir=sdir, clear_all=True)
+        self.assertFalse(load_state("c1", state_dir=sdir)["spec_dirty"])
+        self.assertFalse(load_state("c2", state_dir=sdir)["spec_dirty"])
+        self.assertTrue(load_state("c3", state_dir=sdir)["code_dirty"])
+
+        for term in ("USER_CANCELED", "ERROR", "MAX_TOKEN_BUDGET_EXCEEDED", "MAX_INVOCATIONS", "MAX_FORCED_INVOCATIONS", "TERMINAL_CUSTOM_HOOK"):
+            res = evaluate_stop(conv_id="c3", state_dir=sdir, payload={"terminationReason": term})
+            self.assertEqual(res, {"decision": "allow"})
+        self.assertEqual(evaluate_stop(conv_id="c3", state_dir=sdir, payload={"error": "stream closed"}), {"decision": "allow"})
+
+
 if __name__ == "__main__":
     unittest.main()

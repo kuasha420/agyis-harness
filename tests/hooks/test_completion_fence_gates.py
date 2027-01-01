@@ -2304,5 +2304,418 @@ class TestNativeSubagentStopGateTruth(unittest.TestCase):
         self.assertEqual(res_ok.get("decision"), "allow")
 
 
+# ── Migrated W2B-1 tests ─────────────────────────────────────────────────────
+from datetime import datetime, timedelta, timezone
+from unittest import mock
+from harness.hooks import fence_dispatch, fence_gates
+from harness.hooks.fence_classifiers import check_has_mutable_code, is_code_file
+from harness.hooks.fence_dispatch import _evaluate_orchestrator_stop
+from harness.hooks.fence_gates import evaluate_commit_gate, evaluate_stop
+from harness.hooks.fence_gates_steps import _check_staged_commit_mutation, is_merge_in_progress
+from harness.hooks.fence_state import load_state, record_edit, record_verification, save_state
+from harness.hooks.fence_tasks_sync import _collect_transcript_commands, _find_shell_mutation_target
+from harness.subagents.verdict import AuditVerdict, generate_audit_verdict, validate_audit_verdict
+
+def _rc1_git(repo: Path, *args: str) -> str:
+    proc = subprocess.run(
+        ["git", *args],
+        cwd=str(repo),
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return proc.stdout.strip()
+
+
+def _rc1_init_git_repo(repo: Path) -> None:
+    _rc1_git(repo, "init")
+    _rc1_git(repo, "config", "user.email", "rc1@example.com")
+    _rc1_git(repo, "config", "user.name", "RC1 Tester")
+    (repo / "app.py").write_text("def add(a, b):\n    return a + b\n", encoding="utf-8")
+    (repo / "README.md").write_text("# Demo\n", encoding="utf-8")
+    _rc1_git(repo, "add", "app.py", "README.md")
+    _rc1_git(repo, "commit", "-m", "init")
+
+
+def _xt_isolated_env(state_dir: Path, **extra: str) -> dict[str, str]:
+    home = str(state_dir.parent)
+    env = {
+        "PATH": os.environ.get("PATH", ""),
+        "HOME": home,
+        "USERPROFILE": home,
+        "AGYIS_HARNESS_STATE_DIR": str(state_dir),
+    }
+    env.update(extra)
+    return env
+
+
+class TestCleanTreeGate2AndVerdictBinding(unittest.TestCase):
+    """Tests commit-bound stale verdict acceptance, clean-tree Gate 2, and merge/d.ts exemptions."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.repo = self.root / "repo"
+        self.repo.mkdir()
+        self.state_dir = self.root / "state"
+        self.state_dir.mkdir()
+        _rc1_init_git_repo(self.repo)
+
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+
+    def test_verdict_commit_binding_allows_stale_pass_on_clean_matching_head(self) -> None:
+        verdict = generate_audit_verdict(
+            workspace_dir=self.repo,
+            task_id="RC1-BIND",
+            verdict="PASS",
+            test_suite_result={"exit_code": 0, "total_tests": 10, "passed_tests": 10, "failed_tests": 0},
+        )
+        self.assertIsNotNone(verdict.head_sha)
+        self.assertIsNotNone(verdict.tree_hash)
+        roundtrip = AuditVerdict.from_dict(verdict.to_dict(), path=verdict.path)
+        self.assertEqual(roundtrip.head_sha, verdict.head_sha)
+        self.assertEqual(roundtrip.tree_hash, verdict.tree_hash)
+
+        # Age verdict beyond 3600s; clean tree matching HEAD/tree_hash still passes
+        data = verdict.to_dict()
+        data["timestamp"] = (datetime.now(timezone.utc) - timedelta(hours=4)).isoformat()
+        assert verdict.path is not None
+        verdict.path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+        ok, reason, _ = validate_audit_verdict(self.repo, max_age_seconds=3600)
+        self.assertTrue(ok, f"Expected clean matching commit to accept aged verdict, got: {reason}")
+
+        # Dirty working tree rejects aged verdict
+        (self.repo / "app.py").write_text("def add(a, b):\n    return a - b\n", encoding="utf-8")
+        bad_dirty, dirty_reason, _ = validate_audit_verdict(self.repo, max_age_seconds=3600)
+        self.assertFalse(bad_dirty)
+        self.assertIn("stale", dirty_reason or "")
+
+        # New commit on HEAD also rejects aged verdict
+        _rc1_git(self.repo, "add", "app.py")
+        _rc1_git(self.repo, "commit", "-m", "second")
+        bad_moved, moved_reason, _ = validate_audit_verdict(self.repo, max_age_seconds=3600)
+        self.assertFalse(bad_moved)
+        self.assertIn("stale", moved_reason or "")
+
+
+    def test_orchestrator_stop_reconciles_stale_dirty_on_clean_git_repo(self) -> None:
+        cid = "11111111-1111-4111-8111-000000000101"
+        brain_dir = self.root / "brain"
+        plan_dir = brain_dir / cid / ".system_generated" / "swarm"
+        plan_dir.mkdir(parents=True)
+        (plan_dir / "plan.json").write_text(json.dumps({"tasks": [{"id": "t1"}]}), encoding="utf-8")
+
+        record_edit("app.py", conv_id=cid, state_dir=self.state_dir, cwd=self.repo)
+        st = load_state(conv_id=cid, state_dir=self.state_dir)
+        self.assertTrue(st["code_dirty"])
+
+        payload = {
+            "conversationId": cid,
+            "role": "coordinator",
+            "brainDirectory": str(brain_dir / cid),
+        }
+        # Repo is actually clean on HEAD -> evaluate_stop reconciles stale code_dirty before Gate 2
+        res_stop = evaluate_stop(
+            conv_id=cid,
+            state_dir=self.state_dir,
+            cwd=self.repo,
+            brain_dir=brain_dir / cid,
+            payload=payload,
+        )
+        self.assertEqual(res_stop, {"decision": "allow"})
+        self.assertFalse(load_state(conv_id=cid, state_dir=self.state_dir)["code_dirty"])
+
+        # Direct _evaluate_orchestrator_stop call also reconciles stale flags
+        st_dirty = load_state(conv_id=cid, state_dir=self.state_dir)
+        st_dirty["code_dirty"] = True
+        st_dirty["spec_dirty"] = True
+        save_state(st_dirty, conv_id=cid, state_dir=self.state_dir)
+        res_direct = _evaluate_orchestrator_stop(
+            st_dirty,
+            self.repo,
+            cid,
+            self.state_dir,
+            brain_dir / cid,
+            payload,
+        )
+        self.assertEqual(res_direct, {"decision": "allow"})
+
+
+    def test_worker_stop_still_blocks_on_clean_git_repo(self) -> None:
+        cid = "11111111-1111-4111-8111-000000000103"
+        record_edit("app.py", conv_id=cid, state_dir=self.state_dir, cwd=self.repo)
+        res = evaluate_stop(
+            conv_id=cid,
+            state_dir=self.state_dir,
+            cwd=self.repo,
+            payload={"conversationId": cid, "role": "builder"},
+        )
+        self.assertEqual(res.get("decision"), "continue")
+        self.assertIn("app.py", res.get("reason", ""))
+        self.assertTrue(load_state(conv_id=cid, state_dir=self.state_dir)["code_dirty"])
+
+
+    def test_clean_head_reconciles_session_modified_files_for_non_code_commit(self) -> None:
+        cid = "11111111-1111-4111-8111-000000000102"
+        record_edit("app.py", conv_id=cid, state_dir=self.state_dir, cwd=self.repo)
+        # Clean pkg/full pass on clean HEAD clears session_modified_files even without mutation_verified
+        record_verification(success=True, tier="full", conv_id=cid, state_dir=self.state_dir)
+        self.assertEqual(load_state(conv_id=cid, state_dir=self.state_dir)["session_modified_files"], [])
+
+        # Even if session_modified_files remained from a prior turn (before commit), clean git HEAD
+        # allows a non-code README commit when code on HEAD is clean
+        st = load_state(conv_id=cid, state_dir=self.state_dir)
+        st["session_modified_files"] = ["app.py"]
+        st["verified_tier"] = None
+        save_state(st, conv_id=cid, state_dir=self.state_dir)
+        (self.repo / "README.md").write_text("# Updated Docs\n", encoding="utf-8")
+        _rc1_git(self.repo, "add", "README.md")
+
+        gate = evaluate_commit_gate(
+            st,
+            effective_cwd=self.repo,
+            cmd="git commit -m 'docs: update readme'",
+            state_dir=self.state_dir,
+        )
+        self.assertIsNone(gate)
+
+
+    def test_ambient_dts_and_merge_head_skip_mutation_blocking(self) -> None:
+        (self.repo / ".agyis").mkdir(parents=True, exist_ok=True)
+        (self.repo / ".agyis" / "config.json").write_text("{}\n", encoding="utf-8")
+        for decl in ("types/global.d.ts", "src/env.d.mts", "lib/mod.d.cts"):
+            self.assertFalse(is_code_file(decl), f"Expected ambient declaration excluded: {decl}")
+        self.assertFalse(check_has_mutable_code(["types/global.d.ts", "src/env.d.mts"], cwd=self.repo))
+
+        # Staged ambient .d.ts only skips staged mutation blocking
+        dts_file = self.repo / "ambient.d.ts"
+        dts_file.write_text("declare module 'x' { export const y: number; }\n", encoding="utf-8")
+        _rc1_git(self.repo, "add", "ambient.d.ts")
+        has_staged, deny = _check_staged_commit_mutation(self.repo, {"mutation_verified": False}, self.state_dir)
+        self.assertTrue(has_staged)
+        self.assertIsNone(deny)
+
+        # MERGE_HEAD skips staged mutation blocking even for mutable .py files
+        (self.repo / "app.py").write_text("def add(a, b):\n    return a * b\n", encoding="utf-8")
+        _rc1_git(self.repo, "add", "app.py")
+        head_sha = _rc1_git(self.repo, "rev-parse", "HEAD")
+        merge_head = self.repo / ".git" / "MERGE_HEAD"
+        merge_head.write_text(head_sha + "\n", encoding="utf-8")
+        self.assertTrue(is_merge_in_progress(self.repo))
+        has_staged_m, deny_m = _check_staged_commit_mutation(self.repo, {"mutation_verified": False}, self.state_dir)
+        self.assertTrue(has_staged_m)
+        self.assertIsNone(deny_m)
+
+
+
+class TestShellMutationAndTranscriptArtifactExemptions(unittest.TestCase):
+    """Artifact vs code exemptions for shell mutation and transcript command collection."""
+
+    def test_shell_mutation_and_transcript_artifact_exemptions(self) -> None:
+        """Covers _find_shell_mutation_target and _collect_transcript_commands artifact vs code branches."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fake_home = root / "home"
+            proj = root / "proj"
+            proj.mkdir(parents=True)
+            widget = fake_home / ".gemini" / "antigravity" / "brain" / "cid-1" / "widget.html"
+            widget.parent.mkdir(parents=True, exist_ok=True)
+
+            # _find_shell_mutation_target: brain HTML (non-/tmp paths too) and /tmp/foo.py are exempt; src/app.html mutates
+            self.assertIsNone(_find_shell_mutation_target(f"echo '<h1>hi</h1>' > {widget}", cwd=fake_home))
+            self.assertIsNone(_find_shell_mutation_target("echo '<h1>hi</h1>' > .gemini/antigravity/brain/cid-1/widget.html", cwd=fake_home))
+            self.assertIsNone(_find_shell_mutation_target("echo '<h1>hi</h1>' > /var/home/u/.gemini/antigravity/brain/cid-1/widget.html", cwd=proj))
+            self.assertIsNone(_find_shell_mutation_target("echo 'x = 1' > /tmp/oneoff.py", cwd=proj))
+            self.assertIsNone(_find_shell_mutation_target("echo 'x = 1' > /tmp/oneoff.py", cwd=Path("/tmp")))
+            self.assertEqual(_find_shell_mutation_target("echo '<div>app</div>' > src/app.html", cwd=proj), "src/app.html")
+
+            # _collect_transcript_commands: write_file code vs brain artifact vs missing path args
+            idx_code, _, _ = _collect_transcript_commands(
+                [{"step_index": 0, "type": "GENERIC", "toolCall": {"name": "write_file", "args": {"Path": "src/app.py"}}}],
+                effective_cwd=proj,
+            )
+            self.assertEqual(idx_code, 0)
+
+            idx_art, _, _ = _collect_transcript_commands(
+                [{"step_index": 0, "type": "GENERIC", "toolCall": {"name": "write_file", "args": {"Path": str(widget)}}}],
+                effective_cwd=fake_home,
+            )
+            self.assertEqual(idx_art, -1)
+
+            idx_noarg, _, _ = _collect_transcript_commands(
+                [{"step_index": 0, "type": "GENERIC", "toolCall": {"name": "write_file", "args": {}}}],
+                effective_cwd=proj,
+            )
+            self.assertEqual(idx_noarg, 0)
+
+            # _collect_transcript_commands: mutating shell vs non-mutating shell vs empty command
+            idx_sh_mut, cmds_mut, _ = _collect_transcript_commands(
+                [{"step_index": 0, "type": "GENERIC", "toolCall": {"name": "run_command", "args": {"CommandLine": "echo 'x=1' > src/app.py"}}}],
+                effective_cwd=proj,
+            )
+            self.assertEqual(idx_sh_mut, 0)
+            self.assertEqual(len(cmds_mut), 1)
+
+            idx_sh_art, _, _ = _collect_transcript_commands(
+                [{"step_index": 0, "type": "GENERIC", "toolCall": {"name": "run_command", "args": {"CommandLine": f"echo '<h1>hi</h1>' > {widget}"}}}],
+                effective_cwd=fake_home,
+            )
+            self.assertEqual(idx_sh_art, -1)
+
+            idx_sh_test, cmds_test, _ = _collect_transcript_commands(
+                [{"step_index": 0, "type": "GENERIC", "toolCall": {"name": "run_command", "args": {"CommandLine": "pytest"}}}],
+                effective_cwd=proj,
+            )
+            self.assertEqual(idx_sh_test, -1)
+            self.assertEqual(len(cmds_test), 1)
+
+            idx_sh_empty, cmds_empty, _ = _collect_transcript_commands(
+                [{"step_index": 0, "type": "GENERIC", "toolCall": {"name": "run_command", "args": {"CommandLine": ""}}}],
+                effective_cwd=proj,
+            )
+            self.assertEqual(idx_sh_empty, -1)
+            self.assertEqual(len(cmds_empty), 1)
+
+
+
+class TestFenceDispatchSplitAndOutboundLedger(unittest.TestCase):
+    """fence_dispatch re-exports, crosstalk orchestrator stop, and outbound ledger Gate 2."""
+
+    def test_fence_gates_size_reexports_and_crosstalk_orchestrator_stop(self) -> None:
+        gates_path = Path(fence_gates.__file__)
+        self.assertLess(len(gates_path.read_text(encoding="utf-8").splitlines()), 650)
+        for name in (
+            "_resolve_isolated_native_dirs",
+            "_classify_dispatched_subagents",
+            "_has_dispatched_subagents",
+            "_evaluate_orchestrator_stop",
+            "_emit_stop_deadlock_diagnostic",
+        ):
+            self.assertIs(getattr(fence_gates, name), getattr(fence_dispatch, name))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ws = root / "ws"
+            state_dir = root / "state"
+            xt_dir = ws / ".agents" / "artifacts" / "crosstalk"
+            xt_dir.mkdir(parents=True)
+            state_dir.mkdir()
+
+            conv_id = "cid-orch-1"
+            (xt_dir / "inbound_peer.json").write_text(
+                json.dumps({"from_cid": conv_id, "to_cid": "cid-peer-2", "consumed": False}),
+                encoding="utf-8",
+            )
+            self.assertEqual(fence_dispatch._classify_dispatched_subagents(ws, {"conversationId": conv_id}, conv_id=conv_id), "none")
+            self.assertTrue(fence_dispatch._has_crosstalk_handoff(ws, conv_id=conv_id))
+
+            # Even if legacy teamwork dir exists, an active outbound crosstalk baton from this CID permits orchestrator stop
+            (ws / ".agents" / "teamwork" / "worker_old").mkdir(parents=True)
+            self.assertEqual(fence_dispatch._classify_dispatched_subagents(ws, {"conversationId": conv_id}, conv_id=conv_id), "legacy")
+            stop_res = fence_dispatch._evaluate_orchestrator_stop(
+                {"code_dirty": False, "spec_dirty": False},
+                ws,
+                conv_id,
+                state_dir,
+                None,
+                {"conversationId": conv_id},
+            )
+            self.assertEqual(stop_res, {"decision": "allow"})
+
+            handoff_res = fence_gates._evaluate_handoff_gate(
+                {"last_modified_files": [str(xt_dir / "handoff_baton.md")], "turn_modified_files": [], "session_modified_files": []},
+                ws,
+                verified_tier=None,
+                session_has_code=True,
+                conv_id=conv_id,
+                state_dir=state_dir,
+                payload=None,
+            )
+            self.assertIsNone(handoff_res)
+
+
+    def test_outbound_crosstalk_ledger_never_bypasses_gate2(self) -> None:
+        """Passive outbound_*.json ledgers must never bypass Gate 2 on code_dirty or legacy dispatches."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ws = root / "ws"
+            state_dir = root / "state"
+            xt_dir = ws / ".agents" / "artifacts" / "crosstalk"
+            tw_dir = ws / ".agents" / "teamwork" / "worker-1"
+            xt_dir.mkdir(parents=True)
+            tw_dir.mkdir(parents=True)
+            state_dir.mkdir()
+
+            (ws / "plan.md").write_text("# Plan", encoding="utf-8")
+            from harness.subagents.routing import build_stage_transition_payload
+            (ws / "agyis_stage_transition_payload.json").write_text(
+                json.dumps(build_stage_transition_payload(
+                    task_id="T-OUT-1", phase="Phase 1", stage="BUILD", status="PASS",
+                    plan_path=str(ws / "plan.md"), exit_code=0, total_tests=1, passed_tests=1, failed_tests=0,
+                )),
+                encoding="utf-8",
+            )
+
+            conv_id = "cid-origin-gate2"
+            # Legacy and modern outbound_*.json audit ledgers remain consumed=False forever
+            (xt_dir / "outbound_cid-target-1.json").write_text(
+                json.dumps({
+                    "from_cid": conv_id,
+                    "to_cid": "cid-target-1",
+                    "direction": "outbound",
+                    "kind": "outbound_ledger",
+                    "consumed": False,
+                }),
+                encoding="utf-8",
+            )
+            (xt_dir / f"outbound_{conv_id}.json").write_text(
+                json.dumps({"consumed": False}),
+                encoding="utf-8",
+            )
+
+            self.assertFalse(fence_dispatch._has_crosstalk_handoff(ws, conv_id=conv_id))
+            self.assertFalse(fence_dispatch._has_crosstalk_handoff(ws, conv_id="default"))
+
+            with mock.patch.dict(os.environ, _xt_isolated_env(state_dir, AGYIS_SYNTHETIC_TEST="1"), clear=True):
+                stop_legacy = fence_dispatch._evaluate_orchestrator_stop(
+                    {"code_dirty": True, "spec_dirty": False},
+                    ws,
+                    conv_id,
+                    state_dir,
+                    None,
+                    {"conversationId": conv_id},
+                )
+            self.assertEqual(stop_legacy["decision"], "continue")
+            self.assertIn("Gate 2", stop_legacy["reason"])
+
+            # Even if an unconsumed inbound_*.json exists, local code_dirty work still requires Gate 2
+            (xt_dir / "inbound_cid-target-2.json").write_text(
+                json.dumps({
+                    "from_cid": conv_id,
+                    "to_cid": "cid-target-2",
+                    "direction": "inbound",
+                    "kind": "inbound_baton",
+                    "consumed": False,
+                }),
+                encoding="utf-8",
+            )
+            self.assertTrue(fence_dispatch._has_crosstalk_handoff(ws, conv_id=conv_id))
+            with mock.patch.dict(os.environ, _xt_isolated_env(state_dir, AGYIS_SYNTHETIC_TEST="1"), clear=True):
+                stop_dirty = fence_dispatch._evaluate_orchestrator_stop(
+                    {"code_dirty": True, "spec_dirty": False},
+                    ws,
+                    conv_id,
+                    state_dir,
+                    None,
+                    {"conversationId": conv_id},
+                )
+            self.assertEqual(stop_dirty["decision"], "continue")
+            self.assertIn("Gate 2", stop_dirty["reason"])
+
+
 if __name__ == "__main__":
     unittest.main()

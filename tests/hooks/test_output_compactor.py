@@ -1599,5 +1599,274 @@ class TestCompactorV21Fixes(unittest.TestCase):
         self.assertLess(len(rec_post["compactedOutput"]), 2048)
 
 
+# ── Migrated W2B-1 tests ─────────────────────────────────────────────────────
+from harness.hooks.output_compactor_hook import (
+    DIFF_MAX_OUTPUT_CHARS,
+    MAX_OUTPUT_CHARS,
+    READ_FILE_MAX_OUTPUT_CHARS,
+    compact_output,
+    extract_output_and_status,
+    main as compactor_main,
+    process_payload,
+)
+
+class TestCompactorBrandingUnifiedAgyis(unittest.TestCase):
+    """Unified [AGYIS] compactor banner and warning prefix contracts."""
+
+    def test_compactor_banners_and_warning(self) -> None:
+        long_text = "\n".join(
+            [f"line {i}" for i in range(120)] + ["fatal: test failure detected"] + [f"tail {i}" for i in range(120)]
+        )
+        compacted_diag = compact_output(long_text, max_chars=400)
+        self.assertIn("[... AGYIS Compactor:", compacted_diag)
+        self.assertNotIn("PSL Compactor", compacted_diag)
+
+        plain_long = "\n".join(f"plain line {i}" for i in range(250))
+        compacted_plain = compact_output(plain_long, max_chars=400)
+        self.assertIn("[... AGYIS Compactor:", compacted_plain)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            bad_transcript = Path(tmp) / "transcript.jsonl"
+            bad_transcript.write_text("{corrupt json\n", encoding="utf-8")
+            err = io.StringIO()
+            with patch("sys.stderr", err):
+                extract_output_and_status({"transcriptPath": str(bad_transcript), "stepIdx": 1})
+            self.assertIn("[AGYIS COMPACTOR] Warning:", err.getvalue())
+
+
+
+class TestCompactorLineSnappingAndDiffVariants(unittest.TestCase):
+    """Compactor line snapping, diff threshold, and static error filtering."""
+
+    def test_compactor_snaps_lines_raises_diff_threshold_and_skips_static_errors(self) -> None:
+        # 1. Line-boundary snapping: '- \'!e2e/**\'' must never be cut mid-line
+        lines = [f"item_{i:03d}: " + ("a" * 35) for i in range(12)]
+        lines.append("- '!e2e/**'")
+        lines.extend(f"tail_{i:03d}: " + ("b" * 35) for i in range(40))
+        text = "\n".join(lines)
+        self.assertGreater(len(text), MAX_OUTPUT_CHARS)
+        compacted = compact_output(text, exit_code=0)
+        head_section = compacted.split("\n\n[... AGYIS Compactor:")[0]
+        tail_section = compacted.split("characters truncated ...]\n\n")[-1]
+        for line in head_section.splitlines() + tail_section.splitlines():
+            self.assertIn(line, lines, f"Sliced line detected: {line!r}")
+
+        # 2. Unified diff threshold: 4KB diff is preserved verbatim; >8KB diff compacts cleanly
+        diff_body = "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -1,5 +1,5 @@\n"
+        diff_4k = diff_body + ("+    value = 12345\n" * 240)
+        self.assertGreater(len(diff_4k), MAX_OUTPUT_CHARS)
+        self.assertLess(len(diff_4k), DIFF_MAX_OUTPUT_CHARS)
+        self.assertEqual(compact_output(diff_4k, exit_code=0), diff_4k)
+
+        diff_10k = (
+            diff_body
+            + ("+    x = 1\n" * 300)
+            + "+    raise ValueError('static diff error')\n"
+            + "-    logger.error('static failed line')\n"
+            + "- '!e2e/**' # failed\n"
+            + "## Error Handling\n"
+            + "> Note: failure mode\n"
+            + 'error_msg: "failed to parse"\n'
+            + 'echo "::error::Version mismatch"\n'
+            + ("+    y = 2\n" * 600)
+        )
+        self.assertGreater(len(diff_10k), DIFF_MAX_OUTPUT_CHARS)
+        comp_diff = compact_output(diff_10k, exit_code=0)
+        self.assertLess(len(comp_diff), len(diff_10k))
+        self.assertNotIn("diagnostic lines preserved", comp_diff)
+        self.assertNotIn("static diff error", comp_diff)
+        self.assertNotIn("Version mismatch", comp_diff)
+
+        # Real runtime error in non-static CLI output is still preserved
+        cli_log = (
+            ("header line\n" * 80)
+            + "ERROR: real runtime failure detected\n"
+            + "- '!e2e/**' # failed bullet\n"
+            + ("footer line\n" * 160)
+        )
+        comp_cli = compact_output(cli_log, exit_code=0)
+        self.assertIn("ERROR: real runtime failure detected", comp_cli)
+        self.assertNotIn("- '!e2e/**' # failed bullet", comp_cli)
+
+
+    def test_unified_diff_detection_single_marker_variants(self) -> None:
+        # Headerless unified diff with ---/+++ and @@ hunk (no 'diff --git') -> 8KB threshold
+        headerless_diff = (
+            "--- a/src/foo.ts\n+++ b/src/foo.ts\n@@ -1,2 +1,2 @@\n"
+            + ("+export const item = 42;\n" * 150)
+        )
+        self.assertGreater(len(headerless_diff), 3000)
+        self.assertLess(len(headerless_diff), DIFF_MAX_OUTPUT_CHARS)
+        self.assertEqual(compact_output(headerless_diff, exit_code=0), headerless_diff)
+
+        # Pair-only diff header (---/+++ without @@ or 'diff --git') -> 8KB threshold
+        pair_only_diff = (
+            "--- a/src/bar.ts\n+++ b/src/bar.ts\n"
+            + ("+export const pairOnly = true;\n" * 120)
+        )
+        self.assertGreater(len(pair_only_diff), 3000)
+        self.assertLess(len(pair_only_diff), DIFF_MAX_OUTPUT_CHARS)
+        self.assertEqual(compact_output(pair_only_diff, exit_code=0), pair_only_diff)
+
+        # Binary git diff with 'diff --git' only (no ---/+++ pair) -> 8KB threshold
+        binary_diff = (
+            "diff --git a/bin.dat b/bin.dat\nGIT binary patch\nliteral 2048\n"
+            + ("zcmV+b0{{R300000\n" * 200)
+        )
+        self.assertGreater(len(binary_diff), 3000)
+        self.assertLess(len(binary_diff), DIFF_MAX_OUTPUT_CHARS)
+        self.assertEqual(compact_output(binary_diff, exit_code=0), binary_diff)
+
+        # Normal non-diff 3,500-char stdout still compacts at MAX_OUTPUT_CHARS (2048)
+        plain_stdout = ("plain log line: status ok\n" * 140)[:3500]
+        self.assertGreater(len(plain_stdout), MAX_OUTPUT_CHARS)
+        compacted_plain = compact_output(plain_stdout, exit_code=0)
+        self.assertLess(len(compacted_plain), len(plain_stdout))
+        self.assertIn("[... AGYIS Compactor:", compacted_plain)
+
+
+
+class TestOutputCompactorThresholdsAndOverwrite(unittest.TestCase):
+    """Output compactor overwriteResult and read_file threshold contracts."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.state_dir = Path(self.tmp.name)
+
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+
+    def test_output_compactor_thresholds_and_overwrite(self) -> None:
+        self.assertEqual(READ_FILE_MAX_OUTPUT_CHARS, 32768)
+
+        # >2KB run_command success -> overwriteResult emitted
+        run_payload = {
+            "conversationId": "comp-run",
+            "toolCall": {"name": "run_command", "args": {"CommandLine": "cat big.txt"}},
+            "output": "A" * 5000,
+            "exitCode": 0,
+        }
+        with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": str(self.state_dir)}):
+            with patch("sys.stdin", io.StringIO(json.dumps(run_payload))), patch("sys.stdout", new_callable=io.StringIO) as out:
+                compactor_main()
+                res = json.loads(out.getvalue().strip())
+                self.assertIn("overwriteResult", res)
+                self.assertLess(len(res["overwriteResult"]), 5000)
+
+        # run_command failure -> {} emitted verbatim
+        err_payload = {
+            "conversationId": "comp-err",
+            "toolCall": {"name": "run_command", "args": {"CommandLine": "false"}},
+            "output": "Error: " + ("E" * 5000),
+            "exitCode": 1,
+        }
+        with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": str(self.state_dir)}):
+            with patch("sys.stdin", io.StringIO(json.dumps(err_payload))), patch("sys.stdout", new_callable=io.StringIO) as out:
+                compactor_main()
+                self.assertEqual(out.getvalue().strip(), "{}")
+
+        # read_file <=32KB -> {} emitted verbatim
+        rf_small_payload = {
+            "conversationId": "comp-rf-small",
+            "toolCall": {"name": "read_file", "args": {"Path": "/foo.txt"}},
+            "output": "F" * 20000,
+            "exitCode": 0,
+        }
+        with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": str(self.state_dir)}):
+            with patch("sys.stdin", io.StringIO(json.dumps(rf_small_payload))), patch("sys.stdout", new_callable=io.StringIO) as out:
+                compactor_main()
+                self.assertEqual(out.getvalue().strip(), "{}")
+
+        # read_file >32KB -> overwriteResult emitted
+        rf_big_payload = {
+            "conversationId": "comp-rf-big",
+            "toolCall": {"name": "read_file", "args": {"Path": "/large.txt"}},
+            "output": "F" * 40000,
+            "exitCode": 0,
+        }
+        with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": str(self.state_dir)}):
+            with patch("sys.stdin", io.StringIO(json.dumps(rf_big_payload))), patch("sys.stdout", new_callable=io.StringIO) as out:
+                compactor_main()
+                res = json.loads(out.getvalue().strip())
+                self.assertIn("overwriteResult", res)
+                self.assertLess(len(res["overwriteResult"]), 40000)
+
+
+
+class TestCompactorReadonlyAgyisAndHeadings(unittest.TestCase):
+    """Read-only agyis 8192 threshold and heading/verdict preservation."""
+
+    def test_compactor_8192_readonly_agyis_and_preserves_headings_verdicts(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            sd = Path(td)
+            body_4k = "line\n" * 800  # ~4000 chars (>2048, <8192)
+            for cmd in (
+                "agyis status",
+                "agyis doctor",
+                "agyis audit aff --tests",
+                "agyis rules --lint",
+                "agyis crosstalk list",
+                "agyis ext list",
+                'agyis doctor --json && echo "use --heal"',
+            ):
+                rec = process_payload(
+                    {
+                        "conversationId": "root-or-child",
+                        "isSubagent": True,
+                        "toolCall": {"name": "run_command", "args": {"CommandLine": cmd}},
+                        "output": body_4k,
+                        "exitCode": 0,
+                    },
+                    state_dir=sd,
+                )
+                self.assertFalse(rec["wasCompacted"], f"Expected unmodified <=8192 for {cmd}")
+
+            large = (
+                "intro\n" * 120
+                + "## Findings Summary\n"
+                + "filler detail line\n" * 450
+                + "Verdict: PASS (42/42 checks)\n"
+                + "tail\n" * 120
+            )
+            compacted = compact_output(large, exit_code=0, max_chars=2048)
+            self.assertIn("## Findings Summary", compacted)
+            self.assertIn("Verdict: PASS (42/42 checks)", compacted)
+
+
+
+class TestOutputCompactorCommandOnlyErrorRegex(unittest.TestCase):
+    """Command-only error regex gate for output compactor."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+
+    def test_output_compactor_command_only_error_regex_gate(self) -> None:
+        huge_log = ("line ok\n" * 5500) + "Command failed with exit code: 2"
+        state_dir = self.root / "compactor"
+        read_res = process_payload(
+            {"toolCall": {"name": "read_file", "args": {"AbsolutePath": "/tmp/x.log"}}, "output": huge_log},
+            state_dir=state_dir,
+        )
+        self.assertTrue(read_res["wasCompacted"])
+        self.assertFalse(read_res["isError"])
+        self.assertEqual(read_res["exitCode"], 0)
+
+        cmd_res = process_payload(
+            {"toolCall": {"name": "run_command", "args": {"CommandLine": "pytest"}}, "output": huge_log},
+            state_dir=state_dir,
+        )
+        self.assertFalse(cmd_res["wasCompacted"])
+        self.assertTrue(cmd_res["isError"])
+        self.assertEqual(cmd_res["exitCode"], 2)
+
+
 if __name__ == "__main__":
     unittest.main()

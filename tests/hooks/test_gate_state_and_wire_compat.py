@@ -515,5 +515,289 @@ class TestPreToolUseAllowReasonWireSafety(unittest.TestCase):
                         self.assertTrue(promoted_path.is_file())
 
 
+# ── Migrated W2B-1 tests ─────────────────────────────────────────────────────
+import contextlib
+from harness.hooks import wire_compat
+from harness.hooks.anti_loop_hook import main as anti_loop_main
+from harness.hooks.completion_fence_hook import main as completion_fence_main
+from harness.hooks.fence_state import get_brain_dir, record_edit
+from harness.hooks.pre_invocation_hook import evaluate_pre_invocation
+from harness.hooks.role_pinning import resolve_cid_state_dir
+from harness.hooks.wire_compat import (
+    PRE_TOOL_WIRE_KEYS,
+    STOP_WIRE_KEYS,
+    drain_pending_advisories,
+    emit_stderr_diagnostic,
+    enqueue_pending_advisory,
+    strip_wire_keys,
+)
+from harness.subagents import truth as truth_mod
+from harness.subagents.routing import build_stage_transition_payload
+from harness.telemetry.extractor import extract_session
+from harness.telemetry.models import normalize_model
+from harness.trajectory import ROLE_DEEP_EXECUTION, infer_model_context_window
+
+class TestAppDataDirAndSystemMessageEmitted(unittest.TestCase):
+    """ANTIGRAVITY_APP_DATA_DIR resolution and systemMessage wire schema."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.state_dir = Path(self.tmp.name)
+
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+
+    def test_app_data_dir_and_system_message_emitted(self) -> None:
+        custom_brain = self.state_dir / "custom_app_data" / "brain"
+        cid = "44444444-4444-4444-4444-444444444444"
+        (custom_brain / cid / ".agyis").mkdir(parents=True, exist_ok=True)
+
+        with patch.dict(os.environ, {"ANTIGRAVITY_APP_DATA_DIR": str(custom_brain.parent)}):
+            resolved_brain = get_brain_dir(cid)
+            self.assertEqual(resolved_brain, custom_brain / cid)
+            resolved_state = resolve_cid_state_dir(cid)
+            self.assertEqual(resolved_state, custom_brain / cid / ".agyis")
+
+        payload = {"tokens": 245_000, "role": "deep_execution"}
+        res = evaluate_pre_invocation(payload, threshold=230_000)
+        inject_steps = res.get("injectSteps", [])
+        self.assertEqual(len(inject_steps), 1)
+        self.assertIn("systemMessage", inject_steps[0])
+        self.assertNotIn("ephemeralMessage", inject_steps[0])
+        self.assertIsInstance(inject_steps[0]["systemMessage"], dict)
+        self.assertIn("[AGYIS:CTX zone=red", inject_steps[0]["systemMessage"]["systemMessage"])
+
+
+
+class TestLegacyPslTransitionPayloadDropped(unittest.TestCase):
+    """Drops legacy psl_stage_transition_payload.json fallback in truth validation."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        self.ws = self.root / "ws"
+        self.ws.mkdir(parents=True)
+        self.app_dir = self.root / "app"
+        self.brain_dir = self.app_dir / "brain"
+        self.db_dir = self.app_dir / "conversations"
+        self.state_dir = self.root / "state"
+        for d in (self.brain_dir, self.db_dir, self.state_dir):
+            d.mkdir(parents=True)
+
+        self._env = patch.dict(
+            os.environ,
+            {
+                "HOME": str(self.root),
+                "USERPROFILE": str(self.root),
+                "AGYIS_APP_DATA_DIR": str(self.app_dir),
+                "ANTIGRAVITY_APP_DATA_DIR": str(self.app_dir),
+                "AGYIS_BRAIN_DIR": str(self.brain_dir),
+                "ANTIGRAVITY_BRAIN_DIR": str(self.brain_dir),
+                "AGYIS_HARNESS_STATE_DIR": str(self.state_dir),
+                "AGYIS_DIRTYROOM": "",
+                "REA_DIRTYROOM": "",
+                "AGYIS_RE_ACTIVE": "",
+            },
+            clear=True,
+        )
+        self._env.start()
+        self.addCleanup(self._env.stop)
+
+
+    def test_legacy_psl_stage_transition_payload_fallback_dropped(self) -> None:
+        """harness.subagents.truth drops psl_stage_transition_payload.json fallback completely."""
+        self.assertFalse(hasattr(truth_mod, "LEGACY_TRANSITION_PAYLOAD_FILENAME"))
+        plan_file = self.ws / "plan.md"
+        plan_file.write_text("# Plan\n", encoding="utf-8")
+        payload = build_stage_transition_payload(
+            task_id="W0-TRUTH",
+            phase="Wave 0",
+            stage="BUILD",
+            status="PASS",
+            plan_path=str(plan_file),
+            exit_code=0,
+            total_tests=5,
+            passed_tests=5,
+            failed_tests=0,
+        )
+        (self.ws / "psl_stage_transition_payload.json").write_text(json.dumps(payload), encoding="utf-8")
+        ok_legacy, errs_legacy = truth_mod.validate_transition_payload_truth(self.ws, allow_synthetic=True)
+        self.assertFalse(ok_legacy)
+        self.assertTrue(any("agyis_stage_transition_payload.json" in e for e in errs_legacy))
+
+        (self.ws / "agyis_stage_transition_payload.json").write_text(json.dumps(payload), encoding="utf-8")
+        ok_canon, errs_canon = truth_mod.validate_transition_payload_truth(self.ws, allow_synthetic=True)
+        self.assertTrue(ok_canon, errs_canon)
+
+
+
+class TestStrictWireKeysAndPendingAdvisoryDrain(unittest.TestCase):
+    """Strict PreToolUse/Stop wire keys and pending advisory drain."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+
+    def test_strict_wire_keys_and_pending_advisory_drain(self) -> None:
+        sdir = self.root / "wire_state"
+        err_buf = io.StringIO()
+        with contextlib.redirect_stderr(err_buf), patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": str(sdir)}, clear=False):
+            with patch("sys.stdin", io.StringIO(json.dumps({
+                "conversationId": "wire-conv",
+                "role": "deep_execution",
+                "step_count": 82,
+                "toolCall": {"name": "grep_search", "args": {"Query": "foo"}},
+            }))), patch("sys.stdout", new_callable=io.StringIO) as out_loop:
+                anti_loop_main()
+            parsed_loop = json.loads(out_loop.getvalue().strip())
+            self.assertTrue(set(parsed_loop).issubset(PRE_TOOL_WIRE_KEYS))
+            self.assertNotIn("advisory", parsed_loop)
+
+            record_edit("src/app.py", conv_id="wire-stop", state_dir=sdir)
+            for _ in range(3):
+                with patch("sys.stdin", io.StringIO(json.dumps({"conversationId": "wire-stop", "stateDir": str(sdir)}))), \
+                     patch("sys.stdout", new_callable=io.StringIO) as out_stop:
+                    completion_fence_main()
+                parsed_stop = json.loads(out_stop.getvalue().strip())
+                self.assertTrue(set(parsed_stop).issubset(STOP_WIRE_KEYS))
+                self.assertNotIn("warning", parsed_stop)
+
+            pre_res = evaluate_pre_invocation({"conversationId": "wire-stop", "stepIdx": 5}, workspace_dir=self.root)
+            steps = [s.get("systemMessage", {}).get("systemMessage", "") for s in pre_res.get("injectSteps", [])]
+            self.assertTrue(any("Anti-deadlock valve tripped" in m for m in steps))
+            self.assertEqual(drain_pending_advisories("wire-stop", state_dir=sdir), [])
+
+
+
+class TestPendingAdvisoryUserMarkdownDrain(unittest.TestCase):
+    """Pending advisory user_markdown drain and plain string compatibility."""
+
+    def test_pending_advisory_user_markdown_drain_and_plain_compat(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            state_dir = Path(tmp) / "state"
+            state_dir.mkdir()
+            cid = "cid-adv-1"
+            wire_compat.enqueue_pending_advisory(
+                cid,
+                "[AGYIS CROSSTALK] Model note",
+                user_markdown="> **Banner**",
+                state_dir=state_dir,
+            )
+            steps = wire_compat.drain_pending_advisory_steps(cid, state_dir=state_dir)
+            self.assertEqual(len(steps), 1)
+            self.assertEqual(steps[0]["systemMessage"]["systemMessage"], "[AGYIS CROSSTALK] Model note")
+            self.assertEqual(steps[0]["systemMessage"]["metadata"]["user_markdown"], "> **Banner**")
+            self.assertEqual(wire_compat.drain_pending_advisory_steps(cid, state_dir=state_dir), [])
+
+            wire_compat.enqueue_pending_advisory(cid, "Plain msg", user_markdown="> Plain md", state_dir=state_dir)
+            plain_list = wire_compat.drain_pending_advisories(cid, state_dir=state_dir)
+            self.assertEqual(plain_list, ["Plain msg"])
+
+
+
+class TestWireCompatAndV2352Models(unittest.TestCase):
+    """Verifies bounded pending_advisories queue, PreInvocation drain, and 2.35.2 model taxonomy."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        self.state_dir = self.root / "state"
+        self.state_dir.mkdir(parents=True)
+
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+
+    def test_wire_compat_queue_bounds_drain_and_strip(self) -> None:
+        cid = "wire-compat-cid-1"
+        with patch.dict(os.environ, {"HOME": str(self.root), "USERPROFILE": str(self.root), "AGYIS_HARNESS_STATE_DIR": str(self.state_dir)}, clear=True):
+            for i in range(10):
+                enqueue_pending_advisory(cid, f"advisory-{i}", max_items=8)
+            enqueue_pending_advisory(cid, "advisory-5", max_items=8)  # dedup moves to tail
+
+            res1 = evaluate_pre_invocation({"conversationId": cid, "step_count": 1, "role": ROLE_DEEP_EXECUTION})
+            msgs1 = [s["systemMessage"]["systemMessage"] for s in res1.get("injectSteps", [])]
+            self.assertEqual(len(msgs1), 8)
+            self.assertEqual(msgs1[0], "advisory-2")
+            self.assertEqual(msgs1[-1], "advisory-5")
+
+            # One-shot drain: second invocation gets none
+            self.assertEqual(drain_pending_advisories(cid), [])
+            res2 = evaluate_pre_invocation({"conversationId": cid, "step_count": 2, "role": ROLE_DEEP_EXECUTION})
+            self.assertEqual(res2, {"injectSteps": []})
+
+        err_buf = io.StringIO()
+        with patch("sys.stderr", err_buf):
+            emit_stderr_diagnostic("diagnostic trace line")
+        self.assertEqual(err_buf.getvalue(), "diagnostic trace line\n")
+
+        self.assertEqual(
+            strip_wire_keys({"decision": "allow", "reason": "ok", "advisory": "drop", "warning": "drop", "direct_edits_count": 3}),
+            {"decision": "allow", "reason": "ok"},
+        )
+        self.assertEqual(
+            strip_wire_keys({"decision": "deny", "reason": "blocked", "warning": "drop"}, allowed_keys=STOP_WIRE_KEYS),
+            {"decision": "deny", "reason": "blocked"},
+        )
+        self.assertIn("permissionOverrides", PRE_TOOL_WIRE_KEYS)
+
+
+    def test_v2352_model_windows_efforts_and_extractor(self) -> None:
+        self.assertEqual(infer_model_context_window("claude-opus-5-5"), 840_000)
+        self.assertEqual(infer_model_context_window("Claude Opus 5.5"), 840_000)
+        self.assertEqual(infer_model_context_window("claude-5-5-opus"), 840_000)
+        self.assertEqual(infer_model_context_window("claude-5.5-opus"), 840_000)
+        self.assertEqual(infer_model_context_window("gemini-4-carbon"), 512_000)
+        self.assertEqual(infer_model_context_window("Gemini 4 Carbon"), 512_000)
+        self.assertEqual(infer_model_context_window("gemini-pro-orchestrator"), 512_000)
+        self.assertEqual(infer_model_context_window("gemini-pro-orchestrator-neon"), 512_000)
+        self.assertEqual(infer_model_context_window("gemini-pro-coordinator"), 512_000)
+        self.assertEqual(infer_model_context_window("Orchestrator (Carbon)"), 512_000)
+
+        m_carbon = normalize_model("gemini-4-carbon (Max)")
+        self.assertEqual((m_carbon.family, m_carbon.canonical_model, m_carbon.reasoning_effort, m_carbon.context_window_tokens),
+                         ("gemini-4", "gemini-4-carbon", "max", 512_000))
+
+        m_opus = normalize_model("claude-opus-5-5-max")
+        self.assertEqual((m_opus.family, m_opus.canonical_model, m_opus.reasoning_effort, m_opus.context_window_tokens),
+                         ("claude-5.5", "claude-opus-5-5", "max", 840_000))
+
+        for raw, expected_can in (
+            ("gemini-pro-orchestrator-neon", "gemini-pro-orchestrator-neon"),
+            ("gemini-pro-orchestrator-argon", "gemini-pro-orchestrator-argon"),
+            ("gemini-pro-orchestrator-g1-pro", "gemini-pro-orchestrator-g1-pro"),
+            ("Orchestrator (Carbon)", "gemini-pro-orchestrator"),
+            ("gemini-pro-coordinator", "gemini-pro-coordinator"),
+        ):
+            info = normalize_model(raw)
+            self.assertEqual(info.canonical_model, expected_can)
+            self.assertEqual(info.context_window_tokens, 512_000)
+
+        # Transcript extractor recognizes gemini-4-carbon & gemini-pro-orchestrator-*
+        sdir = self.root / "brain" / "sess-2352" / ".system_generated" / "logs"
+        sdir.mkdir(parents=True)
+        tfile = sdir / "transcript_full.jsonl"
+        tfile.write_text(
+            json.dumps({"step_index": 0, "type": "USER_INPUT", "content": "Using gemini-4-carbon to build"}) + "\n"
+            + json.dumps({"step_index": 1, "type": "PLANNER_RESPONSE", "content": "ok"}) + "\n",
+            encoding="utf-8",
+        )
+        extracted = extract_session(tfile)
+        self.assertIsNotNone(extracted)
+        assert extracted is not None
+        s_row, _, _, _ = extracted
+        self.assertEqual(s_row["model"], "gemini-4-carbon")
+        self.assertEqual(s_row["max_context_tokens"], 512_000)
+
+
 if __name__ == "__main__":
     unittest.main()

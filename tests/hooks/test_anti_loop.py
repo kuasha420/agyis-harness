@@ -834,5 +834,316 @@ class TestAntiLoopSwarmAndCuaObservationCycles(unittest.TestCase):
         self.assertIn("repeating >= 2 consecutive cycles", denied_post["reason"])
 
 
+# ── Migrated W2B-1 tests ─────────────────────────────────────────────────────
+import contextlib
+import io
+from unittest import mock
+from harness.hooks import anti_loop_hook, wire_compat
+from harness.hooks.anti_drift_hook import check_flight_director_write_guard
+from harness.hooks.anti_loop_hook import _compact_history_args, check_anti_loop
+from harness.hooks.pre_invocation_hook import evaluate_pre_invocation
+from harness.hooks.role_lineage import resolve_hook_role_and_agent
+from harness.hooks.wire_compat import drain_pending_advisories
+
+def _xt_isolated_env(state_dir: Path, **extra: str) -> dict[str, str]:
+    home = str(state_dir.parent)
+    env = {
+        "PATH": os.environ.get("PATH", ""),
+        "HOME": home,
+        "USERPROFILE": home,
+        "AGYIS_HARNESS_STATE_DIR": str(state_dir),
+    }
+    env.update(extra)
+    return env
+
+
+class TestAntiLoopBrandingUnifiedAgyis(unittest.TestCase):
+    """Unified [AGYIS ANTI-LOOP] banner and warning prefix contracts."""
+
+    def test_anti_loop_banners(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            sd = Path(tmp)
+            for _ in range(4):
+                res = check_anti_loop("read_file", {"Path": "a.py"}, conv_id="loop-c", state_dir=sd)
+            self.assertEqual(res["decision"], "deny")
+            self.assertTrue(res["reason"].startswith("[AGYIS ANTI-LOOP] "))
+
+            err = io.StringIO()
+            with patch("sys.stderr", err), patch("harness.hooks.anti_loop_hook.save_history", side_effect=OSError("ro")):
+                check_anti_loop("read_file", {"Path": "b.py"}, conv_id="loop-err", state_dir=sd)
+            self.assertIn("[AGYIS ANTI-LOOP] Warning:", err.getvalue())
+
+
+
+class TestAntiLoopSwarmAndCrosstalkThresholds(unittest.TestCase):
+    """Swarm parallel mutations and crosstalk same-subcommand threshold checks."""
+
+    def test_swarm_parallel_mutations_and_crosstalk_same_subcmd_threshold(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            sd = Path(td)
+            with mock.patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": str(sd)}):
+                for i in range(5):
+                    self.assertEqual(
+                        check_anti_loop("swarm", {"action": "add", "name": f"worker-{i}", "brief": "go"}, conv_id="sw", state_dir=sd, step_count=i)["decision"],
+                        "allow",
+                    )
+                for i in range(5):
+                    self.assertEqual(
+                        check_anti_loop("swarm", {"action": "kill", "name": f"worker-{i}"}, conv_id="sw", state_dir=sd, step_count=5 + i)["decision"],
+                        "allow",
+                    )
+
+                # Single-shot status + list -> 0 advisories
+                r1 = check_anti_loop("run_command", {"CommandLine": "agyis crosstalk status"}, conv_id="xt", state_dir=sd, step_count=1)
+                r2 = check_anti_loop("run_command", {"CommandLine": "agyis crosstalk list"}, conv_id="xt", state_dir=sd, step_count=2)
+                self.assertNotIn("reason", r1)
+                self.assertNotIn("reason", r2)
+                # 2nd status -> still 0 advisories; 3rd status -> advisory (still allow)
+                r3 = check_anti_loop("run_command", {"CommandLine": "agyis crosstalk status"}, conv_id="xt", state_dir=sd, step_count=3)
+                self.assertNotIn("reason", r3)
+                r4 = check_anti_loop("run_command", {"CommandLine": "agyis crosstalk status"}, conv_id="xt", state_dir=sd, step_count=4)
+                self.assertEqual(r4["decision"], "allow")
+                self.assertIn("[AGYIS:LOOP", r4.get("reason", ""))
+
+                # Named add/kill with same (tool, action, name) match even when brief differs
+                for b_idx in range(3):
+                    self.assertEqual(
+                        check_anti_loop("swarm", {"action": "add", "name": "same-w", "brief": f"b-{b_idx}"}, conv_id="sw-same", state_dir=sd, step_count=b_idx)["decision"],
+                        "allow",
+                    )
+                    check_anti_loop("run_command", {"CommandLine": f"echo sep-{b_idx}"}, conv_id="sw-same", state_dir=sd, step_count=10 + b_idx)
+                self.assertEqual(
+                    check_anti_loop("swarm", {"action": "add", "name": "same-w", "brief": "b-final"}, conv_id="sw-same", state_dir=sd, step_count=20)["decision"],
+                    "deny",
+                )
+
+                # swarm post/read/model/title with distinct args must remain distinct
+                for idx in range(5):
+                    self.assertEqual(
+                        check_anti_loop("swarm", {"action": "post", "message": f"msg-{idx}"}, conv_id="sw2", state_dir=sd, step_count=idx)["decision"],
+                        "allow",
+                    )
+                    self.assertEqual(
+                        check_anti_loop("swarm", {"action": "read", "since": idx}, conv_id="sw3", state_dir=sd, step_count=idx)["decision"],
+                        "allow",
+                    )
+                    self.assertEqual(
+                        check_anti_loop("swarm", {"action": "title", "name": "w1", "title": f"t-{idx}"}, conv_id="sw4", state_dir=sd, step_count=idx)["decision"],
+                        "allow",
+                    )
+
+
+
+class TestAntiLoopV240(unittest.TestCase):
+    """Tests tightened edit_file/read_file thresholds and tool-specific recovery guidance."""
+
+    def test_read_file_and_edit_file_deny_on_third_identical_call(self) -> None:
+        from harness.hooks.anti_loop_hook import check_anti_loop
+
+        with tempfile.TemporaryDirectory() as td:
+            sd = Path(td)
+            read_args = {"Path": "/tmp/a.py", "StartLine": 1, "EndLine": 20}
+            self.assertEqual(check_anti_loop("read_file", read_args, "cid-r", state_dir=sd)["decision"], "allow")
+            self.assertEqual(check_anti_loop("read_file", read_args, "cid-r", state_dir=sd)["decision"], "allow")
+            res_r = check_anti_loop("read_file", read_args, "cid-r", state_dir=sd)
+            self.assertEqual(res_r["decision"], "deny")
+            self.assertIn("StartLine/EndLine/ByteOffset", res_r["reason"])
+            # Paginated read_file with different StartLine is allowed
+            self.assertEqual(
+                check_anti_loop("read_file", {"Path": "/tmp/a.py", "StartLine": 21, "EndLine": 40}, "cid-r", state_dir=sd)["decision"],
+                "allow",
+            )
+
+            edit_args = {"Path": "/tmp/a.py", "Target": "x = 1", "Replacement": "x = 2"}
+            self.assertEqual(check_anti_loop("edit_file", edit_args, "cid-e", state_dir=sd)["decision"], "allow")
+            self.assertEqual(check_anti_loop("edit_file", edit_args, "cid-e", state_dir=sd)["decision"], "allow")
+            res_e = check_anti_loop("edit_file", edit_args, "cid-e", state_dir=sd)
+            self.assertEqual(res_e["decision"], "deny")
+            self.assertIn("Target", res_e["reason"])
+
+            # view_file preserves MAX_REPEATS = 3
+            view_args = {"AbsolutePath": "/tmp/a.py", "StartLine": 1, "EndLine": 10}
+            for _ in range(3):
+                self.assertEqual(check_anti_loop("view_file", view_args, "cid-v", state_dir=sd)["decision"], "allow")
+            self.assertEqual(check_anti_loop("view_file", view_args, "cid-v", state_dir=sd)["decision"], "deny")
+
+
+
+class TestAntiLoopHistoryCompactionAndStickyLookup(unittest.TestCase):
+    """Anti-loop oversized history compaction and live brain sticky lookup."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+
+    def test_anti_loop_compacts_history_args_and_catches_oversized_loops(self) -> None:
+        big_text = "A" * 800
+        compacted = _compact_history_args({"Content": big_text, "ok": "short"})
+        self.assertTrue(compacted["Content"].startswith("__sha256:"))
+        self.assertIn(":800:", compacted["Content"])
+        self.assertEqual(compacted["ok"], "short")
+
+        state_dir = self.root / "loop_state"
+        for _ in range(3):
+            res = check_anti_loop(
+                "write_file",
+                {"TargetFile": "foo.py", "CodeContent": big_text},
+                conv_id="conv-loop-big",
+                state_dir=state_dir,
+            )
+            self.assertEqual(res["decision"], "allow")
+        blocked = check_anti_loop(
+            "write_file",
+            {"TargetFile": "foo.py", "CodeContent": big_text},
+            conv_id="conv-loop-big",
+            state_dir=state_dir,
+        )
+        self.assertEqual(blocked["decision"], "deny")
+        saved = json.loads((state_dir / "history_conv-loop-big.json").read_text(encoding="utf-8"))
+        self.assertTrue(saved[-1]["args"]["CodeContent"].startswith("__sha256:"))
+
+
+    def test_anti_loop_live_brain_sticky_lookup_and_fd_guard_cid_parity(self) -> None:
+        app_dir = self.root / "app"
+        brain_dir = app_dir / "brain"
+        state_dir = self.root / "state"
+        ws_dir = self.root / "ws"
+        state_dir.mkdir(parents=True)
+
+        cid_exec = "exec-sticky-001"
+        cid_fd = "fd-sticky-002"
+        cid_ws = "ws-sticky-003"
+        cid_legacy = "legacy-sticky-005"
+        for cid, role in ((cid_exec, "deep_execution"),):
+            agyis_dir = brain_dir / cid / ".agyis"
+            agyis_dir.mkdir(parents=True)
+            (agyis_dir / f"role_state_{cid}.json").write_text(
+                json.dumps({"conversation_id": cid, "checkpoint": 0, "role": role, "source": "pillar_1"}),
+                encoding="utf-8",
+            )
+        # Legacy persisted sticky role_state_<cid>.json with "epoch" key (backwards-compat fallback)
+        for cid, role in ((cid_fd, "flight_director"), (cid_legacy, "deep_execution")):
+            agyis_dir = brain_dir / cid / ".agyis"
+            agyis_dir.mkdir(parents=True)
+            (agyis_dir / f"role_state_{cid}.json").write_text(
+                json.dumps({"conversation_id": cid, "epoch": 0, "role": role, "source": "pillar_1"}),
+                encoding="utf-8",
+            )
+        ws_cp = ws_dir / ".agents" / "artifacts" / "checkpoints" / cid_ws
+        ws_cp.mkdir(parents=True)
+        (ws_cp / f"role_state_{cid_ws}.json").write_text(
+            json.dumps({"conversation_id": cid_ws, "checkpoint": 0, "role": "deep_execution"}),
+            encoding="utf-8",
+        )
+
+        env = {
+            "HOME": str(self.root),
+            "USERPROFILE": str(self.root),
+            "AGYIS_APP_DATA_DIR": str(app_dir),
+            "AGYIS_HARNESS_STATE_DIR": str(state_dir),
+        }
+        with contextlib.redirect_stderr(io.StringIO()), patch.dict(os.environ, env, clear=True):
+            res_exec = check_anti_loop(
+                "grep_search",
+                {"Query": "foo"},
+                conv_id=cid_exec,
+                step_count=85,
+                state_dir=None,
+            )
+            self.assertEqual(res_exec["decision"], "allow")
+            # Deduplicated horizon injection path: anti_loop never enqueues duplicate horizon advisories
+            exec_advisories = drain_pending_advisories(cid_exec, state_dir=state_dir)
+            self.assertEqual(exec_advisories, [])
+
+            # Verify legacy "epoch" sticky state is honored in pre_invocation_hook & role_pinning
+            res_legacy_pre = evaluate_pre_invocation(
+                {"conversationId": cid_legacy, "step_count": 80},
+                workspace_dir=ws_dir,
+            )
+            legacy_msgs = [
+                s.get("systemMessage", {}).get("systemMessage", "")
+                for s in res_legacy_pre.get("injectSteps", [])
+                if isinstance(s.get("systemMessage"), dict)
+            ]
+            self.assertEqual(len(legacy_msgs), 1)
+            self.assertIn("[AGYIS:HORIZON step=80/80 action=verify_diff_and_checkpoint]", legacy_msgs[0])
+            self.assertFalse(any("RESTORE" in m for m in legacy_msgs))
+
+            res_fd = check_anti_loop(
+                "grep_search",
+                {"Query": "foo"},
+                conv_id=cid_fd,
+                step_count=85,
+                state_dir=None,
+            )
+            self.assertEqual(res_fd["decision"], "allow")
+            self.assertEqual(drain_pending_advisories(cid_fd, state_dir=state_dir), [])
+
+            self.assertEqual(
+                resolve_hook_role_and_agent({"conversationId": cid_ws, "workspacePaths": [str(ws_dir)]}),
+                ("deep_execution", None),
+            )
+
+            live_fd_cid = "fd-live-parity-004"
+            with patch.dict(os.environ, {"ANTIGRAVITY_CONVERSATION_ID": live_fd_cid}, clear=False):
+                for idx in range(4):
+                    check_flight_director_write_guard({
+                        "role": "flight_director",
+                        "toolCall": {"name": "write_file", "args": {"TargetFile": f"src/m{idx}.py"}},
+                    })
+                self.assertTrue((state_dir / f"cockpit_direct_edits_{live_fd_cid}.json").is_file())
+                fd_advisories = drain_pending_advisories(live_fd_cid, state_dir=state_dir)
+                self.assertTrue(any("[AGYIS FLIGHT DIRECTOR] Advisory" in m for m in fd_advisories))
+
+
+
+class TestAntiLoopCrosstalkPollingAdvisoryOnly(unittest.TestCase):
+    """D6 advisory-only crosstalk polling vs hard-denied background task logs."""
+
+    def test_anti_loop_crosstalk_polling_is_advisory_only_while_task_logs_deny(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            state_dir = Path(tmp) / "state"
+            state_dir.mkdir()
+            cid = "cid-poll-1"
+            poll_args = {"CommandLine": "curl -s http://127.0.0.1:42/exa.language_server_pb.ConversationService/GetConversation -d '{}'"}
+            with mock.patch.dict(os.environ, _xt_isolated_env(state_dir), clear=True):
+                res1 = anti_loop_hook.check_anti_loop("run_command", poll_args, conv_id=cid, state_dir=state_dir)
+                self.assertEqual(res1["decision"], "allow")
+                for attempt in range(4):
+                    err_buf = io.StringIO()
+                    with mock.patch("sys.stderr", err_buf):
+                        res_n = anti_loop_hook.check_anti_loop("run_command", poll_args, conv_id=cid, state_dir=state_dir)
+                    self.assertEqual(res_n["decision"], "allow", f"Attempt {attempt + 2} should never deny GetConversation polling")
+                    self.assertIn("GetConversation/ListConversations", res_n.get("reason", ""))
+                    self.assertIn("AGYIS ANTI-LOOP", err_buf.getvalue())
+                drained = wire_compat.drain_pending_advisory_steps(cid, state_dir=state_dir)
+                self.assertTrue(any("user_markdown" in s.get("systemMessage", {}).get("metadata", {}) for s in drained))
+
+                list_sig = {"name": "run_command", "args": {"CommandLine": "curl -s http://127.0.0.1:42/exa.language_server_pb.ConversationService/ListConversations -d '{}'"}}
+                self.assertTrue(anti_loop_hook._is_background_poll(list_sig))
+                for _ in range(4):
+                    self.assertEqual(
+                        anti_loop_hook.check_anti_loop("run_command", list_sig["args"], conv_id="cid-poll-list", state_dir=state_dir)["decision"],
+                        "allow",
+                    )
+
+                # Existing background task log inspection still hard-denies on >=3 consecutive calls
+                task_args = {"CommandLine": "tail -n 20 .system_generated/tasks/worker1.log"}
+                for _ in range(2):
+                    self.assertEqual(
+                        anti_loop_hook.check_anti_loop("run_command", task_args, conv_id="cid-task-1", state_dir=state_dir)["decision"],
+                        "allow",
+                    )
+                self.assertEqual(
+                    anti_loop_hook.check_anti_loop("run_command", task_args, conv_id="cid-task-1", state_dir=state_dir)["decision"],
+                    "deny",
+                )
+
+
 if __name__ == "__main__":
     unittest.main()
