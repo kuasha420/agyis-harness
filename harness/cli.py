@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import harness
+from harness.cli_deprecations import maybe_emit_cli_deprecation
 from harness.cli_parsers_core import register_core_parsers
 from harness.cli_parsers_ops import register_ops_parsers
 from harness.commands.code import register_code_parser
@@ -203,6 +204,7 @@ def main(
                     sys.stdout.flush()
                 return rc
             if first_tok == "ext":
+                maybe_emit_cli_deprecation("ext", raw_argv)
                 rc = _resolve_export("cmd_ext")(raw_argv[1:])
                 if hasattr(sys.stdout, "flush"):
                     sys.stdout.flush()
@@ -225,8 +227,10 @@ def main(
         elif args.subcommand == "re":
             rc = _resolve_export("cmd_re")(getattr(args, "re_args", []))
         elif args.subcommand == "ext":
+            maybe_emit_cli_deprecation("ext", raw_argv)
             rc = _resolve_export("cmd_ext")(getattr(args, "ext_args", []))
         else:
+            maybe_emit_cli_deprecation(args.subcommand, raw_argv)
             handler_attr = _SUBCOMMAND_ATTRS.get(args.subcommand)
             rc = _resolve_export(handler_attr)(args) if handler_attr else 0
 

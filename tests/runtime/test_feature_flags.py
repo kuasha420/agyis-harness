@@ -19,6 +19,7 @@ import unittest
 
 from harness.runtime.feature_flags import (
     FEATURE_REGISTRY,
+    REGENT_GRADUATION_GATES,
     VALID_CHANNELS,
     VALID_STAGES,
     audit_feature_flags,
@@ -80,6 +81,21 @@ class TestFeatureFlagsRegistryAndChannels(unittest.TestCase):
         spec = get_feature_spec("watchtower_v2")
         with self.assertRaises(FrozenInstanceError):
             spec.stage = "ga"  # type: ignore[misc]
+
+        # Decision A8: regent_governor stays dev until live A/B soak graduation gates pass
+        regent_spec = get_feature_spec("regent_governor")
+        self.assertEqual(regent_spec.stage, "dev")
+        self.assertTrue(regent_spec.default_dev)
+        self.assertFalse(regent_spec.default_rc)
+        self.assertFalse(regent_spec.default_ga)
+        self.assertEqual(
+            REGENT_GRADUATION_GATES,
+            (
+                "4os_ci_green",
+                "overnight_ab_soak_token_win",
+                "7d_fleet_dogfood_zero_false_kills",
+            ),
+        )
 
     def test_channel_resolution_precedence_and_validation(self) -> None:
         self.assertEqual(VALID_CHANNELS, ("stable", "rc", "dev"))

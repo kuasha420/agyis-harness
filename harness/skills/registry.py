@@ -28,6 +28,7 @@ from harness.skills.presets import (
     GROUP_PRESETS,
     LANGUAGE_RUNTIME_PRESETS,
     STACK_PRESETS,
+    classify_skill_pack,
 )
 from harness.utils.frontmatter import parse_frontmatter
 
@@ -44,6 +45,7 @@ class SkillSpec:
     body: str = ""
     frontmatter: Dict[str, Any] = field(default_factory=dict)
     tier: str = "harness"
+    pack: str = "core"
     disable_slash_command: bool = False
     disable_model_invocation: bool = False
 
@@ -74,6 +76,7 @@ def _scan_skills_dir(src: Path, tier: str = "harness") -> List[SkillSpec]:
                 body=body,
                 frontmatter=fm,
                 tier=tier,
+                pack=classify_skill_pack(name),
                 disable_slash_command=disable_slash,
                 disable_model_invocation=disable_model,
             )

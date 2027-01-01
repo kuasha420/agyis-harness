@@ -27,6 +27,11 @@ from harness.utils.state import atomic_write_json
 VALID_STAGES: Tuple[str, ...] = ("ga", "rc", "dev", "experimental")
 VALID_CHANNELS: Tuple[str, ...] = ("stable", "rc", "dev")
 VALID_SCOPES: Tuple[str, ...] = ("global", "workspace")
+REGENT_GRADUATION_GATES: Tuple[str, ...] = (
+    "4os_ci_green",
+    "overnight_ab_soak_token_win",
+    "7d_fleet_dogfood_zero_false_kills",
+)
 
 _TRUE_STRINGS = frozenset({"1", "true", "yes", "on"})
 _FALSE_STRINGS = frozenset({"0", "false", "no", "off"})
@@ -557,6 +562,7 @@ def audit_feature_flags(
 __all__ = [
     "FEATURE_REGISTRY",
     "FeatureFlagSpec",
+    "REGENT_GRADUATION_GATES",
     "VALID_CHANNELS",
     "VALID_SCOPES",
     "VALID_STAGES",

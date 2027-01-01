@@ -33,11 +33,14 @@ from harness.runtime.hygiene_checks import check_duplicate_skills, check_in_tree
 
 from harness.skills import (
     ARCHITECTURAL_ROLE_PRESETS,
+    CORE_SKILLS,
     DEFAULT_SKILLS_DIR,
     DEFAULT_TARGET_DIR,
     LANGUAGE_RUNTIME_PRESETS,
+    OPT_IN_SKILL_PACKS,
     STACK_PRESETS,
     SkillSpec,
+    classify_skill_pack,
     detect_monorepo_stack,
     detect_workspace_role,
     detect_workspace_stack,
@@ -2063,6 +2066,29 @@ class TestSkillsDedupGate(unittest.TestCase):
             res_self = check_duplicate_skills(workspace_root=ws, config_dir=cfg)
             self.assertEqual(res_self["status"], "PASS")
             self.assertEqual(res_self["duplicates"], [])
+
+    def test_core_and_opt_in_skill_packs_partition_bundled_skills(self) -> None:
+        """Decision A7: 14 core + 3 disjoint opt-in packs (7 + 3 + 8 = 18) partition all 32 bundled skills."""
+        self.assertEqual(len(CORE_SKILLS), 14)
+        self.assertEqual(set(OPT_IN_SKILL_PACKS.keys()), {"host-ops", "sec-re-desktop", "obs-migration-ext"})
+        self.assertEqual(len(OPT_IN_SKILL_PACKS["host-ops"]), 7)
+        self.assertEqual(len(OPT_IN_SKILL_PACKS["sec-re-desktop"]), 3)
+        self.assertEqual(len(OPT_IN_SKILL_PACKS["obs-migration-ext"]), 8)
+
+        all_sets = [set(CORE_SKILLS), *(set(v) for v in OPT_IN_SKILL_PACKS.values())]
+        seen: set[str] = set()
+        for group in all_sets:
+            self.assertTrue(seen.isdisjoint(group), f"Overlap detected: {seen & group}")
+            seen |= group
+
+        bundled = list_skills()
+        self.assertEqual(len(bundled), 32)
+        self.assertEqual(seen, {s.name for s in bundled})
+
+        for spec in bundled:
+            self.assertEqual(spec.pack, classify_skill_pack(spec.name))
+            self.assertIn(spec.pack, {"core", "host-ops", "sec-re-desktop", "obs-migration-ext"})
+        self.assertEqual(classify_skill_pack("my_custom_repo_skill"), "custom")
 
 
 if __name__ == "__main__":

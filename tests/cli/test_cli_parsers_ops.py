@@ -234,6 +234,12 @@ class TestCliAndPipelineFixesV202(unittest.TestCase):
 
 
 # ── Migrated W2B-1 tests ─────────────────────────────────────────────────────
+from harness.cli_deprecations import (
+    CORE_CLI_VERBS,
+    DEPRECATED_TOP_LEVEL_VERBS,
+    get_cli_deprecation_message,
+    maybe_emit_cli_deprecation,
+)
 from harness.cli_parsers_core import register_core_parsers
 
 class TestRegisterCoreParsersIncludesUpgrade(unittest.TestCase):
@@ -247,6 +253,55 @@ class TestRegisterCoreParsersIncludesUpgrade(unittest.TestCase):
         self.assertEqual(parsed.command, "upgrade")
         self.assertTrue(parsed.check)
         self.assertTrue(parsed.json)
+
+
+class TestCliDeprecationRunway(unittest.TestCase):
+    """Validates Decision A6 v2.3.x non-breaking CLI verb deprecation runway (35 -> 18)."""
+
+    def test_core_and_deprecated_verbs_partition_live_subcommands(self) -> None:
+        parser = build_parser()
+        live_subcommands = {
+            name
+            for action in parser._actions
+            if isinstance(action, argparse._SubParsersAction)
+            for name in action.choices
+        }
+        self.assertEqual(len(CORE_CLI_VERBS), 18)
+        self.assertEqual(len(DEPRECATED_TOP_LEVEL_VERBS), 17)
+        self.assertTrue(CORE_CLI_VERBS.isdisjoint(DEPRECATED_TOP_LEVEL_VERBS.keys()))
+        self.assertEqual(CORE_CLI_VERBS | set(DEPRECATED_TOP_LEVEL_VERBS.keys()), live_subcommands)
+        self.assertEqual(len(live_subcommands), 35)
+
+    def test_maybe_emit_cli_deprecation_respects_tty_env_and_json(self) -> None:
+        buf = io.StringIO()
+        with patch.dict("os.environ", {"AGYIS_DEPRECATION_WARNINGS": "1"}, clear=False):
+            emitted = maybe_emit_cli_deprecation("init", ["init"], stream=buf)
+            self.assertIsNotNone(emitted)
+            self.assertIn("onboard init", buf.getvalue())
+
+        # Strictly silent for non-TTY default
+        silent_buf = io.StringIO()
+        with patch.dict("os.environ", {}, clear=True):
+            self.assertIsNone(maybe_emit_cli_deprecation("init", ["init"], stream=silent_buf))
+            self.assertEqual(silent_buf.getvalue(), "")
+
+        # Strictly silent under --json, -h, --help, or AGYIS_QUIET_DEPRECATIONS=1
+        with patch.dict("os.environ", {"AGYIS_DEPRECATION_WARNINGS": "1"}, clear=False):
+            for argv in (["init", "--json"], ["init", "-h"], ["init", "--help"]):
+                json_buf = io.StringIO()
+                self.assertIsNone(maybe_emit_cli_deprecation("init", argv, stream=json_buf))
+                self.assertEqual(json_buf.getvalue(), "")
+            quiet_buf = io.StringIO()
+            with patch.dict("os.environ", {"AGYIS_QUIET_DEPRECATIONS": "1"}, clear=False):
+                self.assertIsNone(maybe_emit_cli_deprecation("init", ["init"], stream=quiet_buf))
+                self.assertEqual(quiet_buf.getvalue(), "")
+
+        # Core verbs never emit deprecation notices
+        self.assertIsNone(get_cli_deprecation_message("onboard"))
+        core_buf = io.StringIO()
+        with patch.dict("os.environ", {"AGYIS_DEPRECATION_WARNINGS": "1"}, clear=False):
+            self.assertIsNone(maybe_emit_cli_deprecation("onboard", ["onboard"], stream=core_buf))
+            self.assertEqual(core_buf.getvalue(), "")
 
 
 if __name__ == "__main__":

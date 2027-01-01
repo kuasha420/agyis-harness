@@ -13,6 +13,7 @@ one-shot CID-scoped queue drained by `PreInvocation` into `injectSteps`.
 
 from __future__ import annotations
 
+from collections import OrderedDict
 import json
 from pathlib import Path
 import sys
@@ -64,6 +65,51 @@ REMOTE_AGENT_TOOL_ALIASES: Dict[str, str] = {
 }
 
 _SURFACE_4B_EVENTS: frozenset[str] = frozenset({"pre_tool_execution", "post_tool_execution"})
+_CANONICAL_LOWER_EVENTS: frozenset[str] = frozenset({
+    "pretooluse",
+    "posttooluse",
+    "preinvocation",
+    "postinvocation",
+    "sessionstart",
+    "stop",
+})
+LEGACY_WIRE_EVENT_ALIASES: frozenset[str] = frozenset(
+    k
+    for k in REMOTE_AGENT_EVENT_ALIASES
+    if k not in _SURFACE_4B_EVENTS and k not in _CANONICAL_LOWER_EVENTS
+)
+LEGACY_WIRE_TOOL_ALIASES: frozenset[str] = frozenset({
+    "code_execution",
+    "view_file",
+    "write_to_file",
+    "replace_file_content",
+})
+_MAX_LEGACY_ALIAS_KEYS: int = 64
+_LEGACY_WIRE_ALIAS_HITS: "OrderedDict[str, int]" = OrderedDict()
+
+
+def _record_legacy_wire_alias_hit(kind: str, alias: str) -> None:
+    """Increment bounded LRU in-memory counter for legacy wire alias usage (zero disk I/O)."""
+    key = f"{kind}:{alias}"
+    if key in _LEGACY_WIRE_ALIAS_HITS:
+        _LEGACY_WIRE_ALIAS_HITS[key] += 1
+        _LEGACY_WIRE_ALIAS_HITS.move_to_end(key)
+        return
+    if len(_LEGACY_WIRE_ALIAS_HITS) >= _MAX_LEGACY_ALIAS_KEYS:
+        _LEGACY_WIRE_ALIAS_HITS.popitem(last=False)
+    _LEGACY_WIRE_ALIAS_HITS[key] = 1
+
+
+def get_legacy_wire_alias_hits() -> Dict[str, int]:
+    """Return a shallow snapshot of bounded legacy wire alias hit counts."""
+    return dict(_LEGACY_WIRE_ALIAS_HITS)
+
+
+def reset_legacy_wire_alias_hits() -> None:
+    """Clear the in-memory legacy wire alias hit counter."""
+    _LEGACY_WIRE_ALIAS_HITS.clear()
+
+
 _SURFACE_4B_KEYS: frozenset[str] = frozenset({
     "tool_call",
     "tool_name",
@@ -360,7 +406,10 @@ def extract_hook_event_name(payload: Mapping[str, Any]) -> str:
     for key in ("hookEventName", "hookEvent", "hook_event", "hook_event_name", "event"):
         val = payload.get(key)
         if isinstance(val, str) and val.strip():
-            return val.strip().lower()
+            ev = val.strip().lower()
+            if ev in LEGACY_WIRE_EVENT_ALIASES:
+                _record_legacy_wire_alias_hit("event", ev)
+            return ev
     return ""
 
 
@@ -371,7 +420,10 @@ def normalize_tool_name(tool_name: Any) -> str:
     stripped = tool_name.strip()
     if not stripped:
         return ""
-    return REMOTE_AGENT_TOOL_ALIASES.get(stripped.lower(), stripped)
+    low = stripped.lower()
+    if low in LEGACY_WIRE_TOOL_ALIASES:
+        _record_legacy_wire_alias_hit("tool", low)
+    return REMOTE_AGENT_TOOL_ALIASES.get(low, stripped)
 
 
 def is_remote_agent_4b_payload(payload: Mapping[str, Any]) -> bool:
@@ -491,6 +543,8 @@ def normalize_hook_payload(
 
 
 __all__ = [
+    "LEGACY_WIRE_EVENT_ALIASES",
+    "LEGACY_WIRE_TOOL_ALIASES",
     "MAX_HOOK_PAYLOAD_BYTES",
     "MAX_PENDING_ADVISORIES",
     "POST_INVOCATION_WIRE_KEYS",
@@ -506,11 +560,13 @@ __all__ = [
     "enqueue_pending_advisory",
     "extract_hook_event_name",
     "format_regent_status_strip",
+    "get_legacy_wire_alias_hits",
     "is_remote_agent_4b_payload",
     "normalize_hook_payload",
     "normalize_tool_name",
     "parse_hook_payload",
     "read_hook_stdin",
     "read_mcp_pruner_totals",
+    "reset_legacy_wire_alias_hits",
     "strip_wire_keys",
 ]

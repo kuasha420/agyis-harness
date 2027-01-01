@@ -26,11 +26,16 @@ from harness.hooks import command_safety_hook as csh
 from harness.hooks import composite_dispatch as cd
 from harness.hooks.inline_script_guard import promote_inline_script_to_scratch
 from harness.hooks.wire_compat import (
+    LEGACY_WIRE_EVENT_ALIASES,
+    LEGACY_WIRE_TOOL_ALIASES,
+    REMOTE_AGENT_EVENT_ALIASES,
     REMOTE_AGENT_TOOL_ALIASES,
     drain_pending_advisories,
+    get_legacy_wire_alias_hits,
     is_remote_agent_4b_payload,
     normalize_hook_payload,
     normalize_tool_name,
+    reset_legacy_wire_alias_hits,
 )
 
 
@@ -797,6 +802,40 @@ class TestWireCompatAndV2352Models(unittest.TestCase):
         s_row, _, _, _ = extracted
         self.assertEqual(s_row["model"], "gemini-4-carbon")
         self.assertEqual(s_row["max_context_tokens"], 512_000)
+
+    def test_legacy_wire_aliases_remain_functional_and_track_bounded_hits(self) -> None:
+        reset_legacy_wire_alias_hits()
+        self.assertEqual(get_legacy_wire_alias_hits(), {})
+
+        # Active Surface 4B and canonical PascalCase events are NOT legacy
+        for active_ev in ("pre_tool_execution", "post_tool_execution", "pretooluse", "posttooluse", "stop"):
+            self.assertNotIn(active_ev, LEGACY_WIRE_EVENT_ALIASES)
+
+        # Deprecated kebab/snake event aliases and tool aliases remain mapped in v2.3.x
+        self.assertIn("pre-tool-use", LEGACY_WIRE_EVENT_ALIASES)
+        self.assertIn("pre_tool_use", LEGACY_WIRE_EVENT_ALIASES)
+        self.assertTrue(LEGACY_WIRE_EVENT_ALIASES.issubset(REMOTE_AGENT_EVENT_ALIASES.keys()))
+        self.assertEqual(
+            LEGACY_WIRE_TOOL_ALIASES,
+            frozenset({"code_execution", "view_file", "write_to_file", "replace_file_content"}),
+        )
+
+        # Active events do not increment legacy hits
+        self.assertEqual(extract_hook_event_name({"hookEventName": "PreToolUse"}), "pretooluse")
+        self.assertEqual(extract_hook_event_name({"hook_event": "pre_tool_execution"}), "pre_tool_execution")
+        self.assertEqual(get_legacy_wire_alias_hits(), {})
+
+        # Legacy event and tool aliases still normalize identically while counting hits
+        self.assertEqual(extract_hook_event_name({"hook_event": "pre-tool-use"}), "pre-tool-use")
+        self.assertEqual(normalize_tool_name("code_execution"), "run_command")
+        self.assertEqual(normalize_tool_name("view_file"), "read_file")
+        hits = get_legacy_wire_alias_hits()
+        self.assertEqual(hits.get("event:pre-tool-use"), 1)
+        self.assertEqual(hits.get("tool:code_execution"), 1)
+        self.assertEqual(hits.get("tool:view_file"), 1)
+
+        reset_legacy_wire_alias_hits()
+        self.assertEqual(get_legacy_wire_alias_hits(), {})
 
 
 if __name__ == "__main__":
