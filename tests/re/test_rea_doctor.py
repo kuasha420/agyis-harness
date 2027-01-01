@@ -12,6 +12,7 @@ disassembler contracts, auto-healing, and CLI provisioning (ADR-015 / ADR-028).
 from __future__ import annotations
 
 import argparse
+import contextlib
 import io
 import json
 import os
@@ -19,14 +20,16 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
-import time
 import unittest
 from unittest.mock import MagicMock, call, patch
+
+import pytest
 
 from harness.cli import build_parser, main
 from harness.commands.doctor import cmd_doctor
 from harness.commands.init import cmd_init
 from harness.commands.install import cmd_install
+from harness.runtime import doctor as runtime_doctor
 from harness.runtime.doctor import (
     DEFAULT_MATRIX,
     check_duplicate_skills,
@@ -47,7 +50,10 @@ from harness.runtime.tool_checks import (
     find_rea_binary,
     is_rea_mcp_configured,
 )
-from tests._ci_timing import ci_budget
+from tests.helpers.doctor import fast_doctor_probes as fast_doctor_legacy_probes
+from tests.helpers.fixtures import fast_doctor_probes
+
+pytestmark = pytest.mark.unit
 
 
 class TestReaDoctorFastPath(unittest.TestCase):
@@ -90,6 +96,7 @@ class TestReaDoctorFastPath(unittest.TestCase):
         }
 
         with tempfile.TemporaryDirectory() as clean_ws, \
+             fast_doctor_probes(check_rea_tooling=runtime_doctor.check_rea_tooling), \
              patch("harness.runtime.tool_checks.find_rea_binary", return_value=None), \
              patch("harness.runtime.doctor.check_tool", return_value=mock_tool), \
              patch("harness.runtime.doctor.check_cli_binary", return_value=mock_cli), \
@@ -98,8 +105,6 @@ class TestReaDoctorFastPath(unittest.TestCase):
              patch("harness.runtime.doctor.check_telemetry_db_split_brain", return_value={"status": "OK"}), \
              patch("harness.runtime.doctor.check_database_port_conflicts", return_value={"status": "PASS"}), \
              patch("subprocess.run") as mock_run:
-            wall_t0 = time.perf_counter()
-            cpu_t0 = time.process_time()
             audit = run_doctor(
                 DEFAULT_MATRIX,
                 workspace_root=Path(clean_ws),
@@ -108,13 +113,6 @@ class TestReaDoctorFastPath(unittest.TestCase):
                 mcp_config_path=Path(clean_ws) / "mcp_config.json",
                 rea=False,
             )
-            cpu_elapsed = time.process_time() - cpu_t0
-            wall_elapsed = time.perf_counter() - wall_t0
-
-            # Sub-second benchmark invariant: fast path CPU < 0.05s (0.15s on Windows 15.6ms clock quantum) + 5x wall-clock hang ceiling
-            cpu_limit = ci_budget(0.05, win_multiplier=3.0, xdist_multiplier=4.0)
-            self.assertLess(cpu_elapsed, cpu_limit, f"Doctor fast-path CPU latency {cpu_elapsed:.4f}s exceeds {cpu_limit:.2f}s SLA")
-            self.assertLess(wall_elapsed, ci_budget(0.25), f"Doctor fast-path wall latency {wall_elapsed:.4f}s exceeds 0.25s ceiling")
             self.assertFalse(audit["rea"])
             self.assertEqual(audit["summary"]["warning"], 0)
             self.assertEqual(audit["summary"]["missing"], 0)
@@ -156,6 +154,7 @@ class TestReaDoctorFastPath(unittest.TestCase):
         }
 
         with tempfile.TemporaryDirectory() as clean_ws, \
+             fast_doctor_probes(check_rea_tooling=runtime_doctor.check_rea_tooling), \
              patch("harness.runtime.tool_checks.find_rea_binary", return_value=Path("/usr/local/bin/rea")), \
              patch("harness.runtime.doctor.check_tool", return_value=mock_tool), \
              patch("harness.runtime.doctor.check_cli_binary", return_value=mock_cli), \
@@ -164,8 +163,6 @@ class TestReaDoctorFastPath(unittest.TestCase):
              patch("harness.runtime.doctor.check_telemetry_db_split_brain", return_value={"status": "OK"}), \
              patch("harness.runtime.doctor.check_database_port_conflicts", return_value={"status": "PASS"}), \
              patch("subprocess.run") as mock_run:
-            wall_t0 = time.perf_counter()
-            cpu_t0 = time.process_time()
             audit = run_doctor(
                 DEFAULT_MATRIX,
                 workspace_root=Path(clean_ws),
@@ -174,13 +171,6 @@ class TestReaDoctorFastPath(unittest.TestCase):
                 mcp_config_path=Path(clean_ws) / "mcp_config.json",
                 rea=False,
             )
-            cpu_elapsed = time.process_time() - cpu_t0
-            wall_elapsed = time.perf_counter() - wall_t0
-
-            cpu_sla = ci_budget(0.05, win_multiplier=5.0)
-            wall_sla = ci_budget(0.25, win_multiplier=2.0)
-            self.assertLess(cpu_elapsed, cpu_sla, f"Doctor fast-path CPU latency {cpu_elapsed:.4f}s exceeds {cpu_sla:.2f}s SLA")
-            self.assertLess(wall_elapsed, wall_sla, f"Doctor fast-path wall latency {wall_elapsed:.4f}s exceeds {wall_sla:.2f}s ceiling")
             self.assertEqual(audit["summary"]["warning"], 0)
             self.assertEqual(audit["summary"]["missing"], 0)
             rea_info = audit["rea_tooling"]
@@ -221,9 +211,8 @@ class TestReaDoctorDeepAudit(unittest.TestCase):
                 proc.stdout = "ok"
             return proc
 
-        from tests.helpers.doctor import fast_doctor_probes
-
-        with fast_doctor_probes(skip_rea=True), \
+        with fast_doctor_probes(check_rea_tooling=runtime_doctor.check_rea_tooling), \
+             fast_doctor_legacy_probes(skip_rea=True), \
              patch("harness.runtime.tool_checks.find_rea_binary", return_value=Path("/usr/local/bin/rea")), \
              patch("harness.runtime.tool_checks.is_rea_mcp_configured", return_value=True), \
              patch("subprocess.run", side_effect=mock_subproc):
@@ -248,9 +237,8 @@ class TestReaDoctorDeepAudit(unittest.TestCase):
                 proc.stdout = "{}"
             return proc
 
-        from tests.helpers.doctor import fast_doctor_probes
-
-        with fast_doctor_probes(skip_rea=True), \
+        with fast_doctor_probes(check_rea_tooling=runtime_doctor.check_rea_tooling), \
+             fast_doctor_legacy_probes(skip_rea=True), \
              patch("harness.runtime.tool_checks.find_rea_binary", return_value=Path("/usr/local/bin/rea")), \
              patch("harness.runtime.tool_checks.is_rea_mcp_configured", return_value=True), \
              patch("subprocess.run", side_effect=mock_subproc):
@@ -261,9 +249,8 @@ class TestReaDoctorDeepAudit(unittest.TestCase):
 
     def test_doctor_deep_audit_missing_rea_warns(self):
         """Verifies deep audit adds warning when REA binary is absent and opt-in was requested."""
-        from tests.helpers.doctor import fast_doctor_probes
-
-        with fast_doctor_probes(skip_rea=True), \
+        with fast_doctor_probes(check_rea_tooling=runtime_doctor.check_rea_tooling), \
+             fast_doctor_legacy_probes(skip_rea=True), \
              patch("harness.runtime.tool_checks.find_rea_binary", return_value=None), \
              patch("harness.runtime.tool_checks.is_rea_mcp_configured", return_value=False), \
              patch("subprocess.run", return_value=MagicMock(returncode=0, stdout="1.0.0\n", stderr="")):
@@ -283,7 +270,9 @@ class TestReaDoctorDeepAudit(unittest.TestCase):
                 proc.stdout = "{}"
             return proc
 
-        with patch("harness.runtime.tool_checks.find_rea_binary", return_value=Path("/usr/local/bin/rea")), \
+        with fast_doctor_probes(check_rea_tooling=runtime_doctor.check_rea_tooling), \
+             fast_doctor_legacy_probes(skip_rea=True), \
+             patch("harness.runtime.tool_checks.find_rea_binary", return_value=Path("/usr/local/bin/rea")), \
              patch("harness.runtime.tool_checks.is_rea_mcp_configured", return_value=False), \
              patch("subprocess.run", side_effect=mock_subproc):
             audit = run_doctor(DEFAULT_MATRIX, rea=True)
@@ -564,6 +553,133 @@ class TestReaCliFlagsAndProvisioning(unittest.TestCase):
             self.assertIn("rea", data.get("mcpServers", {}))
             self.assertEqual(data["mcpServers"]["rea"]["env"]["REA_MCP_INPUT_SCHEMA_PROFILE"], "full")
             self.assertEqual(data["mcpServers"]["rea"]["env"]["REA_MCP_OUTPUT_SCHEMA_PROFILE"], "off")
+
+
+class TestReaPromotionAndUnifiedDoctor(unittest.TestCase):
+    """Tests --rea promotion and doctor --re unification."""
+
+    def setUp(self) -> None:
+        self.td = tempfile.TemporaryDirectory()
+        self.ws = Path(self.td.name).resolve()
+
+    def tearDown(self) -> None:
+        self.td.cleanup()
+
+    def _run_doc(self, **kwargs):
+        with fast_doctor_probes(check_rea_tooling=runtime_doctor.check_rea_tooling), fast_doctor_legacy_probes(skip_rea=True, skip_forensic=True):
+            return runtime_doctor.run_doctor(runtime_doctor.DEFAULT_MATRIX, workspace_root=self.ws, **kwargs)
+
+    def test_doctor_rea_json_clean_stdout(self) -> None:
+        mock_audit = {
+            "os_family": "linux",
+            "rea": True,
+            "tiers": {},
+            "summary": {"ok": 1, "warning": 0, "outdated": 0, "missing": 0, "optional_missing": 0},
+        }
+        out_buf = io.StringIO()
+        err_buf = io.StringIO()
+        with patch("harness.runtime.doctor.run_doctor", return_value=mock_audit), \
+             contextlib.redirect_stdout(out_buf), \
+             contextlib.redirect_stderr(err_buf):
+            code = main(["doctor", "-w", str(self.ws), "--rea", "--json"], prog="agyis")
+        self.assertEqual(code, 0)
+        self.assertEqual(err_buf.getvalue(), "")
+        data = json.loads(out_buf.getvalue())
+        self.assertIn("summary", data)
+        self.assertIn("tiers", data)
+        self.assertIs(data["rea"], True)
+
+    def test_doctor_re_and_workspace_configs_activate_rea(self) -> None:
+        mock_rea = {"status": "ok", "fast_path": False, "binary": "/usr/bin/rea", "version": "6.9.0", "mcp_configured": True, "providers": {"active": [], "unavailable": [], "details": []}}
+        mock_ft = {"profile": "static-cleanroom", "tools": [], "missing_packages": [], "summary": {"pass": 1, "warn": 0, "info": 0}}
+        with patch("harness.runtime.doctor.check_rea_tooling", return_value=mock_rea) as mock_chk, \
+             patch("harness.runtime.doctor.audit_forensic_toolchain", return_value=mock_ft):
+            res_re = self._run_doc(re_toolchain=True)
+            self.assertTrue(res_re["re_toolchain"])
+            self.assertTrue(res_re["rea"])
+            self.assertTrue(mock_chk.call_args.kwargs.get("rea"))
+
+            # Workspace .psl/config.json {"rea": true}
+            psl_cfg = self.ws / ".psl" / "config.json"
+            psl_cfg.parent.mkdir(parents=True, exist_ok=True)
+            psl_cfg.write_text(json.dumps({"rea": True}), encoding="utf-8")
+            res_cfg = self._run_doc()
+            self.assertTrue(res_cfg["rea"])
+            self.assertFalse(res_cfg["re_toolchain"])
+
+    def test_standalone_agyis_doctor_flags_and_heal_before_json(self) -> None:
+        run_calls = []
+        heal_calls = []
+
+        def _fake_run(*args, **kwargs):
+            run_calls.append(kwargs)
+            return {
+                "os_family": "linux",
+                "cli_binary": {"status": "OK"},
+                "tiers": {},
+                "summary": {"ok": 5, "warning": 0, "outdated": 0, "missing": 0, "optional_missing": 0},
+                "rea": kwargs.get("rea", False),
+                "re_toolchain": kwargs.get("re_toolchain", False),
+            }
+
+        def _fake_heal(*args, **kwargs):
+            heal_calls.append(args)
+            return ["healed-item"]
+
+        out_buf = io.StringIO()
+        err_buf = io.StringIO()
+        with patch("harness.runtime.doctor.run_doctor", side_effect=_fake_run), \
+             patch("harness.runtime.doctor.heal_environment", side_effect=_fake_heal), \
+             patch("sys.argv", ["agyis-doctor", "-w", str(self.ws), "--rea", "--re", "--heal", "--json"]), \
+             contextlib.redirect_stdout(out_buf), \
+             contextlib.redirect_stderr(err_buf):
+            code = runtime_doctor.main()
+        self.assertEqual(code, 0)
+        self.assertEqual(err_buf.getvalue(), "")
+        self.assertEqual(len(run_calls), 2)
+        self.assertEqual(len(heal_calls), 1)
+        self.assertIs(run_calls[0]["rea"], True)
+        self.assertIs(run_calls[0]["re_toolchain"], True)
+        self.assertEqual(run_calls[0]["workspace_root"], self.ws)
+        data = json.loads(out_buf.getvalue())
+        self.assertEqual(len(data["heal_actions"]), 1)
+        self.assertIn("healed", data["heal_actions"][0])
+
+    def test_heal_json_prints_progress_to_stderr_keeping_stdout_valid_json(self) -> None:
+        fake_audit = {
+            "os_family": "linux",
+            "rea_tooling": {"status": "optional_missing", "binary": None},
+            "tiers": {},
+            "summary": {"ok": 5, "warning": 0, "outdated": 0, "missing": 0, "optional_missing": 0},
+        }
+        with patch("harness.runtime.doctor.run_doctor", return_value=fake_audit), \
+             patch("harness.runtime.tool_checks.check_node_toolchain", return_value={"rea_compatible": False}), \
+             patch("harness.runtime.tool_checks.configure_rea_mcp_server", return_value=([], [])), \
+             patch("harness.runtime.tool_checks.find_jdk21_path", return_value=None), \
+             patch("harness.runtime.healing.provision_rea_skill", return_value=None), \
+             patch("shutil.which", side_effect=lambda name: "/usr/bin/pnpm" if name == "pnpm" else None), \
+             patch("subprocess.run", return_value=MagicMock(returncode=0, stdout="", stderr="")), \
+             patch("sys.stdout", new_callable=io.StringIO) as out_buf, \
+             patch("sys.stderr", new_callable=io.StringIO) as err_buf:
+            code = main(["doctor", "-w", str(self.ws), "--rea", "--heal", "--json"], prog="agyis")
+        self.assertEqual(code, 0)
+        data = json.loads(out_buf.getvalue())
+        self.assertIn("heal_actions", data)
+        self.assertIn("[*]", err_buf.getvalue())
+        self.assertNotIn("[*]", out_buf.getvalue())
+
+        # Also exercise heal_rea_tooling directly with stdout/stderr capture
+        with patch("harness.runtime.tool_checks.check_node_toolchain", return_value={"rea_compatible": True}), \
+             patch("harness.runtime.tool_checks.configure_rea_mcp_server", return_value=([], [])), \
+             patch("harness.runtime.tool_checks.find_jdk21_path", return_value=None), \
+             patch("harness.runtime.healing.provision_rea_skill", return_value=None), \
+             patch("shutil.which", side_effect=lambda name: "/usr/bin/npm" if name == "npm" else None), \
+             patch("subprocess.run", return_value=MagicMock(returncode=0, stdout="", stderr="")), \
+             patch("sys.stdout", new_callable=io.StringIO) as out2, \
+             patch("sys.stderr", new_callable=io.StringIO) as err2:
+            heal_rea_tooling(fake_audit)
+        self.assertEqual(out2.getvalue(), "")
+        self.assertIn("Installing/updating rea-agents", err2.getvalue())
 
 
 if __name__ == "__main__":

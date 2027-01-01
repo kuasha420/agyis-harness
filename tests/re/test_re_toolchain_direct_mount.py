@@ -25,6 +25,8 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from harness.re.patcher import (
     AUTO_DISCOVERY_SIGNATURE,
     DIRECT_MOUNT_SIGNATURE,
@@ -40,43 +42,13 @@ from harness.re.scaffold import (
     init_dirtyroom_db,
     scaffold_dirtyroom,
 )
+from tests.helpers.fixtures import require_node, symlink_or_skip
+from tests.re._fixtures import (
+    isolate_registry as _isolate_registry,
+    make_synthetic_pcap as _make_synthetic_pcap,
+)
 
-
-def _isolate_registry(test_case: unittest.TestCase) -> Path:
-    """Redirects AGYIS_DIRTYROOM_REGISTRY into an isolated temp dir for test hermeticity."""
-    reg_td = tempfile.TemporaryDirectory()
-    reg_path = Path(reg_td.name) / "agyis_dirtyrooms.json"
-    orig_val = os.environ.get("AGYIS_DIRTYROOM_REGISTRY")
-    os.environ["AGYIS_DIRTYROOM_REGISTRY"] = str(reg_path)
-
-    def _restore() -> None:
-        if orig_val is None:
-            os.environ.pop("AGYIS_DIRTYROOM_REGISTRY", None)
-        else:
-            os.environ["AGYIS_DIRTYROOM_REGISTRY"] = orig_val
-        reg_td.cleanup()
-
-    test_case.addCleanup(_restore)
-    return reg_path
-
-
-def _make_synthetic_pcap(packets_spec: list) -> bytes:
-    """Generates a valid minimal libpcap binary stream for hermetic testing."""
-    hdr = struct.pack("<IHHiIII", 0xA1B2C3D4, 2, 4, 0, 0, 65535, 1)
-    buf = bytearray(hdr)
-    for ts_sec, ts_usec, proto_num, src_ip, dst_ip, s_port, d_port, payload in packets_spec:
-        src_bytes = socket.inet_aton(src_ip)
-        dst_bytes = socket.inet_aton(dst_ip)
-        l4 = struct.pack(">HH", s_port, d_port) + b"\x00\x00\x00\x00"
-        ip_payload = l4 + payload
-        total_len = 20 + len(ip_payload)
-        ip_hdr = struct.pack("!BBHHHBBH4s4s", 0x45, 0, total_len, 1234, 0, 64, proto_num, 0, src_bytes, dst_bytes)
-        eth = b"\x00" * 12 + struct.pack(">H", 0x0800)
-        frame = eth + ip_hdr + ip_payload
-        pkt_hdr = struct.pack("<IIII", ts_sec, ts_usec, len(frame), len(frame))
-        buf.extend(pkt_hdr)
-        buf.extend(frame)
-    return bytes(buf)
+pytestmark = pytest.mark.integration
 
 
 class TestGlobalReaDirectMountAndRegistry(unittest.TestCase):
@@ -171,7 +143,7 @@ class TestGlobalReaDirectMountAndRegistry(unittest.TestCase):
         dr = ws / ".dirtyroom"
         (dr / "ghidra").mkdir(parents=True)
         (dr / "ghidra" / "MyProj.gpr").write_text("gpr", encoding="utf-8")
-        (ws / "dirtyroom").symlink_to(".dirtyroom", target_is_directory=True)
+        symlink_or_skip(self, ws / "dirtyroom", Path(".dirtyroom"), target_is_directory=True)
 
         cfg_file = self.root / "mcp_re.json"
         fake_jdk = self.root / "jdk-21"
@@ -406,7 +378,7 @@ class TestGlobalReaDirectMountAndRegistry(unittest.TestCase):
         (ext_mount / "ghidra" / "ExtProj.gpr").write_text("gpr", encoding="utf-8")
         ws_ext = self.root / "ws_symlink_dr"
         ws_ext.mkdir()
-        (ws_ext / ".dirtyroom").symlink_to(ext_mount, target_is_directory=True)
+        symlink_or_skip(self, ws_ext / ".dirtyroom", ext_mount, target_is_directory=True)
 
         res_ext = register_dirtyroom(ws_ext / ".dirtyroom", registry_path=reg_file)
         self.assertTrue(res_ext["registered"])
@@ -501,9 +473,7 @@ class TestGlobalReaDirectMountAndRegistry(unittest.TestCase):
 
     def test_v4_registry_and_launcher_edge_case_regressions(self):
         """Regression tests for relative paths, URI-special chars, null last_seen, SHA-conflict rejection, seed continuation, state-dir parity, and canonical PRP casing."""
-        node_bin = shutil.which("node")
-        if not node_bin:
-            self.skipTest("node binary not available in PATH")
+        node_bin = require_node()
 
         from harness.re.registry import load_dirtyroom_registry, register_dirtyroom
 
@@ -511,7 +481,7 @@ class TestGlobalReaDirectMountAndRegistry(unittest.TestCase):
         ws_rel = self.root / "ws_relative"
         (ws_rel / ".dirtyroom" / "ghidra").mkdir(parents=True)
         (ws_rel / ".dirtyroom" / "ghidra" / "RelProj.gpr").write_text("gpr", encoding="utf-8")
-        (ws_rel / "dirtyroom").symlink_to(".dirtyroom", target_is_directory=True)
+        symlink_or_skip(self, ws_rel / "dirtyroom", Path(".dirtyroom"), target_is_directory=True)
         reg_rel = self.root / "reg_rel.json"
         orig_cwd = os.getcwd()
         try:
@@ -549,7 +519,7 @@ class TestGlobalReaDirectMountAndRegistry(unittest.TestCase):
         (ws_uri / ".dirtyroom" / "ghidra").mkdir(parents=True)
         (ws_uri / ".dirtyroom" / "symbols").mkdir(parents=True)
         (ws_uri / ".dirtyroom" / "ghidra" / "UriProj.gpr").write_text("gpr", encoding="utf-8")
-        (ws_uri / "dirtyroom").symlink_to(".dirtyroom", target_is_directory=True)
+        symlink_or_skip(self, ws_uri / "dirtyroom", Path(".dirtyroom"), target_is_directory=True)
         conn_uri = sqlite3.connect(ws_uri / ".dirtyroom" / "symbols" / "dirtyroom.db")
         conn_uri.execute("CREATE TABLE binaries (name TEXT, sha256 TEXT)")
         conn_uri.execute("INSERT INTO binaries VALUES (?, ?)", ("UriApp.exe", "123456abcdef" + "0" * 52))
@@ -617,7 +587,7 @@ class TestGlobalReaDirectMountAndRegistry(unittest.TestCase):
         conn_a.execute("INSERT INTO binaries VALUES (?, ?)", ("Game.exe", "a" * 64))
         conn_a.commit()
         conn_a.close()
-        (ws_a / "dirtyroom").symlink_to(".dirtyroom", target_is_directory=True)
+        symlink_or_skip(self, ws_a / "dirtyroom", Path(".dirtyroom"), target_is_directory=True)
 
         # Workspace B: AppB.exe in ProjB.gpr (unregistered), symlinked from ws_a/.dirtyroom/binaries/AppB.exe
         ws_b = self.root / "ws_b"
@@ -632,10 +602,10 @@ class TestGlobalReaDirectMountAndRegistry(unittest.TestCase):
         (ws_b / ".dirtyroom" / "binaries").mkdir(parents=True)
         app_b_real = ws_b / ".dirtyroom" / "binaries" / "AppB.exe"
         app_b_real.write_bytes(b"MZB")
-        (ws_b / "dirtyroom").symlink_to(".dirtyroom", target_is_directory=True)
+        symlink_or_skip(self, ws_b / "dirtyroom", Path(".dirtyroom"), target_is_directory=True)
         (ws_a / ".dirtyroom" / "binaries").mkdir(parents=True)
         app_b_link = ws_a / ".dirtyroom" / "binaries" / "AppB.exe"
-        app_b_link.symlink_to(app_b_real)
+        symlink_or_skip(self, app_b_link, app_b_real)
 
         # Unrelated v2 Game.exe outside any dirtyroom (SHA cccccccccccc != aaaaaaaaaaaa)
         ext_v2 = self.root / "ext_v2"

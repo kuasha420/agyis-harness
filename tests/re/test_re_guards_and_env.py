@@ -16,6 +16,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import pytest
+
 from harness.re.env import (
     build_rea_subprocess_env,
     format_rea_shell_env_prefix,
@@ -34,6 +36,8 @@ from harness.utils.systemd import (
     quote_systemd_token,
     run_user_systemctl,
 )
+
+pytestmark = pytest.mark.unit
 
 
 class TestReGuards(unittest.TestCase):
