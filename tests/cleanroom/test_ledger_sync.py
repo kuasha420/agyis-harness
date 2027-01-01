@@ -22,6 +22,10 @@ from harness.cleanroom.obligation import validate_obligation_ledger
 from harness.cli import build_parser, main as cli_main
 from harness.hooks.completion_fence_hook import is_manifest_verified
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 
 class TestLedgerSync(unittest.TestCase):
     def setUp(self) -> None:

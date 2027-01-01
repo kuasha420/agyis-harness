@@ -26,6 +26,10 @@ from harness.telemetry.extractor import ensure_telemetry_schema, extract_session
 from harness.trajectory.lineage import read_conversation_lineage
 from harness.trajectory.transcript_reader import extract_spawned_subagents
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 
 def _write_transcript(brain_dir: Path, cid: str, steps: list[dict]) -> Path:
     logs_dir = brain_dir / cid / ".system_generated" / "logs"

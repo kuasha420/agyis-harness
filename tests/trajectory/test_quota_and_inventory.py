@@ -43,11 +43,16 @@ from harness.trajectory.quota_pricing import (
     resolve_model_pricing,
     resolve_quota_tier,
 )
-from tests.trajectory.test_fleet_tokens import (
-    _build_step_ts_blob,
-    _pb_ld,
-    _pb_varint_field,
+import pytest
+
+from tests.helpers.fixtures import symlink_or_skip
+from tests.helpers.protobuf import (
+    build_step_ts_blob as _build_step_ts_blob,
+    pb_ld as _pb_ld,
+    pb_varint_field as _pb_varint_field,
 )
+
+pytestmark = pytest.mark.unit
 
 
 def _gen_blob_with_est(
@@ -257,7 +262,7 @@ class TestCustomizationInventoryAndCliParity(unittest.TestCase):
             # Symlink duplicate inside global skills dir
             dup_dir = cfg / "skills" / "alpha-link"
             dup_dir.mkdir(parents=True)
-            os.symlink(skill_file, dup_dir / "SKILL.md")
+            symlink_or_skip(self, dup_dir / "SKILL.md", skill_file)
 
             rules_dir = ws / ".agents" / "rules"
             rules_dir.mkdir(parents=True)
@@ -369,9 +374,10 @@ class TestCustomizationInventoryAndCliParity(unittest.TestCase):
                 # Workspace symlink to canonical plugin skill also suppresses frozen-wheel mirror copy
                 ws_link_dir = p_ws / ".agents" / "skills" / "watchtower"
                 ws_link_dir.mkdir(parents=True)
-                os.symlink(
-                    p_cfg / "plugins" / "agyis-harness" / "skills" / "watchtower" / "SKILL.md",
+                symlink_or_skip(
+                    self,
                     ws_link_dir / "SKILL.md",
+                    p_cfg / "plugins" / "agyis-harness" / "skills" / "watchtower" / "SKILL.md",
                 )
                 rep_link = estimate_customization_inventory(
                     workspace_dir=p_ws,

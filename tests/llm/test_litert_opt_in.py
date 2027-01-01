@@ -18,17 +18,29 @@ import threading
 import unittest
 from unittest import mock
 
-from harness.llm.client import LocalLlmClient, LocalLlmConfig
+import pytest
+
+from harness.llm.client import LocalLlmClient, LocalLlmConfig, LocalLlmResponse
 from harness.llm.litert import (
+    DEFAULT_LITERT_MODEL_PATHS,
+    LITERT_SETUP_HINT,
     MAX_LITERT_OUTPUT_BYTES,
     MAX_LITERT_PROMPT_BYTES,
     MAX_OPT_IN_INPUT_CHARS,
     _run_litert_cli_subprocess,
+    detect_local_gemma_runtime,
     parse_json_object,
     summarize_diff_opt_in,
     summarize_spill_opt_in,
     synthesize_checkpoint_opt_in,
 )
+from harness.llm.scorer import RUBRIC_DIMENSIONS, score_transcript
+from harness.re.knowledge import ensure_schema_v2
+from harness.re.scaffold import init_dirtyroom_db
+from harness.re.summarize import summarize_re_function
+import sqlite3
+
+pytestmark = pytest.mark.unit
 from harness.llm.litert_opt_in import (
     anonymize_text_home_paths,
     build_checkpoint_synthesis_request,
@@ -554,6 +566,197 @@ class TestLiteRtMultimodalAttachmentsAndBackends(unittest.TestCase):
             )
             self.assertFalse(res_bad_be.ok)
             self.assertIn("does not support", res_bad_be.error)
+
+    def test_detect_local_gemma_runtime_model_sources_and_offline_guard(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fake_home = root / "home"
+            fake_home.mkdir()
+            ws = root / "ws"
+            ws.mkdir()
+
+            # 1. Nothing installed, probe_http=False -> heuristic, zero network calls
+            with (
+                mock.patch.dict(os.environ, {"AGYIS_LITERT_MODEL_PATH": ""}, clear=False),
+                mock.patch("harness.llm.litert.shutil.which", return_value=None),
+                mock.patch("harness.llm.litert.importlib.util.find_spec", return_value=None),
+                mock.patch.object(LocalLlmClient, "health_check", side_effect=AssertionError("must not probe HTTP")),
+            ):
+                rt = detect_local_gemma_runtime(workspace_root=ws, probe_http=False, home_dir=fake_home)
+            self.assertFalse(rt["litert_ready"])
+            self.assertEqual(rt["litert_model_path"], "")
+            self.assertFalse(rt["local_openai_ready"])
+            self.assertEqual(rt["active_backend"], "heuristic")
+            self.assertEqual(rt["model"], "heuristic-v2")
+            self.assertEqual(rt["cost_usd"], 0.0)
+            self.assertEqual(rt["setup_hint"], LITERT_SETUP_HINT)
+            self.assertEqual(DEFAULT_LITERT_MODEL_PATHS, ("~/.litert-lm/models/gemma4-26b/model.litertlm",))
+
+            # 2. Default ~/.litert-lm/models/gemma4-26b/model.litertlm + litert-lm CLI -> litert_ready=True
+            default_model = fake_home / ".litert-lm" / "models" / "gemma4-26b" / "model.litertlm"
+            default_model.parent.mkdir(parents=True)
+            default_model.write_bytes(b"fake-litert")
+            with (
+                mock.patch.dict(os.environ, {"AGYIS_LITERT_MODEL_PATH": ""}, clear=False),
+                mock.patch("harness.llm.litert.shutil.which", return_value="/usr/bin/litert-lm"),
+                mock.patch("harness.llm.litert.importlib.util.find_spec", return_value=None),
+            ):
+                rt_cli = detect_local_gemma_runtime(workspace_root=ws, probe_http=False, home_dir=fake_home)
+            self.assertTrue(rt_cli["litert_ready"])
+            self.assertTrue(rt_cli["litert_cli"])
+            self.assertFalse(rt_cli["litert_sdk"])
+            self.assertEqual(rt_cli["litert_model_path"], "~/.litert-lm/models/gemma4-26b/model.litertlm")
+            self.assertEqual(rt_cli["active_backend"], "litert")
+            self.assertEqual(rt_cli["model"], "gemma4-26b")
+
+            # 3. Model present WITHOUT CLI or SDK -> litert_ready=False
+            with (
+                mock.patch.dict(os.environ, {"AGYIS_LITERT_MODEL_PATH": ""}, clear=False),
+                mock.patch("harness.llm.litert.shutil.which", return_value=None),
+                mock.patch("harness.llm.litert.importlib.util.find_spec", return_value=None),
+            ):
+                rt_no_exec = detect_local_gemma_runtime(workspace_root=ws, probe_http=False, home_dir=fake_home)
+            self.assertFalse(rt_no_exec["litert_ready"])
+            self.assertEqual(rt_no_exec["litert_model_path"], "~/.litert-lm/models/gemma4-26b/model.litertlm")
+
+            # 4. Glob fallback *gemma*/*.litertlm + google.antigravity SDK WITHOUT CLI -> litert_sdk=True, litert_ready=False (PSL-INV-002)
+            default_model.unlink()
+            alt_model = fake_home / ".litert-lm" / "models" / "my-gemma-4b" / "weights.litertlm"
+            alt_model.parent.mkdir(parents=True)
+            alt_model.write_bytes(b"alt")
+            with (
+                mock.patch.dict(os.environ, {"AGYIS_LITERT_MODEL_PATH": ""}, clear=False),
+                mock.patch("harness.llm.litert.shutil.which", return_value=None),
+                mock.patch("harness.llm.litert.importlib.util.find_spec", return_value=object()),
+            ):
+                rt_sdk = detect_local_gemma_runtime(workspace_root=ws, probe_http=False, home_dir=fake_home)
+            self.assertFalse(rt_sdk["litert_ready"])
+            self.assertFalse(rt_sdk["litert_cli"])
+            self.assertTrue(rt_sdk["litert_sdk"])
+            self.assertEqual(rt_sdk["active_backend"], "heuristic")
+            self.assertEqual(rt_sdk["litert_model_path"], "~/.litert-lm/models/my-gemma-4b/weights.litertlm")
+
+            # Glob fallback WITH litert-lm CLI -> litert_ready=True and active_backend="litert"
+            with (
+                mock.patch.dict(os.environ, {"AGYIS_LITERT_MODEL_PATH": ""}, clear=False),
+                mock.patch("harness.llm.litert.shutil.which", return_value="/usr/bin/litert-lm"),
+                mock.patch("harness.llm.litert.importlib.util.find_spec", return_value=object()),
+            ):
+                rt_glob_cli = detect_local_gemma_runtime(workspace_root=ws, probe_http=False, home_dir=fake_home)
+            self.assertTrue(rt_glob_cli["litert_ready"])
+            self.assertTrue(rt_glob_cli["litert_cli"])
+            self.assertTrue(rt_glob_cli["litert_sdk"])
+            self.assertEqual(rt_glob_cli["active_backend"], "litert")
+            self.assertEqual(rt_glob_cli["model"], "my-gemma-4b")
+
+            # 5. .agyis/policy.toml local_llm.litert_model_path takes priority over default/glob
+            pol_model = fake_home / "custom_models" / "gemma-policy" / "p.litertlm"
+            pol_model.parent.mkdir(parents=True)
+            pol_model.write_bytes(b"pol")
+            (ws / ".agyis").mkdir()
+            (ws / ".agyis" / "policy.toml").write_text(
+                f"schema_version = 1\n[local_llm]\nlitert_model_path = {json.dumps(str(pol_model))}\n",
+                encoding="utf-8",
+            )
+            with (
+                mock.patch.dict(os.environ, {"AGYIS_LITERT_MODEL_PATH": ""}, clear=False),
+                mock.patch("harness.llm.litert.shutil.which", return_value="/usr/bin/litert-lm"),
+                mock.patch("harness.llm.litert.importlib.util.find_spec", return_value=None),
+            ):
+                rt_pol = detect_local_gemma_runtime(workspace_root=ws, probe_http=False, home_dir=fake_home)
+            self.assertEqual(rt_pol["litert_model_path"], "~/custom_models/gemma-policy/p.litertlm")
+            self.assertEqual(rt_pol["model"], "gemma-policy")
+
+            # 6. AGYIS_LITERT_MODEL_PATH overrides policy.toml
+            env_model = fake_home / "env_models" / "gemma-env" / "e.litertlm"
+            env_model.parent.mkdir(parents=True)
+            env_model.write_bytes(b"env")
+            with (
+                mock.patch.dict(os.environ, {"AGYIS_LITERT_MODEL_PATH": str(env_model)}, clear=False),
+                mock.patch("harness.llm.litert.shutil.which", return_value="/usr/bin/litert-lm"),
+                mock.patch("harness.llm.litert.importlib.util.find_spec", return_value=None),
+            ):
+                rt_env = detect_local_gemma_runtime(workspace_root=ws, probe_http=False, home_dir=fake_home)
+            self.assertEqual(rt_env["litert_model_path"], "~/env_models/gemma-env/e.litertlm")
+            self.assertEqual(rt_env["model"], "gemma-env")
+
+            # 7. probe_http=True detects loopback OpenAI-compatible server when LiteRT is unavailable
+            with (
+                mock.patch.dict(os.environ, {"AGYIS_LITERT_MODEL_PATH": ""}, clear=False),
+                mock.patch("harness.llm.litert.shutil.which", return_value=None),
+                mock.patch("harness.llm.litert.importlib.util.find_spec", return_value=None),
+                mock.patch.object(
+                    LocalLlmClient,
+                    "health_check",
+                    return_value=LocalLlmResponse(ok=True, model="gemma4:26b"),
+                ),
+            ):
+                rt_http = detect_local_gemma_runtime(workspace_root=ws, probe_http=True, home_dir=fake_home)
+            self.assertTrue(rt_http["local_openai_ready"])
+            self.assertEqual(rt_http["local_openai_model"], "gemma4:26b")
+            self.assertEqual(rt_http["active_backend"], "local_openai")
+            self.assertEqual(rt_http["model"], "gemma4:26b")
+
+    def test_shared_litert_stack_across_audit_scorer_and_re_summarize(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+
+            # 1. Audit scorer via LiteRT runner
+            tr = root / "transcript.jsonl"
+            tr.write_text(
+                json.dumps({"type": "USER_INPUT", "content": "Run tests"}) + "\n",
+                encoding="utf-8",
+            )
+            litert_score = score_transcript(
+                str(tr),
+                prefer_backend="litert",
+                litert_runner=lambda _d, _m: {
+                    "dimensions": {k: 17 for k in RUBRIC_DIMENSIONS},
+                    "rationale": "Scored on-device via LiteRT Gemma.",
+                },
+            )
+            self.assertTrue(litert_score["ok"])
+            self.assertEqual(litert_score["source"], "litert")
+            self.assertEqual(litert_score["backend"], "litert")
+            self.assertFalse(litert_score["offline_fallback"])
+            self.assertEqual(litert_score["total_score"], 85)
+
+            # 2. RE summarize via LiteRT runner -> writes litert:<model> evidence_ref into annotations
+            dr = root / ".dirtyroom"
+            db_path = dr / "symbols" / "dirtyroom.db"
+            init_dirtyroom_db(db_path)
+            conn = sqlite3.connect(db_path)
+            ensure_schema_v2(conn)
+            conn.execute(
+                "INSERT INTO binaries (name, sha256, file_size, architecture, format, created_at) "
+                "VALUES ('sample.elf', 'abc', 512, 'x86_64', 'ELF', '2026-01-01T00:00:00Z')"
+            )
+            bid = conn.execute("SELECT id FROM binaries WHERE name='sample.elf'").fetchone()[0]
+            conn.execute(
+                "INSERT INTO functions (binary_id, name, address, size, signature, is_exported, created_at) "
+                "VALUES (?, 'sub_401000', ?, 32, 'int sub_401000(void)', 0, '2026-01-01T00:00:00Z')",
+                (bid, 0x401000),
+            )
+            conn.commit()
+            conn.close()
+
+            re_res = summarize_re_function(
+                "0x401000",
+                binary="sample.elf",
+                dirtyroom_root=dr,
+                prefer_backend="litert",
+                litert_runner=lambda _d, _m: {
+                    "suggested_name": "init_ring_buffer",
+                    "summary": "Initializes ring buffer pointers on startup.",
+                    "inputs": [],
+                    "side_effects": ["zeros control block"],
+                    "confidence": 0.9,
+                },
+            )
+            self.assertTrue(re_res["ok"])
+            self.assertEqual(re_res["backend"], "litert")
+            self.assertEqual(re_res["symbol_name"], "init_ring_buffer")
+            self.assertTrue(re_res["evidence_ref"].startswith("litert:"))
 
 
 if __name__ == "__main__":

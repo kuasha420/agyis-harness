@@ -70,8 +70,8 @@ def init_legacy_telemetry_db(path: Path) -> sqlite3.Connection:
 
 
 def init_modern_telemetry_db(path: Path) -> sqlite3.Connection:
-    """Create a modern telemetry SQLite database via `pipeline.db_schema.init_db`."""
-    from pipeline.db_schema import init_db
+    """Create a modern telemetry SQLite database via `harness.telemetry.schema.init_db`."""
+    from harness.telemetry.schema import init_db
 
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(path))

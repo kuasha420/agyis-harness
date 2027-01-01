@@ -24,6 +24,10 @@ from typing import Any, Dict, List, Optional, Tuple
 import unittest
 from unittest.mock import MagicMock, patch
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 # Dynamic repository resolution for hermetic test execution
 repo_root = Path(__file__).resolve().parents[2]
 

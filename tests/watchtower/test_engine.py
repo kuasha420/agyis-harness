@@ -10,6 +10,7 @@ import datetime
 import json
 import os
 from pathlib import Path
+import shutil
 import sqlite3
 import subprocess
 import tempfile
@@ -17,6 +18,12 @@ import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
+
+import pytest
+
+from tests.helpers.git import commit_file, git_run, make_repo
+
+pytestmark = pytest.mark.integration
 
 from harness.watchtower import (
     MAX_ENGINE_CACHE,
@@ -306,6 +313,87 @@ class TestWatchtowerMetrics(unittest.TestCase):
 class TestWatchtowerScanners(unittest.TestCase):
     """Tests for Crosstalk lineage collapse, Git active-WIP grace, OpenCode RO, and health probes."""
 
+    _template_td: tempfile.TemporaryDirectory[str]
+    _old_template_repo: Path
+    _recent_template_repo: Path
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        super().setUpClass()
+        cls._template_td = tempfile.TemporaryDirectory()
+        now_i = int(time.time())
+        cls._old_template_repo = make_repo(
+            Path(cls._template_td.name) / "old_template_repo",
+            user_name="Watchtower Test",
+            user_email="watchtower@example.com",
+        )
+        (cls._old_template_repo / "README.md").write_text("hello\n", encoding="utf-8")
+        (cls._old_template_repo / "src").mkdir(exist_ok=True)
+        (cls._old_template_repo / "src" / "app.py").write_text("x = 1\n", encoding="utf-8")
+        git_run(cls._old_template_repo, "add", "README.md", "src/app.py")
+        old_ts = f"{now_i - 96 * 3600} +0000"
+        git_run(
+            cls._old_template_repo,
+            "commit",
+            "-q",
+            "-m",
+            "initial commit",
+            env_extra={"GIT_AUTHOR_DATE": old_ts, "GIT_COMMITTER_DATE": old_ts},
+        )
+        cls._recent_template_repo = Path(cls._template_td.name) / "recent_template_repo"
+        shutil.copytree(cls._old_template_repo, cls._recent_template_repo, symlinks=True)
+        recent_ts = f"{now_i - 3600} +0000"
+        git_run(
+            cls._recent_template_repo,
+            "commit",
+            "-q",
+            "--amend",
+            "--no-edit",
+            f"--date={recent_ts}",
+            env_extra={"GIT_AUTHOR_DATE": recent_ts, "GIT_COMMITTER_DATE": recent_ts},
+        )
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls._template_td.cleanup()
+        super().tearDownClass()
+
+    def _clone_template_repo(
+        self,
+        repo_dir: Path,
+        *,
+        recent: bool = False,
+        dirty: bool = False,
+        tracked_dirty: bool = False,
+        subdir_dirty_ts: float | None = None,
+        branch_name: str | None = None,
+        touch_ts: float | None = None,
+    ) -> None:
+        src = self._recent_template_repo if recent else self._old_template_repo
+        shutil.copytree(src, repo_dir, symlinks=True)
+        if branch_name:
+            subprocess.run(["git", "-C", str(repo_dir), "checkout", "-q", "-b", branch_name], check=True)
+        if dirty:
+            wip_file = repo_dir / "wip.txt"
+            wip_file.write_text("uncommitted work\n", encoding="utf-8")
+            if touch_ts is not None:
+                os.utime(wip_file, (touch_ts, touch_ts))
+        if tracked_dirty:
+            app_file = repo_dir / "src" / "app.py"
+            app_file.write_text("x = 2\n", encoding="utf-8")
+            if subdir_dirty_ts is not None:
+                os.utime(app_file, (subdir_dirty_ts, subdir_dirty_ts))
+            elif touch_ts is not None:
+                os.utime(app_file, (touch_ts, touch_ts))
+        if touch_ts is not None:
+            head_log = repo_dir / ".git" / "logs" / "HEAD"
+            if head_log.is_file():
+                os.utime(head_log, (touch_ts, touch_ts))
+            git_idx = repo_dir / ".git" / "index"
+            if git_idx.is_file():
+                os.utime(git_idx, (touch_ts, touch_ts))
+            os.utime(repo_dir, (touch_ts, touch_ts))
+
     def test_crosstalk_3gen_lineage_collapse_and_superseded_p0_suppression(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             brain = Path(tmp) / "brain"
@@ -389,22 +477,21 @@ class TestWatchtowerScanners(unittest.TestCase):
 
             # 1. Active edited repo in subdir even when last commit is >72h old -> P1 ACTIVE WIP (never dropped, never false stale!)
             active_subdir_repo = dev_root / "active-app"
-            _init_git_repo(
+            self._clone_template_repo(
                 active_subdir_repo,
-                commit_ts=int(now - 96 * 3600),
                 tracked_dirty=True,
                 subdir_dirty_ts=now - 120,
                 touch_ts=now - 96 * 3600,
             )
             # 2. Stale tracked dirty repo (>45m idle) -> Strict P0 keeps it in P1 · STALE WIP
             stale_tracked_repo = dev_root / "stale-tracked"
-            _init_git_repo(stale_tracked_repo, commit_ts=int(now - 3600), tracked_dirty=True, touch_ts=now - 3600)
+            self._clone_template_repo(stale_tracked_repo, recent=True, tracked_dirty=True, touch_ts=now - 3600)
             # 3. Stale untracked-only repo (>45m idle) -> P2 · UNTRACKED
             untracked_repo = dev_root / "untracked-only"
-            _init_git_repo(untracked_repo, commit_ts=int(now - 3600), dirty=True, touch_ts=now - 3600)
+            self._clone_template_repo(untracked_repo, recent=True, dirty=True, touch_ts=now - 3600)
             # 4. Merge conflict repo -> immediate P0 · CONFLICT
             conflict_repo = dev_root / "conflict-app"
-            _init_git_repo(conflict_repo, commit_ts=int(now - 300), touch_ts=now - 300)
+            self._clone_template_repo(conflict_repo, recent=True, touch_ts=now - 300)
             env = {
                 **os.environ,
                 "GIT_AUTHOR_NAME": "Watchtower Test",
@@ -422,7 +509,7 @@ class TestWatchtowerScanners(unittest.TestCase):
 
             # 5. Secondary worktree on a feature branch with unmerged commits -> P1 · WT (not 0 via HEAD..HEAD!)
             wt_repo = dev_root / "wt-app"
-            _init_git_repo(wt_repo, commit_ts=int(now - 4000), branch_name="feat/base", touch_ts=now - 4000)
+            self._clone_template_repo(wt_repo, branch_name="feat/base", touch_ts=now - 4000)
             wt_dir = dev_root / "wt-secondary"
             subprocess.run(["git", "-C", str(wt_repo), "worktree", "add", "-q", "-b", "feat/wt", str(wt_dir)], check=True, env=env)
             (wt_dir / "wt_change.txt").write_text("ahead commit\n", encoding="utf-8")

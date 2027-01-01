@@ -36,6 +36,10 @@ from harness.policy import (
     resolve_effective_profile,
 )
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 
 class TestPolicySchemaV2(unittest.TestCase):
     """Covers v2 defaults, v1 backward compatibility, precedence merging, and strict validation."""

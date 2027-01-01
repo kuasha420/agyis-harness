@@ -18,19 +18,18 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import pytest
+
 from harness.cli import main as cli_main
 from harness.code.index import default_db_path, is_code_test_file, open_code_index, refresh_index
 from harness.code.queries import query_impacted
+from tests.helpers.git import git_run
+
+pytestmark = pytest.mark.integration
 
 
 def _git(cwd: Path, *args: str) -> None:
-    subprocess.run(
-        ["git", *args],
-        cwd=cwd,
-        check=True,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
+    git_run(cwd, *args)
 
 
 class TestCodeImpactedAndTestDiff(unittest.TestCase):

@@ -16,6 +16,8 @@ import sqlite3
 import tempfile
 import unittest
 
+import pytest
+
 from harness.fleet.board_db import FleetBoardDB
 from harness.fleet.subswarm_reader import (
     clear_subswarm_caches,
@@ -28,6 +30,8 @@ from harness.watchtower.fleet_cloud import (
     load_fleet_board_summary,
     load_local_subswarms_summary,
 )
+
+pytestmark = pytest.mark.unit
 
 
 def _iso_utc(ts: float) -> str:

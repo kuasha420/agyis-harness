@@ -24,6 +24,10 @@ from harness.delivery.workspace import LEGACY_TAG_END, LEGACY_TAG_START, TAG_STA
 from harness.harmonize.test_runner import TestHarmonizer, harmonize_test_runners
 from tests.e2e.test_e2e_bugbash import BaseBugBashTestCase
 
+import pytest
+
+pytestmark = pytest.mark.integration
+
 
 class TestTier2BoundaryCases(BaseBugBashTestCase):
     """Tier 2: Boundary conditions, corner cases, and stress resilience (F01-F09, F14)."""

@@ -42,6 +42,10 @@ from harness.utils.plan_parser import EXCLUDED_WORDS, find_active_plan
 from pipeline.benchmark_reasoning_tiers import classify_session_tier
 from pipeline.harvest_conversations import extract_conversation_db
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 
 def _varint(val: int) -> bytes:
     out = bytearray()

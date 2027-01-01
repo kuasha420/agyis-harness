@@ -25,6 +25,10 @@ from harness.trajectory.checkpoint_summarizer import (
     summarize_conversation,
 )
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 

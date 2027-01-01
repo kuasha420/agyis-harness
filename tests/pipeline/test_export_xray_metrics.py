@@ -16,6 +16,10 @@ from harness.fleet.mcp_tools import FLEET_MCP_TOOL_NAMES
 from pipeline.export_website_metrics import _assert_no_leaks
 from pipeline.export_xray_metrics import build_xray_metrics_payload, export_xray_metrics
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 

@@ -15,6 +15,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import pytest
+
 from harness.commands.onboard_gates import run_onboard_verification
 from harness.commands.onboard_remote import (
     CLOUD_RULES_BUDGET_BYTES,
@@ -24,6 +26,9 @@ from harness.commands.onboard_remote import (
     detect_project_toolchains,
     run_onboard_remote,
 )
+from tests.helpers.fixtures import symlink_or_skip
+
+pytestmark = pytest.mark.unit
 
 
 class TestOnboardRemoteFrontmatterBudgetAndToolchains(unittest.TestCase):
@@ -123,12 +128,12 @@ class TestOnboardRemoteFrontmatterBudgetAndToolchains(unittest.TestCase):
         inrepo_target = ws / "skills" / "real-skill" / "SKILL.md"
         inrepo_fm = "---\nname: real-skill\ndescription: Safe in-repo symlink\n---\n"
         inrepo_target.write_text(inrepo_fm + "Body\n", encoding="utf-8", newline="\n")
-        (ws / ".agents" / "skills" / "inrepo-link" / "SKILL.md").symlink_to(inrepo_target)
+        symlink_or_skip(self, ws / ".agents" / "skills" / "inrepo-link" / "SKILL.md", inrepo_target)
 
         # Symlink escaping workspace_root MUST be skipped (never read!) and flagged as warning
         outside = self.root / "outside_secret.md"
         outside.write_text("Leaked path: /home/victim/secret\n" + ("S" * 30000), encoding="utf-8")
-        (ws / ".agents" / "skills" / "escape-link" / "SKILL.md").symlink_to(outside)
+        symlink_or_skip(self, ws / ".agents" / "skills" / "escape-link" / "SKILL.md", outside)
 
         audit = audit_cloud_rules_and_skills(ws)
         self.assertEqual(audit["skill_frontmatter_bytes"], 512 + len(inrepo_fm.encode("utf-8")))

@@ -35,6 +35,10 @@ from harness.trajectory.wakeup_envelope import (
     write_wakeup_envelope,
 )
 
+import pytest
+
+pytestmark = pytest.mark.integration
+
 
 @contextmanager
 def _env_override(updates: Dict[str, Optional[str]]) -> Iterator[None]:

@@ -26,6 +26,10 @@ from harness.delivery.constants import REPO_ROOT
 from harness.runtime.doctor import run_doctor
 from tests.e2e.harness_base import OpaqueBoxTestCase
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 
 class TestTier4Scenarios(OpaqueBoxTestCase):
     """

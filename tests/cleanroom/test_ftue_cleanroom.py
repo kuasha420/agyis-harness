@@ -32,7 +32,11 @@ import urllib.error
 import urllib.request
 import zipfile
 
+import pytest
+
 from harness.delivery.constants import REPO_ROOT
+
+pytestmark = pytest.mark.cleanroom
 from harness.delivery.copy_install import build_frozen_wheel
 from harness.fleet.status import build_node_probe_command
 
@@ -158,14 +162,21 @@ class TestFTUECleanRoom(unittest.TestCase):
             uv_name = "uv.exe" if os.name == "nt" else "uv"
             uv_link = local_bin / uv_name
             if not uv_link.exists() and not uv_link.is_symlink():
-                uv_link.symlink_to(Path(uv_bin).resolve())
+                try:
+                    uv_link.symlink_to(Path(uv_bin).resolve())
+                except OSError:
+                    shutil.copy2(Path(uv_bin).resolve(), uv_link)
         uv_py_dir = root / "uv_python"
         if sys.version_info >= (3, 12):
             ver_tag = f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}"
             py_bin_dir = uv_py_dir / f"cpython-{ver_tag}-cleanroom" / ("Scripts" if os.name == "nt" else "bin")
             py_bin_dir.mkdir(parents=True, exist_ok=True)
             py_name = "python.exe" if os.name == "nt" else "python3"
-            (py_bin_dir / py_name).symlink_to(Path(sys.executable).resolve())
+            py_target = py_bin_dir / py_name
+            try:
+                py_target.symlink_to(Path(sys.executable).resolve())
+            except OSError:
+                shutil.copy2(Path(sys.executable).resolve(), py_target)
         cls._clean_env = {
             "HOME": str(cls._fresh_home),
             "USERPROFILE": str(cls._fresh_home),
@@ -511,9 +522,7 @@ class TestFTUECleanRoom(unittest.TestCase):
         )
         try:
             url = f"http://127.0.0.1:{port}/health"
-            from tests._ci_timing import ci_budget
-
-            deadline = time.monotonic() + ci_budget(10.0, ci_multiplier=2.0, win_multiplier=2.0)
+            deadline = time.monotonic() + 20.0
             last_err: Optional[Exception] = None
             status_code = 0
             while time.monotonic() < deadline:

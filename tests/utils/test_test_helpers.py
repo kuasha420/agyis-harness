@@ -59,6 +59,9 @@ from tests.telemetry._db_fixtures import (
 )
 
 
+pytestmark = pytest.mark.unit
+
+
 @pytest.mark.unit
 class TestSharedHelpers(unittest.TestCase):
     """Fast hermetic unit tests covering every W1 shared helper module."""
