@@ -15,6 +15,10 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+
+import pytest
+
+pytestmark = pytest.mark.unit
 from unittest.mock import patch
 
 from harness.cli import build_parser

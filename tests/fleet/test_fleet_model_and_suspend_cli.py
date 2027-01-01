@@ -22,6 +22,10 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 import unittest
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 from harness.cli import main as cli_main
 from harness.commands import fleet as fleet_cmd
 from harness.commands import fleet_board as fleet_board_cmd

@@ -13,14 +13,22 @@ import sqlite3
 import tempfile
 import unittest
 
+import pytest
+
 from harness.fleet.board_db import FleetBoardDB
-from harness.fleet.board_driver import FleetBoardDriver, WorkerHandle, apply_stream_event
+from harness.fleet.board_driver import FleetBoardDriver, WorkerHandle, apply_stream_event, build_stream_ssh_command
 from harness.fleet.board_revive import revive_worker_impl, switch_worker_model_impl
 from harness.fleet.board_stream import prepare_activity_update
+from harness.fleet.manifest import FleetNode
 from harness.fleet.mcp_tools import FleetToolsContext, _handle_add
 from harness.fleet.mcp_tools_lifecycle import execute_fleet_model
-from harness.fleet.model_aliases import canonicalize_model_id, compare_requested_vs_effective
+from harness.fleet.model_aliases import canonicalize_model_id, compare_requested_vs_effective, resolve_cli_model_arg
 from harness.fleet.quota import QuotaGateResult
+
+pytestmark = pytest.mark.unit
+
+REPO_ROOT = Path(__file__).resolve().parent.parent.parent
+BOARD_INDEX_HTML = REPO_ROOT / "harness" / "fleet" / "assets" / "board" / "index.html"
 
 
 class _DummyServer:
@@ -240,6 +248,34 @@ class TestModelFidelityPersistence(unittest.TestCase):
         from harness.fleet.board_views import _hydrate_member
         leg_h = _hydrate_member({"model": "legacy-model", "requested_model": "", "effective_model": ""})
         self.assertEqual(leg_h["model"], "legacy-model")
+
+
+class TestIssue201CliModelPresetsAndMapping(unittest.TestCase):
+    def test_resolve_cli_model_arg_maps_helium_and_canonical_aliases(self) -> None:
+        self.assertEqual(resolve_cli_model_arg(""), "")
+        self.assertEqual(resolve_cli_model_arg("gemini-4-helium"), "gemini-helium-medium")
+        self.assertEqual(resolve_cli_model_arg("gemini-4-helium", effort="high"), "gemini-helium-high")
+        self.assertEqual(resolve_cli_model_arg("gemini-helium-low", effort="high"), "gemini-helium-low")
+        self.assertEqual(resolve_cli_model_arg("models/gemini-4-helium"), "gemini-helium-medium")
+        self.assertEqual(resolve_cli_model_arg("Gemini Helium (XHigh)"), "gemini-helium-xhigh")
+        self.assertEqual(resolve_cli_model_arg("gemini-4-neon"), "gemini-4-neon")
+        self.assertEqual(resolve_cli_model_arg("gemini-4-neon", effort="low"), "gemini-4-neon-low")
+        self.assertEqual(resolve_cli_model_arg("gemini-4-carbon", effort="xhigh"), "gemini-4-carbon-high")
+        self.assertEqual(resolve_cli_model_arg("Orchestrator (Neon)"), "gemini-pro-orchestrator-neon")
+        self.assertEqual(resolve_cli_model_arg("Orchestrator (Carbon)"), "gemini-pro-orchestrator")
+        self.assertEqual(resolve_cli_model_arg("inherit"), "inherit")
+
+    def test_build_stream_ssh_command_normalizes_helium_model(self) -> None:
+        local_node = FleetNode(alias="anchor", ssh_host="localhost", is_local=True)
+        argv = build_stream_ssh_command(local_node, model="gemini-4-helium", effort="high", use_stdin_bootstrap=False)
+        idx = argv.index("--model")
+        self.assertEqual(argv[idx + 1], "gemini-helium-high")
+        self.assertNotIn("gemini-4-helium", argv)
+
+    def test_board_index_datalist_uses_valid_agy_cli_presets(self) -> None:
+        html = BOARD_INDEX_HTML.read_text(encoding="utf-8")
+        self.assertIn('value="gemini-helium-medium"', html)
+        self.assertNotIn('value="gemini-4-helium"', html)
 
 
 if __name__ == "__main__":

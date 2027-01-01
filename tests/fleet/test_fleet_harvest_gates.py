@@ -15,6 +15,10 @@ import subprocess
 import tarfile
 import tempfile
 import unittest
+
+import pytest
+
+pytestmark = pytest.mark.integration
 from typing import Sequence, Tuple
 
 from harness.fleet.board_db import FleetBoardDB

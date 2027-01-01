@@ -14,6 +14,12 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+
+import pytest
+
+from tests.helpers.fixtures import symlink_or_skip
+
+pytestmark = pytest.mark.unit
 from contextlib import redirect_stderr
 from typing import Any, Callable, Dict, Sequence
 
@@ -312,7 +318,7 @@ class TestSubagentRouterThirdPartyGuard(unittest.TestCase):
             json.dumps({"pools": [{"pool": "gemini-weekly", "remaining_pct": 90.0}, {"pool": "3p-weekly", "remaining_pct": 1.0}]}),
             encoding="utf-8",
         )
-        self.cache_file.symlink_to(victim)
+        symlink_or_skip(self, self.cache_file, victim, target_is_directory=False)
         payload = {
             "hookEventName": "PreToolUse",
             "conversationId": "cid-sym",

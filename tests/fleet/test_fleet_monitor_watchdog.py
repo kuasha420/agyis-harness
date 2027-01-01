@@ -12,6 +12,10 @@ import tempfile
 import threading
 import unittest
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 from harness.fleet.board_db import FleetBoardDB
 from harness.fleet.board_driver import FleetBoardDriver, WorkerHandle, apply_stream_event
 from harness.fleet.board_server import FleetBoardServer

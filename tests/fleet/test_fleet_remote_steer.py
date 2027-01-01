@@ -19,6 +19,12 @@ import sys
 import tempfile
 import threading
 import unittest
+
+import pytest
+
+from tests.helpers.fixtures import symlink_or_skip
+
+pytestmark = pytest.mark.integration
 from typing import Any, Dict, List, Optional
 
 from urllib.parse import parse_qs, urlparse
@@ -609,7 +615,7 @@ class TestFleetRemoteSteer(unittest.TestCase):
 
         # 1) Symlink broker.json rejected even when pointing to live broker.json
         sym_broker = self.root / "symlink_broker.json"
-        sym_broker.symlink_to(self.broker_file)
+        symlink_or_skip(self, sym_broker, self.broker_file, target_is_directory=False)
         r_sym = list_remote_threads("gpu-1", manifest=self.manifest, runner=fast_runner, broker_file=sym_broker)  # type: ignore[arg-type]
         self.assertFalse(r_sym["ok"])
         self.assertEqual(r_sym.get("code"), SIDECAR_NOT_RUNNING_CODE)

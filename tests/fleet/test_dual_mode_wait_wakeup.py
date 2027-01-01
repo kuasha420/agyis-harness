@@ -21,6 +21,8 @@ import time
 import unittest
 from unittest.mock import patch
 
+import pytest
+
 from harness.cli import main as cli_main
 from harness.commands.fleet_board import handle_board_read_land_commands, register_board_fleet_subparsers
 from harness.crosstalk.crosstalk import steer_conversation
@@ -34,7 +36,8 @@ from harness.fleet.jobs_db import FleetJobsDB
 from harness.fleet.mcp_tools import FleetToolsContext
 from harness.gui.mcp_app import MCPAppServer
 from harness.utils.conversation_api import call_ls_service
-from tests._ci_timing import ci_budget
+
+pytestmark = pytest.mark.integration
 
 
 class _FakeAliveProc:
@@ -213,7 +216,7 @@ class TestDualModeWaitAndWakeup(unittest.TestCase):
         self.assertEqual(r2["pending_count"], 2)
         self.assertEqual(len(delivered), 0)
 
-        self.assertTrue(delivered_ev.wait(timeout=ci_budget(1.0, win_multiplier=4.0)), "Daemon coalescing timer failed to fire")
+        self.assertTrue(delivered_ev.wait(timeout=5.0), "Daemon coalescing timer failed to fire")
         self.assertEqual(len(delivered), 1)
         self.assertEqual(delivered[0][0], "cid-timer")
         self.assertEqual(delivered[0][2]["title"], "Fleet update")
@@ -241,22 +244,23 @@ class TestDualModeWaitAndWakeup(unittest.TestCase):
 
         t = threading.Thread(target=_run_waiter, daemon=True)
         t.start()
-        deadline = time.monotonic() + ci_budget(0.5, win_multiplier=4.0)
+        poll_ev = threading.Event()
+        deadline = time.monotonic() + 5.0
         while time.monotonic() < deadline:
             if self.db.has_active_waiter("flt_wait_real"):
                 lease_seen_active.set()
                 break
-            time.sleep(0.01)
+            poll_ev.wait(0.005)
         self.assertTrue(lease_seen_active.is_set(), "wait_for_board_event did not register coordinator_waiters lease")
 
         # Post two rapid worker [done] events + touch board_wake.seq -> coalesced into ONE exit!
         m1 = self.db.post_message("flt_wait_real", "w1", "@coordinator [done] alpha")
         _touch_board_wake_sentinel(self.db.db_path, "flt_wait_real", m1["seq"])
-        time.sleep(0.025)
+        poll_ev.wait(0.025)
         m2 = self.db.post_message("flt_wait_real", "w2", "@coordinator [done] beta")
         _touch_board_wake_sentinel(self.db.db_path, "flt_wait_real", m2["seq"])
 
-        t.join(timeout=ci_budget(2.0, win_multiplier=3.0))
+        t.join(timeout=5.0)
         res = result_box["res"]
         self.assertTrue(res["ok"])
         self.assertTrue(res["cursor_claimed"])

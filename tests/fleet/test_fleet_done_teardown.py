@@ -21,10 +21,13 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from typing import Any, Dict, List, Optional, Tuple
 import unittest
 from unittest.mock import patch
+
+import pytest
 
 from harness.cli import main as cli_main
 from harness.commands import fleet as fleet_cmd, fleet_board as fleet_board_cmd
@@ -38,6 +41,8 @@ from harness.fleet.manifest import FleetManifest, FleetNode
 from harness.fleet.mcp_tools import FleetToolsContext
 from harness.gui.mcp_app import MCPAppServer
 from harness.remote.runner import RemoteRunner
+
+pytestmark = pytest.mark.integration
 
 
 class _FakeWorkerProc:
@@ -154,10 +159,10 @@ class TestFleetDoneTeardownAndReaping(unittest.TestCase):
         # 2) Real POSIX session-leader Popen spawning a child process -> both terminated & reaped
         if os.name == "posix":
             script = (
-                "import subprocess, sys, time\n"
-                "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])\n"
+                "import subprocess, sys, threading\n"
+                "child = subprocess.Popen([sys.executable, '-c', 'import threading; threading.Event().wait()'])\n"
                 "print(child.pid, flush=True)\n"
-                "time.sleep(30)\n"
+                "threading.Event().wait()\n"
             )
             proc = subprocess.Popen(
                 [sys.executable, "-c", script],
@@ -176,12 +181,13 @@ class TestFleetDoneTeardownAndReaping(unittest.TestCase):
                 self.assertIsNotNone(proc.poll())
                 from harness.utils.proc import is_pid_alive
 
-                deadline = time.monotonic() + 2.0
+                poll_ev = threading.Event()
+                deadline = time.monotonic() + 5.0
                 while time.monotonic() < deadline:
                     if not is_pid_alive(child_pid):
                         child_dead = True
                         break
-                    time.sleep(0.01)
+                    poll_ev.wait(0.01)
                 self.assertTrue(child_dead, f"Child process {child_pid} in process group leaked after _terminate_proc")
             finally:
                 if proc.stdout is not None:
@@ -198,12 +204,12 @@ class TestFleetDoneTeardownAndReaping(unittest.TestCase):
 
             # 3) Leader exits promptly on SIGTERM while child ignores SIGTERM -> escalates to SIGKILL on pgid
             stubborn_script = (
-                "import signal, subprocess, sys, time\n"
+                "import signal, subprocess, sys, threading\n"
                 "signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))\n"
                 "subprocess.Popen([sys.executable, '-c', "
-                "'import os, signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
-                "print(os.getpid(), flush=True); time.sleep(30)'])\n"
-                "time.sleep(30)\n"
+                "'import os, signal, threading; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+                "print(os.getpid(), flush=True); threading.Event().wait()'])\n"
+                "threading.Event().wait()\n"
             )
             leader = subprocess.Popen(
                 [sys.executable, "-c", stubborn_script],
@@ -221,14 +227,14 @@ class TestFleetDoneTeardownAndReaping(unittest.TestCase):
                 FleetBoardDriver._terminate_proc(leader)
                 self.assertIsNotNone(leader.poll())
                 from harness.utils.proc import is_pid_alive
-                from tests._ci_timing import ci_budget
 
-                deadline = time.monotonic() + ci_budget(2.0)
+                poll_ev = threading.Event()
+                deadline = time.monotonic() + 5.0
                 while time.monotonic() < deadline:
                     if not is_pid_alive(stubborn_child_pid):
                         child_dead = True
                         break
-                    time.sleep(0.01)
+                    poll_ev.wait(0.01)
                 self.assertTrue(
                     child_dead,
                     f"SIGTERM-ignoring child {stubborn_child_pid} leaked after leader exited in _terminate_proc",

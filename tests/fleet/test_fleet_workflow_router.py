@@ -20,6 +20,10 @@ import subprocess
 import tempfile
 from typing import Any, Dict, List
 import unittest
+
+import pytest
+
+pytestmark = pytest.mark.unit
 from unittest.mock import patch
 
 from harness.cli import main as cli_main

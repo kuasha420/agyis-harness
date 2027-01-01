@@ -17,6 +17,10 @@ import subprocess
 import tempfile
 from typing import Any, List, Optional, Sequence
 import unittest
+
+import pytest
+
+pytestmark = pytest.mark.integration
 from unittest.mock import patch
 
 from harness.cli import build_parser, main as cli_main

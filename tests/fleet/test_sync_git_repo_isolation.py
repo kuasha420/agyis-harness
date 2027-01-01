@@ -12,6 +12,10 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+
+import pytest
+
+pytestmark = pytest.mark.integration
 from typing import Any, Callable, Dict, List, Optional
 
 from harness.fleet.manifest import FleetManifest, FleetNode
