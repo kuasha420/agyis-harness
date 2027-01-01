@@ -19,7 +19,10 @@ import unittest
 from unittest.mock import patch
 import xml.etree.ElementTree as ET
 
+import pytest
 from harness.delivery.constants import DISTRIBUTABLE_ITEMS, DeliveryMode
+
+pytestmark = pytest.mark.unit
 from harness.delivery.copy_install import copy_distributable_tree
 from harness.delivery.installer import PluginInstaller
 

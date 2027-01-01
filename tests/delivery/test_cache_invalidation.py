@@ -16,6 +16,7 @@ import subprocess
 import tempfile
 import unittest
 
+import pytest
 from harness.delivery import (
     DEFAULT_CACHE_TARGETS,
     purge_build_caches,
@@ -23,6 +24,9 @@ from harness.delivery import (
 )
 from harness.delivery.cache import _assert_contained
 from harness.delivery.workspace import purge_build_caches as workspace_purge_build_caches
+from tests.helpers.fixtures import symlink_or_skip
+
+pytestmark = pytest.mark.integration
 
 
 class TestCacheInvalidation(unittest.TestCase):
@@ -124,7 +128,7 @@ class TestCacheInvalidation(unittest.TestCase):
             (ext_path / "sensitive.txt").write_text("precious payload\n", encoding="utf-8")
 
             link_path = self.ws / ".next"
-            link_path.symlink_to(ext_path)
+            symlink_or_skip(self, link_path, ext_path)
             self.assertTrue(link_path.is_symlink())
 
             purged = purge_workspace_build_caches(self.ws)
@@ -140,7 +144,7 @@ class TestCacheInvalidation(unittest.TestCase):
     def test_safe_symlink_dangling(self):
         """Verifies dangling symlinks are unlinked cleanly without errors."""
         broken_link = self.ws / ".turbo"
-        broken_link.symlink_to(self.ws / "non_existent_target")
+        symlink_or_skip(self, broken_link, self.ws / "non_existent_target")
         self.assertTrue(broken_link.is_symlink())
         self.assertFalse(broken_link.exists())
 
@@ -164,7 +168,7 @@ class TestCacheInvalidation(unittest.TestCase):
         """Verifies assertion fails if symlink is located outside workspace pointing inside."""
         with tempfile.TemporaryDirectory() as outside_dir:
             outside_symlink = Path(outside_dir) / "symlink_to_ws"
-            outside_symlink.symlink_to(self.ws)
+            symlink_or_skip(self, outside_symlink, self.ws)
             with self.assertRaises(AssertionError) as ctx:
                 _assert_contained(outside_symlink, self.ws)
             self.assertIn("Path containment violation", str(ctx.exception))
@@ -253,7 +257,7 @@ class TestCacheInvalidation(unittest.TestCase):
             parent_dir = self.ws / "apps" / "web"
             parent_dir.mkdir(parents=True)
             link_path = parent_dir / ".next"
-            link_path.symlink_to(ext_file)
+            symlink_or_skip(self, link_path, ext_file)
 
             os.chmod(parent_dir, 0o555)
             try:
@@ -277,7 +281,7 @@ class TestCacheInvalidation(unittest.TestCase):
         parent_dir = self.ws / "packages" / "ui"
         parent_dir.mkdir(parents=True)
         dangling_link = parent_dir / ".turbo"
-        dangling_link.symlink_to(self.ws / "does_not_exist_target")
+        symlink_or_skip(self, dangling_link, self.ws / "does_not_exist_target")
 
         os.chmod(parent_dir, 0o555)
         try:

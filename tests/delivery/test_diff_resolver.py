@@ -20,7 +20,10 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
+import pytest
 from harness.cli import main
+
+pytestmark = pytest.mark.integration
 from harness.discovery import (
     ResolvedTests,
     detect_project_test_runner,

@@ -21,7 +21,10 @@ import typing
 import unittest
 from unittest.mock import patch
 
+import pytest
 from harness.code.lsp_bridge import _WinPipeReader
+
+pytestmark = pytest.mark.unit
 from harness.delivery.bin_launcher import install_launchers
 from harness.harmonize.workspace_steps import archive_legacy_agent_dir
 from harness.hooks.command_safety_hook import sanitize_command, sanitize_run_command_args

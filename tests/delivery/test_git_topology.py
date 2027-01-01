@@ -17,6 +17,7 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
+import pytest
 from harness.delivery.git_topology import (
     GitTopology,
     GitTopologyProbe,
@@ -24,6 +25,8 @@ from harness.delivery.git_topology import (
     _parse_remote_url,
     create_pull_request,
 )
+
+pytestmark = pytest.mark.integration
 
 
 class TestGitTopologyProbe(unittest.TestCase):

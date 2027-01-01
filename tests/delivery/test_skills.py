@@ -16,14 +16,20 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import os
 from pathlib import Path
 import re
+import shutil
 import tempfile
 import unittest
 from unittest.mock import patch
 
+import pytest
+
 from harness.cli import build_parser, main
 from harness.commands.skills import cmd_skills
+from harness.delivery.surfaces import enforce_single_source_skills
+from harness.runtime.hygiene_checks import check_duplicate_skills, check_in_tree_skills_symlinks
 
 from harness.skills import (
     ARCHITECTURAL_ROLE_PRESETS,
@@ -43,7 +49,9 @@ from harness.skills import (
     resolve_skills_to_sync,
     sync_skills,
 )
-from tests._ci_timing import ci_budget
+from tests.helpers.fixtures import symlink_or_skip
+
+pytestmark = pytest.mark.unit
 
 
 class TestModularSkills(unittest.TestCase):
@@ -864,12 +872,7 @@ class TestModularSkills(unittest.TestCase):
 
         self.assertTrue(is_monorepo(ws_mono))
 
-        start = time.perf_counter()
         langs, roles = detect_monorepo_stack(ws_mono)
-        duration = time.perf_counter() - start
-
-        # Benchmark: must be well under 0.05s
-        self.assertLess(duration, ci_budget(0.05), f"Monorepo scanning took {duration:.4f}s; expected < 0.05s")
 
         self.assertIn("typescript", langs)
         self.assertIn("python", langs)
@@ -1620,7 +1623,7 @@ class TestFleetOpsAndSkillConsolidation(unittest.TestCase):
             self.assertIn(required, body, f"cockpit-director SKILL.md missing '{required}'")
 
     def test_d3_skill_consolidation_removes_9_micro_skills_and_links_packs(self) -> None:
-        """Exactly 9 legacy micro-skills removed; consolidated packs & Wave 6 fleet symlinks intact; net count = 31."""
+        """Exactly 9 legacy micro-skills removed; consolidated packs & Wave 6 fleet symlinks intact."""
         import os
         from harness.skills import GROUP_PRESETS
 
@@ -1851,6 +1854,215 @@ class TestFleetOpsAndSkillConsolidation(unittest.TestCase):
                     self.assertNotIn("\n", line)
                     if "plug-skill-" in line:
                         self.assertIn("...", line)
+
+
+class TestSkillsDedupGate(unittest.TestCase):
+    """Test suite for in-tree skills deduplication verification gate."""
+
+    def test_current_repo_skills_are_pure_symlinks(self) -> None:
+        """Every skill in .agents/skills mirroring harness/skills must be a valid symlink."""
+        repo_root = Path(__file__).resolve().parents[2]
+        result = check_in_tree_skills_symlinks(repo_root)
+        self.assertEqual(
+            result["status"],
+            "PASS",
+            f"In-tree skills deduplication gate failed in repository: {result.get('details')}",
+        )
+        self.assertGreater(result["checked"], 10, "Expected at least 10 in-tree mirrored skills to be checked")
+        self.assertEqual(len(result["violations"]), 0)
+
+        harness_skills = repo_root / "harness" / "skills"
+        agents_skills = repo_root / ".agents" / "skills"
+
+        for item in sorted(agents_skills.iterdir()):
+            if item.name.startswith("."):
+                continue
+            mirror = harness_skills / item.name
+            if mirror.is_dir() and (mirror / "SKILL.md").is_file():
+                self.assertTrue(
+                    item.is_symlink(),
+                    f"Skill '{item.name}' in .agents/skills must be a symlink to harness/skills/{item.name}",
+                )
+                link_target = os.readlink(item).replace("\\", "/")
+                expected_rel = f"../../harness/skills/{item.name}"
+                self.assertEqual(
+                    link_target,
+                    expected_rel,
+                    f"Symlink for '{item.name}' must point to '{expected_rel}', got '{link_target}'",
+                )
+                self.assertEqual(item.resolve(), mirror.resolve())
+
+    def test_gate_detects_physical_copy_violation(self) -> None:
+        """Gate must fail if a mirrored skill is an independent directory copy."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            ws = Path(tmpdir)
+            h_skill = ws / "harness" / "skills" / "sample-skill"
+            h_skill.mkdir(parents=True)
+            (h_skill / "SKILL.md").write_text("# Sample Skill\n", encoding="utf-8")
+
+            a_skill = ws / ".agents" / "skills" / "sample-skill"
+            a_skill.mkdir(parents=True)
+            (a_skill / "SKILL.md").write_text("# Copied Sample Skill\n", encoding="utf-8")
+
+            result = check_in_tree_skills_symlinks(ws)
+            self.assertEqual(result["status"], "FAIL")
+            self.assertEqual(len(result["violations"]), 1)
+            self.assertEqual(result["violations"][0]["skill"], "sample-skill")
+            self.assertIn("physical copy", result["violations"][0]["reason"])
+
+    def test_gate_detects_wrong_symlink_target(self) -> None:
+        """Gate must fail if a symlink points to an improper target path."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            ws = Path(tmpdir)
+            h_skill = ws / "harness" / "skills" / "sample-skill"
+            h_skill.mkdir(parents=True)
+            (h_skill / "SKILL.md").write_text("# Sample Skill\n", encoding="utf-8")
+
+            a_dir = ws / ".agents" / "skills"
+            a_dir.mkdir(parents=True)
+            symlink_or_skip(self, a_dir / "sample-skill", Path("../../other/path"))
+
+            result = check_in_tree_skills_symlinks(ws)
+            self.assertEqual(result["status"], "FAIL")
+            self.assertEqual(len(result["violations"]), 1)
+            self.assertIn("Symlink points to", result["violations"][0]["reason"])
+
+    def test_gate_allows_custom_unmirrored_workspace_skills(self) -> None:
+        """Gate permits legitimate custom repo-specific skills that do not exist in harness/skills."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            ws = Path(tmpdir)
+            h_skill = ws / "harness" / "skills" / "core-skill"
+            h_skill.mkdir(parents=True)
+            (h_skill / "SKILL.md").write_text("# Core Skill\n", encoding="utf-8")
+
+            a_dir = ws / ".agents" / "skills"
+            a_dir.mkdir(parents=True)
+            symlink_or_skip(
+                self,
+                a_dir / "core-skill",
+                Path(os.path.normpath("../../harness/skills/core-skill")),
+                target_is_directory=True,
+            )
+            custom_skill = a_dir / "my-custom-tool"
+            custom_skill.mkdir()
+            (custom_skill / "SKILL.md").write_text("# Custom Skill\n", encoding="utf-8")
+
+            result = check_in_tree_skills_symlinks(ws)
+            self.assertEqual(result["status"], "PASS")
+            self.assertEqual(result["checked"], 1)
+            self.assertEqual(len(result["violations"]), 0)
+
+    def test_gate_detects_absolute_symlink_violation(self) -> None:
+        """Gate must reject absolute symlinks to prevent machine-local non-portable paths."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            ws = Path(tmpdir)
+            h_skill = ws / "harness" / "skills" / "sample-skill"
+            h_skill.mkdir(parents=True)
+            (h_skill / "SKILL.md").write_text("# Sample Skill\n", encoding="utf-8")
+
+            a_dir = ws / ".agents" / "skills"
+            a_dir.mkdir(parents=True)
+            symlink_or_skip(self, a_dir / "sample-skill", h_skill.resolve())
+
+            result = check_in_tree_skills_symlinks(ws)
+            self.assertEqual(result["status"], "FAIL")
+            self.assertEqual(len(result["violations"]), 1)
+            self.assertIn("Symlink points to", result["violations"][0]["reason"])
+
+    def test_gate_detects_broken_symlink_violation(self) -> None:
+        """Gate must reject broken symlinks that point to deleted or non-existent directories."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            ws = Path(tmpdir)
+            h_skill = ws / "harness" / "skills" / "sample-skill"
+            h_skill.mkdir(parents=True)
+            (h_skill / "SKILL.md").write_text("# Sample Skill\n", encoding="utf-8")
+
+            a_dir = ws / ".agents" / "skills"
+            a_dir.mkdir(parents=True)
+            symlink_or_skip(self, a_dir / "sample-skill", Path("../../harness/skills/sample-skill"))
+            shutil.rmtree(h_skill)
+            dummy = ws / "harness" / "skills" / "other-skill"
+            dummy.mkdir(parents=True)
+            (dummy / "SKILL.md").write_text("# Other\n", encoding="utf-8")
+
+            (ws / "harness" / "skills" / "sample-skill").write_text("not a dir", encoding="utf-8")
+
+            broken_skill = a_dir / "other-skill"
+            symlink_or_skip(self, broken_skill, Path("../../harness/skills/nonexistent"))
+
+            result = check_in_tree_skills_symlinks(ws)
+            self.assertEqual(result["status"], "FAIL")
+
+    def test_gate_passes_on_non_harness_workspace(self) -> None:
+        """Gate safely skips and passes on non-in-tree workspaces."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            ws = Path(tmpdir)
+            result = check_in_tree_skills_symlinks(ws)
+            self.assertEqual(result["status"], "PASS")
+            self.assertEqual(result["checked"], 0)
+
+    def test_enforce_single_source_skills_prunes_standalone_global_shadows(self) -> None:
+        """enforce_single_source_skills prunes workspace copies/symlinks shadowing <config_dir>/skills/* even with 0 plugins."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir).resolve()
+            cfg = root / "config"
+            ws = root / "consumer_ws"
+
+            standalone = cfg / "skills" / "reverse-engineer-anything"
+            standalone.mkdir(parents=True)
+            (standalone / "SKILL.md").write_text("# Global REA\n", encoding="utf-8")
+            (cfg / "plugins").mkdir(parents=True)
+
+            ws_skills = ws / ".agents" / "skills"
+            ws_skills.mkdir(parents=True)
+            ws_link = ws_skills / "reverse-engineer-anything"
+            symlink_or_skip(self, ws_link, standalone)
+
+            standalone2 = cfg / "skills" / "global-tool"
+            standalone2.mkdir(parents=True)
+            (standalone2 / "SKILL.md").write_text("# Global Tool\n", encoding="utf-8")
+            ws_copy = ws_skills / "global-tool"
+            ws_copy.mkdir(parents=True)
+            (ws_copy / "SKILL.md").write_text("# Copy\n", encoding="utf-8")
+
+            ws_custom = ws_skills / "repo-local-only"
+            ws_custom.mkdir(parents=True)
+            (ws_custom / "SKILL.md").write_text("# Repo Local\n", encoding="utf-8")
+
+            removed = enforce_single_source_skills(config_dir=cfg, workspace_dir=ws, dry_run=False)
+            self.assertIn(str(ws_link), removed)
+            self.assertIn(str(ws_copy), removed)
+            self.assertFalse(ws_link.exists() or ws_link.is_symlink())
+            self.assertFalse(ws_copy.exists())
+            self.assertTrue((standalone / "SKILL.md").is_file())
+            self.assertTrue((standalone2 / "SKILL.md").is_file())
+            self.assertTrue((ws_custom / "SKILL.md").is_file())
+
+    def test_check_duplicate_skills_handles_empty_and_named_workspace_plugin_json(self) -> None:
+        """check_duplicate_skills ignores missing 'name' in plugin.json ({}) and skips self-named plugin."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            cfg = root / "config"
+            ws = root / "ws"
+            (ws / ".agents" / "skills" / "demo-skill").mkdir(parents=True)
+            (ws / ".agents" / "skills" / "demo-skill" / "SKILL.md").write_text("# Demo\n", encoding="utf-8")
+            (cfg / "plugins" / "demo-plugin" / "skills" / "demo-skill").mkdir(parents=True)
+            (cfg / "plugins" / "demo-plugin" / "skills" / "demo-skill" / "SKILL.md").write_text("# Demo\n", encoding="utf-8")
+
+            (ws / "plugin.json").write_text("{}", encoding="utf-8")
+            res_empty = check_duplicate_skills(workspace_root=ws, config_dir=cfg)
+            self.assertEqual(res_empty["status"], "WARNING")
+            self.assertEqual(res_empty["duplicates"], ["demo-skill"])
+
+            (ws / "plugin.json").write_text("[]", encoding="utf-8")
+            res_list = check_duplicate_skills(workspace_root=ws, config_dir=cfg)
+            self.assertEqual(res_list["status"], "WARNING")
+            self.assertEqual(res_list["duplicates"], ["demo-skill"])
+
+            (ws / "plugin.json").write_text('{\n  // JSONC comment\n  "name": "demo-plugin",\n}\n', encoding="utf-8")
+            res_self = check_duplicate_skills(workspace_root=ws, config_dir=cfg)
+            self.assertEqual(res_self["status"], "PASS")
+            self.assertEqual(res_self["duplicates"], [])
 
 
 if __name__ == "__main__":

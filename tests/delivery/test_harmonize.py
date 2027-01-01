@@ -38,8 +38,12 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import pytest
 from harness.cli import main
 from harness.delivery.constants import REPO_ROOT
+from tests.helpers.fixtures import symlink_or_skip
+
+pytestmark = pytest.mark.integration
 from harness.harmonize.workspace import (
     HarmonizeResult,
     harmonize_workspace,
@@ -1118,7 +1122,7 @@ class TestHarmonizeDeprecationLifecycle(unittest.TestCase):
         valuable_file = external_target / "valuable_data.txt"
         valuable_file.write_text("critical user data", encoding="utf-8")
 
-        (self.ws / ".agent").symlink_to(external_target, target_is_directory=True)
+        symlink_or_skip(self, self.ws / ".agent", external_target, target_is_directory=True)
 
         res = harmonize_workspace(self.ws, prune_legacy=True, backup=False)
         self.assertTrue(res.success)

@@ -14,7 +14,10 @@ import re
 import tempfile
 import unittest
 
+import pytest
 from harness.delivery.constants import REPO_ROOT
+
+pytestmark = pytest.mark.unit
 from harness.harmonize.workspace import _rewrite_legacy_agent_references
 from harness.delivery.rules_inject import (
     PLUGIN_INHERITANCE_POINTER,

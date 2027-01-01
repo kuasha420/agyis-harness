@@ -30,8 +30,12 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
-
 import argparse
+import pytest
+from tests.helpers.fixtures import symlink_or_skip
+
+pytestmark = pytest.mark.integration
+
 from harness.cli import main
 from harness.commands.init import cmd_init
 from harness.delivery import (
@@ -217,7 +221,7 @@ class TestDeliverySurfacesAndLaunchers(unittest.TestCase):
         # Pre-populate surface_1 / skills with a custom file to test migration, plus obsolete surface_1 / agents symlink
         (surf_1 / "skills" / "migrated-skill").mkdir(parents=True)
         (surf_1 / "skills" / "migrated-skill" / "SKILL.md").write_text("# Migrated\n", encoding="utf-8")
-        (surf_1 / "agents").symlink_to(fake_cfg / "agents")
+        symlink_or_skip(self, surf_1 / "agents", fake_cfg / "agents")
 
         # First pass
         results = sync_surfaces(surfaces=[surf_1, surf_2], config_dir=fake_cfg)
@@ -376,7 +380,7 @@ class TestDeliverySurfacesAndLaunchers(unittest.TestCase):
         self.assertTrue(other_agent.is_file())
 
         # Symlink target/agents -> source/harness/agents is unlinked without harming source
-        (target / "agents").symlink_to(source / "harness" / "agents")
+        symlink_or_skip(self, target / "agents", source / "harness" / "agents")
         sym_removed = enforce_single_source_agents_impl(None, fake_cfg, target, source, dry_run=False)
         self.assertIn(str(target / "agents"), sym_removed)
         self.assertFalse((target / "agents").is_symlink())
@@ -406,9 +410,9 @@ class TestDeliverySurfacesAndLaunchers(unittest.TestCase):
         external_agents.mkdir(parents=True, exist_ok=True)
         (external_agents / "ext.md").write_text("# External agent\n", encoding="utf-8")
 
-        (surf_cfg / "agents").symlink_to(fake_cfg / "agents")
-        (surf_other_plugin / "agents").symlink_to(other_plugin_agents)
-        (surf_external / "agents").symlink_to(external_agents)
+        symlink_or_skip(self, surf_cfg / "agents", fake_cfg / "agents")
+        symlink_or_skip(self, surf_other_plugin / "agents", other_plugin_agents)
+        symlink_or_skip(self, surf_external / "agents", external_agents)
 
         removed = enforce_single_source_agents_impl(
             None,
@@ -426,7 +430,7 @@ class TestDeliverySurfacesAndLaunchers(unittest.TestCase):
         self.assertEqual((surf_external / "agents").resolve(), external_agents.resolve())
 
         (fake_cfg / "agents").mkdir(parents=True, exist_ok=True)
-        (surf_cfg / "agents").symlink_to(fake_cfg / "agents")
+        symlink_or_skip(self, surf_cfg / "agents", fake_cfg / "agents")
         results = sync_surfaces_impl([surf_cfg, surf_other_plugin, surf_external], fake_cfg, dry_run=False)
         self.assertIn(
             {
@@ -607,7 +611,7 @@ class TestDeliverySurfacesAndLaunchers(unittest.TestCase):
         )
 
         (surf / "agents").parent.mkdir(parents=True, exist_ok=True)
-        (surf / "agents").symlink_to(fake_cfg / "agents")
+        symlink_or_skip(self, surf / "agents", fake_cfg / "agents")
 
         installer.install(mode=DeliveryMode.SYMLINK, all_surfaces=True)
         self.assertFalse((surf / "agents").is_symlink())
@@ -638,7 +642,7 @@ class TestDeliverySurfacesAndLaunchers(unittest.TestCase):
         live_surface = fake_home / ".gemini" / "antigravity"
         live_surface.mkdir(parents=True)
         (live_cfg_dir / "skills").mkdir(parents=True)
-        (live_surface / "skills").symlink_to(live_cfg_dir / "skills")
+        symlink_or_skip(self, live_surface / "skills", live_cfg_dir / "skills")
 
         custom_target_1 = self.isolated_base / "custom_1" / "agyis-harness"
         custom_target_2 = self.isolated_base / "custom_2" / "agyis-harness"
