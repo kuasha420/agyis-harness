@@ -1212,17 +1212,21 @@ class TestAdversarialConcurrencyAndTimeoutResilience(unittest.TestCase):
 
         # Start external subprocess holding exclusive lock
         lock_script = (
-            "import sqlite3, time, sys\n"
+            "import sqlite3, sys\n"
             "conn = sqlite3.connect(sys.argv[1])\n"
-            "conn.execute('PRAGMA locking_mode = EXCLUSIVE')\n"
-            "conn.execute('BEGIN EXCLUSIVE')\n"
-            "conn.execute('INSERT INTO steps (idx, step_data) VALUES (999, \"locked\")')\n"
-            "print('LOCKED', flush=True)\n"
-            "time.sleep(0.5)\n"
-            "conn.close()\n"
+            "try:\n"
+            "    conn.execute('PRAGMA locking_mode = EXCLUSIVE')\n"
+            "    conn.execute('BEGIN EXCLUSIVE')\n"
+            "    conn.execute('INSERT INTO steps (idx, step_data) VALUES (999, \"locked\")')\n"
+            "    print('LOCKED', flush=True)\n"
+            "    sys.stdin.readline()\n"
+            "finally:\n"
+            "    conn.rollback()\n"
+            "    conn.close()\n"
         )
         sub_proc = subprocess.Popen(
             [sys.executable, "-c", lock_script, str(db_path)],
+            stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
         )
         try:
@@ -1241,10 +1245,20 @@ class TestAdversarialConcurrencyAndTimeoutResilience(unittest.TestCase):
                 res = json.loads(mock_out.getvalue().strip())
                 self.assertEqual(res, {"injectSteps": []})
         finally:
+            if sub_proc.stdin:
+                try:
+                    sub_proc.stdin.write(b"\n")
+                    sub_proc.stdin.flush()
+                except OSError:
+                    pass
+                sub_proc.stdin.close()
             if sub_proc.stdout:
                 sub_proc.stdout.close()
-            sub_proc.kill()
-            sub_proc.wait()
+            try:
+                sub_proc.wait(timeout=ci_budget(2.0))
+            except subprocess.TimeoutExpired:
+                sub_proc.kill()
+                sub_proc.wait()
 
     def test_sqlite_locked_concurrency_fail_open(self):
         """R1: Concurrent SQLite write-lock contention respects <=0.5s timeout and fails open to empty injectSteps."""
