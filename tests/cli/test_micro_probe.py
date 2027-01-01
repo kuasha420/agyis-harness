@@ -670,6 +670,65 @@ class TestMicroProbeUnit(unittest.TestCase):
             self.assertEqual(res.exit_code, 0)
             self.assertGreater(res.killed_mutants, 0)
 
+    def test_default_mutation_config_fail_fast_cap_10_and_budget_90(self) -> None:
+        cfg = MutationConfig()
+        self.assertTrue(cfg.fail_fast)
+        self.assertEqual(cfg.max_mutants_total, 10)
+        self.assertEqual(cfg.wallclock_budget_sec, 90.0)
+
+    def test_slow_suite_guardrail_not_bypassed_by_test_manifest(self) -> None:
+        from harness.mutation.micro_probe import _apply_slow_suite_guardrail
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / ".agyis").mkdir()
+            (root / ".agyis" / "test_manifest.json").write_text("{}", encoding="utf-8")
+            fake_planned = [
+                ("pkg/a.py", root / "pkg" / "a.py", "x = 1\n", FunctionMutant(mutated_code="x = 2\n", operator="boundary_shift", line_number=1, diff_snippet="", function_name="f"))
+                for _ in range(8)
+            ]
+            cfg = MutationConfig(repo_root=root, max_mutants_explicit=False)
+            updated, scaled = _apply_slow_suite_guardrail(
+                fake_planned, idx=0, already_executed=0, base_elapsed=65.0,
+                repo_root=root, cfg=cfg, emit_progress=False,
+            )
+            self.assertTrue(scaled)
+            self.assertLess(len(updated), len(fake_planned))
+
+    def test_wallclock_budget_returns_sampled_receipt(self) -> None:
+        from harness.discovery import ResolvedTests
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "pkg").mkdir()
+            (root / "pkg" / "calc.py").write_text("def f(x: int) -> bool:\n    return x > 0\n", encoding="utf-8")
+            diff_text = (
+                "diff --git a/pkg/calc.py b/pkg/calc.py\n"
+                "--- a/pkg/calc.py\n"
+                "+++ b/pkg/calc.py\n"
+                "@@ -1,2 +1,2 @@\n"
+                " def f(x: int) -> bool:\n"
+                "+    return x > 0\n"
+            )
+            fake_res = ResolvedTests(
+                runner_cmd="python3 -m unittest",
+                test_files=["tests/test_calc.py"],
+                source_files=["pkg/calc.py"],
+                tier=1,
+                tier_name="diff",
+                scope="diff",
+            )
+            with patch("harness.mutation.micro_probe.resolve_affected_tests", return_value=fake_res):
+                with patch("harness.mutation.micro_probe.time.monotonic", side_effect=[0.0, 100.0, 100.0]):
+                    res = run_micro_mutation(
+                        target_diff=diff_text,
+                        config=MutationConfig(repo_root=root, wallclock_budget_sec=90.0),
+                    )
+            self.assertEqual(res.exit_code, 0)
+            self.assertTrue(res.sampled)
+            self.assertEqual(res.total_mutants, 0)
+            self.assertIn("budget", (res.skipped_reason or "").lower())
+
 
 if __name__ == "__main__":
     unittest.main()

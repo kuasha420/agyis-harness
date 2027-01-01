@@ -505,10 +505,13 @@ def record_verification(
     """
     state = load_state(conv_id=conv_id, state_dir=state_dir)
     if success:
+        was_code_dirty = bool(state.get("code_dirty", False))
+        existing_tier = state.get("verified_tier")
         if tier == "spec":
             state["spec_dirty"] = False
             state["last_verified_at"] = datetime.now(timezone.utc).isoformat()
-            state["verified_tier"] = "spec"
+            if TIER_RANKS.get(existing_tier or "", 0) < TIER_RANKS.get("spec", 0) or not existing_tier:
+                state["verified_tier"] = "spec"
             state["last_modified_files"] = [
                 f for f in state.get("last_modified_files", [])
                 if not is_cleanroom_contract_file(f)
@@ -550,11 +553,11 @@ def record_verification(
                 state["mutation_receipt"] = mutation_receipt
             state["surviving_mutants"] = []
             state["last_mutation_timestamp"] = datetime.now(timezone.utc).isoformat()
-            existing_tier = state.get("verified_tier")
             if TIER_RANKS.get(existing_tier or "", 0) < TIER_RANKS.get("mutation", 0):  # agyis: no-mutant semantically equivalent rank update
                 state["verified_tier"] = "mutation"
         else:
-            state["verified_tier"] = tier
+            if was_code_dirty or TIER_RANKS.get(tier or "", 0) >= TIER_RANKS.get(existing_tier or "", 0):
+                state["verified_tier"] = tier
         if state.get("verified_tier") in ("pkg", "full") and state.get("session_modified_files"):  # agyis: no-mutant pkg/full tier check
             if state.get("mutation_verified", False) or _is_git_clean_on_head(state.get("cwd"))[0]:  # agyis: no-mutant mutation_verified or clean HEAD check
                 state["session_modified_files"] = []

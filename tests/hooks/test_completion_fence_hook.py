@@ -1231,6 +1231,8 @@ class TestTierGatedCompletionFence(unittest.TestCase):
 
     def test_commit_denied_on_diff_or_affected_tests(self):
         conv_id = "test-commit-denied"
+        (self.ws / ".agyis").mkdir(parents=True, exist_ok=True)
+        (self.ws / ".agyis" / "config.json").write_text("{}", encoding="utf-8")
         record_edit("src/utils.ts", conv_id=conv_id, state_dir=self.state_dir, cwd=self.ws)
         record_verification(success=True, tier="affected", conv_id=conv_id, state_dir=self.state_dir)
 
@@ -1257,6 +1259,63 @@ class TestTierGatedCompletionFence(unittest.TestCase):
         data = json.loads(output)
         self.assertEqual(data.get("decision"), "deny")
         self.assertIn("Commit Verification Required", data.get("reason", ""))
+        self.assertIn("Recovery:", data.get("reason", ""))
+
+    def test_commit_allowed_non_onboarded_repo_with_recent_diff_or_affected(self):
+        conv_id = "test-commit-non-onboarded-oss"
+        record_edit("src/utils.ts", conv_id=conv_id, state_dir=self.state_dir, cwd=self.ws)
+        record_verification(success=True, tier="affected", conv_id=conv_id, state_dir=self.state_dir)
+
+        payload = {
+            "conversation_id": conv_id,
+            "hookEvent": "pretooluse",
+            "toolCall": {
+                "name": "run_command",
+                "args": {
+                    "CommandLine": "git commit -m 'feat: oss commit'",
+                    "Cwd": str(self.ws),
+                },
+            },
+        }
+
+        stdout_buf = io.StringIO()
+        with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": str(self.state_dir)}):
+            with patch("sys.stdout", stdout_buf):
+                with patch("sys.stdin", io.StringIO(json.dumps(payload))):
+                    completion_fence_hook.main()
+
+        data = json.loads(stdout_buf.getvalue().strip())
+        self.assertEqual(data.get("decision"), "allow")
+
+    def test_verified_tier_monotonic_on_clean_tree(self):
+        conv_id = "test-monotonic-tier"
+        record_verification(success=True, tier="full", conv_id=conv_id, state_dir=self.state_dir)
+        state = load_state(conv_id=conv_id, state_dir=self.state_dir)
+        self.assertEqual(state["verified_tier"], "full")
+
+        # Running targeted/affected or spec on a clean tree must NOT downgrade full
+        record_verification(success=True, tier="affected", conv_id=conv_id, state_dir=self.state_dir)
+        self.assertEqual(load_state(conv_id=conv_id, state_dir=self.state_dir)["verified_tier"], "full")
+        record_verification(success=True, tier="spec", conv_id=conv_id, state_dir=self.state_dir)
+        self.assertEqual(load_state(conv_id=conv_id, state_dir=self.state_dir)["verified_tier"], "full")
+
+        # After a new code edit, affected records honestly
+        record_edit("src/app.py", conv_id=conv_id, state_dir=self.state_dir, cwd=self.ws)
+        record_verification(success=True, tier="affected", conv_id=conv_id, state_dir=self.state_dir)
+        self.assertEqual(load_state(conv_id=conv_id, state_dir=self.state_dir)["verified_tier"], "affected")
+
+    def test_wrapper_prefixes_recognized_as_test_runners(self):
+        from harness.hooks.fence_classifiers import classify_test_tier, is_test_command
+
+        for cmd, expected_tier in (
+            ("uv run --frozen pytest", "full"),
+            ("uv run --frozen pytest tests/hooks/test_edit_guard.py", "affected"),
+            ("poetry run pytest -q", "full"),
+            ("pdm run pytest tests/cli/test_micro_probe.py", "affected"),
+            ("mise exec -- pytest -q", "full"),
+        ):
+            self.assertTrue(is_test_command(cmd), f"Expected test command: {cmd}")
+            self.assertEqual(classify_test_tier(cmd), expected_tier, cmd)
 
     def test_commit_allowed_on_full_test_suite(self):
         conv_id = "test-commit-allowed"

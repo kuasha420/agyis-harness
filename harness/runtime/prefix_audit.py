@@ -286,9 +286,11 @@ def _scan_skills_footprint(
             if len(entries) >= MAX_SCANNED_SKILL_FILES:
                 break
             entry_key = str(skill_md)
-            if entry_key in seen_entry_paths:
+            real_key = os.path.realpath(entry_key)
+            if entry_key in seen_entry_paths or real_key in seen_real_for_scan:
                 continue
             seen_entry_paths.add(entry_key)
+            seen_real_for_scan.add(real_key)
             try:
                 full_bytes = skill_md.stat().st_size
                 with skill_md.open("r", encoding="utf-8", errors="ignore") as fh:
@@ -311,10 +313,7 @@ def _scan_skills_footprint(
                 "bytes": full_bytes,
                 "estimated_tokens": est_tok,
             })
-            real_key = os.path.realpath(entry_key)
-            if real_key not in seen_real_for_scan:
-                seen_real_for_scan.add(real_key)
-                scan_targets.append(("skill", scope, skill_md, head_text))
+            scan_targets.append(("skill", scope, skill_md, head_text))
 
     return (
         {

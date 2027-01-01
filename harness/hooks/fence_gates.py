@@ -141,15 +141,25 @@ def evaluate_commit_gate(
         return None
     repo_root = Path(effective_cwd or Path.cwd())
     eff_tier = verified_tier if verified_tier is not None else state.get("verified_tier")
-    if session_has_code and TIER_RANKS.get(eff_tier or "", 0) < TIER_RANKS["pkg"]:
-        if load_valid_test_receipt(repo_root, state_dir=state_dir, max_age_s=600.0) is None:
-            return {
-                "decision": "deny",
-                "reason": (
-                    "Commit Verification Required: Git commit and PR creation require full package or workspace test suite "
-                    "('agyis test', 'agyis test --full', or 'pnpm test:full') before committing."
-                ),
-            }
+    eff_tier_rank = TIER_RANKS.get(eff_tier or "", 0)
+    if session_has_code and eff_tier_rank < TIER_RANKS["pkg"]:
+        has_valid_receipt = load_valid_test_receipt(repo_root, state_dir=state_dir, max_age_s=600.0) is not None
+        if not has_valid_receipt:
+            if not is_repo_onboarded_for_mutation(repo_root) and eff_tier_rank >= TIER_RANKS["diff"]:
+                emit_stderr_diagnostic(
+                    f"[AGYIS FENCE] Advisory: non-onboarded repo (.agyis/ absent); "
+                    f"accepting recent exit-0 '{eff_tier}' test verification for commit."
+                )
+            else:
+                recovery_cmd = "agyis test --diff" if not is_repo_onboarded_for_mutation(repo_root) else "agyis test --full"
+                return {
+                    "decision": "deny",
+                    "reason": (
+                        "Commit Verification Required: Git commit and PR creation require full package or workspace test suite "
+                        "('agyis test', 'agyis test --full', or 'pnpm test:full') before committing. "
+                        f"Recovery: {recovery_cmd}"
+                    ),
+                }
     mutation_bypass = bool(os.environ.get("AGYIS_NO_MUTATION") == "1" or os.environ.get("AGYIS_FENCE_BYPASS") == "1")  # agyis: no-mutant bypass check
     if mutation_bypass:
         return None

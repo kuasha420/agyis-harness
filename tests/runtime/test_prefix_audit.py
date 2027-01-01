@@ -330,6 +330,23 @@ class TestTurn0PrefixAudit(unittest.TestCase):
             self.assertEqual(data_doc["status"], "PASS")
             self.assertEqual(data_doc["total_estimated_tokens"], data_audit["total_estimated_tokens"])
 
+    def test_self_repo_symlink_deduplicated_in_skills_footprint(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            ws = root / "agyis-harness"
+            cfg = root / "config"
+            (ws / "harness" / "skills").mkdir(parents=True)
+            skill_src = _write_skill(ws / "harness" / "skills", "demo-skill", body="Shared body.\n")
+            ws_skills = ws / ".agents" / "skills"
+            ws_skills.mkdir(parents=True)
+            (ws_skills / "demo-skill").symlink_to(skill_src.parent)
+            plugin_skills = cfg / "plugins" / "demo-plugin" / "skills"
+            plugin_skills.mkdir(parents=True)
+            (plugin_skills / "demo-skill").symlink_to(skill_src.parent)
+
+            report = audit_turn0_prefix(ws, config_dir=cfg)
+            self.assertEqual(report["skills"]["count"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

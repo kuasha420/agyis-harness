@@ -23,6 +23,7 @@ from pathlib import Path
 import shlex
 import subprocess
 import sys
+import time
 from typing import Dict, List, Optional, Tuple
 
 from harness.discovery import (
@@ -43,7 +44,6 @@ from harness.mutation.micro_probe_steps import (
     plan_all_mutants,
     validate_mutation_config,
 )
-from harness.mutation.probe_safety import iter_repo_onboarding_roots
 from harness.mutation.sampling import (
     compute_mutable_diff_hashes,
     stratified_sample_mutants,
@@ -326,15 +326,13 @@ def _apply_slow_suite_guardrail(
     """Emit slow-baseline notice and auto-scale unconfigured monolithic suites (>10s baseline)."""
     if base_elapsed <= SLOW_BASELINE_THRESHOLD_SEC:
         return selected_planned, False
-    if any((base / ".agyis" / "test_manifest.json").is_file() for base in iter_repo_onboarding_roots(repo_root)):
-        return selected_planned, False
 
     remaining_count = len(selected_planned) - idx
     est_sec = base_elapsed * remaining_count
     if emit_progress:
         sys.stderr.write(
             f"[AGYIS MUTATION] Slow baseline detected ({base_elapsed:.1f}s; estimated ~{est_sec:.0f}s "
-            f"for {remaining_count} mutants) without .agyis/test_manifest.json.\n"
+            f"for {remaining_count} mutants).\n"
         )
         sys.stderr.flush()
 
@@ -349,7 +347,7 @@ def _apply_slow_suite_guardrail(
         sys.stderr.write(
             f"[AGYIS MUTATION] Auto-scaled mutation cap from {already_executed + remaining_count} "
             f"to {already_executed + 1 + len(kept_tail)} mutants "
-            f"(baseline {base_elapsed:.1f}s > {SLOW_BASELINE_THRESHOLD_SEC:.0f}s without test_manifest.json). "
+            f"(baseline {base_elapsed:.1f}s > {SLOW_BASELINE_THRESHOLD_SEC:.0f}s). "
             "Override with --max-mutants N or configure diff-scoped tests via /onboard.\n"
         )
         sys.stderr.flush()
@@ -366,11 +364,20 @@ def _execute_single_mutant(
     cfg: MutationConfig,
     baseline_cache: Dict[str, Tuple[bool, str, float]],
     errors: List[str],
-) -> Tuple[int, Optional[SurvivingMutant], bool]:
-    """Verifies baseline and executes a single mutant with locked backup restoration."""
+    deadline: Optional[float] = None,
+) -> Tuple[int, Optional[SurvivingMutant], bool, bool]:
+    """Verifies baseline and executes a single mutant with locked backup restoration.
+
+    Returns `(killed_inc, survived, should_break, budget_exhausted)`.
+    """
     exec_cwd, clean_cmd, guarded_env = _prepare_mutant_env(repo_root, resolved)
 
     base_timeout, _ = resolve_mutation_timeouts(cfg.timeout_sec, cfg.baseline_timeout_sec)
+    if deadline is not None:
+        rem_base = deadline - time.monotonic()
+        if rem_base <= 0:
+            return 0, None, True, True
+        base_timeout = min(base_timeout, rem_base)
     base_ok, base_err, base_elapsed = check_baseline_timed(
         baseline_cache, clean_cmd, guarded_env, exec_cwd, base_timeout
     )
@@ -378,14 +385,23 @@ def _execute_single_mutant(
         errors.append(base_err)
         if cfg.verbose:
             sys.stderr.write(f"[!] {base_err}\n")
-        return 0, None, bool(cfg.fail_fast)
+        return 0, None, bool(cfg.fail_fast), False
 
     _, mutant_timeout = resolve_mutation_timeouts(
         cfg.timeout_sec, cfg.baseline_timeout_sec, baseline_elapsed=base_elapsed
     )
+    budget_clipped = False
+    if deadline is not None:
+        rem_mut = deadline - time.monotonic()
+        if rem_mut <= 0:
+            return 0, None, True, True
+        if rem_mut < mutant_timeout:
+            mutant_timeout = rem_mut
+            budget_clipped = True
     killed_inc = 0
     survived: Optional[SurvivingMutant] = None
     should_break = False
+    budget_exhausted = False
 
     register_backup(file_path, original_content)
     try:
@@ -410,7 +426,11 @@ def _execute_single_mutant(
                 )
                 should_break = bool(cfg.fail_fast)
         except subprocess.TimeoutExpired:
-            killed_inc = 1
+            if budget_clipped:
+                budget_exhausted = True
+                should_break = True
+            else:
+                killed_inc = 1
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             errors.append(f"Mutation test execution error for {rel_path}:{pm.line_number}: {exc}")
     finally:
@@ -419,7 +439,53 @@ def _execute_single_mutant(
         finally:
             clear_backup(file_path)
 
-    return killed_inc, survived, should_break
+    return killed_inc, survived, should_break, budget_exhausted
+
+
+def _format_budget_reason(wallclock_budget: Optional[float], killed: int, total: int) -> str:
+    return (
+        f"Cumulative wallclock budget ({float(wallclock_budget or 0.0):g}s) reached; "
+        f"returning sampled receipt ({killed}/{total} killed)."
+    )
+
+
+def _refresh_baseline_and_guardrail(
+    selected_planned: List[Tuple[str, Path, str, FunctionMutant]],
+    all_planned: List[Tuple[str, Path, str, FunctionMutant]],
+    idx: int,
+    total_mutants: int,
+    resolved: ResolvedTests,
+    repo_root: Path,
+    cfg: MutationConfig,
+    baseline_cache: Dict[str, Tuple[bool, str, float]],
+    emit_progress: bool,
+    deadline: Optional[float],
+) -> Tuple[List[Tuple[str, Path, str, FunctionMutant]], bool, bool]:
+    """Run baseline check on cache miss and apply slow-suite auto-scaling guardrail.
+
+    Returns `(updated_selected_planned, did_autoscale, budget_exhausted)`.
+    """
+    exec_cwd, clean_cmd, guarded_env = _prepare_mutant_env(repo_root, resolved)
+    cache_key = f"{exec_cwd.resolve()}\0{clean_cmd}"
+    if cache_key in baseline_cache:
+        return selected_planned, False, False
+
+    base_timeout, _ = resolve_mutation_timeouts(cfg.timeout_sec, cfg.baseline_timeout_sec)
+    if deadline is not None:
+        rem = deadline - time.monotonic()
+        if rem <= 0:
+            return selected_planned, False, True
+        base_timeout = min(base_timeout, rem)
+    base_ok, _, base_elapsed = check_baseline_timed(
+        baseline_cache, clean_cmd, guarded_env, exec_cwd, base_timeout
+    )
+    if not base_ok:
+        return selected_planned, False, False
+
+    updated, did_autoscale = _apply_slow_suite_guardrail(
+        selected_planned, idx, total_mutants, base_elapsed, repo_root, cfg, emit_progress
+    )
+    return updated, did_autoscale, False
 
 
 def run_micro_mutation(
@@ -513,10 +579,24 @@ def run_micro_mutation(
     baseline_cache: Dict[str, Tuple[bool, str, float]] = {}
     errors: List[str] = []
     emit_progress = not (cfg.json_output or "--json" in sys.argv)
-    first_baseline_checked = False
+    wallclock_budget = getattr(cfg, "wallclock_budget_sec", None)
+    deadline: Optional[float] = (
+        time.monotonic() + float(wallclock_budget)
+        if wallclock_budget is not None and float(wallclock_budget) > 0
+        else None
+    )
+    skipped_reason: Optional[str] = None
     idx = 0
 
     while idx < len(selected_planned):
+        if deadline is not None and time.monotonic() >= deadline:
+            sampled = True
+            skipped_reason = _format_budget_reason(wallclock_budget, killed_mutants, total_mutants)
+            if emit_progress:
+                sys.stderr.write(f"[AGYIS MUTATION] {skipped_reason}\n")
+                sys.stderr.flush()
+            break
+
         rel_path, file_path, original_content, pm = selected_planned[idx]
         resolved = _resolve_mutant_tests(repo_root, rel_path, co_modified_py_tests)
         if resolved.is_empty:
@@ -540,30 +620,37 @@ def run_micro_mutation(
                 break
             continue
 
-        if not first_baseline_checked:
-            first_baseline_checked = True
-            exec_cwd, clean_cmd, guarded_env = _prepare_mutant_env(repo_root, resolved)
-            base_timeout, _ = resolve_mutation_timeouts(cfg.timeout_sec, cfg.baseline_timeout_sec)
-            base_ok, _, base_elapsed = check_baseline_timed(
-                baseline_cache, clean_cmd, guarded_env, exec_cwd, base_timeout
-            )
-            if base_ok:
-                selected_planned, did_autoscale = _apply_slow_suite_guardrail(
-                    selected_planned, idx, total_mutants, base_elapsed, repo_root, cfg, emit_progress
-                )
-                if did_autoscale:
-                    sampled = True
-                    _, selected_by_file = summarize_mutants_by_file(all_planned, selected_planned)
+        selected_planned, did_autoscale, base_budget_exhausted = _refresh_baseline_and_guardrail(
+            selected_planned, all_planned, idx, total_mutants, resolved,
+            repo_root, cfg, baseline_cache, emit_progress, deadline,
+        )
+        if base_budget_exhausted:
+            sampled = True
+            skipped_reason = _format_budget_reason(wallclock_budget, killed_mutants, total_mutants)
+            if emit_progress:
+                sys.stderr.write(f"[AGYIS MUTATION] {skipped_reason}\n")
+                sys.stderr.flush()
+            break
+        if did_autoscale:
+            sampled = True
+            _, selected_by_file = summarize_mutants_by_file(all_planned, selected_planned)
 
         if emit_progress:
             sys.stderr.write(f"[{idx + 1}/{len(selected_planned)}] {rel_path}:{pm.line_number} ({pm.operator})\n")
             sys.stderr.flush()
-        total_mutants += 1
 
-        killed_inc, survived, should_break = _execute_single_mutant(
+        killed_inc, survived, should_break, budget_exhausted = _execute_single_mutant(
             rel_path, file_path, original_content, pm, resolved,
-            repo_root, cfg, baseline_cache, errors,
+            repo_root, cfg, baseline_cache, errors, deadline=deadline,
         )
+        if budget_exhausted:
+            sampled = True
+            skipped_reason = _format_budget_reason(wallclock_budget, killed_mutants, total_mutants)
+            if emit_progress:
+                sys.stderr.write(f"[AGYIS MUTATION] {skipped_reason}\n")
+                sys.stderr.flush()
+            break
+        total_mutants += 1
         killed_mutants += killed_inc
         if survived is not None:
             survived_mutants.append(survived)
@@ -589,4 +676,5 @@ def run_micro_mutation(
         selected_by_file=selected_by_file,
         scoped_files=scoped_files,
         dry_run=False,
+        skipped_reason=skipped_reason,
     )
