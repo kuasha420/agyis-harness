@@ -607,6 +607,12 @@ def execute_fleet_revive(
         "effort": effort_clean,
         "message": msg_clean,
         "delegated": False,
+        "driver_attached": False,
+        "db_only": True,
+        "note": (
+            "Updated board.db metadata only (no live FleetBoardDriver attached). "
+            "Run revive via the active MCP server/broker session to spawn a worker subprocess."
+        ),
         "member": updated,
         "audit_post": audit_msg,
         "fleet_ledger_path": ledger_path,

@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import contextlib
+from datetime import datetime, timezone
 import os
 from pathlib import Path
 import signal
@@ -255,9 +256,47 @@ def _append_unique_events(matched: List[Dict[str, Any]], seen_seqs: set[int], ba
             matched.append(ev)
 
 
+def _event_relay_latency_ms(created_at: Any, now_epoch: float) -> float:
+    raw = str(created_at or "").strip()
+    if not raw:
+        return 0.0
+    try:
+        dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return 0.0
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return round(max(0.0, (now_epoch - dt.timestamp()) * 1000.0), 1)
+
+
 def _finalize_wait_result(
     board_db: Any, fleet_id: str, since: int, cursor: int, matched: List[Dict[str, Any]], *, claim_cursor: bool
 ) -> Dict[str, Any]:
+    record_fn = getattr(board_db, "record_relay_telemetry", None)
+    if callable(record_fn) and matched:
+        now_epoch = time.time()
+        delivered_iso = utc_now_iso()
+        for ev in matched:
+            seq = int(ev.get("seq") or 0)
+            if seq <= 0:
+                continue
+            lat_ms = _event_relay_latency_ms(ev.get("created_at"), now_epoch)
+            try:
+                updated = record_fn(
+                    fleet_id,
+                    seq,
+                    latency_ms=lat_ms,
+                    delivered_at=delivered_iso,
+                    direct_peer=False,
+                    relay_channel="cli_wait_event",
+                )
+            except (sqlite3.Error, OSError):
+                updated = None
+            if isinstance(updated, dict):
+                if updated.get("delivered_at") is not None:
+                    ev["delivered_at"] = updated["delivered_at"]
+                if updated.get("relay_latency_ms") is not None:
+                    ev["relay_latency_ms"] = updated["relay_latency_ms"]
     max_seq = max((int(m.get("seq") or 0) for m in matched), default=cursor)
     claimed = board_db.claim_wake_cursor(fleet_id, max_seq) if (claim_cursor and max_seq > 0) else False
     return {

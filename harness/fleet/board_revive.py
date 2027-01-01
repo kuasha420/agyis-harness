@@ -346,6 +346,19 @@ def resolve_model_switch_targets(
     return [], f"No active/revivable workers matched {needle!r}."
 
 
+def _build_revive_message(board_db: Any, fid: str, w: str, prev_meta: Mapping[str, Any], cid: str, switch_msg: str) -> str:
+    if cid:
+        return switch_msg
+    orig = str(prev_meta.get("brief") or "").strip()
+    if not orig:
+        wl = w.lower()
+        for bm in reversed(board_db.read_messages(fid, limit=50)):
+            if bm.get("kind") == "brief" and (f"@{wl}" in str(bm.get("text") or "").lower() or wl in {str(t).lower() for t in (bm.get("wake_targets") or ())}):
+                orig = str(bm.get("text") or "").strip()
+                break
+    return f"{switch_msg}\n\n{orig}" if orig else switch_msg
+
+
 def switch_worker_model_impl(
     driver: Any,
     fleet_id: str,
@@ -381,30 +394,10 @@ def switch_worker_model_impl(
     quota_dict = quota_res.to_dict()
     effective_effort = str(quota_res.recommended_effort or eff_effort or "").strip()
     if quota_res.decision == "block" and not force:
-        return {
-            "ok": False,
-            "fleet_id": fid,
-            "model": new_model,
-            "effort": eff_effort,
-            "effective_effort": effective_effort,
-            "blocked": True,
-            "gate": "quota_d8",
-            "error": quota_res.reason or f"Quota hard-floor blocked switch to model {new_model!r}.",
-            "switched": [],
-            "quota": quota_dict,
-        }
-
+        return {"ok": False, "fleet_id": fid, "model": new_model, "effort": eff_effort, "effective_effort": effective_effort, "blocked": True, "gate": "quota_d8", "error": quota_res.reason or f"Quota hard-floor blocked switch to model {new_model!r}.", "switched": [], "quota": quota_dict}
     targets, err = resolve_model_switch_targets(driver.board_db.list_members(fid, include_killed=True), worker_name)
     if err is not None:
-        return {
-            "ok": False,
-            "fleet_id": fid,
-            "model": new_model,
-            "effort": eff_effort,
-            "error": err,
-            "switched": [],
-            "quota": quota_dict,
-        }
+        return {"ok": False, "fleet_id": fid, "model": new_model, "effort": eff_effort, "error": err, "switched": [], "quota": quota_dict}
 
     switch_msg = (
         f"[FLEET-MODEL-SWITCH] Switched to model `{new_model}` "
@@ -442,14 +435,15 @@ def switch_worker_model_impl(
             metadata_patch=switch_meta,
         )
 
-        should_revive = (
-            bool(revive)
-            and transport == "headless_stream"
-            and (was_running or prev_state in {"starting", "working", "waiting", "stalled"} or bool(cid))
+        prev_meta = mem.get("metadata") if isinstance(mem.get("metadata"), Mapping) else {}
+        turn0_stopped = prev_state == "stopped" and not cid and not prev_meta.get("suspended") and not prev_meta.get("killed")
+        should_revive = bool(revive) and transport == "headless_stream" and (
+            was_running or prev_state in {"starting", "working", "waiting", "stalled"} or bool(cid) or turn0_stopped
         )
         rev_res: Optional[Dict[str, Any]] = None
         if should_revive:
-            rev_res = driver.revive_worker(fid, w, model=new_model, effort=effective_effort, message=switch_msg)
+            revive_msg = _build_revive_message(driver.board_db, fid, w, prev_meta, cid, switch_msg)
+            rev_res = driver.revive_worker(fid, w, model=new_model, effort=effective_effort, message=revive_msg)
 
         item_ok = bool(rev_res.get("ok", True)) if rev_res is not None else True
         if not item_ok:
