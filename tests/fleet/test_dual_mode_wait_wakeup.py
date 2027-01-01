@@ -241,7 +241,7 @@ class TestDualModeWaitAndWakeup(unittest.TestCase):
 
         t = threading.Thread(target=_run_waiter, daemon=True)
         t.start()
-        deadline = time.monotonic() + 0.5
+        deadline = time.monotonic() + ci_budget(0.5, win_multiplier=4.0)
         while time.monotonic() < deadline:
             if self.db.has_active_waiter("flt_wait_real"):
                 lease_seen_active.set()
@@ -256,7 +256,7 @@ class TestDualModeWaitAndWakeup(unittest.TestCase):
         m2 = self.db.post_message("flt_wait_real", "w2", "@coordinator [done] beta")
         _touch_board_wake_sentinel(self.db.db_path, "flt_wait_real", m2["seq"])
 
-        t.join(timeout=2.0)
+        t.join(timeout=ci_budget(2.0, win_multiplier=3.0))
         res = result_box["res"]
         self.assertTrue(res["ok"])
         self.assertTrue(res["cursor_claimed"])

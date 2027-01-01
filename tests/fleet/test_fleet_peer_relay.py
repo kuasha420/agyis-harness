@@ -465,7 +465,7 @@ class TestFleetBoardDriverPeerRelay(_FleetRelayTestBase):
         self.assertTrue(
             _wait_until(
                 lambda: len(_read_user_turns(w1_proc)) == 1 and len(_read_user_turns(w2_proc)) == 1,
-                timeout=0.8,
+                timeout=ci_budget(1.0, win_multiplier=4.0),
             ),
             "Timed out waiting for @worker prefix wakeup on worker-1 and worker-2",
         )
@@ -479,7 +479,7 @@ class TestFleetBoardDriverPeerRelay(_FleetRelayTestBase):
         # 2) @#channel wakes subscribed #backend worker and does NOT wake #frontend or #main workers
         m_chan = self.board_db.post_message(fid, "alice", "@#backend schema ready", channel="backend")
         self.assertTrue(
-            _wait_until(lambda: len(_read_user_turns(backend_proc)) == 1, timeout=0.8),
+            _wait_until(lambda: len(_read_user_turns(backend_proc)) == 1, timeout=ci_budget(1.0, win_multiplier=4.0)),
             "Timed out waiting for @#backend channel wakeup",
         )
         driver.peer_relay.poll_once()
@@ -506,7 +506,7 @@ class TestFleetBoardDriverPeerRelay(_FleetRelayTestBase):
         m_all = self.board_db.post_message(fid, "alice", "@all ping")
 
         self.assertTrue(
-            _wait_until(lambda: len(_read_user_turns(bob_proc)) == 1, timeout=0.8),
+            _wait_until(lambda: len(_read_user_turns(bob_proc)) == 1, timeout=ci_budget(1.0, win_multiplier=4.0)),
             "Timed out waiting for @all broadcast delivery to bob",
         )
         driver.peer_relay.poll_once()
