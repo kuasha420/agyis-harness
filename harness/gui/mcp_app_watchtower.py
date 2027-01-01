@@ -18,6 +18,7 @@ from typing import Any, Callable, Dict, List
 from urllib.parse import urlparse
 
 from harness.crosstalk.autoheal import run_dispatch_cycle, update_policy
+from harness.runtime.feature_flags import is_feature_enabled
 from harness.gui.watchtower_data import (
     ALLOWED_RE_ARTIFACT_EXTS,
     load_fleet_and_dag_snapshot,
@@ -41,8 +42,8 @@ def build_watchtower_tool_definitions(
     vis_both: Dict[str, Any],
     mk_tool: MkToolFn,
 ) -> List[Dict[str, Any]]:
-    """Return the 7 watchtower_v2-gated Observatory & Watchtower MCP tools."""
-    return [
+    """Return the watchtower_v2-gated Observatory, Watchtower, and Regent MCP tools."""
+    tools = [
         mk_tool(
             "app_load_re_overlay",
             "Load read-only RE overlay v2 annotations, structs, unknowns, and working set.",
@@ -105,6 +106,22 @@ def build_watchtower_tool_definitions(
             read_only=False,
         ),
     ]
+    if is_feature_enabled("regent_governor"):
+        tools.append(
+            mk_tool(
+                "app_regent_control",
+                "Apply explicit operator control (arm, disarm, pause, resume, retire) to a Regent watch.",
+                {
+                    "target_cid": {"type": "string"},
+                    "action": {"type": "string", "enum": ["arm", "disarm", "pause", "resume", "retire"]},
+                    "note": {"type": "string"},
+                },
+                app_meta,
+                required=["target_cid", "action"],
+                read_only=False,
+            )
+        )
+    return tools
 
 
 def _get_engine(server: Any) -> Any:
@@ -112,6 +129,41 @@ def _get_engine(server: Any) -> Any:
         brain_dir=server._effective_brain_dir(),
         state_dir=server.state_dir,
         workspace_root=server.workspace_root,
+    )
+
+
+def _handle_regent_control(
+    server: Any,
+    args: Dict[str, Any],
+    *,
+    tool_error: ToolErrorFn,
+) -> Dict[str, Any]:
+    target_cid = str(args.get("target_cid") or "").strip()
+    action = str(args.get("action") or "").strip().lower()
+    note = str(args.get("note") or "").strip()
+    if not target_cid:
+        return tool_error("target_cid must not be empty")
+    if action not in ("arm", "disarm", "pause", "resume", "retire"):
+        return tool_error(f"Invalid regent control action: {action!r}")
+    from harness.regent.steer import set_regent_control
+    from harness.watchtower.engine import _collect_regent_watches
+
+    engine = _get_engine(server)
+    eff_state_dir = getattr(engine, "_state_dir", None) or server.state_dir
+    try:
+        updated = set_regent_control(target_cid, action, note=note, state_dir=eff_state_dir)
+    except (ValueError, OSError) as exc:
+        return tool_error(str(exc))
+    watches = _collect_regent_watches(eff_state_dir)
+    return server._build_result(
+        f"Regent control '{action}' applied to {target_cid}.",
+        {
+            "ok": True,
+            "action": action,
+            "target_cid": target_cid,
+            "state": updated,
+            "regent_watches": watches,
+        },
     )
 
 
@@ -567,6 +619,9 @@ def dispatch_watchtower_tool(
 
     if name == "app_watchtower_autoheal":
         return _handle_autoheal(server, args, max_tool_result_bytes=max_tool_result_bytes, tool_error=tool_error)
+
+    if name == "app_regent_control":
+        return _handle_regent_control(server, args, tool_error=tool_error)
 
     if name == "run_watchtower_brief":
         return _handle_run_brief(server, args, max_tool_result_bytes=max_tool_result_bytes, tool_error=tool_error)

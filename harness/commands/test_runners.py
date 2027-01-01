@@ -82,11 +82,12 @@ def run_mutation_step(
     is_dry_run = bool(getattr(args, "dry_run", False))
     raw_max_mutants = getattr(args, "max_mutants", None)
     max_mutants_explicit = raw_max_mutants is not None
-    resolved_max_mutants = max(1, int(raw_max_mutants if raw_max_mutants is not None else 20))
+    resolved_max_mutants = max(1, int(raw_max_mutants if raw_max_mutants is not None else 10))
     config = MutationConfig(
         max_mutants_total=resolved_max_mutants,
         max_mutants_explicit=max_mutants_explicit,
         timeout_sec=getattr(args, "timeout", None),
+        fail_fast=not bool(getattr(args, "all_mutants", False)),
         verbose=getattr(args, "verbose", False),
         repo_root=cwd,
         strict_cap=bool(getattr(args, "strict_cap", False)),
@@ -376,6 +377,39 @@ def run_diff_affected_step(
     )
 
 
+def _can_run_pytest_xdist() -> bool:
+    """Return True when both pytest and pytest-xdist are importable in the active interpreter."""
+    import importlib.util
+
+    return (
+        importlib.util.find_spec("pytest") is not None
+        and importlib.util.find_spec("xdist") is not None
+    )
+
+
+def _run_pytest_parallel_full(
+    cwd: Path,
+    args: argparse.Namespace,
+    test_mod: Any,
+) -> int:
+    """Run full source-repo test suite via pytest-xdist loadfile parallelism."""
+    import os
+    import subprocess
+
+    cmd = [sys.executable, "-m", "pytest", "-n", "auto", "--dist", "loadfile"]
+    if getattr(args, "verbose", False):
+        cmd.append("-v")
+    if getattr(args, "dry_run", False):
+        print(test_mod.theme.badge("PASS", f"[DRY-RUN] Would execute: {' '.join(cmd)}"))
+        return 0
+    env = os.environ.copy()
+    env.setdefault("AGYIS_NO_UPDATE_CHECK", "1")
+    proc = subprocess.run(cmd, cwd=str(cwd), env=env)
+    success = proc.returncode == 0
+    test_mod._record_verification_all(success=success, tier="full")
+    return proc.returncode
+
+
 def resolve_full_test_dir(
     cwd: Path,
     args: argparse.Namespace,
@@ -388,6 +422,12 @@ def resolve_full_test_dir(
     if start_dir:
         return test_mod.Path(start_dir), False
     if test_mod._is_agyis_source_repo(cwd):
+        import os
+
+        force_unittest = bool(getattr(args, "unittest", False))
+        inside_pytest = bool(os.environ.get("PYTEST_CURRENT_TEST") or os.environ.get("PYTEST_XDIST_WORKER"))
+        if not force_unittest and not as_json and not inside_pytest and _can_run_pytest_xdist():
+            return _run_pytest_parallel_full(cwd, args, test_mod)
         return cwd / "tests", False
 
     external_runner = test_mod.resolve_manifest_full_command(cwd) or test_mod.detect_project_test_runner(cwd)

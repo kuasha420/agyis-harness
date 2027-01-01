@@ -7,9 +7,9 @@
 
 ### **Build at the speed of thought. Stay in the pilot's seat.**
 
-[![Version](https://img.shields.io/badge/Version-v2.2.0-brightgreen.svg)](https://github.com/kuasha420/agyis-harness/releases/tag/v2.2.0)
+[![Version](https://img.shields.io/badge/Version-v2.2.1-brightgreen.svg)](https://github.com/kuasha420/agyis-harness/releases/tag/v2.2.1)
 [![Platform](https://img.shields.io/badge/Platform-Google_Antigravity_v2.43.1-4285F4.svg)](https://antigravity.google)
-[![Tests](https://img.shields.io/badge/Tests-4060_Hermetic_Passing-brightgreen.svg)](docs/official-specs/testing-contracts.md)
+[![Tests](https://img.shields.io/badge/Tests-4148_Hermetic_Passing-brightgreen.svg)](docs/official-specs/testing-contracts.md)
 [![AFF](https://img.shields.io/badge/AFF-100%2F100-brightgreen.svg)](docs/taxonomy/project-ledger.md)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 
@@ -162,7 +162,7 @@ Explore the **[Documentation Hub](docs/README.md)** or the complete **[34-Comman
         ▼
 [User ~/.gemini/config/]      ── Personal preferences, credentials & standalone user skills
         ▼
-[Global Agyis Plugin]         ── 5 hooks.json blocks (9 member guards), 31 modular skills, 1 sidecar, 9 role playbooks (0 custom .md agents)
+[Global Agyis Plugin]         ── 5 hooks.json blocks (9 member guards), 32 modular skills, 1 sidecar, 9 role playbooks (0 custom .md agents)
 ```
 
 Global skills and rules stay in one place so your repositories never pay duplicate token overhead (`~4,500` tokens/turn saved via single-source symlinks and `agyis skills --prune-duplicates`). All runtime hook state lives cleanly outside your repo (`/tmp/agyis_harness_state_{uid}`, overridable via `AGYIS_HARNESS_STATE_DIR` or `PLUGIN_DATA`).
@@ -205,10 +205,10 @@ Global skills and rules stay in one place so your repositories never pay duplica
 </details>
 
 <details>
-<summary><strong>Empirical Proof & Live Surface Inventory (<!-- agyis:fact:total_sessions -->7,080<!-- /agyis:fact --> Sessions · <!-- agyis:fact:eras_count -->16<!-- /agyis:fact --> Eras · <!-- agyis:fact:live_tests -->4,060<!-- /agyis:fact --> Hermetic Tests)</strong></summary>
+<summary><strong>Empirical Proof & Live Surface Inventory (<!-- agyis:fact:total_sessions -->7,080<!-- /agyis:fact --> Sessions · <!-- agyis:fact:eras_count -->16<!-- /agyis:fact --> Eras · <!-- agyis:fact:live_tests -->4,148<!-- /agyis:fact --> Hermetic Tests)</strong></summary>
 
 - **Audited Corpus (`2026-05-24`–`2026-12-30`, `~/.local/share/agyis/telemetry.db`)**: **`<!-- agyis:fact:total_sessions -->7,080<!-- /agyis:fact -->` sessions** spanning **`<!-- agyis:fact:eras_count -->16<!-- /agyis:fact --> eras`**, `<!-- agyis:fact:total_steps -->1,168,351<!-- /agyis:fact -->` steps, `<!-- agyis:fact:total_tool_calls -->636,416<!-- /agyis:fact -->` deduplicated tool calls (`<!-- agyis:fact:tool_error_rate_pct -->3.23%<!-- /agyis:fact -->` raw / `<!-- agyis:fact:adjusted_fail_rate_pct -->2.86%<!-- /agyis:fact -->` adjusted error rate), `65.69%` `>2KB` output compaction savings (`0` error-truncation violations), and **`93.59%`** prompt-cache hit rate across **`28.89B`** protobuf-instrumented input+cache tokens. Zero background telemetry leaves your machine unless you explicitly opt in and authenticate to a self-hosted hub.
-- **Live Surface Inventory**: **`<!-- agyis:fact:live_tests -->4,060<!-- /agyis:fact -->` hermetic tests** across **`<!-- agyis:fact:live_modules -->317<!-- /agyis:fact -->` test modules**, **`<!-- agyis:fact:skills_count -->31<!-- /agyis:fact -->` modular skills** (`5` `agyis-*` core/stack/test + `26` operational incl. `fleet` & `fleet-monitor`), **`1` sidecar** (`sidecar://agyis-harness/fleet_board/`), **`<!-- agyis:fact:agents_count -->0<!-- /agyis:fact -->` custom `.md` agents** (`<!-- agyis:fact:roles_count -->9<!-- /agyis:fact -->` built-in role-pinned playbooks), **`<!-- agyis:fact:hooks_count -->5<!-- /agyis:fact -->` `hooks.json` blocks** (`8` Python hook modules / `9` member checks), **`<!-- agyis:fact:cli_subcommands -->34<!-- /agyis:fact -->` logical CLI commands**, **`1` MCP server** (`agyis gui --mcp`, `<!-- agyis:fact:fleet_mcp_tools -->9<!-- /agyis:fact -->` `fleet_*` tools), **`<!-- agyis:fact:re_subcommands -->26<!-- /agyis:fact -->` `agyis re` subcommands**, **`<!-- agyis:fact:themes_count -->6<!-- /agyis:fact -->` opt-in Desktop themes** across `3` paired eras (`Orbital Aegis`, `Crimson Regent`, `Phosphor X-Ray`), **`<!-- agyis:fact:aff_score -->100.0/100<!-- /agyis:fact -->` AFF** (`--strict-no-baseline`, `403` Py / `24` JS), and **Agyis Codex v2** (`PSL-INV-001`–`008` + on-demand `PSL-RE-001`).
+- **Live Surface Inventory**: **`<!-- agyis:fact:live_tests -->4,148<!-- /agyis:fact -->` hermetic tests** across **`<!-- agyis:fact:live_modules -->329<!-- /agyis:fact -->` test modules**, **`<!-- agyis:fact:skills_count -->32<!-- /agyis:fact -->` modular skills** (`5` `agyis-*` core/stack/test + `26` operational incl. `fleet` & `fleet-monitor`), **`1` sidecar** (`sidecar://agyis-harness/fleet_board/`), **`<!-- agyis:fact:agents_count -->0<!-- /agyis:fact -->` custom `.md` agents** (`<!-- agyis:fact:roles_count -->9<!-- /agyis:fact -->` built-in role-pinned playbooks), **`<!-- agyis:fact:hooks_count -->5<!-- /agyis:fact -->` `hooks.json` blocks** (`8` Python hook modules / `9` member checks), **`<!-- agyis:fact:cli_subcommands -->35<!-- /agyis:fact -->` logical CLI commands**, **`1` MCP server** (`agyis gui --mcp`, `<!-- agyis:fact:fleet_mcp_tools -->9<!-- /agyis:fact -->` `fleet_*` tools), **`<!-- agyis:fact:re_subcommands -->26<!-- /agyis:fact -->` `agyis re` subcommands**, **`<!-- agyis:fact:themes_count -->6<!-- /agyis:fact -->` opt-in Desktop themes** across `3` paired eras (`Orbital Aegis`, `Crimson Regent`, `Phosphor X-Ray`), **`<!-- agyis:fact:aff_score -->100.0/100<!-- /agyis:fact -->` AFF** (`--strict-no-baseline`, `403` Py / `24` JS), and **Agyis Codex v2** (`PSL-INV-001`–`008` + on-demand `PSL-RE-001`).
 - **Deep References**: [Empirical Baselines](docs/taxonomy/empirical-baselines.md) · [Project Ledger](docs/taxonomy/project-ledger.md) · [Roadmap](roadmap.md) · [Changelog](CHANGELOG.md) · [ADR Registry](docs/adr/README.md)
 
 </details>

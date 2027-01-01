@@ -41,8 +41,10 @@
    - Detect stale DOM retention (`element.style.display = "flex"` instead of removing stale DOM nodes/styles via `element.remove()`).
    - Reject diffs where dynamic features rely solely on cosmetic mocks or single-fixture checks.
 
-7. **Cache-TTL Delta Re-Review Discipline (`#171`)**:
+7. **Cache-TTL Delta Re-Review, Model Tiering & Swarm Handoffs (`#171`, Horizon 1D)**:
    - Keep re-reviews lean: on a fresh delta re-review (`prior ctx > 150k` and `idle >= 4–5 min`), audit strictly the prior defect checklist + `git diff -U3` (`~55k` target) without re-reading unchanged files, and avoid mid-session model switching.
+   - Default first-pass `reviewer` to `Helium` (`~7.8s/turn`, `27%` thought vs `Neon` `14.3s/turn`); reserve `Neon` for final adversarial `auditor` and escalated loops (respect explicit operator model selection).
+   - Under `/swarm`, route review verdicts peer-to-peer to the author/next peer without CC-ing `@coordinator` on intermediate rounds, park with `mentions_only=true`, and expect immediate retirement on `[done]` once landed.
 
 ## Turn-0 Prompt Block (`agyis agents prompt reviewer`)
 

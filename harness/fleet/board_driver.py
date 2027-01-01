@@ -31,6 +31,7 @@ from harness.fleet.cloud import CliRunner, poll_cloud_4b_job
 from harness.fleet.dispatch import LocalExecRunner, dispatch_task
 from harness.fleet.jobs_db import FleetJobsDB
 from harness.fleet.manifest import FleetManifest, FleetNode
+from harness.fleet.model_aliases import resolve_cli_model_arg
 from harness.fleet.monitor_watchdog import STALE_CURSOR_HALT_REASON, is_cursor_halted, run_stream_watchdog_and_halt
 from harness.fleet.peer_relay import DEFAULT_RELAY_POLL_INTERVAL_S, PeerWakeupRelay
 from harness.fleet.quota import UsageRunner
@@ -117,8 +118,8 @@ def build_stream_ssh_command(
     agy_argv: List[str] = [agy_bin, "--input-format", "stream-json", "--output-format", "stream-json"]
     if skip_permissions:
         agy_argv.extend(["--mode", "auto", "--dangerously-skip-permissions"])
-    if model and model.strip():
-        agy_argv.extend(["--model", model.strip()])
+    if model and model.strip() and (cli_model := resolve_cli_model_arg(model, effort=effort)):
+        agy_argv.extend(["--model", cli_model])
     if effort and effort.strip():
         agy_argv.extend(["--effort", effort.strip()])
     if cleaned_cid := str(resume_cid or "").strip():
@@ -372,7 +373,7 @@ def dispatch_visible_worker(
     job_id = str((res.get("job") if isinstance(res.get("job"), dict) else {}).get("job_id") or "")
     state = "working" if ok else "stopped"
     activity = f"visible dispatch ({remote_cid[:8]})" if ok and remote_cid else ("visible dispatch active" if ok else f"visible dispatch failed: {str(res.get('error') or '')[:120]}")
-    meta_patch: Dict[str, Any] = {"visible_job_id": job_id, "effective_mode": res.get("effective_mode", "visible")}
+    meta_patch: Dict[str, Any] = {"visible_job_id": job_id, "effective_mode": res.get("effective_mode", "visible"), "board_bridge": "desktop_ui_only"}
     if is_nested:
         meta_patch["nested_swarm"] = True
     member = board_db.update_member_activity(fleet_id, worker_name, state=state, activity=activity, conversation_id=remote_cid or None, metadata_patch=meta_patch)

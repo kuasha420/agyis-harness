@@ -7,7 +7,7 @@
 
 **Target Audience**: Harness Contributors, Maintainers, and Autonomous Agent Architects  
 **Ecosystem**: **Agyis Harness** is the flagship deterministic runtime in the broader **Agyis** ecosystem.  
-**Version**: `2.2.0` (`2027-01-01`)  
+**Version**: `2.2.1` (`2027-01-01`)  
 **Repository**: `agyis-harness` (Package module: `harness`)  
 
 ---
@@ -27,7 +27,7 @@ agyis-harness/
 │   ├── cli.py                # Unified 34-command `agyis` CLI dispatcher (`34` CLI subparsers incl. `automation`, `workflow`, `code`, `fleet`, `flags`, `upgrade`, `summarize`, `crosstalk`, and unified `release`)
 │   ├── discovery.py          # Global/workspace resource discovery, `.agyis/test_manifest.json` (`discovery_manifest.py`) & root path resolution
 │   ├── cleanroom/            # Specification, obligation ledger (rea@6.9.0), and reconstruction verifiers
-│   ├── commands/             # Handler/helper modules + __init__.py backing 34 logical top-level subcommands
+│   ├── commands/             # Handler/helper modules + __init__.py backing 35 logical top-level subcommands
 │   ├── delivery/             # Installer, harmonizer, `rules_inject.py`, `projects.py`, onboarder, release bumper, git topology, checkpoints
 │   ├── doctor/               # Modular diagnostics & health check runners (incl. `SM002` comment/string masking & Qt/PySide6 exclusions)
 │   ├── gui/                  # Watchtower :40624 Trajectory Playback server & v2.40.0+ stdio MCP App HUD (`mcp_app.py`, `assets/` via importlib.resources)
@@ -35,10 +35,11 @@ agyis-harness/
 │   ├── hooks/                # 5 hooks.json blocks (9 member hook modules; in-process composite PreToolUse/PostToolUse, PostInvocation, fail-safe runner, `#101` `inline_script_guard.py`, `#93` anti-clobber & `#67` semaphore)
 │   ├── mutation/             # Atomic file mutation & backup/patch helpers
 │   ├── re/                   # Cleanroom reverse-engineering & REA integration modules
+│   ├── regent/               # Conversation-level Regent Governor engine (ADR-037: probe, signals, steer, succession, escalation, ROI)
 │   ├── remote/               # ControlMaster SSH multiplexing & compact triage (<2KB)
 │   ├── rules/                # Curated agent governance (Codex v2: PSL-INV-001..008 + PSL-RE-001; slim Prettier-clean `universal_agents.md`)
 │   ├── runtime/              # Diagnostics, `feature_flags.py`, `engine_checks.py` (`engines`/`packageManager`), `healing.py`, hygiene checks, AFF
-│   ├── skills/               # 31 modular skills (incl. `fleet`, `fleet-monitor`, `fleet-ops`, `agyis-stack-standards`, `agyis-test-contracts`, `watchtower`, `summarize`, `onboard`, `specialist-roles`, `crosstalk`, `pause`, `resume`, `computer-use-ops`; `<=130` L, `>100` L ToC, `<24,576` B cap; `.agents/skills/` symlinks)
+│   ├── skills/               # 32 modular skills (incl. `regent`, `fleet`, `fleet-monitor`, `fleet-ops`, `agyis-stack-standards`, `agyis-test-contracts`, `watchtower`, `summarize`, `onboard`, `specialist-roles`, `crosstalk`, `pause`, `resume`, `computer-use-ops`; `<=130` L, `>100` L ToC, `<24,576` B cap; `.agents/skills/` symlinks)
 │   ├── subagents/            # Role normalization (`roles.py`, 0 custom .md agents), routing (`routing.py`), liveness, truth, succession, spec & scaffolding
 │   ├── telemetry/            # Session harvester, hub sync client & systemd user daemon
 │   ├── ux/                   # Generative UI widget renderer & validated deep-link pills (`assets/` via importlib.resources)
@@ -46,7 +47,7 @@ agyis-harness/
 │
 ├── pipeline/                 # [THE PROJECT] Telemetry extraction & empirical classification lab
 ├── data/                     # [THE PROJECT] Local empirical SQLite telemetry store (`telemetry.db`)
-├── docs/                     # [THE PROJECT] ADRs (`001–036`), 7 Official Specs, 4 RE Specs, 4 Runbooks, 2 Taxonomy, Archive Index (`0069329`)
+├── docs/                     # [THE PROJECT] ADRs (`001–037`), 7 Official Specs, 4 RE Specs, 4 Runbooks, 2 Taxonomy, Archive Index (`0069329`)
 └── tests/                    # [THE PROJECT] 292 <domain>/test_*.py + 9 e2e/test_*.py hermetic suites (301 modules, 3,906 tests)
 ```
 

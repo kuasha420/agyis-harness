@@ -153,6 +153,18 @@ _CROSSTALK_POLL_RE = re.compile(
     r"|(?:agyis|psl)\s+crosstalk\s+(?:status|list|inspect))\b"
 )
 
+_REGENT_READONLY_CMD_RE = re.compile(
+    r"^(?:(?:export\s+[^;\n]+;\s*)|(?:[A-Za-z_][A-Za-z0-9_]*=[^\s]+\s+))*"
+    r"(?:\./)?(?:agyis|python3?(?:\.\d+)?\s+-m\s+harness(?:\.cli)?)\s+"
+    r"(?:--[a-z0-9-]+(?:=[^\s]+)?\s+)*"
+    r"regent\s+(?:probe|status|ledger|brief)\b",
+    re.I,
+)
+_REGENT_MUTATING_CMD_RE = re.compile(
+    r"\bregent\s+(?:steer|watch|arm|disarm|retire)\b",
+    re.I,
+)
+
 
 def _extract_preserved_classification_markers(text: str) -> str:
     """Extracts normalized classification tokens from >max_len args so polling/test checks remain accurate."""
@@ -410,8 +422,20 @@ def _is_idempotent_status_command(sig: dict) -> bool:
     return False
 
 
+def _is_regent_readonly_observation(tool_name: str, tool_args: dict) -> bool:
+    """Return True ONLY for read-only Regent supervision commands (probe/status/ledger/brief)."""
+    norm = (tool_name or "").strip().lower()
+    if norm not in ("run_command", "execute_command", "bash") or not isinstance(tool_args, dict):
+        return False
+    cmd = str(tool_args.get("CommandLine") or tool_args.get("command") or "").strip()
+    if not cmd or _REGENT_MUTATING_CMD_RE.search(cmd):
+        return False
+    segments = [seg.strip() for seg in _CMD_CHAIN_SPLIT_RE.split(cmd) if seg.strip()]
+    return bool(segments) and all(_REGENT_READONLY_CMD_RE.match(seg) for seg in segments)
+
+
 def _is_readonly_observation_item(sig: dict) -> bool:
-    """Returns True for idempotent status, read-only swarm, CUA, or MCP observation calls."""
+    """Returns True for idempotent status, read-only swarm, CUA, MCP, or Regent observation calls."""
     if _is_idempotent_status_command(sig):
         return True
     name = str(sig.get("name") or "")
@@ -419,7 +443,8 @@ def _is_readonly_observation_item(sig: dict) -> bool:
     if not isinstance(args, dict):
         args = {}
     return (
-        _is_swarm_readonly_observation(name, args)
+        _is_regent_readonly_observation(name, args)
+        or _is_swarm_readonly_observation(name, args)
         or _is_cua_readonly_observation(name, args)
         or _is_mcp_readonly_observation(name, args)
     )
@@ -465,15 +490,6 @@ def _extract_segment_bin(segment: str) -> str:
             continue
         return base.lower()
     return ""
-
-
-def _is_task_log_ref_text(text: str) -> bool:
-    """Returns True when text references a background task or system log file."""
-    return (
-        ".system_generated/tasks" in text
-        or ".system_generated/logs" in text
-        or "/tasks/task-" in text
-    ) and ".log" in text
 
 
 def _extract_task_log_id(sig: dict) -> str | None:
@@ -540,6 +556,13 @@ def _is_task_log_inspection(sig: dict) -> bool:
             or norm_search.endswith("/logs")
         )
     if name == "run_command":
+        def _is_task_log_ref_text(text: str) -> bool:
+            return (
+                ".system_generated/tasks" in text
+                or ".system_generated/logs" in text
+                or "/tasks/task-" in text
+            ) and ".log" in text
+
         cmd = str(args.get("CommandLine") or "")
         if not _is_task_log_ref_text(cmd):
             return False
@@ -630,6 +653,7 @@ __all__ = [
     "_is_mcp_readonly_observation",
     "_is_peer_heartbeat",
     "_is_readonly_observation_item",
+    "_is_regent_readonly_observation",
     "_is_spec_file",
     "_is_swarm_readonly_observation",
     "_is_task_log_inspection",

@@ -48,6 +48,7 @@ from harness.hooks.anti_loop_classifiers import (  # noqa: F401 - re-exported fo
     _is_mcp_readonly_observation,
     _is_peer_heartbeat,
     _is_readonly_observation_item,
+    _is_regent_readonly_observation,
     _is_spec_file,
     _is_swarm_readonly_observation,
     _is_task_log_inspection,
@@ -81,6 +82,7 @@ MAX_FREQUENCY_REPEATS = 4
 MAX_IDEMPOTENT_FREQUENCY_REPEATS = 8
 MAX_CUA_OBSERVATION_FREQUENCY_REPEATS = 12
 MAX_SWARM_OBSERVATION_FREQUENCY_REPEATS = 10
+MAX_REGENT_OBSERVATION_FREQUENCY_REPEATS = 16
 SPEC_WINDOW_MAX_CALLS = 8
 CYCLE_PERIODS = (2, 3, 4, 5)
 OBSERVATION_CYCLE_MIN_REPEATS = 4
@@ -247,10 +249,24 @@ def _evaluate_repeat_and_frequency(
             break
 
     is_idempotent = _is_idempotent_status_command(raw_sig)
+    is_regent_obs = _is_regent_readonly_observation(tool_name, tool_args)
+    is_regent_wakeup_freq = (
+        not is_regent_obs
+        and (tool_name or "").strip().lower() in ("schedule", "update_focus")
+        and any(
+            _is_regent_readonly_observation(
+                str(item.get("name") or ""),
+                item.get("args") if isinstance(item.get("args"), dict) else {},
+            )
+            for item in history[-FREQUENCY_WINDOW:]
+        )
+    )
     is_spec = _is_spec_file(tool_name, tool_args)
     norm_tool = (tool_name or "").strip().lower()
     if is_idempotent:
         effective_max_repeats = MAX_IDEMPOTENT_FREQUENCY_REPEATS
+    elif is_regent_obs:
+        effective_max_repeats = MAX_REGENT_OBSERVATION_FREQUENCY_REPEATS
     elif norm_tool in ("edit_file", "read_file") and max_repeats == MAX_REPEATS and not is_spec:
         effective_max_repeats = 2
     else:
@@ -269,6 +285,9 @@ def _evaluate_repeat_and_frequency(
     is_mcp_obs = _is_mcp_readonly_observation(tool_name, tool_args)
     if is_idempotent:
         max_freq = MAX_IDEMPOTENT_FREQUENCY_REPEATS
+        frequency_exceeded = freq_count > max_freq
+    elif is_regent_obs or is_regent_wakeup_freq:
+        max_freq = MAX_REGENT_OBSERVATION_FREQUENCY_REPEATS
         frequency_exceeded = freq_count > max_freq
     elif is_cua_obs:
         max_freq = MAX_CUA_OBSERVATION_FREQUENCY_REPEATS
@@ -296,6 +315,15 @@ def _evaluate_repeat_and_frequency(
     return None
 
 
+def _is_regent_wakeup_step(item: dict) -> bool:
+    """Returns True for steps in the canonical Regent wakeup cycle."""
+    name = str(item.get("name") or "").strip().lower()
+    if name in ("schedule", "update_focus"):
+        return True
+    args = item.get("args")
+    return _is_regent_readonly_observation(name, args if isinstance(args, dict) else {})
+
+
 def _evaluate_cyclic_pattern(sig: dict, history: list[dict]) -> dict | None:
     """Detects N-gram cyclic tool execution patterns (periods 2..5)."""
     full_seq = history + [sig]
@@ -313,6 +341,15 @@ def _evaluate_cyclic_pattern(sig: dict, history: list[dict]) -> dict | None:
             cycle_pair = {str(item.get("name") or "").strip().lower() for item in cycle_tail}
             if cycle_pair == {"swarm_wait", "read_board"}:
                 continue
+        # Exempt canonical Regent wakeup cycle ({regent readonly obs, schedule, update_focus}).
+        if all(_is_regent_wakeup_step(item) for item in cycle_tail) and any(
+            _is_regent_readonly_observation(
+                str(item.get("name") or ""),
+                item.get("args") if isinstance(item.get("args"), dict) else {},
+            )
+            for item in cycle_tail
+        ):
+            continue
         min_cycles = (
             OBSERVATION_CYCLE_MIN_REPEATS
             if all(_is_readonly_observation_item(item) for item in cycle_tail)

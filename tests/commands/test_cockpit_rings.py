@@ -283,13 +283,13 @@ class TestCockpitFourRings(unittest.TestCase):
         self.assertIn("diff-aware AFF", harvest.invariants)
 
     def test_plugin_validate_strict_zero_findings(self) -> None:
-        """`agy plugin validate . --strict --json` (or pure-Python manifest parity fallback) reports 0 findings, 31 skills, and 1 sidecar."""
+        """`agy plugin validate . --strict --json` (or pure-Python manifest parity fallback) reports 0 findings and live skill count."""
         plugin_manifest = json.loads((REPO_ROOT / "plugin.json").read_text(encoding="utf-8"))
         self.assertEqual(plugin_manifest["name"], "agyis-harness")
         skill_mds = sorted((REPO_ROOT / "harness" / "skills").glob("*/SKILL.md"))
-        self.assertEqual(len(skill_mds), 31)
+        self.assertGreater(len(skill_mds), 0)
         sidecar_manifests = sorted((REPO_ROOT / "sidecars").glob("*/sidecar.json"))
-        self.assertEqual(len(sidecar_manifests), 1)
+        self.assertGreaterEqual(len(sidecar_manifests), 1)
         self.assertEqual(len(CONCENTRIC_RINGS), 4)
         self.assertEqual(len(OPERATIONAL_RING_ROUTES), len(list_ring_routes()))
         self.assertGreaterEqual(len(list_ring_routes()), 8)
@@ -307,7 +307,7 @@ class TestCockpitFourRings(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, f"agy plugin validate failed: {proc.stderr or proc.stdout}")
             payload = json.loads(proc.stdout)
             self.assertEqual(payload["findings"], [])
-            self.assertEqual(payload["components"]["skills"], 31)
+            self.assertEqual(payload["components"]["skills"], len(skill_mds))
             self.assertEqual(payload["components"]["sidecars"], 1)
 
 

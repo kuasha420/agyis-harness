@@ -88,7 +88,7 @@ class TestPostInvocationWireIntegration(unittest.TestCase):
         self.assertEqual(rc, 0)
         auto_data = json.loads(buf.getvalue())
         self.assertTrue(auto_data["success"])
-        self.assertEqual(auto_data["count"], 3)
+        self.assertEqual(auto_data["count"], 4)
 
         # agyis workflow list --json
         buf = io.StringIO()

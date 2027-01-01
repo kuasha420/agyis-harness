@@ -1,7 +1,7 @@
 ---
 title: Git, Worktree & Dirty-Tree Hygiene Runbook
 description: Human operator runbook for zero-loss dirty working tree triage, multi-worktree isolation, stale index.lock recovery, crash cleanup, and pre-verification build cache remediation.
-version: 2.2.0
+version: 2.2.1
 last_updated: 2027-01-01
 target_audience: [developer, operator]
 related_adrs: [ADR-013, ADR-014, ADR-031A, ADR-031B]

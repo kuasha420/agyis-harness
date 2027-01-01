@@ -10,6 +10,7 @@ from __future__ import annotations
 import math
 import os
 from pathlib import Path
+import re
 import sys
 import tomllib
 from typing import Any, Dict, Mapping, Optional, Tuple, Union
@@ -19,6 +20,7 @@ from harness.policy.models import (
     SUPPORTED_POLICY_SCHEMA_VERSIONS,
     VALID_FLEET_DISPATCH_MODES,
     VALID_MCP_PRUNER_PROFILES,
+    VALID_REGENT_AUTONOMY_MODES,
     AgyisPolicy,
     CloudPolicy,
     EditGuardPolicy,
@@ -28,6 +30,10 @@ from harness.policy.models import (
     PolicyValidationError,
     PostInvocationPolicy,
     ReadCompactorPolicy,
+    RegentJsonMetricProbe,
+    RegentPolicy,
+    RegentProbesPolicy,
+    RegentProcessWatchProbe,
     RePolicy,
     SubagentsPolicy,
 )
@@ -118,7 +124,32 @@ _SECTION_SPECS: Dict[str, Dict[str, _FieldSpec]] = {
         "litert_model_path": ("str", None, None, None),
         "gemini_api_model": ("str", None, None, None),
     },
+    "regent": {
+        "enabled": ("bool", None, None, None),
+        "default_autonomy": ("str", None, None, VALID_REGENT_AUTONOMY_MODES),
+        "infer_goal_autonomy": ("bool", None, None, None),
+        "min_interval_seconds": ("int", 30, 3600, None),
+        "max_interval_seconds": ("int", 30, 7200, None),
+        "max_steers_per_hour": ("int", 0, 60, None),
+        "max_steers_per_session": ("int", 0, 500, None),
+        "steer_cooldown_seconds": ("int", 0, 86400, None),
+        "ignored_backoff_limit": ("int", 1, 10, None),
+        "worker_amber_pct": ("float", 1.0, 99.0, None),
+        "worker_red_pct": ("float", 1.0, 100.0, None),
+        "self_succession_ctx_pct": ("float", 10.0, 99.0, None),
+        "allow_tier_b_escalation": ("bool", None, None, None),
+        "cold_watchman_model": ("nonempty_str", None, None, None),
+        "strategist_model": ("nonempty_str", None, None, None),
+    },
 }
+
+_REGENT_PROBES_KEYS = frozenset({
+    "mount_paths",
+    "check_netns",
+    "allow_custom_command",
+    "json_metrics",
+    "process_watchlist",
+})
 
 _SECTION_CLASSES = {
     "mcp_pruner": McpPrunerPolicy,
@@ -130,6 +161,7 @@ _SECTION_CLASSES = {
     "fleet": FleetPolicy,
     "cloud": CloudPolicy,
     "local_llm": LocalLlmPolicy,
+    "regent": RegentPolicy,
 }
 
 _VALID_TOP_LEVEL = frozenset({"schema_version", *_SECTION_SPECS.keys()})
@@ -209,6 +241,83 @@ def _check_bounds(loc: str, value: float, lo: Optional[float], hi: Optional[floa
         raise PolicyValidationError(f"{loc} must be <= {hi}, got {value}")
 
 
+def _validate_regent_json_metrics(raw: Any, source: str) -> Tuple[Dict[str, Any], ...]:
+    """Validate [[regent.probes.json_metrics]] entries."""
+    loc = f"{source}: [regent.probes].json_metrics"
+    if not isinstance(raw, (list, tuple)):
+        raise PolicyValidationError(f"{loc} must be a list of tables")
+    allowed = {"name", "path", "key_path", "cap", "warn_pct"}
+    items = []
+    for idx, entry in enumerate(raw):
+        eloc = f"{loc}[{idx}]"
+        if not isinstance(entry, Mapping):
+            raise PolicyValidationError(f"{eloc} must be a table")
+        unknown = sorted(set(entry.keys()) - allowed)
+        if unknown:
+            raise PolicyValidationError(f"{eloc}: unknown key(s): {', '.join(unknown)}")
+        for req in ("name", "path", "key_path"):
+            val = entry.get(req)
+            if not isinstance(val, str) or not val.strip():
+                raise PolicyValidationError(f"{eloc}.{req} must be a non-empty string")
+        cap = _validate_value("regent.probes.json_metrics", "cap", entry.get("cap", 0.0), ("float", 0.0, None, None), source)
+        warn_pct = _validate_value("regent.probes.json_metrics", "warn_pct", entry.get("warn_pct", 80.0), ("float", 0.0, 100.0, None), source)
+        items.append({"name": entry["name"], "path": entry["path"], "key_path": entry["key_path"], "cap": cap, "warn_pct": warn_pct})
+    return tuple(items)
+
+
+def _validate_regent_process_watchlist(raw: Any, source: str) -> Tuple[Dict[str, Any], ...]:
+    """Validate [[regent.probes.process_watchlist]] entries."""
+    loc = f"{source}: [regent.probes].process_watchlist"
+    if not isinstance(raw, (list, tuple)):
+        raise PolicyValidationError(f"{loc} must be a list of tables")
+    allowed = {"name", "pattern", "max_instances", "require_children", "protect_pids"}
+    items = []
+    for idx, entry in enumerate(raw):
+        eloc = f"{loc}[{idx}]"
+        if not isinstance(entry, Mapping):
+            raise PolicyValidationError(f"{eloc} must be a table")
+        unknown = sorted(set(entry.keys()) - allowed)
+        if unknown:
+            raise PolicyValidationError(f"{eloc}: unknown key(s): {', '.join(unknown)}")
+        for req in ("name", "pattern"):
+            val = entry.get(req)
+            if not isinstance(val, str) or not val.strip():
+                raise PolicyValidationError(f"{eloc}.{req} must be a non-empty string")
+        try:
+            re.compile(entry["pattern"])
+        except re.error as exc:
+            raise PolicyValidationError(f"{eloc}.pattern is not a valid regex: {exc}") from exc
+        max_inst = _validate_value("regent.probes.process_watchlist", "max_instances", entry.get("max_instances", 1), ("int", 1, None, None), source)
+        req_children = _validate_value("regent.probes.process_watchlist", "require_children", entry.get("require_children", False), ("bool", None, None, None), source)
+        raw_pids = entry.get("protect_pids", ())
+        if not isinstance(raw_pids, (list, tuple)) or any(isinstance(p, bool) or not isinstance(p, int) or p < 1 for p in raw_pids):
+            raise PolicyValidationError(f"{eloc}.protect_pids must be a list of positive integers")
+        items.append({"name": entry["name"], "pattern": entry["pattern"], "max_instances": max_inst, "require_children": req_children, "protect_pids": tuple(raw_pids)})
+    return tuple(items)
+
+
+def _validate_regent_probes(raw: Any, source: str) -> Dict[str, Any]:
+    """Validate nested [regent.probes] policy table."""
+    loc = f"{source}: [regent.probes]"
+    if not isinstance(raw, Mapping):
+        raise PolicyValidationError(f"{loc} must be a TOML table")
+    unknown = sorted(set(raw.keys()) - _REGENT_PROBES_KEYS)
+    if unknown:
+        raise PolicyValidationError(f"{loc}: unknown key(s): {', '.join(unknown)}")
+    out: Dict[str, Any] = {}
+    if "mount_paths" in raw:
+        out["mount_paths"] = _validate_value("regent.probes", "mount_paths", raw["mount_paths"], ("str_tuple", None, None, None), source)
+    if "check_netns" in raw:
+        out["check_netns"] = _validate_value("regent.probes", "check_netns", raw["check_netns"], ("bool", None, None, None), source)
+    if "allow_custom_command" in raw:
+        out["allow_custom_command"] = _validate_value("regent.probes", "allow_custom_command", raw["allow_custom_command"], ("bool", None, None, None), source)
+    if "json_metrics" in raw:
+        out["json_metrics"] = _validate_regent_json_metrics(raw["json_metrics"], source)
+    if "process_watchlist" in raw:
+        out["process_watchlist"] = _validate_regent_process_watchlist(raw["process_watchlist"], source)
+    return out
+
+
 def _validate_policy_dict(raw: Mapping[str, Any], source: str) -> Dict[str, Any]:
     """Validate a raw parsed TOML mapping and return normalized section dicts."""
     unknown_top = sorted(set(raw.keys()) - _VALID_TOP_LEVEL)
@@ -239,15 +348,19 @@ def _validate_policy_dict(raw: Mapping[str, Any], source: str) -> Dict[str, Any]
                 f"{source}: section [{section}] must be a TOML table"
             )
         specs = _SECTION_SPECS[section]
-        unknown_keys = sorted(set(table.keys()) - set(specs.keys()))
+        allowed_keys = set(specs.keys()) | ({"probes"} if section == "regent" else set())
+        unknown_keys = sorted(set(table.keys()) - allowed_keys)
         if unknown_keys:
             raise PolicyValidationError(
                 f"{source}: unknown key(s) in [{section}]: {', '.join(unknown_keys)}"
             )
-        normalized[section] = {
-            k: _validate_value(section, k, v, specs[k], source)
-            for k, v in table.items()
-        }
+        sec_out: Dict[str, Any] = {}
+        for k, v in table.items():
+            if section == "regent" and k == "probes":
+                sec_out[k] = _validate_regent_probes(v, source)
+            else:
+                sec_out[k] = _validate_value(section, k, v, specs[k], source)
+        normalized[section] = sec_out
 
     _validate_cross_field_invariants(normalized, source=source)
     return normalized
@@ -273,6 +386,22 @@ def _validate_cross_field_invariants(
                 f"{source}: [fleet].third_party_hard_floor_pct ({tp_hard}) must be < "
                 f"[fleet].third_party_soft_warn_pct ({tp_soft})"
             )
+    regent = sections.get("regent")
+    if isinstance(regent, Mapping):
+        min_iv = regent.get("min_interval_seconds")
+        max_iv = regent.get("max_interval_seconds")
+        if min_iv is not None and max_iv is not None and max_iv < min_iv:
+            raise PolicyValidationError(
+                f"{source}: [regent].max_interval_seconds ({max_iv}) must be >= "
+                f"[regent].min_interval_seconds ({min_iv})"
+            )
+        amber = regent.get("worker_amber_pct")
+        red = regent.get("worker_red_pct")
+        if amber is not None and red is not None and amber >= red:
+            raise PolicyValidationError(
+                f"{source}: [regent].worker_amber_pct ({amber}) must be < "
+                f"[regent].worker_red_pct ({red})"
+            )
 
 
 def _parse_policy_file(path: Path) -> Dict[str, Any]:
@@ -288,14 +417,40 @@ def _parse_policy_file(path: Path) -> Dict[str, Any]:
 def _merge_sections(base: Dict[str, Any], override: Dict[str, Any]) -> Dict[str, Any]:
     """Deep-merge validated policy section overrides into base."""
     merged: Dict[str, Any] = {
-        k: dict(v) if isinstance(v, dict) else v for k, v in base.items()
+        k: _merge_sections(v, {}) if isinstance(v, dict) else v for k, v in base.items()
     }
     for key, val in override.items():
         if isinstance(val, dict) and isinstance(merged.get(key), dict):
-            merged[key].update(val)
+            merged[key] = _merge_sections(merged[key], val)
         else:
             merged[key] = val
     return merged
+
+
+def _build_regent_policy(sec_data: Mapping[str, Any]) -> RegentPolicy:
+    """Construct RegentPolicy and nested RegentProbesPolicy dataclasses."""
+    data = dict(sec_data)
+    raw_probes = data.pop("probes", {})
+    if isinstance(raw_probes, Mapping):
+        pdata = dict(raw_probes)
+        metrics = tuple(
+            m if isinstance(m, RegentJsonMetricProbe) else RegentJsonMetricProbe(**m)
+            for m in pdata.get("json_metrics", ())
+        )
+        watchlist = tuple(
+            p if isinstance(p, RegentProcessWatchProbe) else RegentProcessWatchProbe(**p)
+            for p in pdata.get("process_watchlist", ())
+        )
+        data["probes"] = RegentProbesPolicy(
+            mount_paths=tuple(pdata.get("mount_paths", ())),
+            check_netns=bool(pdata.get("check_netns", False)),
+            allow_custom_command=bool(pdata.get("allow_custom_command", False)),
+            json_metrics=metrics,
+            process_watchlist=watchlist,
+        )
+    elif isinstance(raw_probes, RegentProbesPolicy):
+        data["probes"] = raw_probes
+    return RegentPolicy(**data)
 
 
 def _build_policy(merged: Dict[str, Any], *, source: str = "merged policy") -> AgyisPolicy:
@@ -306,7 +461,7 @@ def _build_policy(merged: Dict[str, Any], *, source: str = "merged policy") -> A
     }
     for section, cls in _SECTION_CLASSES.items():
         sec_data = merged.get(section, {})
-        kwargs[section] = cls(**sec_data)
+        kwargs[section] = _build_regent_policy(sec_data) if section == "regent" else cls(**sec_data)
     return AgyisPolicy(**kwargs)
 
 
@@ -322,9 +477,10 @@ def load_policy(
       < $AGYIS_POLICY_PATH < explicit policy_path.
     """
     defaults = AgyisPolicy().to_dict()
-    for section in ("mcp_pruner",):
-        for list_key in ("allow_servers", "deny_servers", "allow_tools", "deny_tools"):
-            defaults[section][list_key] = tuple(defaults[section][list_key])
+    for list_key in ("allow_servers", "deny_servers", "allow_tools", "deny_tools"):
+        defaults["mcp_pruner"][list_key] = tuple(defaults["mcp_pruner"][list_key])
+    for probe_key in ("mount_paths", "json_metrics", "process_watchlist"):
+        defaults["regent"]["probes"][probe_key] = tuple(defaults["regent"]["probes"][probe_key])
 
     merged = defaults
     global_path = get_config_dir() / "policy.toml"
@@ -390,6 +546,15 @@ def render_default_policy_toml() -> str:
     for section in _SECTION_SPECS:
         lines.append("")
         lines.append(f"[{section}]")
+        subtables: list[tuple[str, Mapping[str, Any]]] = []
         for key, value in data[section].items():
-            lines.append(f"{key} = {_format_toml_value(value)}")
+            if isinstance(value, Mapping):
+                subtables.append((key, value))
+            else:
+                lines.append(f"{key} = {_format_toml_value(value)}")
+        for sub_name, sub_val in subtables:
+            lines.append("")
+            lines.append(f"[{section}.{sub_name}]")
+            for skey, svalue in sub_val.items():
+                lines.append(f"{skey} = {_format_toml_value(svalue)}")
     return "\n".join(lines) + "\n"

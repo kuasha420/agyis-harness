@@ -14,6 +14,7 @@ POLICY_SCHEMA_VERSION = 2
 SUPPORTED_POLICY_SCHEMA_VERSIONS = frozenset({1, 2})
 VALID_MCP_PRUNER_PROFILES = frozenset({"lossless", "compact", "off"})
 VALID_FLEET_DISPATCH_MODES = frozenset({"auto", "visible", "headless"})
+VALID_REGENT_AUTONOMY_MODES = frozenset({"advisory", "armed", "disarmed"})
 
 
 class PolicyValidationError(ValueError):
@@ -138,6 +139,61 @@ class LocalLlmPolicy:
 
 
 @dataclass(frozen=True)
+class RegentJsonMetricProbe:
+    """Declarative JSON metric probe confined within the workspace root (ADR-037)."""
+
+    name: str
+    path: str
+    key_path: str
+    cap: float = 0.0
+    warn_pct: float = 80.0
+
+
+@dataclass(frozen=True)
+class RegentProcessWatchProbe:
+    """Declarative process watchlist probe evaluated against structured proc rows (ADR-037)."""
+
+    name: str
+    pattern: str
+    max_instances: int = 1
+    require_children: bool = False
+    protect_pids: Tuple[int, ...] = ()
+
+
+@dataclass(frozen=True)
+class RegentProbesPolicy:
+    """Declarative probe suite configuration under [regent.probes] (ADR-037)."""
+
+    mount_paths: Tuple[str, ...] = ()
+    check_netns: bool = False
+    allow_custom_command: bool = False
+    json_metrics: Tuple[RegentJsonMetricProbe, ...] = ()
+    process_watchlist: Tuple[RegentProcessWatchProbe, ...] = ()
+
+
+@dataclass(frozen=True)
+class RegentPolicy:
+    """Configuration for the Conversation-Level Regent Governor (ADR-037)."""
+
+    enabled: bool = True
+    default_autonomy: str = "advisory"
+    infer_goal_autonomy: bool = True
+    min_interval_seconds: int = 180
+    max_interval_seconds: int = 600
+    max_steers_per_hour: int = 4
+    max_steers_per_session: int = 12
+    steer_cooldown_seconds: int = 900
+    ignored_backoff_limit: int = 2
+    worker_amber_pct: float = 65.0
+    worker_red_pct: float = 85.0
+    self_succession_ctx_pct: float = 70.0
+    allow_tier_b_escalation: bool = True
+    cold_watchman_model: str = "Gemini Helium (Medium)"
+    strategist_model: str = "Gemini Neon (High)"
+    probes: RegentProbesPolicy = field(default_factory=RegentProbesPolicy)
+
+
+@dataclass(frozen=True)
 class AgyisPolicy:
     """Root declarative policy container loaded from .agyis/policy.toml."""
 
@@ -151,6 +207,7 @@ class AgyisPolicy:
     fleet: FleetPolicy = field(default_factory=FleetPolicy)
     cloud: CloudPolicy = field(default_factory=CloudPolicy)
     local_llm: LocalLlmPolicy = field(default_factory=LocalLlmPolicy)
+    regent: RegentPolicy = field(default_factory=RegentPolicy)
 
     def to_dict(self) -> Dict[str, Any]:
         """Serialize policy to a plain nested dictionary (tuples as lists)."""
@@ -158,4 +215,11 @@ class AgyisPolicy:
         pruner = raw["mcp_pruner"]
         for key in ("allow_servers", "deny_servers", "allow_tools", "deny_tools"):
             pruner[key] = list(pruner[key])
+        probes = raw["regent"]["probes"]
+        probes["mount_paths"] = list(probes["mount_paths"])
+        probes["json_metrics"] = list(probes["json_metrics"])
+        probes["process_watchlist"] = [
+            {**item, "protect_pids": list(item["protect_pids"])}
+            for item in probes["process_watchlist"]
+        ]
         return raw

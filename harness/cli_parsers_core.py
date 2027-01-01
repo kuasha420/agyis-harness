@@ -142,6 +142,11 @@ def _register_test_parser(subparsers: argparse._SubParsersAction) -> None:
         help="Unfiltered macro test sweep for final commit gates (Tier 2B)",
     )
     p_test.add_argument(
+        "--unittest",
+        action="store_true",
+        help="Force stdlib unittest discovery instead of parallel pytest-xdist",
+    )
+    p_test.add_argument(
         "--harmonize",
         action="store_true",
         help="Harmonize test manifests before executing tests",
@@ -185,7 +190,7 @@ def _register_audit_parser(subparsers: argparse._SubParsersAction) -> None:
         choices=[
             "aff", "macro", "fitness",
             "certify", "verdict", "prune", "db-integrity", "deduplicate", "sync-check", "extract",
-            "fleet-tokens", "inventory", "prefix", "score",
+            "fleet-tokens", "inventory", "prefix", "score", "regent",
         ],
         help="Portable audit stage to run (default: aff)",
     )
@@ -232,6 +237,7 @@ def _register_audit_parser(subparsers: argparse._SubParsersAction) -> None:
     p_audit.add_argument("--url", type=str, default=None, help="Local LLM base URL override for audit score")
     p_audit.add_argument("--heuristic-only", action="store_true", help="Skip local LLM call and compute offline heuristic rubric")
     p_audit.add_argument("--require-llm", action="store_true", help="Exit 1 during audit score if local LLM endpoint is unreachable")
+    p_audit.add_argument("--state-dir", type=Path, default=None, help="Harness state directory override for audit regent")
 
 
 def _register_rules_parser(subparsers: argparse._SubParsersAction) -> None:

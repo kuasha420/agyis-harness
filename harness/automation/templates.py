@@ -73,6 +73,26 @@ AUTOMATION_TEMPLATES: Dict[str, Dict[str, Any]] = {
             "regressions, or rule lint findings concisely."
         ),
     },
+    "regent-watch": {
+        "sidecar_id": "agyis-regent-watch",
+        "display_name": "Agyis Regent Overnight Watch",
+        "cron": "*/5 * * * *",
+        "description": (
+            "Every 5 minutes ({tz}), runs read-only Regent Governor probes, "
+            "checks active watch status, and issues D6-guarded steers when armed."
+        ),
+        "grants": [
+            "command(agyis regent probe)",
+            "command(agyis regent status)",
+            "command(agyis regent steer)",
+        ],
+        "prompt": (
+            "Run Agyis Regent watch tick in {workspace}: execute "
+            "'agyis regent status --json', then 'agyis regent probe --compact --json'. "
+            "Stay silent on nominal health; only invoke 'agyis regent steer' when "
+            "an actionable stall or runway breach is detected and autonomy allows."
+        ),
+    },
 }
 
 _FORBIDDEN_WILDCARDS = frozenset({

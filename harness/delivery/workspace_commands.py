@@ -28,7 +28,7 @@ _RESERVED_CLI_NAMES = frozenset({
     "doctor", "hook", "test", "audit", "rules", "skills", "agents", "subagents",
     "status", "remote", "auth", "sync", "init", "harmonize", "onboard", "install",
     "uninstall", "verify", "gui", "cockpit", "checkpoint",
-    "crosstalk", "clean", "project", "release", "re", "ext",
+    "crosstalk", "clean", "project", "release", "regent", "re", "ext",
 })
 
 

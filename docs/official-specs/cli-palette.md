@@ -10,7 +10,7 @@
 **Publisher**: Purrfect Software Limited (PSL)  
 **License**: Apache-2.0  
 **Binary Entrypoint**: `agyis` / `python3 -m harness.cli`  
-**Last Updated**: 2027-01-01 (`v2.2.0`)  
+**Last Updated**: 2027-01-01 (`v2.2.1`)  
 
 ---
 
@@ -99,7 +99,7 @@ agyis [-h] [-v]
 
 ### 3. `test`
 * **Syntax**: `agyis test [-v] [-s <dir>] [--diff] [--branch <ref>] [--affected] [--pkg <name>] [--full] [--harmonize] [--dry-run] [--mutation] [--staged] [--working-tree] [--files <path>] [--max-mutants <N>] [--sample {stratified,none}] [--strict-cap] [--timeout <sec>] [--no-buffer] [--allow-no-tests] [--json]`
-* **Purpose**: Executes diff-aware or full project test suites (`--full` macro sweep across **<!-- agyis:fact:live_modules -->317<!-- /agyis:fact -->** recursive `tests/<domain>/test_*.py` modules, **<!-- agyis:fact:live_tests -->4,060<!-- /agyis:fact -->** tests, while targeted component modules satisfy the `<1.0s` sub-second benchmark invariant), consults `.agyis/test_manifest.json` before `packageManager`/lockfile runner detection, rejects non-Python repos lacking executable runners (`no_executable_runner`, exit `1`) unless `--allow-no-tests` is passed, and clears verification fence flags on success.
+* **Purpose**: Executes diff-aware or full project test suites (`--full` macro sweep across **<!-- agyis:fact:live_modules -->329<!-- /agyis:fact -->** recursive `tests/<domain>/test_*.py` modules, **<!-- agyis:fact:live_tests -->4,148<!-- /agyis:fact -->** tests, while targeted component modules satisfy the `<1.0s` sub-second benchmark invariant), consults `.agyis/test_manifest.json` before `packageManager`/lockfile runner detection, rejects non-Python repos lacking executable runners (`no_executable_runner`, exit `1`) unless `--allow-no-tests` is passed, and clears verification fence flags on success.
 * **Flags**:
   - `-v`, `--verbose`: Enables detailed individual test case reporting.
   - `-s`, `--start-dir <path>`: Directory containing test suites (defaults to `tests/`).
@@ -482,12 +482,12 @@ agyis [-h] [-v]
 To verify the CLI palette programmatically:
 
 ```bash
-# Verify all 34 logical subcommands (34 CLI subparsers) are registered:
+# Verify all 35 logical subcommands (35 CLI subparsers) are registered:
 agyis --help
 # or: python3 -m harness.cli --help
 
 # Verify individual subcommand help dispatch:
-for cmd in doctor hook test audit rules skills agents subagents status remote auth sync flags init harmonize onboard install uninstall upgrade verify gui release checkpoint cockpit clean project crosstalk summarize automation workflow re ext code fleet; do
+for cmd in doctor hook test audit rules skills agents subagents status remote auth sync flags init harmonize onboard install uninstall upgrade verify gui release checkpoint cockpit clean project crosstalk summarize automation workflow re ext code fleet regent; do
     agyis "$cmd" --help > /dev/null
 done
 ```

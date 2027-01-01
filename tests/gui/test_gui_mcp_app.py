@@ -159,7 +159,10 @@ class TestMCPAppServer(unittest.TestCase):
             ws_dir.mkdir(parents=True, exist_ok=True)
             with _IsolatedMCPFeatureEnv(
                 tmp_path / "state",
-                {"AGYIS_FEATURE_INTERACTIVE_COCKPIT_MCP": "1"},
+                {
+                    "AGYIS_FEATURE_INTERACTIVE_COCKPIT_MCP": "1",
+                    "AGYIS_FEATURE_REGENT_GOVERNOR": "0",
+                },
             ):
                 server = MCPAppServer(brain_dir=tmp_path, workspace_root=ws_dir)
                 list_resp = server.handle_message({"jsonrpc": "2.0", "id": 10, "method": "resources/list"})
@@ -213,7 +216,10 @@ class TestMCPAppServer(unittest.TestCase):
             custom_html.write_text("<html><body>dev-override</body></html>", encoding="utf-8")
             with _IsolatedMCPFeatureEnv(
                 tmp_path / "state",
-                {"AGYIS_FEATURE_INTERACTIVE_COCKPIT_MCP": "1"},
+                {
+                    "AGYIS_FEATURE_INTERACTIVE_COCKPIT_MCP": "1",
+                    "AGYIS_FEATURE_REGENT_GOVERNOR": "0",
+                },
             ):
                 server = MCPAppServer(brain_dir=tmp_path, dev_html_path=custom_html, workspace_root=ws_dir)
                 resp = server.handle_message({
@@ -233,7 +239,10 @@ class TestMCPAppServer(unittest.TestCase):
             brain_dir = _write_sample_brain(tmp_path, "convo-alpha-1111", step_count=7)
             with _IsolatedMCPFeatureEnv(
                 tmp_path / "state",
-                {"AGYIS_FEATURE_INTERACTIVE_COCKPIT_MCP": "1"},
+                {
+                    "AGYIS_FEATURE_INTERACTIVE_COCKPIT_MCP": "1",
+                    "AGYIS_FEATURE_REGENT_GOVERNOR": "0",
+                },
             ):
                 server = MCPAppServer(brain_dir=brain_dir, workspace_root=ws_dir)
 
@@ -620,13 +629,14 @@ class TestMCPAppServer(unittest.TestCase):
                 self.assertIn("Failed to load HUD asset", bad_asset_resp["error"]["message"])
                 self.assertNotIn("Feature flag configuration error", bad_asset_resp["error"]["message"])
 
-            # 3. rc and dev channels enable all 25 tools (16 Regent + 9 Fleet) by default
+            # 3. rc enables 25 tools (16 Regent + 9 Fleet); dev adds app_regent_control (26 total)
             for chan_idx, chan_name in enumerate(("rc", "dev"), start=9):
                 with _IsolatedMCPFeatureEnv(state_dir, {"AGYIS_RELEASE_CHANNEL": chan_name}):
                     server = MCPAppServer(brain_dir=brain_dir, workspace_root=ws_dir, state_dir=state_dir)
                     chan_tools = server.handle_message({"jsonrpc": "2.0", "id": chan_idx * 10 + 1, "method": "tools/list"})
                     assert chan_tools is not None
-                    self.assertEqual(len(chan_tools["result"]["tools"]), 25)
+                    expected_count = 26 if chan_name == "dev" else 25
+                    self.assertEqual(len(chan_tools["result"]["tools"]), expected_count)
                     chan_res = server.handle_message({"jsonrpc": "2.0", "id": chan_idx * 10 + 2, "method": "resources/list"})
                     assert chan_res is not None
                     self.assertEqual(len(chan_res["result"]["resources"]), 2)

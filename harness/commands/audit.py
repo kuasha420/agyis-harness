@@ -541,6 +541,10 @@ def cmd_audit(args: argparse.Namespace) -> int:
         from harness.llm.scorer import execute_cmd_audit_score
 
         return execute_cmd_audit_score(args)
+    elif sub == "regent":
+        from harness.regent.roi import execute_cmd_audit_regent
+
+        return execute_cmd_audit_regent(args)
     else:
         sys.stderr.write(theme.badge("FAIL", f"Unknown audit stage '{sub}'.", stream=sys.stderr) + "\n")
         return 1

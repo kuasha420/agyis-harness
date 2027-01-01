@@ -65,8 +65,10 @@ def _resolve_receipt_tier(args: argparse.Namespace, cwd: Path) -> Optional[str]:
     pkg = getattr(args, "pkg", None)
     if pkg and not is_diff and not is_affected and not branch:
         return "pkg"
-    if is_diff or is_affected or branch:
-        return None
+    if is_affected:
+        return "affected"
+    if is_diff or branch:
+        return "diff"
     return "full"
 
 
@@ -187,8 +189,12 @@ def _build_delegated_test_cmd(runner_py: str, args: argparse.Namespace) -> List[
     for fpath in getattr(args, "files", None) or []:
         cmd.extend(["--files", str(fpath)])
     max_mutants = getattr(args, "max_mutants", None)
-    if max_mutants is not None and max_mutants != 20:
+    if max_mutants is not None and max_mutants != 10:
         cmd.extend(["--max-mutants", str(max_mutants)])
+    if getattr(args, "all_mutants", False):
+        cmd.append("--all-mutants")
+    if getattr(args, "unittest", False):
+        cmd.append("--unittest")
     sample = getattr(args, "sample", None)
     if sample and sample != "stratified":
         cmd.extend(["--sample", str(sample)])

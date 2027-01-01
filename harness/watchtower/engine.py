@@ -17,6 +17,8 @@ import time
 from typing import Any, Iterable
 
 from harness.utils.context import get_active_brain_dir
+from harness.runtime.feature_flags import is_feature_enabled
+from harness.telemetry.redaction import anonymize_paths, strip_secrets
 from harness.watchtower.fleet_cloud import (
     Ring4ARunner,
     collect_watchtower_fleet_cloud,
@@ -125,6 +127,46 @@ def _resolve_opt_path(explicit: str | Path | None, env_var: str, fallback: Path)
     return Path(env_val).expanduser() if env_val else fallback
 
 
+def _collect_regent_watches(state_dir: Path) -> list[dict[str, Any]]:
+    """Read-only, fail-open ingestion of active & recent Regent watches with path/secret scrubbing."""
+    if not is_feature_enabled("regent_governor") and not (state_dir / "regent").is_dir():
+        return []
+    try:
+        from harness.regent.state import list_regent_watches
+
+        raw_watches = list_regent_watches(state_dir=state_dir, include_retired=True, limit=16)
+    except Exception:
+        return []
+    if not raw_watches:
+        return []
+
+    items: list[dict[str, Any]] = []
+    for entry in raw_watches[:16]:
+        if not isinstance(entry, dict):
+            continue
+        st = entry.get("state") if isinstance(entry.get("state"), dict) else entry
+        mt = entry.get("metrics") if isinstance(entry.get("metrics"), dict) else {}
+        raw_cid = str(entry.get("target_cid") or st.get("target_cid") or "").strip()
+        raw_summary = str(st.get("last_steer_summary") or mt.get("last_steer_summary") or "").strip()
+        scrubbed_summary = strip_secrets(anonymize_paths(raw_summary))[:240] if raw_summary else ""
+        items.append({
+            "target_cid": strip_secrets(anonymize_paths(raw_cid))[:128],
+            "mode": str(st.get("mode") or mt.get("mode") or "cold_sovereign"),
+            "cadence_state": str(st.get("cadence_state") or "CRUISE"),
+            "autonomy": str(st.get("autonomy_override") or st.get("autonomy") or st.get("effective_autonomy") or "advisory"),
+            "paused": bool(st.get("paused", False)),
+            "retired": bool(entry.get("retired", st.get("retired", False))),
+            "ticks_total": int(st.get("ticks_total", mt.get("ticks_total", 0)) or 0),
+            "ticks_silent": int(st.get("ticks_silent", mt.get("ticks_silent", 0)) or 0),
+            "steers_sent": int(st.get("steers_sent", mt.get("steers_sent", 0)) or 0),
+            "steers_resolved": int(st.get("steers_resolved", mt.get("steers_resolved", 0)) or 0),
+            "false_stalls_disproved": int(st.get("false_stalls_disproved", mt.get("false_stalls_disproved", 0)) or 0),
+            "last_probe_ts": float(st.get("last_probe_ts", 0.0) or 0.0),
+            "last_steer_summary": scrubbed_summary,
+        })
+    return items
+
+
 def _trim_state_for_cap(state: dict[str, Any], max_bytes: int) -> dict[str, Any]:
     """Progressively trim non-critical fields of a state copy until <= max_bytes."""
     trimmed = copy.deepcopy(state)
@@ -166,6 +208,13 @@ def _trim_state_for_cap(state: dict[str, Any], max_bytes: int) -> dict[str, Any]
     if isinstance(dispatches, dict) and isinstance(dispatches.get("records"), list):
         while dispatches["records"] and _encoded_size(trimmed) > max_bytes:
             dispatches["records"].pop()
+    if _encoded_size(trimmed) <= max_bytes:
+        return trimmed
+
+    regent_watches = trimmed.get("regent_watches")
+    if isinstance(regent_watches, list):
+        while regent_watches and _encoded_size(trimmed) > max_bytes:
+            regent_watches.pop()
     if _encoded_size(trimmed) <= max_bytes:
         return trimmed
 
@@ -451,6 +500,7 @@ class WatchtowerEngine:
             "updated_ts": int(ledger.get("updated_ts", 0)),
             "records": list(records.values())[:10],
         }
+        state["regent_watches"] = _collect_regent_watches(self._state_dir)
         state["fleet_cloud"] = collect_watchtower_fleet_cloud(
             watchtower_state_dir=self._state_dir,
             now_ts=now_ts,

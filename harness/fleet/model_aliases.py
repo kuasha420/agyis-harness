@@ -13,10 +13,46 @@ from typing import Any, Dict
 _SEPARATOR_RE = re.compile(r"[\s_()]+")
 _MULTI_HYPHEN_RE = re.compile(r"-+")
 _GEMINI_FAMILY_RE = re.compile(
-    r"^gemini-(?:4-)?(neon|helium|hydrogen|carbon)(?:-(?:low|medium|high|xhigh))?$"
+    r"^gemini-(?:4-)?(neon|helium|hydrogen|carbon)(?:-(low|medium|high|xhigh))?$"
 )
 _ORCHESTRATOR_RE = re.compile(r"^orchestrator-(neon|carbon)(?:-(?:low|medium|high|xhigh))?$")
 _WILDCARD_MODELS = frozenset({"inherit", "auto", "default"})
+_VALID_EFFORTS = frozenset({"low", "medium", "high", "xhigh"})
+
+
+def resolve_cli_model_arg(model: str, effort: str = "") -> str:
+    """Map canonical/display model names to `agy --model` CLI-accepted IDs (#201).
+
+    In particular, `agy` stream-json reports `gemini-4-helium` as effective model
+    while `agy models` only accepts `gemini-helium-{low,medium,high,xhigh}` (no `-4-`).
+    """
+    raw = str(model or "").strip()
+    if not raw:
+        return ""
+    stripped = raw[len("models/"):].strip() if raw.lower().startswith("models/") else raw
+    if not stripped:
+        return ""
+    slug = _MULTI_HYPHEN_RE.sub("-", _SEPARATOR_RE.sub("-", stripped.lower())).strip("-")
+    if not slug or slug in _WILDCARD_MODELS:
+        return stripped
+    eff = str(effort or "").strip().lower()
+    if eff not in _VALID_EFFORTS:
+        eff = ""
+    if m := _GEMINI_FAMILY_RE.match(slug):
+        family, suffix = m.group(1), m.group(2)
+        if family == "helium":
+            chosen_eff = suffix or eff or "medium"
+            return f"gemini-helium-{chosen_eff}"
+        if suffix:
+            chosen_eff = "high" if (family == "carbon" and suffix == "xhigh") else suffix
+            return f"gemini-4-{family}-{chosen_eff}"
+        if eff:
+            chosen_eff = "high" if (family == "carbon" and eff == "xhigh") else eff
+            return f"gemini-4-{family}-{chosen_eff}"
+        return f"gemini-4-{family}"
+    if m := _ORCHESTRATOR_RE.match(slug):
+        return "gemini-pro-orchestrator-neon" if m.group(1) == "neon" else "gemini-pro-orchestrator"
+    return stripped
 
 
 def canonicalize_model_id(raw: str) -> str:

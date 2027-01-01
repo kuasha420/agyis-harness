@@ -372,8 +372,10 @@ class TestBoardViewsAlertsAndHarvests(unittest.TestCase):
         )
 
         # Symlink ledger MUST be skipped cleanly (O_NOFOLLOW / lstat safety)
+        from tests.helpers.fs import symlink_or_skip
+
         sym_ledger = self.root / "symlink_ledger.md"
-        os.symlink(fail_ledger, sym_ledger)
+        symlink_or_skip(self, sym_ledger, fail_ledger)
         self.assertEqual(extract_harvest_fail_reason(sym_ledger), "")
 
         # Directory path MUST be skipped cleanly

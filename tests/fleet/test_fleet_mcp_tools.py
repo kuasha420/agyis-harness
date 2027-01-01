@@ -279,24 +279,20 @@ class TestFleetMcpToolsAndKillSwitch(unittest.TestCase):
             )
         )
 
+        # Stop background PeerWakeupRelay so local fleet_post delivery assertion is deterministic
+        if ctx.driver.peer_relay is not None:
+            ctx.driver.peer_relay.stop()
+
         # 4. fleet_post wakes remote worker over stdin NDJSON + wakes Anchor coordinator
         post_w = self._call(srv, "fleet_post", {"fleet_id": fid, "text": "@author-1 check #1", "channel": "backend"})
         self.assertNotIn("isError", post_w)
         self.assertEqual(post_w["structuredContent"]["wake_targets"], ["author-1"])
-        # Under heavy parallel load, the background PeerWakeupRelay thread may claim
-        # seq before deliver_followup() and flush stream.write() moments later.
-        deadline = time.monotonic() + ci_budget(1.0)
-        written: List[Dict[str, Any]] = []
-        while time.monotonic() < deadline:
-            raw_lines = [
-                ln.strip()
-                for ln in fake_proc.stdin.getvalue().splitlines(keepends=True)
-                if ln.endswith("\n") and ln.strip()
-            ]
-            if raw_lines:
-                written = [json.loads(ln) for ln in raw_lines]
-                break
-            time.sleep(0.005)
+        raw_lines = [
+            ln.strip()
+            for ln in fake_proc.stdin.getvalue().splitlines(keepends=True)
+            if ln.endswith("\n") and ln.strip()
+        ]
+        written = [json.loads(ln) for ln in raw_lines]
         self.assertEqual(len(written), 1)
         self.assertEqual(written[0]["event"], "user")
         self.assertIn("check #1", written[0]["message"]["content"])

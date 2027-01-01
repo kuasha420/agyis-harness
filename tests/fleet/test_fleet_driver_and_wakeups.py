@@ -764,16 +764,18 @@ class TestStreamSSHCommandAndTokenSecurity(unittest.TestCase):
             ext_cid = outside / "real_cid"
             (ext_cid / ".system_generated" / "swarm").mkdir(parents=True, exist_ok=True)
             (ext_cid / ".system_generated" / "swarm" / "members.json").write_text(ext_members.read_text(encoding="utf-8"), encoding="utf-8")
+            from tests.helpers.fs import symlink_or_skip
+
             sec_brain.mkdir(parents=True, exist_ok=True)
-            (sec_brain / "sym-cid").symlink_to(ext_cid)
+            symlink_or_skip(self, sec_brain / "sym-cid", ext_cid)
             (sec_brain / "sym-sys").mkdir()
-            (sec_brain / "sym-sys" / ".system_generated").symlink_to(ext_cid / ".system_generated")
+            symlink_or_skip(self, sec_brain / "sym-sys" / ".system_generated", ext_cid / ".system_generated")
             (sec_brain / "sym-sw" / ".system_generated").mkdir(parents=True)
-            (sec_brain / "sym-sw" / ".system_generated" / "swarm").symlink_to(ext_cid / ".system_generated" / "swarm")
+            symlink_or_skip(self, sec_brain / "sym-sw" / ".system_generated" / "swarm", ext_cid / ".system_generated" / "swarm")
             sym_files_sd = sec_brain / "sym-files" / ".system_generated" / "swarm"
             sym_files_sd.mkdir(parents=True)
-            (sym_files_sd / "members.json").symlink_to(ext_members)
-            (sym_files_sd / "board.jsonl").symlink_to(ext_board)
+            symlink_or_skip(self, sym_files_sd / "members.json", ext_members)
+            symlink_or_skip(self, sym_files_sd / "board.jsonl", ext_board)
             for bad_cid in ("sym-cid", "sym-sys", "sym-sw", "sym-files"):
                 self.assertIsNone(sw_mod._find_latest_swarm([sec_root], bad_cid, 0))
             self.assertIsNone(sw_mod._find_latest_swarm([sec_root], "", 0))

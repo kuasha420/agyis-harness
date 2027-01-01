@@ -438,7 +438,7 @@ def check_tool(
     )
 
     if not resolved_path:
-        return {
+        missing_info: Dict[str, Any] = {
             "name": name,
             "binary": binary,
             "status": "OPTIONAL_MISSING" if optional else "MISSING",
@@ -451,6 +451,12 @@ def check_tool(
             "collision_details": None,
             "spec": spec,
         }
+        if name == "ripgrep" or binary == "rg":
+            install_hint = "brew install ripgrep" if sys.platform == "darwin" else "install ripgrep via your package manager"
+            missing_info["advisory"] = (
+                f"Optional tool 'rg' (ripgrep) not found on PATH; fast repo search will fall back to slower scans ({install_hint})."
+            )
+        return missing_info
 
     version_str = _probe_tool_version(binary, resolved_path, spec)
     status, shim_mitigated = _evaluate_tool_status(

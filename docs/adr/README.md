@@ -8,7 +8,7 @@
 **Project**: Agyis Harness for Google Antigravity™ (`agyis-harness`)  
 **Publisher**: Purrfect Software Limited (PSL)  
 **License**: Apache-2.0  
-**Scope**: Self-Contained Decision Registry (`ADR-001` through `ADR-036`)  
+**Scope**: Self-Contained Decision Registry (`ADR-001` through `ADR-037`)  
 **Last Updated**: 2027-01-01  
 
 ---
@@ -19,7 +19,7 @@ This registry is the single canonical authority for architectural decisions gove
 
 ---
 
-## Master ADR Registry (`ADR-001` – `ADR-036`)
+## Master ADR Registry (`ADR-001` – `ADR-037`)
 
 | ADR | Title | Status | Date | Scope & Code Pointers | Decision & Invariant Summary | Archive / Spec Link |
 | :--- | :--- | :---: | :--- | :--- | :--- | :--- |
@@ -60,6 +60,7 @@ This registry is the single canonical authority for architectural decisions gove
 | **ADR-034** | Extensible Workspace CLI & Command Federation | Accepted | 2026-10-26 | `harness/runtime/extensions.py`, `harness/commands/ext.py`, `harness/cli.py` | Scans `.agents/commands/` & `commands.json`, transparently dispatches unknown verbs past the 34 built-in subparsers (`34` logical subcommands), injects `AGYIS_WORKSPACE`/`AGYIS_EXTENSION_COMMAND`/`WORKSPACE_ROOT`/`AGYIS_VERSION`/`PYTHONPATH`, and enforces `DEFAULT_EXTENSION_TIMEOUT = 300.0`s (`124` timeout, `128+sig` signal). | [0069329:ADR-034](../archive/README.md#adr) |
 | **ADR-035** | Unified Trajectory SSOT, Codex v2, Gemini 4 Scaling & Strict AFF | Accepted | 2026-11-25 | `harness/trajectory/`, `harness/gui/assets/`, `harness/runtime/aff.py`, `harness/hooks/`, `harness/telemetry/sync/`, `harness/subagents/` | Consolidates protobuf (`input + cacheRead`), SQLite checkpoint window splitting (`step_type` `23`), Gemini 4 (`gemini-4-neon`/`hydrogen`, `512k`/`1M`) context scaling, `SOFT_CHECKPOINT_STEP_ADVISORY = 80`, nested `systemMessage` parity, `PostToolUse` `overwriteResult` (`>2KB` cmd / `>32KB` `read_file`), Q5 read-only shell guard, modular `harness/gui/assets/*.js` HUD, Codex v2 (`PSL-INV-001`–`008` + `PSL-RE-001`), `rea@6.9.0` strict ledgers, and tightened AFF DAG/smell gates (`800`L / `25` defs / `.js` scan / `0` `@aff_exempt`). | [lifecycle-hooks.md](../official-specs/lifecycle-hooks.md) |
 | **ADR-036** | Release-Era Theme Lifecycle & Permanent Route Locks | Accepted | 2026-12-27 | `themes/`, `assets/`, `website/styles.css`, `website/app.js`, `harness/gui/assets/`, `docs/plans/v2_2_0_xray_theme_plan.md` | Three-tier era lifecycle: **Orbital Aegis** is the permanent neutral baseline (general/maintenance releases reset default theme, active `logo.svg`/OG card, and Watchtower/HUD default back to Orbital Aegis); frontier releases introduce a paired Dark/Light era theme (**Crimson Regent** v2.1, **Phosphor X-Ray** v2.2) as default for that release cycle while retaining all prior era themes in `themes/` (`6` theme JSONs in v2.2, platform cap `32`); permanent route & surface locks keep `/regent/`, Regent Field Notes, and `.re-accent-scope` RE Overlay permanently Crimson Regent, and `/xray/` and `xray-v2-2-field-note/` permanently Phosphor X-Ray. | [v2_2_0_xray_theme_plan.md](../plans/v2_2_0_xray_theme_plan.md) |
+| **ADR-037** | Conversation-Level Regent Governor Architecture | Accepted | 2026-12-31 | `harness/regent/`, `harness/skills/regent/`, `harness/policy/`, `harness/hooks/`, `harness/runtime/feature_flags.py`, `harness/gui/` | Isolated `regent` branch gated by `regent_governor` feature flag and 35th CLI subcommand `agyis regent`; dual Hot `/btw` + Cold Sovereign launch modes with A/B ROI ledger; `<1.5s` `$0` `probe.py` reusing `swarm_members`/`health`/`model_aliases`/`monitor_watchdog`; declarative `.agyis/policy.toml` `[regent.probes]` (ADR-014 clean); `[AGYIS-ROLE: regent]` zero-mutation fence plus `anti_loop`/`output_compactor` observation allowances; 3-tier autonomy (`disarmed > armed > auto(/goal) > advisory`); D6-guarded `[REGENT-V1]` coordinator-first steering with unresponsive/OOC Tier B escalation; Hybrid Helium Watchman + Neon Strategist escalation; `70%` self-succession; and zero-model-token Watchtower `app_regent_control` UI. | [SKILL.md](../../harness/skills/regent/SKILL.md) |
 
 ---
 

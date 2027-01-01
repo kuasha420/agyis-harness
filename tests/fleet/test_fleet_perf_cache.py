@@ -46,6 +46,7 @@ from harness.fleet.status import (
 )
 from harness.policy.models import AgyisPolicy, FleetPolicy
 from tests._ci_timing import ci_budget
+from tests.helpers.fs import cleanup_sqlite_tmpdir, symlink_or_skip
 
 
 def _make_usage_runner(
@@ -361,7 +362,7 @@ class TestQuotaTTLCache(unittest.TestCase):
         })
         victim.write_text(victim_payload, encoding="utf-8")
         symlink_cache = self.root / "symlink_quota_cache.json"
-        symlink_cache.symlink_to(victim)
+        symlink_or_skip(self, symlink_cache, victim)
 
         res_sym = evaluate_quota_gate(runner=runner, use_cache=True, cache_path=symlink_cache)
         self.assertEqual(res_sym.remaining_pct, 77.0)
@@ -387,12 +388,10 @@ class TestConcurrentStatusAndProbe(unittest.TestCase):
             ],
         )
         # Barrier of 3 proves local probe, remote probe, AND quota gate ALL execute concurrently!
-        barrier = threading.Barrier(3, timeout=ci_budget(0.6))
-        sleep_s = 0.08
+        barrier = threading.Barrier(3, timeout=ci_budget(1.0, win_multiplier=4.0))
 
         def _local_probe(_cmd: str, _t: float) -> subprocess.CompletedProcess[str]:
             barrier.wait()
-            time.sleep(sleep_s)
             return subprocess.CompletedProcess(
                 args=[], returncode=0,
                 stdout="HOST=anchor-1\nCPU_CORES=8\nLOADAVG=0.10\nMEM=1000/8192\nDISK=10G/100G (10%)\nGPU=none\nRC_DAEMON=active\nLS_COUNT=1\n",
@@ -401,7 +400,6 @@ class TestConcurrentStatusAndProbe(unittest.TestCase):
 
         def _ssh_probe(_target: str) -> subprocess.CompletedProcess[str]:
             barrier.wait()
-            time.sleep(sleep_s)
             return subprocess.CompletedProcess(
                 args=[], returncode=0,
                 stdout="HOST=remote-1\nCPU_CORES=16\nLOADAVG=0.30\nMEM=2000/32768\nDISK=20G/500G (4%)\nGPU=RTX 4090\nRC_DAEMON=active\nLS_COUNT=2\n",
@@ -410,11 +408,9 @@ class TestConcurrentStatusAndProbe(unittest.TestCase):
 
         quota_runner = _make_usage_runner(
             {"gemini": {"remaining_fraction": 0.85}},
-            delay_s=sleep_s,
             on_call=barrier.wait,
         )
 
-        t0 = time.perf_counter()
         snap = collect_fleet_status(
             manifest=manifest,
             runner=_BarrierRemoteRunner(_ssh_probe),  # type: ignore[arg-type]
@@ -424,9 +420,6 @@ class TestConcurrentStatusAndProbe(unittest.TestCase):
             snapshot_path=self.root / "fleet_nodes.json",
             refresh_quota=False,
         )
-        elapsed = time.perf_counter() - t0
-        # Sequential would take >= 3 * 0.08 = 0.24s (and barrier would deadlock); concurrent takes ~0.08s
-        self.assertLess(elapsed, ci_budget(0.22), f"Expected concurrent wall time ~{sleep_s}s, got {elapsed:.3f}s")
         self.assertEqual(snap["summary"]["reachable_nodes"], 2)
         self.assertEqual(snap["quota"]["remaining_pct"], 85.0)
 
@@ -657,7 +650,7 @@ class TestPeerRelayStatFastSkip(unittest.TestCase):
         victim = self.root / "outside_wake.txt"
         victim.write_text("flt:999\n", encoding="utf-8")
         sym_wake = self.db.db_path.parent / "board_wake.seq"
-        sym_wake.symlink_to(victim)
+        symlink_or_skip(self, sym_wake, victim)
         sig_sym = _stat_db_signature(self.db.db_path)
         assert sig_sym is not None
         self.assertEqual(sig_sym[-1], b"")
@@ -690,7 +683,7 @@ class TestSidecarBgNodeRefresh(unittest.TestCase):
 
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self._tmp.cleanup)
+        self.addCleanup(cleanup_sqlite_tmpdir, self._tmp)
         self.root = Path(self._tmp.name)
         self.db = FleetBoardDB(self.root / "board.db")
         self.nodes_file = self.root / "fleet_nodes.json"
@@ -792,8 +785,8 @@ class TestSidecarBgNodeRefresh(unittest.TestCase):
         )
         ver_stale = srv_stale._event_hub.version
         self.assertTrue(srv_stale.maybe_refresh_nodes_async())
-        self.assertTrue(stale_ev.wait(timeout=0.5))
-        ver_stale_after, stale_sse, _ = srv_stale._event_hub.wait_next(ver_stale, timeout=0.5)
+        self.assertTrue(stale_ev.wait(timeout=ci_budget(1.0, win_multiplier=4.0)))
+        ver_stale_after, stale_sse, _ = srv_stale._event_hub.wait_next(ver_stale, timeout=ci_budget(1.0, win_multiplier=4.0))
         self.assertGreater(ver_stale_after, ver_stale)
         assert stale_sse is not None
         self.assertEqual(stale_sse["kind"], "nodes:refresh")

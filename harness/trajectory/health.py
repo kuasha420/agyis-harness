@@ -48,6 +48,7 @@ _EXACT_ROLE_ALIASES: Dict[str, Tuple[str, ...]] = {
         "reviewer", "harness_reviewer", "harness_auditor", "investigator", "detective",
         "forensic", "verifier", "auditor", "hammer", "forensics", "inspector",
         "challenger", "explorer", "research", "researcher",
+        "regent", "regent_governor", "agyis_regent",
     ),
     ROLE_SWARM_ORCHESTRATOR: (
         ROLE_SWARM_ORCHESTRATOR, "orchestrator", "swarm", "mesh_coordinator", "mesh",
@@ -73,6 +74,7 @@ _SUBSTRING_ROLE_TOKENS: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
             "hammer", "auditor", "audit-", "audit_", "forensic", "reviewer",
             "investigator", "detective", "verifier",
             "challenger", "explorer", "research", "researcher",
+            "regent_governor", "agyis_regent",
         ),
     ),
     (ROLE_SWARM_ORCHESTRATOR, ("orchestrator", "swarm")),

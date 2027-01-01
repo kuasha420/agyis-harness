@@ -165,7 +165,7 @@ class TestPluginDelivery(unittest.TestCase):
         self.assertTrue(info["installed"])
         self.assertEqual(info["mode"], "copy")
         self.assertEqual(info["version"], __version__)
-        self.assertRegex(__version__, r"^\d+\.\d+\.\d+(?:-rc\d+)?$")
+        self.assertRegex(__version__, r"^\d+\.\d+\.\d+(?:-(?:rc|dev)\d+)?$")
         self.assertEqual(__version__, pyproject_version)
         self.assertEqual(__version__, plugin_version)
 

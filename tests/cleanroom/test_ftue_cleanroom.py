@@ -449,10 +449,27 @@ class TestFTUECleanRoom(unittest.TestCase):
                 proc.stdin.write(json.dumps(msg) + "\n")
             proc.stdin.flush()
 
+            import queue
+            import threading
+
+            line_q: queue.Queue[str] = queue.Queue()
+
+            def _drain_stdout() -> None:
+                assert proc.stdout is not None
+                for raw_ln in proc.stdout:
+                    line_q.put(raw_ln)
+                line_q.put("")
+
+            reader = threading.Thread(target=_drain_stdout, daemon=True)
+            reader.start()
             responses: Dict[int, Dict[str, Any]] = {}
             deadline = time.monotonic() + 10.0
             while len(responses) < 2 and time.monotonic() < deadline:
-                line = proc.stdout.readline()
+                remaining = max(0.05, deadline - time.monotonic())
+                try:
+                    line = line_q.get(timeout=remaining)
+                except queue.Empty:
+                    break
                 if not line:
                     break
                 parsed = json.loads(line)
@@ -494,7 +511,9 @@ class TestFTUECleanRoom(unittest.TestCase):
         )
         try:
             url = f"http://127.0.0.1:{port}/health"
-            deadline = time.monotonic() + 10.0
+            from tests._ci_timing import ci_budget
+
+            deadline = time.monotonic() + ci_budget(10.0, ci_multiplier=2.0, win_multiplier=2.0)
             last_err: Optional[Exception] = None
             status_code = 0
             while time.monotonic() < deadline:
@@ -529,6 +548,8 @@ class TestFTUECleanRoom(unittest.TestCase):
                 proc.wait(timeout=5)
 
     def test_08_node_probe_and_fleet_onboard_dry_run(self) -> None:
+        if os.name == "nt":
+            self.skipTest("POSIX sh node probe test runs on Linux/macOS")
         probe_cmd = build_node_probe_command()
         probe = self._run_clean(["sh", "-c", probe_cmd], timeout=10.0)
         self.assertEqual(probe.returncode, 0, f"node probe failed: {probe.stderr}")

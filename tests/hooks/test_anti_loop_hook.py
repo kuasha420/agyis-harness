@@ -108,6 +108,16 @@ class TestAntiLoopHookPhase2(unittest.TestCase):
                 res = check_anti_loop("read_board", {"since": seq}, conv_id=adv_conv, state_dir=self.state_dir)
                 self.assertEqual(res["decision"], "allow")
 
+        with self.subTest("regent_wakeup_interleaved_schedule_exempt"):
+            reg_conv = "test-regent-wakeup-interleaved"
+            probe_args = {"CommandLine": "agyis regent probe"}
+            sched_args = {"DurationSeconds": 300, "Prompt": "regent tick"}
+            for cycle in range(6):
+                res_p = check_anti_loop("run_command", probe_args, conv_id=reg_conv, state_dir=self.state_dir)
+                self.assertEqual(res_p["decision"], "allow", f"cycle {cycle} probe denied: {res_p}")
+                res_s = check_anti_loop("schedule", sched_args, conv_id=reg_conv, state_dir=self.state_dir)
+                self.assertEqual(res_s["decision"], "allow", f"cycle {cycle} schedule denied: {res_s}")
+
     # 2. Verification Reset Invariant
     def test_verification_reset_invariant_agyis_test_with_write_to_file(self):
         """Repeated ./agyis test invocations preceded by write_to_file reset counters and do not trip sliding-window denials."""

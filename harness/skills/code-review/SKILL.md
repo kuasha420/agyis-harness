@@ -41,6 +41,10 @@ This skill codifies the delta-focused review workflow derived from high-performi
      * **Unbounded State Caching**: Does the diff introduce dictionary or collection caches without explicit capacity bounds, LRU eviction, or TTL limits?
      * **Compounding Complexity**: Does the diff add complexity to an existing God Component (>800 lines or >25 top-level definitions) without submodule decomposition?
    - If any macro smell is compounded, Hammer flags the line in the defect ledger with concrete refactoring recommendations before approving the diff.
+6. **Swarm Review Choreography, Model Tiering & Wakeup Hygiene (Horizon 1D)**:
+   - **Model-Speed Tiering**: Default first-pass `reviewer` to `Helium` (`~7.8s/turn`, `27%` thought — `~2x` faster/turn than `Neon` at `14.3s/turn`); reserve `Neon` for final adversarial `auditor` or escalated loops (respect explicit operator model selection on `/swarm`).
+   - **4-Min KV-Cache TTL**: Never freeze an active swarm behind a `>=240s` gate (`--mutation`, full suite, `audit certify`) during review rounds (`97.0%` cache hit `<60s` drops to `86.2%` at `240–300s` and `61.6%` `>600s`; `267` `read_board` cold busts observed) — defer heavy gates off the active critical path to a short-lived `custodian`/`verifier` after releasing builders or run asynchronously.
+   - **Wakeup Hygiene**: In `/swarm`, hand off verdicts peer-to-peer without CC-ing `@coordinator` on intermediate steps, park with `mentions_only=true`, and retire immediately upon `[done]` once landed.
 
 ---
 

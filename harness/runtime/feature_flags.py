@@ -105,6 +105,15 @@ FEATURE_REGISTRY: Dict[str, FeatureFlagSpec] = {
             default_rc=True,
             default_dev=True,
         ),
+        FeatureFlagSpec(
+            name="regent_governor",
+            stage="dev",
+            description="Conversation-Level Regent Governor CLI, probe engine, [REGENT-V1] steering ledger, and Watchtower UI",
+            owner_issue="ADR-037",
+            default_ga=False,
+            default_rc=False,
+            default_dev=True,
+        ),
     )
 }
 

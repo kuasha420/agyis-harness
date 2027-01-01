@@ -373,9 +373,10 @@ def build_fuzzy_edit_hint(path: Path, target: str, file_text: str) -> Optional[s
     l_start = ctx_start + 1
     l_end = ctx_end
     header = f"[AGYIS:EDIT_HINT path={path} lines=L{l_start}-L{l_end}]"
+    anchor_tip = f"Anchor: if read_file was AST-folded, re-read StartLine={l_start} EndLine={l_end}."
 
-    out_lines: List[str] = [header]
-    used = len(header)
+    out_lines: List[str] = [header, anchor_tip]
+    used = len(header) + 1 + len(anchor_tip)
     for idx in range(ctx_start, ctx_end):
         entry = f"{idx + 1}: {file_lines[idx]}"
         if len(entry) > 160:

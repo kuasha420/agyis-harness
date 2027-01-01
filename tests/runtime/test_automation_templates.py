@@ -157,7 +157,7 @@ class TestAutomationTemplates(unittest.TestCase):
                 rc = cmd_automation(argparse.Namespace(automation_action="list", json=True))
             self.assertEqual(rc, 0)
             listed = json.loads(out.getvalue())
-            self.assertEqual(listed["count"], 3)
+            self.assertEqual(listed["count"], 4)
 
             out = io.StringIO()
             with redirect_stdout(out):

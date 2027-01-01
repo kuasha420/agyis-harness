@@ -17,6 +17,7 @@ from harness.cli_parsers_ops_ext import (
     register_cockpit_parser,
 )
 from harness.cli_parsers_project import register_project_parser
+from harness.cli_parsers_regent import register_regent_parser
 
 
 def _register_gui_parser(subparsers: argparse._SubParsersAction) -> None:
@@ -393,5 +394,6 @@ def register_ops_parsers(subparsers: argparse._SubParsersAction) -> None:
     _register_summarize_parser(subparsers)
     _register_automation_parser(subparsers)
     _register_workflow_parser(subparsers)
+    register_regent_parser(subparsers)
     _register_re_parser(subparsers)
     _register_ext_parser(subparsers)

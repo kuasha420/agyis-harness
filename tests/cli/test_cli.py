@@ -89,7 +89,7 @@ class TestPslCli(unittest.TestCase):
                 main(["--version"], prog="agyis")
             self.assertEqual(cm.exception.code, 0)
             self.assertEqual(mock_err.getvalue(), "")
-            self.assertRegex(__version__, r"^\d+\.\d+\.\d+(?:-rc\d+)?$")
+            self.assertRegex(__version__, r"^\d+\.\d+\.\d+(?:-(?:rc|dev)\d+)?$")
             self.assertEqual(__version__, pyproject_version)
             self.assertEqual(__version__, plugin_version)
             self.assertIn(f"agyis-harness {__version__}", mock_out.getvalue())

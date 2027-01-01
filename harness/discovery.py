@@ -127,6 +127,8 @@ def is_test_file_path(p_str: str) -> bool:
     if re.search(r"\.(test|spec)\.(ts|js|tsx|jsx|mts|mjs)$", name):
         return True
     if has_test_parent and name not in ("__init__.py", "conftest.py"):
+        if p.suffix == ".py" and name.startswith("_"):
+            return False
         if p.suffix in (".py", ".ts", ".js", ".tsx", ".jsx", ".rs", ".go"):
             return True
     return False
@@ -411,7 +413,12 @@ def _collect_shallow_tests(root: Path, directory: Path) -> List[str]:
         return found
     try:
         for item in directory.iterdir():
-            if item.is_file() and is_test_file_path(item.as_posix()):
+            if not item.is_file():
+                continue
+            if item.suffix.lower() == ".py":
+                if _is_python_test_filename(item.name):
+                    found.append(item.relative_to(root).as_posix())
+            elif is_test_file_path(item.as_posix()):
                 found.append(item.relative_to(root).as_posix())
     except OSError:
         pass
@@ -431,7 +438,7 @@ def _collect_recursive_py_tests(root: Path, directory: Path) -> List[str]:
             )
             for fname in sorted(filenames):
                 fpath = Path(dirpath) / fname
-                if fpath.suffix.lower() == ".py" and is_test_file_path(fpath.as_posix()):
+                if fpath.suffix.lower() == ".py" and _is_python_test_filename(fname):
                     found.append(fpath.relative_to(root).as_posix())
     except OSError:
         pass

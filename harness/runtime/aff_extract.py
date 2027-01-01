@@ -13,13 +13,12 @@ providing parallel AST fact extraction and bounded JS cache auditing.
 from __future__ import annotations
 
 import ast
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
-import selectors
-import threading
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 _FRONTEND_PATTERNS = (
@@ -553,74 +552,12 @@ def _extract_facts_from_file(py_file: Path) -> Tuple[str, Dict[str, Any]]:
 
 
 def _extract_uncached_parallel(py_files: List[Path]) -> Dict[Path, Tuple[str, Dict[str, Any]]]:
-    """Parses >=48 uncached Python files across forked POSIX workers via pipes when single-threaded."""
-    results: Dict[Path, Tuple[str, Dict[str, Any]]] = {}
-    if len(py_files) < 48 or os.name != "posix" or not hasattr(os, "fork") or threading.active_count() != 1:
+    """Parses >=48 uncached Python files across threads (no os.fork() hazard on 3.14/xdist)."""
+    if len(py_files) < 48:
         return {p: _extract_facts_from_file(p) for p in py_files}
-
     n_workers = min(4, os.cpu_count() or 2)
-    chunks = [py_files[i::n_workers] for i in range(n_workers)]
-    readers: Dict[int, Tuple[List[Path], bytearray]] = {}
-    pids: List[int] = []
-    sel: Optional[selectors.DefaultSelector] = None
-    try:
-        for chunk in chunks:
-            if not chunk:
-                continue
-            r_fd, w_fd = os.pipe()
-            pid = os.fork()
-            if pid == 0:
-                os.close(r_fd)
-                try:
-                    payload = json.dumps([_extract_facts_from_file(p) for p in chunk], separators=(",", ":")).encode("utf-8")
-                    view = memoryview(payload)
-                    written = 0
-                    while written < len(payload):
-                        written += os.write(w_fd, view[written:])
-                    os.close(w_fd)
-                    os._exit(0)
-                except BaseException:
-                    os._exit(1)
-            else:
-                os.close(w_fd)
-                pids.append(pid)
-                readers[r_fd] = (chunk, bytearray())
-
-        sel = selectors.DefaultSelector()
-        for r_fd in readers:
-            sel.register(r_fd, selectors.EVENT_READ)
-        while sel.get_map():
-            for key, _ in sel.select():
-                data = os.read(key.fd, 65536)
-                if data:
-                    readers[key.fd][1].extend(data)
-                else:
-                    sel.unregister(key.fd)
-                    os.close(key.fd)
-
-        if all(os.WIFEXITED(st) and os.WEXITSTATUS(st) == 0 for _, st in (os.waitpid(p, 0) for p in pids)):
-            for chunk, buf in readers.values():
-                for p, item in zip(chunk, json.loads(buf.decode("utf-8"))):
-                    results[p] = (item[0], item[1])
-            return results
-    except (OSError, ValueError, RuntimeError, json.JSONDecodeError):
-        for r_fd in list(readers):
-            try:
-                os.close(r_fd)
-            except OSError:
-                pass
-        for pid in pids:
-            try:
-                os.waitpid(pid, 0)
-            except OSError:
-                pass
-    finally:
-        if sel is not None:
-            try:
-                sel.close()
-            except OSError:
-                pass
-    return {p: _extract_facts_from_file(p) for p in py_files}
+    with ThreadPoolExecutor(max_workers=n_workers) as pool:
+        return dict(zip(py_files, pool.map(_extract_facts_from_file, py_files)))
 
 
 _TEST_IGNORED_DIRS = {".pytest_cache", ".mypy_cache", ".ruff_cache"}

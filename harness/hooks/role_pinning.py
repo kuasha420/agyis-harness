@@ -477,8 +477,11 @@ def _resolve_sticky_pin_match(
         and pinned in (ROLE_FLIGHT_DIRECTOR, ROLE_SWARM_ORCHESTRATOR)
         and (is_post_compaction or has_delegated)
     )
+    sticky_xt_lower = str(sticky.get("crosstalk_role") or sticky_agent or "").strip().lower().replace("-", "_")
+    is_regent_pin = sticky_xt_lower in ("regent", "regent_governor", "agyis_regent")
     stale_root_auditor = bool(
         not is_child
+        and not is_regent_pin
         and pinned == ROLE_FORENSIC_AUDITOR
         and (is_post_compaction or has_delegated or sticky_origin not in ("crosstalk_role", "crosstalk_baton"))
     )

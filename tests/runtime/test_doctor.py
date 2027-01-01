@@ -1898,6 +1898,15 @@ class TestPslDoctor(unittest.TestCase):
             self.assertTrue(_is_windows_store_python_stub("C:/Users/u/AppData/Local/Microsoft/WindowsApps/python3.exe"))
             self.assertFalse(_is_windows_store_python_stub(r"C:\Python314\python.exe"))
 
+    def test_check_tool_ripgrep_missing_emits_advisory_optional_missing(self):
+        """Missing optional ripgrep emits an advisory note without warning/outdated/missing status."""
+        spec = {"binary": "rg", "optional": True, "min_version": "13.0.0"}
+        with patch("harness.runtime.tool_checks.shutil.which", return_value=None):
+            res = check_tool("ripgrep", spec)
+        self.assertEqual(res["status"], "OPTIONAL_MISSING")
+        self.assertIn("advisory", res)
+        self.assertIn("rg", res["advisory"])
+
 
 if __name__ == "__main__":
     unittest.main()
