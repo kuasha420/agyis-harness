@@ -1372,7 +1372,7 @@ class TestPhase1CompletionFenceModernization(unittest.TestCase):
         self.assertEqual(detected, "cargo test")
 
     def test_sync_transcript_evidence_and_commit_gate_recovery(self):
-        """RC-1: sync_transcript_test_evidence recovers omitted PostToolUse test runs before Stop and git commit."""
+        """W4-A: retired transcript scraper stays disabled; PostToolUse receipt recovery allows git commit."""
         from harness.hooks.fence_tasks import sync_transcript_test_evidence
 
         conv_id = "test-transcript-commit-gate"
@@ -1402,7 +1402,8 @@ class TestPhase1CompletionFenceModernization(unittest.TestCase):
             encoding="utf-8",
         )
 
-        # PreToolUse for git commit recovers full test verification from transcriptPath
+        # Retired transcript scraper is disabled by default and never silently clears commit gate
+        self.assertFalse(sync_transcript_test_evidence(conv_id=conv_id, state_dir=self.state_dir, cwd=self.cwd, payload={"transcriptPath": str(t_path)}))
         commit_payload = {
             "hookEvent": "PreToolUse",
             "conversationId": conv_id,
@@ -1410,6 +1411,17 @@ class TestPhase1CompletionFenceModernization(unittest.TestCase):
             "cwd": str(self.cwd),
             "toolCall": {"name": "run_command", "args": {"CommandLine": "git commit -m 'test'"}},
         }
+        buf_deny = io.StringIO()
+        with patch.dict(os.environ, {"AGYIS_NO_MUTATION": "1", "AGYIS_HARNESS_STATE_DIR": str(self.state_dir)}):
+            with patch("sys.stdin", io.StringIO(json.dumps(commit_payload))), patch("sys.stdout", buf_deny):
+                completion_fence_hook.main()
+        out_deny = json.loads(buf_deny.getvalue().strip())
+        self.assertEqual(out_deny.get("decision"), "deny")
+
+        # Direct PostToolUse exit-0 full run replaces scraping and allows git commit
+        completion_fence_hook.check_command_verification(
+            "pnpm test:full", exit_code=0, conv_id=conv_id, state_dir=self.state_dir, cwd=self.cwd
+        )
         buf = io.StringIO()
         with patch.dict(os.environ, {"AGYIS_NO_MUTATION": "1", "AGYIS_HARNESS_STATE_DIR": str(self.state_dir)}):
             with patch("sys.stdin", io.StringIO(json.dumps(commit_payload))), patch("sys.stdout", buf):
@@ -1417,7 +1429,6 @@ class TestPhase1CompletionFenceModernization(unittest.TestCase):
         out = json.loads(buf.getvalue().strip())
         self.assertEqual(out.get("decision"), "allow")
         self.assertEqual(load_state(conv_id=conv_id, state_dir=self.state_dir)["verified_tier"], "full")
-        self.assertFalse(sync_transcript_test_evidence(conv_id=conv_id, state_dir=self.state_dir, cwd=self.cwd, payload={"transcriptPath": str(t_path)}))
 
     def test_synthetic_turn_id_invocation_num_fallback_and_patch_scratch(self):
         """RC-2 & RC-3: .patch filenames never mutate, and invocationNum acts as synthetic turn boundary fallback."""
@@ -1494,7 +1505,7 @@ class TestPhase1CompletionFenceModernization(unittest.TestCase):
         self.assertFalse(load_state(conv_id=conv_id, state_dir=self.state_dir)["code_dirty"])
 
     def test_sync_background_tasks_preserves_transcript_cleared_on_messages_oserror(self):
-        """P1-RT-2: OSError listing messages_dir returns transcript_cleared instead of False."""
+        """W4-A: OSError listing messages_dir returns transcript_cleared safely; legacy scraper disabled by default."""
         conv_id = "test-msg-oserror"
         brain_dir = Path(self.temp_dir.name) / "brain_oserr"
         msg_dir = brain_dir / ".system_generated" / "messages"
@@ -1517,15 +1528,29 @@ class TestPhase1CompletionFenceModernization(unittest.TestCase):
             encoding="utf-8",
         )
 
+        # Default (scraper retired): OSError listing messages_dir returns False safely without scraping.
         with patch("harness.hooks.fence_tasks._load_sorted_task_messages", return_value=None):
-            res = completion_fence_hook.sync_background_tasks(
+            res_default = completion_fence_hook.sync_background_tasks(
                 conv_id=conv_id,
                 state_dir=self.state_dir,
                 cwd=self.cwd,
                 brain_dir=brain_dir,
                 payload={"transcriptPath": str(t_path)},
             )
-        self.assertTrue(res)
+        self.assertFalse(res_default)
+
+        # With explicit opt-in AGYIS_LEGACY_TRANSCRIPT_SCRAPER=1, transcript_cleared result is preserved.
+        with patch.dict(os.environ, {"AGYIS_LEGACY_TRANSCRIPT_SCRAPER": "1"}), \
+             patch("harness.hooks.fence_tasks.sync_transcript_test_evidence", return_value=True), \
+             patch("harness.hooks.fence_tasks._load_sorted_task_messages", return_value=None):
+            res_opt_in = completion_fence_hook.sync_background_tasks(
+                conv_id=conv_id,
+                state_dir=self.state_dir,
+                cwd=self.cwd,
+                brain_dir=brain_dir,
+                payload={"transcriptPath": str(t_path)},
+            )
+        self.assertTrue(res_opt_in)
 
     def test_evaluate_stop_threads_state_dir_to_commit_gate(self):
         """P1-RT-3: _evaluate_commit_gate forwards state_dir to evaluate_commit_gate."""
