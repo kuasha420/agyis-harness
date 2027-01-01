@@ -629,7 +629,7 @@ class TestEventDrivenSupervisorLoop(unittest.TestCase):
                         time.sleep(0.01)
                     self.assertEqual(len(launched), 2)
                     self.assertTrue(launched[0].terminated)
-                    self.assertIn("gemini-4-helium", launched[1].argv)
+                    self.assertIn("gemini-helium-medium", launched[1].argv)
                     self.assertIn("cid-sup-1", launched[1].argv)
 
                     # Send [control:suspend] and verify clean zero-RAM exit without forwarding control text

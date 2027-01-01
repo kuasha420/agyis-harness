@@ -442,14 +442,16 @@ def switch_worker_model_impl(
             metadata_patch=switch_meta,
         )
 
-        should_revive = (
-            bool(revive)
-            and transport == "headless_stream"
-            and (was_running or prev_state in {"starting", "working", "waiting", "stalled"} or bool(cid))
+        prev_meta = mem.get("metadata") if isinstance(mem.get("metadata"), Mapping) else {}
+        turn0_stopped = prev_state == "stopped" and not cid and not prev_meta.get("suspended") and not prev_meta.get("killed")
+        should_revive = bool(revive) and transport == "headless_stream" and (
+            was_running or prev_state in {"starting", "working", "waiting", "stalled"} or bool(cid) or turn0_stopped
         )
         rev_res: Optional[Dict[str, Any]] = None
         if should_revive:
-            rev_res = driver.revive_worker(fid, w, model=new_model, effort=effective_effort, message=switch_msg)
+            orig_brief = str(prev_meta.get("brief") or "").strip() if not cid else ""
+            revive_msg = f"{switch_msg}\n\n{orig_brief}" if orig_brief else switch_msg
+            rev_res = driver.revive_worker(fid, w, model=new_model, effort=effective_effort, message=revive_msg)
 
         item_ok = bool(rev_res.get("ok", True)) if rev_res is not None else True
         if not item_ok:

@@ -257,23 +257,57 @@ def _parse_loopback_board_url(board_url: str) -> Tuple[str, int, str]:
     return _parse_loopback_url(board_url, default_base_path="/api/board")
 
 
-def resolve_remote_board_env(env: Optional[Mapping[str, str]] = None) -> Optional[Dict[str, str]]:
-    """Detect remote SSH `-R` worker board env (strict `http://` loopback URL + Bearer token)."""
+def resolve_remote_board_env(
+    env: Optional[Mapping[str, str]] = None,
+    *,
+    fleet_id: str = "",
+    descriptor_path: Optional[Union[str, Path]] = None,
+) -> Optional[Dict[str, str]]:
+    """Detect remote SSH `-R` worker board env or scoped `0600` descriptor (#203)."""
     src = os.environ if env is None else env
     url = str(src.get("AGYIS_FLEET_BOARD_URL") or "").strip()
     tok = str(src.get("AGYIS_FLEET_TOKEN") or "").strip()
-    if not url or not tok:
+    if url and tok:
+        try:
+            _parse_loopback_board_url(url)
+        except ValueError:
+            return None
+        return {
+            "board_url": url.rstrip("/"),
+            "token": tok,
+            "fleet_id": str(src.get("AGYIS_FLEET_ID") or "").strip(),
+            "worker": str(src.get("AGYIS_FLEET_WORKER") or "").strip(),
+        }
+    override = str(src.get("AGYIS_FLEET_REMOTE_DESCRIPTOR") or "").strip()
+    target = Path(descriptor_path) if descriptor_path is not None else (Path(override) if override else resolve_fleet_data_dir() / "remote_board.json")
+    if not target.is_file():
         return None
     try:
-        _parse_loopback_board_url(url)
+        raw = json.loads(target.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(raw, dict):
+        return None
+    d_url, d_tok, d_fid = str(raw.get("board_url") or "").strip(), str(raw.get("token") or "").strip(), str(raw.get("fleet_id") or "").strip()
+    if not d_url or not d_tok or not d_fid:
+        return None
+    try:
+        _parse_loopback_board_url(d_url)
     except ValueError:
         return None
-    return {
-        "board_url": url.rstrip("/"),
-        "token": tok,
-        "fleet_id": str(src.get("AGYIS_FLEET_ID") or "").strip(),
-        "worker": str(src.get("AGYIS_FLEET_WORKER") or "").strip(),
-    }
+    expected_fid = (fleet_id or str(src.get("AGYIS_FLEET_ID") or "")).strip()
+    if expected_fid and d_fid != expected_fid:
+        return None
+    if exp_raw := str(raw.get("expires_at") or "").strip():
+        from datetime import datetime, timezone
+
+        try:
+            exp_dt = datetime.fromisoformat(exp_raw.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        if datetime.now(timezone.utc) >= (exp_dt.replace(tzinfo=timezone.utc) if exp_dt.tzinfo is None else exp_dt):
+            return None
+    return {"board_url": d_url.rstrip("/"), "token": d_tok, "fleet_id": d_fid, "worker": str(raw.get("worker") or src.get("AGYIS_FLEET_WORKER") or "").strip(), "source": "descriptor"}
 
 
 def _request_loopback_json(

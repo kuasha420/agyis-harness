@@ -140,7 +140,7 @@ def build_fleet_tool_definitions(mk_tool: MkToolFn) -> List[Dict[str, Any]]:
         ),
         mk_tool(
             "fleet_add",
-            "Add Ring 3 (headless_stream/visible), Ring 4B (cloud), or local worker(s) with quota/cleanroom gates and auto-posted brief.",
+            "Add Ring 3 (headless_stream/visible), Ring 4B (cloud), or local worker(s) with quota/cleanroom gates and auto-posted brief. headless_stream syncs bidirectionally; remote visible reports via Desktop/Mobile UI unless a scoped 0600 board descriptor/tunnel is configured.",
             {
                 "fleet_id": {"type": "string"}, "name": {"type": "string"}, "brief": {"type": "string"},
                 "node": {"type": "string", "default": "local"},
