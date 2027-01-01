@@ -501,7 +501,7 @@ def handle_board_write_commands(
     if sub == "post" and args.db is None:
         from harness.fleet.board_client import remote_board_post, resolve_remote_board_env
 
-        remote_env = resolve_remote_board_env()
+        remote_env = resolve_remote_board_env(fleet_id=str(args.fleet or "").strip())
         if remote_env is not None:
             eff_agent = (args.agent or remote_env["worker"] or "worker").strip() or "worker"
             res = remote_board_post(
@@ -551,7 +551,7 @@ def handle_board_read_land_commands(sub: str, args: argparse.Namespace) -> int:
     if sub == "read" and args.db is None:
         from harness.fleet.board_client import remote_board_read, resolve_remote_board_env
 
-        remote_env = resolve_remote_board_env()
+        remote_env = resolve_remote_board_env(fleet_id=str(args.fleet or "").strip())
         if remote_env is not None:
             eff_agent = (getattr(args, "agent", None) or "").strip() or os.environ.get("AGYIS_FLEET_WORKER", "").strip()
             seqs = [int(x.strip()) for x in args.seqs.split(",") if x.strip()] if args.seqs else None

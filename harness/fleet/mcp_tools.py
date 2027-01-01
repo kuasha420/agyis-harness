@@ -413,7 +413,7 @@ def _register_shard_worker(
         branch_name = str(prov.get("branch_name") or branch_name)
 
     is_nested = bool(nested_swarm) or role == "lead"
-    meta: Dict[str, Any] = {"effective_effort": eff_effort, "from_origin": from_origin}
+    meta: Dict[str, Any] = {"effective_effort": eff_effort, "from_origin": from_origin, "brief": w_brief}
     if is_nested:
         meta["nested_swarm"] = True
     is_local = transport == "local" or str(node_alias or "").strip().lower() in LOCAL_NODE_ALIASES
@@ -548,7 +548,7 @@ def _handle_post(server: Any, args: Dict[str, Any], tool_error: ToolErrorFn) -> 
         return tool_error("Message 'text' must not be empty.")
     channel = str(args.get("channel") or "main").strip().lower().lstrip("#") or "main"
     kind = str(args.get("kind") or "").strip() or None
-    remote_env = resolve_remote_board_env() if _allow_remote_http(server) else None
+    remote_env = resolve_remote_board_env(fleet_id=str(args.get("fleet_id") or "").strip()) if _allow_remote_http(server) else None
     if remote_env is not None:
         fid = str(args.get("fleet_id") or remote_env["fleet_id"]).strip()
         agent = str(args.get("agent") or remote_env["worker"] or "worker").strip() or "worker"
@@ -609,7 +609,7 @@ def _handle_read(server: Any, args: Dict[str, Any], tool_error: ToolErrorFn) -> 
         if raw_seqs is not None and (not isinstance(raw_seqs, list) or any(isinstance(s, bool) or not isinstance(s, int) for s in raw_seqs)):
             return tool_error("seqs must be a list of positive integers.")
 
-    remote_env = resolve_remote_board_env() if _allow_remote_http(server) else None
+    remote_env = resolve_remote_board_env(fleet_id=str(args.get("fleet_id") or "").strip()) if _allow_remote_http(server) else None
     eff_agent = str(args.get("agent") or "").strip() or (str(remote_env.get("worker") or "").strip() if remote_env else "") or os.environ.get("AGYIS_FLEET_WORKER", "").strip()
     if remote_env is not None:
         req_fid = str(args.get("fleet_id") or remote_env["fleet_id"]).strip()

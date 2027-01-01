@@ -225,6 +225,54 @@ class TestIssue203RemoteBoardDescriptor(unittest.TestCase):
         env = {"AGYIS_FLEET_REMOTE_DESCRIPTOR": str(self.desc_path)}
         self.assertIsNone(resolve_remote_board_env(env, fleet_id="flt_exp"))
 
+    def test_mcp_post_and_read_ignore_mismatched_descriptor_fleet_id(self) -> None:
+        from unittest.mock import patch
+        from harness.fleet.mcp_tools import FleetToolsContext, _handle_post, _handle_read
+
+        write_descriptor(
+            self.desc_path,
+            board_url="http://127.0.0.1:41999/api/board",
+            token="tok_stale_other",
+            fleet_id="flt_other_remote",
+            worker="win-qa",
+            validate_url_fn=_parse_loopback_board_url,
+        )
+        db = FleetBoardDB(Path(self._tmp.name) / "local_board.db")
+        db.create_fleet("Local Anchor Fleet", fleet_id="flt_local_anchor")
+        db.upsert_member("flt_local_anchor", "coordinator", role="coordinator", state="waiting", local=True)
+
+        class _LocalSrv:
+            _allow_remote_board_http = True
+
+            def __init__(self, ctx: FleetToolsContext) -> None:
+                self._fleet_context = ctx
+
+            def _build_result(self, text: str, payload: dict) -> dict:
+                return {"text": text, "structuredContent": payload, "isError": False}
+
+        srv = _LocalSrv(FleetToolsContext(board_db=db, allow_remote_http=True))
+        with patch.dict(os.environ, {"AGYIS_FLEET_REMOTE_DESCRIPTOR": str(self.desc_path)}, clear=False):
+            os.environ.pop("AGYIS_FLEET_BOARD_URL", None)
+            os.environ.pop("AGYIS_FLEET_TOKEN", None)
+            os.environ.pop("AGYIS_FLEET_ID", None)
+            posted = _handle_post(
+                srv,
+                {"fleet_id": "flt_local_anchor", "agent": "coordinator", "text": "local only post"},
+                lambda msg: {"isError": True, "text": msg},
+            )
+            self.assertFalse(posted.get("isError"))
+            self.assertFalse(posted["structuredContent"].get("remote", False))
+            self.assertEqual(posted["structuredContent"]["fleet_id"], "flt_local_anchor")
+
+            read = _handle_read(
+                srv,
+                {"fleet_id": "flt_local_anchor", "since": 0},
+                lambda msg: {"isError": True, "text": msg},
+            )
+            self.assertFalse(read.get("isError"))
+            self.assertFalse(read["structuredContent"].get("remote", False))
+            self.assertEqual(read["structuredContent"]["count"], 1)
+
 
 class TestIssue204Turn0StoppedRevive(unittest.TestCase):
     def setUp(self) -> None:
@@ -261,6 +309,31 @@ class TestIssue204Turn0StoppedRevive(unittest.TestCase):
         call = driver.revive_calls[0]
         self.assertEqual(call["model"], "gemini-helium-medium")
         self.assertIn("Fix issue #204 cleanly", str(call["message"]))
+
+    def test_switch_worker_model_recovers_brief_from_board_message_when_metadata_empty(self) -> None:
+        self.db.upsert_member(
+            self.fid,
+            "w-board-brief",
+            role="worker",
+            transport="headless_stream",
+            state="stopped",
+            model="gemini-4-helium",
+            conversation_id="",
+        )
+        self.db.post_message(self.fid, "coordinator", "@w-board-brief Real posted brief from board", kind="brief")
+        driver = _FakeReviveDriver(self.db)
+        res = switch_worker_model_impl(
+            driver,
+            self.fid,
+            "w-board-brief",
+            "gemini-helium-medium",
+            reason="recover turn-0 exit",
+            usage_runner=_ok_usage_runner,
+        )
+        self.assertTrue(res["ok"])
+        self.assertTrue(res["switched"][0]["revived"])
+        self.assertEqual(len(driver.revive_calls), 1)
+        self.assertIn("Real posted brief from board", str(driver.revive_calls[0]["message"]))
 
     def test_switch_worker_model_does_not_relaunch_intentionally_suspended_worker_without_cid(self) -> None:
         self.db.upsert_member(
