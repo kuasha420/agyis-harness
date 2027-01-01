@@ -593,6 +593,7 @@ class TestCLIDiffIntegration(unittest.TestCase):
 
     def test_cli_test_diff_executes_related(self):
         with patch("harness.commands.test.resolve_affected_tests") as mock_resolve, \
+             patch("harness.commands.test._record_test_receipt_safe"), \
              patch("subprocess.run") as mock_run:
             mock_resolve.return_value = ResolvedTests(
                 runner_cmd="python3 -m unittest tests/test_foo.py",

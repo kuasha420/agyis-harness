@@ -9,7 +9,7 @@
 **Publisher**: Purrfect Software Limited (PSL)  
 **License**: Apache-2.0  
 **Scope**: Self-Contained Decision Registry (`ADR-001` through `ADR-037`)  
-**Last Updated**: 2026-12-31  
+**Last Updated**: 2027-01-01  
 
 ---
 

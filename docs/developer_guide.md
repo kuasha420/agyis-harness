@@ -7,7 +7,7 @@
 
 **Target Audience**: Harness Contributors, Maintainers, and Autonomous Agent Architects  
 **Ecosystem**: **Agyis Harness** is the flagship deterministic runtime in the broader **Agyis** ecosystem.  
-**Version**: `2.3.0-dev0` (`2026-12-31`)  
+**Version**: `2.2.1` (`2027-01-01`)  
 **Repository**: `agyis-harness` (Package module: `harness`)  
 
 ---

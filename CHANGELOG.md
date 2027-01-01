@@ -17,16 +17,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [2.3.0-dev0] - 2026-12-31
+## [2.2.1] - 2027-01-01
+
+Curated patch release atop **`v2.2.0` "X-Ray"** bundling the experimental **Conversation-Level Regent Governor (`ADR-037`)** behind `stage="dev"` (`default_ga=False`, `default_rc=False`), **Horizon 1** parallel pytest / bounded mutation / commit-receipt fence / P1 UX upgrades, live fleet soak fixes **`#201`–`#204`**, **4-OS CI & SSOT mechanism-only** test hardening, and native `/swarm` cognition playbooks.
 
 ### Features & Architecture
-- feat(regent): implement Conversation-Level Regent Governor (ADR-037) Wave 1 + Wave 2
+- **Regent Governor (`ADR-037`, experimental `stage="dev"`)**: Wave 1 + Wave 2 conversation-level governor CLI, probe engine, `[REGENT-V1]` steering ledger, and Watchtower UI (gated off by default on GA/RC channels via `regent_governor`).
+- **Horizon 1 Infra & P1 UX**: Parallel `pytest-xdist` runner default (`1B`), bounded mutation probing with `--all-mutants`/`--unittest` and OSS gate (`1C`), diff-receipt auto-detection and completion fence hardening, and `prefix_audit`/doctor UX fixes.
+- **Field Note #12**: Published `4.77B` post-Regent fleet & cognitive QA field note.
 
 ### Bug Fixes & Hardening
-- fix(discovery): exclude private tests/_*.py and non-test Python helpers from fallback targets
+- **Fleet Soak Fixes (`#201`–`#204`)**: Resolved live fleet board/revive/waiter/model-alias issues and verifier follow-ups (`#201`, `#202`, `#203`, `#204`) with regression coverage in `tests/fleet/test_v221_fleet_soak_fixes.py`.
+- **4-OS CI & SSOT Mechanism Fixes**: Unified `pytest-xdist` across Linux/Arch/macOS/Windows, replaced `os.fork()` with threads, budgeted remaining Windows wait timeouts, and refactored SSOT tests to mechanism-only assertions.
+- **Discovery Guard**: Excluded private `tests/_*.py` and non-test Python helpers from fallback test targets.
 
-### Maintenance & Release
-- chore(regent): reconcile post-v2.2.0 GA docs, website surfaces, and SSOT counters
+### Documentation & Skills
+- **Horizon 1D `/swarm` Playbooks**: Added native `/swarm` cognition playbooks across `cockpit-director`, `code-review`, `specialist-roles`, and `subagent-router`.
 
 ---
 
@@ -1551,8 +1557,8 @@ Curated General Availability release of **Agyis Harness `v2.2.0` "X-Ray"** — *
 - Initial release candidate for Agyis Harness for Google Antigravity™.
 - Autonomous agent runtime harness, empirical audit telemetry pipeline, and lifecycle hooks immune system.
 
-[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.3.0-dev0...HEAD
-[2.3.0-dev0]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0...v2.3.0-dev0
+[Unreleased]: https://github.com/kuasha420/agyis-harness/compare/v2.2.1...HEAD
+[2.2.1]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0...v2.2.1
 [2.2.0]: https://github.com/kuasha420/agyis-harness/compare/v2.1.6...v2.2.0
 [2.2.0-rc16]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc15...v2.2.0-rc16
 [2.2.0-rc15]: https://github.com/kuasha420/agyis-harness/compare/v2.2.0-rc14...v2.2.0-rc15

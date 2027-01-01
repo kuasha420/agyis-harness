@@ -2,7 +2,7 @@
   "schema_version": "1.0.0",
   "era": {
     "id": "xray",
-    "version": "2.3.0-dev0",
+    "version": "2.2.1",
     "codename": "X-Ray",
     "theme_pair": [
       "Radiograph Obsidian",

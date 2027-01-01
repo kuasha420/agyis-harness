@@ -965,12 +965,12 @@
     }
   ],
   "release": {
-    "version": "2.3.0-dev0",
-    "codename": ""
+    "version": "2.2.1",
+    "codename": "X-Ray"
   },
   "tests": {
-    "live_tests": 4127,
-    "live_modules": 328
+    "live_tests": 4148,
+    "live_modules": 329
   },
   "inventory": {
     "skills_count": 32,
