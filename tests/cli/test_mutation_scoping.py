@@ -290,6 +290,10 @@ class TestMutationScopingV1210(unittest.TestCase):
             subprocess.run(["git", "commit", "-m", "init"], cwd=str(repo), check=True, capture_output=True)
             (repo / ".agyis").mkdir(parents=True, exist_ok=True)
             (repo / ".agyis" / "config.json").write_text("{}\n", encoding="utf-8")
+            (repo / ".agyis" / "policy.toml").write_text(
+                'schema_version = 3\n\n[verification]\nprofile = "strict"\nmutation_risk_paths = ["a.py", "b.py"]\n',
+                encoding="utf-8",
+            )
 
             # Stage a.py, leave b.py unstaged
             fa.write_text("def a(x):\n    if x > 0:\n        return x + 1\n    return 0\n", encoding="utf-8")

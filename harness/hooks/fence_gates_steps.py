@@ -103,6 +103,11 @@ def _matches_risk_paths(files: list[str], risk_paths: tuple[str, ...]) -> list[s
     return matched
 
 
+def _is_force_mutation_gate() -> bool:
+    """Returns True when AGYIS_FORCE_MUTATION_GATE is explicitly enabled."""
+    return os.environ.get("AGYIS_FORCE_MUTATION_GATE", "").strip().lower() in ("1", "true", "yes")
+
+
 def _resolve_gate_profile(repo_root: Path):
     """Resolve (effective_profile, policy) using Policy v3 with env override support."""
     from harness.mutation.probe_safety import iter_repo_onboarding_roots
@@ -116,7 +121,7 @@ def _resolve_gate_profile(repo_root: Path):
     policy = load_policy_safe(workspace_root=policy_root)
     if (
         os.environ.get("AGYIS_STRICT_PROFILE", "").strip().lower() in ("1", "true", "yes")
-        or os.environ.get("AGYIS_FORCE_MUTATION_GATE", "").strip().lower() in ("1", "true", "yes")
+        or _is_force_mutation_gate()
     ):
         return "strict", policy
     if not is_repo_onboarded_for_mutation(repo_root):
@@ -129,7 +134,7 @@ def _resolve_gate_profile(repo_root: Path):
 
 def is_repo_onboarded_for_mutation(repo_root: Path) -> bool:
     """Returns True when repo_root, an intermediate ancestor, git root, or linked-worktree primary root is onboarded."""
-    if os.environ.get("AGYIS_FORCE_MUTATION_GATE", "").strip().lower() in ("1", "true", "yes"):
+    if _is_force_mutation_gate():
         return True
 
     from harness.mutation.probe_safety import iter_repo_onboarding_roots
@@ -214,7 +219,7 @@ def _check_staged_commit_mutation(
     if not staged_code_files:
         return True, None
 
-    if not _matches_risk_paths(staged_code_files, policy.verification.mutation_risk_paths):
+    if not _is_force_mutation_gate() and not _matches_risk_paths(staged_code_files, policy.verification.mutation_risk_paths):
         emit_stderr_diagnostic(_LOW_RISK_MUTATION_SKIP_MSG)
         return True, None
 
@@ -285,7 +290,11 @@ def _check_diff_or_push_mutation(
         and not is_test_file(f)
         and not is_artifact_or_scratch_path(f, cwd=effective_cwd, artifact_dir=artifact_dir)
     ]
-    if modified_code_files and not _matches_risk_paths(modified_code_files, policy.verification.mutation_risk_paths):
+    if (
+        not _is_force_mutation_gate()
+        and modified_code_files
+        and not _matches_risk_paths(modified_code_files, policy.verification.mutation_risk_paths)
+    ):
         emit_stderr_diagnostic(_LOW_RISK_MUTATION_SKIP_MSG)
         return None
 

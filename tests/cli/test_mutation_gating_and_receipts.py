@@ -518,6 +518,10 @@ class TestCrossCidRepoMutationReceipt(unittest.TestCase):
             _git("config", "user.name", "Test User")
             (repo_root / ".agyis").mkdir(parents=True, exist_ok=True)
             (repo_root / ".agyis" / "config.json").write_text("{}\n", encoding="utf-8")
+            (repo_root / ".agyis" / "policy.toml").write_text(
+                'schema_version = 3\n\n[verification]\nprofile = "strict"\nmutation_risk_paths = ["app.py"]\n',
+                encoding="utf-8",
+            )
             mod_file = repo_root / "app.py"
             mod_file.write_text("def check(x):\n    return x > 0\n", encoding="utf-8")
             _git("add", "app.py")
@@ -722,6 +726,10 @@ class TestNonOnboardedRepoMutationGating(unittest.TestCase):
                 # Onboard primary repo (.agyis/ absent in linked worktree, present in primary root)
                 (primary / ".agyis").mkdir(parents=True, exist_ok=True)
                 (primary / ".agyis" / "test_manifest.json").write_text("{}\n", encoding="utf-8")
+                (primary / ".agyis" / "policy.toml").write_text(
+                    'schema_version = 3\n\n[verification]\nprofile = "strict"\nmutation_risk_paths = ["app.py"]\n',
+                    encoding="utf-8",
+                )
                 self.assertFalse((wt_dir / ".agyis").exists())
                 self.assertTrue(is_repo_onboarded_for_mutation(wt_dir))
                 self.assertTrue(is_repo_onboarded_for_mutation(wt_sub))
@@ -842,9 +850,13 @@ class TestNonOnboardedRepoMutationGating(unittest.TestCase):
                 self.assertIsNotNone(forced_push)
                 self.assertEqual(forced_push["decision"], "deny")
 
-                # Onboarding with .agyis/test_manifest.json activates mutation enforcement
+                # Onboarding with .agyis/test_manifest.json + strict Policy v3 activates mutation enforcement
                 (repo / ".agyis").mkdir(parents=True, exist_ok=True)
                 (repo / ".agyis" / "test_manifest.json").write_text("{}\n", encoding="utf-8")
+                (repo / ".agyis" / "policy.toml").write_text(
+                    'schema_version = 3\n\n[verification]\nprofile = "strict"\nmutation_risk_paths = ["app.py"]\n',
+                    encoding="utf-8",
+                )
                 onboarded_deny = evaluate_commit_gate(
                     state=dict(verified_state),
                     effective_cwd=repo,

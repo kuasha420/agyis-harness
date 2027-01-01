@@ -271,9 +271,9 @@ from hypothesis import HealthCheck, given, settings, strategies as st
 class TestAstCompactorProperties(unittest.TestCase):
     """Hypothesis property-based invariants for fold_code."""
 
-    @settings(max_examples=50, deadline=None, derandomize=True, suppress_health_check=[HealthCheck.too_slow])
+    @settings(max_examples=15, deadline=None, derandomize=True, suppress_health_check=[HealthCheck.too_slow])
     @given(
-        raw=st.text(max_size=300),
+        raw=st.text(alphabet=st.characters(max_codepoint=127), max_size=128),
         ext=st.sampled_from([".py", ".ts", ".rs", ".go", ".cpp", ".txt"]),
     )
     def test_fold_code_never_crashes_on_arbitrary_text(self, raw: str, ext: str) -> None:

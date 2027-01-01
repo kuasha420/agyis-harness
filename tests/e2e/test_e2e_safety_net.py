@@ -1059,6 +1059,8 @@ class TestTier3CrossFeatureCombinations(OpaqueBoxTestCase):
     def test_t3_03_handoff_gate_requires_affected_tier(self) -> None:
         """Assures modifying handoff.md blocks if verified_tier is below affected."""
         conv_id = "conv-turn-303"
+        (self.ws / ".agyis").mkdir(parents=True, exist_ok=True)
+        (self.ws / ".agyis" / "config.json").write_text("{}\n", encoding="utf-8")
         (self.ws / "harness").mkdir(parents=True, exist_ok=True)
         code_file = self.ws / "harness" / "core.py"
         code_file.write_text("x = 1\n", encoding="utf-8")
@@ -1393,6 +1395,11 @@ class TestTier5AdversarialCoverageHardening(OpaqueBoxTestCase):
 
         state_dir = self.ws / ".agyis_state"
         conv_id = f"conv_t5_lifecycle_{int(time.time())}"
+        (self.ws / ".agyis").mkdir(parents=True, exist_ok=True)
+        (self.ws / ".agyis" / "policy.toml").write_text(
+            'schema_version = 3\n\n[verification]\nprofile = "strict"\nmutation_risk_paths = ["src"]\n',
+            encoding="utf-8",
+        )
 
         src_dir = self.ws / "src"
         src_dir.mkdir(parents=True, exist_ok=True)
