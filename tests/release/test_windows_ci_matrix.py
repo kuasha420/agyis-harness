@@ -13,7 +13,11 @@ import re
 import unittest
 from pathlib import Path
 
+import pytest
+
 from harness.delivery.constants import REPO_ROOT
+
+pytestmark = pytest.mark.unit
 
 
 def _try_yaml_load(text: str) -> dict[str, object] | None:

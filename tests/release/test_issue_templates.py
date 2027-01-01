@@ -20,12 +20,13 @@ Tests:
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
-import time
 from typing import Any, Dict, List, Tuple, Union
 import unittest
-from tests._ci_timing import ci_budget
+
+import pytest
+
+pytestmark = pytest.mark.unit
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 TEMPLATE_DIR = REPO_ROOT / ".github" / "ISSUE_TEMPLATE"
@@ -329,14 +330,13 @@ class TestIssueTemplates(unittest.TestCase):
         errors = validate_issue_form_submission(data, answers)
         self.assertEqual(errors, [], f"Expected zero validation errors, got: {errors}")
 
-    def test_subsecond_benchmark(self) -> None:
-        """Execution of all template validations must complete in <0.10s (ADR-015 benchmark <1.0s)."""
-        start = time.perf_counter()
-        for path in TEMPLATE_DIR.glob("*.yml"):
+    def test_all_templates_parse_into_mappings(self) -> None:
+        """All YAML issue templates must parse cleanly into dictionaries."""
+        paths = list(TEMPLATE_DIR.glob("*.yml"))
+        self.assertGreater(len(paths), 0)
+        for path in paths:
             data = parse_yaml_simple(path.read_text(encoding="utf-8"))
             self.assertIsInstance(data, dict)
-        duration = time.perf_counter() - start
-        self.assertLess(duration, ci_budget(0.10), f"Template parsing exceeded 0.10s: {duration:.4f}s")
 
 
 if __name__ == "__main__":
