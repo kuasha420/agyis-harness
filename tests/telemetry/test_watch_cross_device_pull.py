@@ -24,7 +24,11 @@ from typing import Any, Dict, List
 import unittest
 from unittest.mock import patch
 
+import pytest
+
 from harness import cli_parsers_core
+
+pytestmark = pytest.mark.unit
 from harness.cli import main as cli_main
 from harness.commands import sync as sync_cmd
 from harness.telemetry import sync

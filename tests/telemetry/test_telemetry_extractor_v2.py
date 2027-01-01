@@ -19,12 +19,16 @@ from pathlib import Path
 import tempfile
 import unittest
 
+import pytest
+
 from harness.telemetry import extractor_steps
 from harness.telemetry.extractor import (
     classify_intervention,
     classify_intervention_category,
     extract_session,
 )
+
+pytestmark = pytest.mark.unit
 
 
 def _write_transcript(root: Path, session_id: str, steps: list[dict]) -> Path:

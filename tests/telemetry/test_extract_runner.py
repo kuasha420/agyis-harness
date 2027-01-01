@@ -19,6 +19,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import pytest
+
 from harness.cli import main as cli_main
 from harness.commands.audit import cmd_audit
 from harness.telemetry.db import get_db_connection
@@ -29,6 +31,8 @@ from harness.telemetry.extract_runner import (
     run_jsonl_extract,
 )
 from harness.telemetry.extractor import ensure_telemetry_schema
+
+pytestmark = pytest.mark.unit
 
 
 def _write_sample_jsonl(brain_dir: Path, session_id: str, cmd: str = "pytest -q") -> Path:

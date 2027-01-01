@@ -19,6 +19,8 @@ import unittest
 from unittest.mock import MagicMock, call, patch
 import urllib.error
 
+import pytest
+
 from harness import __version__
 from harness.telemetry.extractor import upsert_session_telemetry
 from harness.telemetry.models import (
@@ -28,6 +30,8 @@ from harness.telemetry.models import (
     parse_iso_ts,
 )
 from harness.telemetry.schema import ensure_sync_columns, init_db
+
+pytestmark = pytest.mark.unit
 from harness.telemetry.sync.client import verify_auth_token
 from harness.telemetry.sync.constants import PENDING_PUSH_WHERE_SQL
 from harness.telemetry.sync.coordinator import sync_telemetry

@@ -27,7 +27,11 @@ import tempfile
 from typing import Any, Dict, List, Optional
 import unittest
 
+import pytest
+
 from harness.telemetry.schema import SCHEMA_SQL
+
+pytestmark = pytest.mark.integration
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 FROZEN_ARCHIVE_COMMIT = "0069329"

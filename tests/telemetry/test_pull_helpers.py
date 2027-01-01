@@ -13,9 +13,11 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import socket
 import threading
-import time
 import unittest
+from unittest.mock import patch
 import urllib.error
+
+import pytest
 
 from harness.telemetry.sync.pull_helpers import (
     advance_pull_cursor,
@@ -23,6 +25,8 @@ from harness.telemetry.sync.pull_helpers import (
     build_pull_query_params,
     fetch_pull_page,
 )
+
+pytestmark = pytest.mark.integration
 
 
 class _LoopbackPullServer:
@@ -96,12 +100,12 @@ class TestPullHelpers(unittest.TestCase):
                 (200, {"sessions": [], "ok": True}),
             ],
         }) as srv:
-            t0 = time.monotonic()
-            data = fetch_pull_page(srv.base_url, "limit=10", {}, 0.05)
-            elapsed = time.monotonic() - t0
+            recorded_sleeps: list[float] = []
+            with patch("harness.telemetry.sync.pull_helpers.time.sleep", side_effect=recorded_sleeps.append):
+                data = fetch_pull_page(srv.base_url, "limit=10", {}, 0.05)
             self.assertTrue(data["ok"])
             self.assertEqual(len(srv.requests), 2)
-            self.assertGreaterEqual(elapsed, 0.04)
+            self.assertEqual(recorded_sleeps, [0.05])
 
         with _LoopbackPullServer({
             "/api/v1/sync/pull": [(500, {"error": "internal"})],
@@ -124,10 +128,11 @@ class TestPullHelpers(unittest.TestCase):
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
             sock.bind(("127.0.0.1", 0))
             closed_port = sock.getsockname()[1]
-        t0 = time.monotonic()
-        with self.assertRaises(urllib.error.URLError):
-            fetch_pull_page(f"http://127.0.0.1:{closed_port}", "limit=10", {}, 0.03)
-        self.assertGreaterEqual(time.monotonic() - t0, 0.05)
+        url_sleeps: list[float] = []
+        with patch("harness.telemetry.sync.pull_helpers.time.sleep", side_effect=url_sleeps.append):
+            with self.assertRaises(urllib.error.URLError):
+                fetch_pull_page(f"http://127.0.0.1:{closed_port}", "limit=10", {}, 0.03)
+        self.assertEqual(url_sleeps, [0.03, 0.03])
 
     def test_build_pull_query_params_after_seq_and_fallbacks(self) -> None:
         qs_after_seq = build_pull_query_params(

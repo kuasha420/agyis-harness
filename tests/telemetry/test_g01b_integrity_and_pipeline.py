@@ -26,6 +26,10 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import pytest
+
+pytestmark = pytest.mark.integration
+
 from harness.cli import main as cli_main
 from harness.telemetry.extractor import ensure_telemetry_schema, extract_session, upsert_session_telemetry
 from harness.telemetry.integrity import audit_database_integrity, repair_database_integrity
@@ -660,7 +664,7 @@ class TestErasAndWebsiteExporter(unittest.TestCase):
             "INSERT INTO tool_calls (session_id, step_index, tool_name, command_line, status, exit_code, output_length_chars, is_loop_candidate) VALUES ('ga-1', 1, 'run_command', 'pytest', 'SUCCESS', 0, 40000, 0)"
         )
         conn.execute(
-            "INSERT INTO user_interventions (session_id, step_index, prompt_text, intervention_type) VALUES ('pre-1', 2, 'SECRET_PROMPT_LEAK_TOKEN_ghp_abcdefghijklmnopqrstuv email alice@secret.org /home/kuasha/private', 'STEERING')"
+            "INSERT INTO user_interventions (session_id, step_index, prompt_text, intervention_type) VALUES ('pre-1', 2, 'SECRET_PROMPT_LEAK_TOKEN_ghp_abcdefghijklmnopqrstuv email alice@secret.org /home/operator/private', 'STEERING')"
         )
         conn.commit()
         conn.close()

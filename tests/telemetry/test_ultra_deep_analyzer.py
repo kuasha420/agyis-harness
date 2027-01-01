@@ -18,7 +18,11 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import pytest
+
 from harness.cli import main as cli_main
+
+pytestmark = pytest.mark.unit
 from pipeline.analyze_ultra_deep_sessions import (
     analyze_ultra_deep_sessions,
     autopsy_knot_inception,

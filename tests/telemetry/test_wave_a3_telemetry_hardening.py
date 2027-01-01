@@ -18,6 +18,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import pytest
+
 from harness.telemetry.extractor import (
     ensure_telemetry_schema,
     extract_session,
@@ -34,6 +36,8 @@ from harness.telemetry.lineage_repair import (
 from harness.telemetry.sibling_db import read_sibling_gen_metadata
 from pipeline.harvest_conversations import harvest_conversation_db
 from server.storage import Storage
+
+pytestmark = pytest.mark.unit
 
 
 from tests.helpers.protobuf import pb_varint as _pb_varint

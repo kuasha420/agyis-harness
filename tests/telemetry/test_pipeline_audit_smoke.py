@@ -23,8 +23,12 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import pytest
+
 from pipeline.analyze_context_dynamics import analyze_context_dynamics
 from pipeline.classify_failures import run_classification_audit
+
+pytestmark = pytest.mark.unit
 from pipeline.inventory_customizations import (
     scan_mcp_environment,
     scan_plugins,

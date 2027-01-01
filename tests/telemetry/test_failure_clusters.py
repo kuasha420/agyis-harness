@@ -25,11 +25,15 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import pytest
+
 from pipeline.analyze_failure_clusters import (
     analyze_model_failures_and_interventions,
     generate_markdown_report,
     main,
 )
+
+pytestmark = pytest.mark.unit
 
 
 def init_test_schema(db_path: Path) -> None:

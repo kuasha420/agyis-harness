@@ -28,6 +28,10 @@ import stat
 import tempfile
 from typing import Any, Dict
 import unittest
+
+import pytest
+
+pytestmark = pytest.mark.unit
 from unittest.mock import MagicMock, patch
 import urllib.error
 import urllib.request
