@@ -513,7 +513,9 @@ class TestFleetSidecarBoard(unittest.TestCase):
         valid_webp.write_bytes(WEBP_MAGIC)
         disallowed_txt.write_text("not an image", encoding="utf-8")
         outside_png.write_bytes(PNG_MAGIC)
-        escape_link.symlink_to(outside_png)
+        from tests.helpers.fs import symlink_or_skip
+
+        symlink_or_skip(self, escape_link, outside_png)
         with open(oversized_png, "wb") as f:
             f.truncate(MAX_FRAME_BYTES + 1)
 
@@ -654,8 +656,10 @@ class TestFleetSidecarBoard(unittest.TestCase):
         # Regression Wave 8A: symlink, non-regular file, NUL-byte path, and overflowing pid must return None cleanly
         target_broker = self.base / "fleet" / "real_broker.json"
         target_broker.write_text(json.dumps({"pid": os.getpid(), "host": "127.0.0.1", "port": 44444, "mode": "sidecar"}), encoding="utf-8")
+        from tests.helpers.fs import symlink_or_skip
+
         symlink_broker = self.base / "fleet" / "symlink_broker.json"
-        symlink_broker.symlink_to(target_broker)
+        symlink_or_skip(self, symlink_broker, target_broker)
         self.assertIsNone(discover_active_broker(symlink_broker, verify_health=False))
         self.assertIsNone(discover_active_broker(self.base / "fleet", verify_health=False))
         self.assertIsNone(discover_active_broker(f"{self.broker_file}\x00bad", verify_health=False))

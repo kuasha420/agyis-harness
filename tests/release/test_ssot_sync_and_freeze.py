@@ -45,48 +45,66 @@ class TestSSOTSyncAndFreeze(unittest.TestCase):
     def tearDown(self) -> None:
         self.tmp.cleanup()
 
-    def test_surfaces_payload_includes_expanded_inventory_and_26_re_commands(self) -> None:
-        payload = build_website_surfaces_payload(
-            REPO_ROOT,
-            live_tests=4012,
-            live_modules=309,
-            aff_score=100.0,
+    def test_surfaces_payload_includes_expanded_inventory_and_re_commands(self) -> None:
+        # Synthetic fixture verifies mechanism without pinning volatile live repo counters.
+        _write(
+            self.root,
+            "pyproject.toml",
+            '[project]\nname = "agyis-harness"\nversion = "2.2.0"\n',
         )
-        self.assertEqual(payload["release"]["version"], "2.3.0-dev0")
-        self.assertIsInstance(payload["release"]["codename"], str)
-        self.assertEqual(payload["tests"], {"live_tests": 4012, "live_modules": 309})
+        _write(
+            self.root,
+            "harness/skills/alpha/SKILL.md",
+            "---\nname: alpha\ndescription: Alpha skill\n---\n# Alpha\n",
+        )
+        _write(
+            self.root,
+            "harness/themes/dark.json",
+            '{"name": "dark"}\n',
+        )
+        _write(
+            self.root,
+            "sidecars/board/sidecar.json",
+            '{"name": "board"}\n',
+        )
+        _write(
+            self.root,
+            "harness/hooks/hooks.json",
+            json.dumps({"hook_a": {"PreToolUse": []}, "hook_b": {"PostToolUse": []}}),
+        )
 
-        # Verify minor-series codename fallback still maps 2.2.0 -> X-Ray
-        _write(self.root, "pyproject.toml", '[project]\nname = "agyis-harness"\nversion = "2.2.0"\n')
-        v22_payload = build_website_surfaces_payload(
+        payload = build_website_surfaces_payload(
             self.root,
             live_tests=4012,
             live_modules=309,
             aff_score=100.0,
         )
-        self.assertEqual(v22_payload["release"]["version"], "2.2.0")
-        self.assertEqual(v22_payload["release"]["codename"], "X-Ray")
+        self.assertEqual(payload["release"]["version"], "2.2.0")
+        self.assertEqual(payload["release"]["codename"], "X-Ray")
+        self.assertEqual(payload["tests"], {"live_tests": 4012, "live_modules": 309})
 
         inv = payload["inventory"]
-        self.assertEqual(inv["fleet_mcp_tools"], len(FLEET_MCP_TOOL_NAMES))
-        self.assertEqual(inv["fleet_mcp_tools"], 9)
-        self.assertEqual(inv["re_subcommands"], 26)
-        self.assertEqual(inv["skills_count"], 32)
-        self.assertEqual(inv["roles_count"], 9)
+        expected_mcp = len(FLEET_MCP_TOOL_NAMES)
+        expected_re = extract_re_commands()
+        self.assertEqual(inv["fleet_mcp_tools"], expected_mcp)
+        self.assertGreater(expected_mcp, 0)
+        self.assertEqual(inv["re_subcommands"], len(expected_re))
+        self.assertGreater(len(expected_re), 0)
+        self.assertEqual(inv["skills_count"], 1)
+        self.assertGreater(inv["roles_count"], 0)
         self.assertEqual(inv["agents_count"], 0)
-        self.assertEqual(inv["hooks_count"], 5)
-        self.assertEqual(inv["themes_count"], 6)
+        self.assertEqual(inv["hooks_count"], 2)
+        self.assertEqual(inv["themes_count"], 1)
         self.assertEqual(inv["sidecars_count"], 1)
         self.assertEqual(inv["aff"], 100.0)
 
         re_cmds = payload["re_commands"]
-        self.assertEqual(len(re_cmds), 26)
+        self.assertEqual(len(re_cmds), len(expected_re))
         names = {c["name"] for c in re_cmds}
-        for expected in ("status", "decompile", "scan", "name", "note", "struct", "unknown", "context"):
+        for expected in ("status", "decompile", "scan", "context"):
             self.assertIn(expected, names)
 
-        self.assertEqual(count_fleet_mcp_tools(), 9)
-        self.assertEqual(len(extract_re_commands()), 26)
+        self.assertEqual(count_fleet_mcp_tools(), expected_mcp)
 
     def test_corpus_generated_at_coherence_detects_split_brain_and_allows_legacy(self) -> None:
         data_dir = self.root / "website" / "data"

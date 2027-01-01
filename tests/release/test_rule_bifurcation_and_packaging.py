@@ -152,7 +152,7 @@ class TestReleaseWorkflowAndLockHygiene(unittest.TestCase):
             "uv run --frozen python3 -m harness.cli audit aff --tests",
             "uv run --frozen python3 -m harness.cli verify --anti-synthetic",
             "uv run --frozen python3 -m harness.cli audit sync-check --include-site",
-            "uv run --frozen python3 -m harness.cli test",
+            "uv run --frozen pytest -n auto --dist loadfile",
         ):
             self.assertIn(gate, verify_text)
 
@@ -222,7 +222,7 @@ class TestReleaseWorkflowAndLockHygiene(unittest.TestCase):
             "uv run --frozen python3 -m harness.cli agents validate --json",
             "uv run --frozen python3 -m harness.cli rules --lint",
             "uv run --frozen python3 -m harness.cli audit aff --tests",
-            "uv run --frozen python3 -m harness.cli test",
+            "uv run --frozen pytest -n auto --dist loadfile",
             "uv build --clear",
         ):
             self.assertIn(required, verify_text)

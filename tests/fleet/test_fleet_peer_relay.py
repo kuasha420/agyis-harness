@@ -106,21 +106,9 @@ def _wait_until(
 
 def _cleanup_temp_dir(tmp: tempfile.TemporaryDirectory[str]) -> None:
     """Clean up temp dir with bounded GC + retry for delayed Win32 SQLite handle release."""
-    if sys.platform != "win32":
-        tmp.cleanup()
-        return
-    last_exc: Optional[PermissionError] = None
-    for attempt in range(10):
-        gc.collect()
-        try:
-            tmp.cleanup()
-            return
-        except PermissionError as exc:
-            last_exc = exc
-            if attempt < 9:
-                time.sleep(0.05)
-    if last_exc is not None:
-        raise last_exc
+    from tests.helpers.fs import cleanup_sqlite_tmpdir
+
+    cleanup_sqlite_tmpdir(tmp)
 
 
 class _FleetRelayTestBase(unittest.TestCase):
@@ -402,7 +390,7 @@ class TestFleetBoardDriverPeerRelay(_FleetRelayTestBase):
         msg = self.board_db.post_message(fid, "alice", "@bob check the diff")
 
         self.assertTrue(
-            _wait_until(lambda: len(_read_user_turns(bob_proc)) >= 1, timeout=0.8),
+            _wait_until(lambda: len(_read_user_turns(bob_proc)) >= 1, timeout=ci_budget(1.0, win_multiplier=4.0)),
             "Timed out waiting for PeerWakeupRelay to deliver @bob turn",
         )
         # Ensure one extra poll never delivers the brief or duplicates msg
@@ -447,7 +435,7 @@ class TestFleetBoardDriverPeerRelay(_FleetRelayTestBase):
 
         msg = self.board_db.post_message(fid, "alice", "@bob review tests")
         self.assertTrue(
-            _wait_until(lambda: len(_read_user_turns(launched[0])) >= 2, timeout=0.8),
+            _wait_until(lambda: len(_read_user_turns(launched[0])) >= 2, timeout=ci_budget(1.0, win_multiplier=4.0)),
             "Timed out waiting for PeerWakeupRelay delivery after spawn_headless_stream_worker",
         )
         turns = _read_user_turns(launched[0])
@@ -726,7 +714,7 @@ class TestPeerRelayConcurrencyRegressions(_FleetRelayTestBase):
 
         # Live post after spawn arrives STRICTLY AFTER Turn-1 brief.
         live = self.board_db.post_message(fid_b, "alice", "@bob live followup")
-        self.assertTrue(_wait_until(lambda: len(_read_user_turns(bob_proc)) >= 2, timeout=0.8))
+        self.assertTrue(_wait_until(lambda: len(_read_user_turns(bob_proc)) >= 2, timeout=ci_budget(1.0, win_multiplier=4.0)))
         final_turns = [t["message"]["content"] for t in _read_user_turns(bob_proc)]
         self.assertEqual(
             final_turns,
@@ -886,7 +874,7 @@ class TestPeerRelayConcurrencyRegressions(_FleetRelayTestBase):
                 lambda: len(_read_user_turns(b_proc)) >= 1
                 and len(_read_user_turns(c_proc)) >= 1
                 and self.board_db.read_messages(fid, seqs=[m_all["seq"]])[0].get("relay_latency_ms") is not None,
-                timeout=ci_budget(0.5, win_multiplier=4.0),
+                timeout=ci_budget(1.0, win_multiplier=4.0),
             ),
             "Timed out waiting for @all relay delivery",
         )

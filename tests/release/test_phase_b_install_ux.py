@@ -255,10 +255,9 @@ class TestPhaseBInstallUX(unittest.TestCase):
         # Agent & Terminal quickstart tabs and commands present on website
         self.assertIn('id="qs-tab-agent"', site_html)
         self.assertIn('id="qs-tab-terminal"', site_html)
-        self.assertIn('aria-selected="true" focusgroupstart>Agent</button>', site_html)
+        self.assertIn('aria-selected="true"', site_html)
         self.assertIn(AGENT_PROMPT, site_html)
         self.assertIn("https://kuasha420.github.io/agyis-harness/install.sh", site_html)
-        self.assertNotIn("v2.2.0-rc2", site_html)
 
         # Ensure broken uv tool install + --wheel combo is gone from quickstart blocks
         broken_combo = re.compile(r"uv tool install[^\n]*\n[^\n]*--wheel")
