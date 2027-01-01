@@ -168,6 +168,8 @@ class TestTierGatedCompletionFence(unittest.TestCase):
 
     def test_handoff_blocked_on_diff_test_alone(self):
         conv_id = "test-handoff-diff-alone"
+        (self.ws / ".agyis").mkdir(parents=True, exist_ok=True)
+        (self.ws / ".agyis" / "config.json").write_text("{}\n", encoding="utf-8")
         record_edit("src/utils.ts", conv_id=conv_id, state_dir=self.state_dir, cwd=self.ws)
         record_verification(success=True, tier="diff", conv_id=conv_id, state_dir=self.state_dir)
         record_edit(".agents/teamwork/worker_1/handoff.md", conv_id=conv_id, state_dir=self.state_dir, cwd=self.ws)
@@ -682,9 +684,11 @@ class TestSyntheticSmellsAndMicroMutationFence(unittest.TestCase):
         self.assertTrue(any("Anti-deadlock valve tripped" in item for item in queued))
 
     def test_handoff_gate_blocks_when_mutation_verified_false(self):
-        """Handoff gate blocks when code is modified and mutation_verified is False."""
+        """Handoff gate blocks in strict profile when risk-path code is modified and mutation_verified is False."""
         conv_id = "test-handoff-mutation-block"
-        code_file = self.ws / "src" / "app.py"
+        code_dir = self.ws / "src" / "hooks"
+        code_dir.mkdir(parents=True, exist_ok=True)
+        code_file = code_dir / "app.py"
         code_file.write_text("def add(a, b): return a + b\n")
         record_edit(str(code_file), conv_id=conv_id, state_dir=self.state_dir, cwd=self.ws)
 
@@ -697,7 +701,8 @@ class TestSyntheticSmellsAndMicroMutationFence(unittest.TestCase):
         handoff_file.write_text("# Handoff\nDone.\n")
         record_edit(str(handoff_file), conv_id=conv_id, state_dir=self.state_dir, cwd=self.ws)
 
-        res = evaluate_stop(conv_id=conv_id, state_dir=self.state_dir, cwd=self.ws)
+        with patch.dict(os.environ, {"AGYIS_STRICT_PROFILE": "1"}):
+            res = evaluate_stop(conv_id=conv_id, state_dir=self.state_dir, cwd=self.ws)
         self.assertEqual(res["decision"], "continue")
         self.assertIn("Micro-Mutation Verification Required", res["reason"])
         self.assertIn("agyis test --mutation", res["reason"])
@@ -750,11 +755,16 @@ class TestSyntheticSmellsAndMicroMutationFence(unittest.TestCase):
             self.assertEqual(res["decision"], "allow")
 
     def test_commit_gate_blocks_when_mutation_verified_false_and_unblocks_when_true(self):
-        """Commit gate in PreToolUse and evaluate_stop blocks unless mutation_verified is True."""
+        """Commit gate in strict profile blocks risk-path edits unless mutation_verified is True."""
         conv_id = "test-commit-mutation"
         (self.ws / ".agyis").mkdir(parents=True, exist_ok=True)
-        (self.ws / ".agyis" / "config.json").write_text("{}\n", encoding="utf-8")
-        code_file = self.ws / "src" / "lib.py"
+        (self.ws / ".agyis" / "policy.toml").write_text(
+            "schema_version = 3\n[verification]\nprofile = \"strict\"\n",
+            encoding="utf-8",
+        )
+        code_dir = self.ws / "src" / "auth"
+        code_dir.mkdir(parents=True, exist_ok=True)
+        code_file = code_dir / "lib.py"
         code_file.write_text("def greet(): return 'hi'\n")
         record_edit(str(code_file), conv_id=conv_id, state_dir=self.state_dir, cwd=self.ws)
 
@@ -814,9 +824,11 @@ class TestSyntheticSmellsAndMicroMutationFence(unittest.TestCase):
         self.assertEqual(out2["decision"], "allow")
 
     def test_mutation_handoff_anti_deadlock_valve_trips(self):
-        """Handoff mutation gate trips anti-deadlock safety valve on 2nd block."""
+        """Handoff mutation gate trips anti-deadlock safety valve on 2nd block in strict profile."""
         conv_id = "test-mutation-deadlock"
-        code_file = self.ws / "src" / "worker.py"
+        code_dir = self.ws / "src" / "state"
+        code_dir.mkdir(parents=True, exist_ok=True)
+        code_file = code_dir / "worker.py"
         code_file.write_text("def work(a, b): return a + b\n")
         record_edit(str(code_file), conv_id=conv_id, state_dir=self.state_dir, cwd=self.ws)
         record_verification(success=True, tier="affected", conv_id=conv_id, state_dir=self.state_dir)
@@ -825,25 +837,26 @@ class TestSyntheticSmellsAndMicroMutationFence(unittest.TestCase):
         handoff_file.write_text("# Done\n")
         record_edit(str(handoff_file), conv_id=conv_id, state_dir=self.state_dir, cwd=self.ws)
 
-        # Block 1
-        res1 = evaluate_stop(conv_id=conv_id, state_dir=self.state_dir, cwd=self.ws)
-        self.assertEqual(res1["decision"], "continue")
-        st1 = load_state(conv_id=conv_id, state_dir=self.state_dir)
-        self.assertEqual(st1["block_count"], 1)
+        with patch.dict(os.environ, {"AGYIS_STRICT_PROFILE": "1"}):
+            # Block 1
+            res1 = evaluate_stop(conv_id=conv_id, state_dir=self.state_dir, cwd=self.ws)
+            self.assertEqual(res1["decision"], "continue")
+            st1 = load_state(conv_id=conv_id, state_dir=self.state_dir)
+            self.assertEqual(st1["block_count"], 1)
 
-        # Block 2
-        res2 = evaluate_stop(conv_id=conv_id, state_dir=self.state_dir, cwd=self.ws)
-        self.assertEqual(res2["decision"], "continue")
-        st2 = load_state(conv_id=conv_id, state_dir=self.state_dir)
-        self.assertEqual(st2["block_count"], 2)
+            # Block 2
+            res2 = evaluate_stop(conv_id=conv_id, state_dir=self.state_dir, cwd=self.ws)
+            self.assertEqual(res2["decision"], "continue")
+            st2 = load_state(conv_id=conv_id, state_dir=self.state_dir)
+            self.assertEqual(st2["block_count"], 2)
 
-        # 3rd attempt: anti-deadlock valve trips and allows
-        from harness.hooks.wire_compat import drain_pending_advisories
+            # 3rd attempt: anti-deadlock valve trips and allows
+            from harness.hooks.wire_compat import drain_pending_advisories
 
-        res3 = evaluate_stop(conv_id=conv_id, state_dir=self.state_dir, cwd=self.ws)
-        self.assertEqual(res3, {"decision": "allow"})
-        queued = drain_pending_advisories(conv_id, state_dir=self.state_dir)
-        self.assertTrue(any("Anti-deadlock valve tripped" in item for item in queued))
+            res3 = evaluate_stop(conv_id=conv_id, state_dir=self.state_dir, cwd=self.ws)
+            self.assertEqual(res3, {"decision": "allow"})
+            queued = drain_pending_advisories(conv_id, state_dir=self.state_dir)
+            self.assertTrue(any("Anti-deadlock valve tripped" in item for item in queued))
 
     def test_sub_second_latency_invariant(self):
         """Validates that evaluate_stop with AST smell and mutation checks executes in <0.10s."""
@@ -1286,7 +1299,7 @@ class TestStopHookTranscriptAndTurnDeterminism(unittest.TestCase):
             # PostToolUse arrived before GENERIC flushed, so at PostToolUse step 4 isn't written yet
         ])
 
-        # Omitted toolResponse/result/exitCode on PostToolUse
+        # Omitted toolResponse/result/exitCode on PostToolUse does NOT scrape transcripts (W4-A retired scraper).
         post_res = self._run_hook({
             "hookEventName": "PostToolUse",
             "conversationId": conv_id,
@@ -1297,15 +1310,15 @@ class TestStopHookTranscriptAndTurnDeterminism(unittest.TestCase):
         self.assertEqual(post_res, {})
         self.assertTrue(load_state(conv_id=conv_id, state_dir=self.state_dir)["code_dirty"])
 
-        # Now GENERIC step 4 flushes before Stop (same whole-second timestamp as last_dirtied_at, step_index > edit step)
-        with open(t_path, "a", encoding="utf-8") as fh:
-            fh.write(json.dumps({
-                "step_index": 4,
-                "type": "GENERIC",
-                "status": "DONE",
-                "created_at": "2026-12-01T08:00:00Z",
-                "content": "Created At: 2026-12-01T08:00:00Z\nCompleted At: 2026-12-01T08:00:00Z\nCommand exited with code 0.\n\nCommand output:\nCommand exited with code 1 in fake log\n1 passed",
-            }) + "\n")
+        # Explicit PostToolUse exit_code=0 clears dirtiness directly via receipt path (no transcript regex scraping).
+        self._run_hook({
+            "hookEventName": "PostToolUse",
+            "conversationId": conv_id,
+            "transcriptPath": str(t_path),
+            "cwd": str(self.ws),
+            "exitCode": 0,
+            "toolCall": {"name": "run_command", "args": {"CommandLine": "pytest tests/test_app.py", "Cwd": str(self.ws)}},
+        })
 
         stop_res = self._run_hook({
             "conversationId": conv_id,
@@ -1355,42 +1368,29 @@ class TestStopHookTranscriptAndTurnDeterminism(unittest.TestCase):
         st["last_dirtied_at"] = "2026-12-01T08:00:05Z"
         save_state(st, conv_id=conv_id, state_dir=self.state_dir)
 
-        # Stop must NOT clear on stale step 2 and must NOT mark detached step 6 as exit 0
+        # W4-A retired transcript scraping: Stop stays blocked until direct PostToolUse/background message arrives.
         stop1 = self._run_hook({"conversationId": conv_id, "transcriptPath": str(t_path), "cwd": str(self.ws)})
         self.assertEqual(stop1.get("decision"), "continue")
-        self.assertIn("Background Test In Progress", stop1.get("reason", ""))
-        st_mid = load_state(conv_id=conv_id, state_dir=self.state_dir)
-        self.assertTrue(st_mid["code_dirty"])
-        self.assertIn(f"{conv_id}/task-77", st_mid["pending_background_tests"])
-
-        # Now background completion arrives in transcript SYSTEM_MESSAGE with exit code 1 -> stays dirty
-        with open(t_path, "a", encoding="utf-8") as fh:
-            fh.write(json.dumps({
-                "step_index": 7,
-                "type": "SYSTEM_MESSAGE",
-                "source": "SYSTEM",
-                "created_at": "2026-12-01T08:00:08Z",
-                "content": 'Task id "task-77" finished with result:\n\nThe command exited with code 1.',
-            }) + "\n")
-        stop2 = self._run_hook({"conversationId": conv_id, "transcriptPath": str(t_path), "cwd": str(self.ws)})
-        self.assertEqual(stop2.get("decision"), "continue")
         self.assertTrue(load_state(conv_id=conv_id, state_dir=self.state_dir)["code_dirty"])
 
-        # Subsequent sync test run passes with exit code 0 -> clears dirty & allows
-        with open(t_path, "a", encoding="utf-8") as fh:
-            fh.write(json.dumps({
-                "step_index": 8,
-                "type": "PLANNER_RESPONSE",
-                "tool_calls": [{"name": "run_command", "args": {"CommandLine": "pytest tests/test_app.py"}}],
-                "created_at": "2026-12-01T08:00:09Z",
-            }) + "\n")
-            fh.write(json.dumps({
-                "step_index": 9,
-                "type": "GENERIC",
-                "status": "DONE",
-                "created_at": "2026-12-01T08:00:10Z",
-                "content": "Command exited with code 0.",
-            }) + "\n")
+        # Non-zero exit via PostToolUse keeps dirty state.
+        self._run_hook({
+            "hookEventName": "PostToolUse",
+            "conversationId": conv_id,
+            "cwd": str(self.ws),
+            "exitCode": 1,
+            "toolCall": {"name": "run_command", "args": {"CommandLine": "pytest tests/test_app.py", "Cwd": str(self.ws)}},
+        })
+        self.assertTrue(load_state(conv_id=conv_id, state_dir=self.state_dir)["code_dirty"])
+
+        # Subsequent exit-0 test run via PostToolUse clears dirty & allows.
+        self._run_hook({
+            "hookEventName": "PostToolUse",
+            "conversationId": conv_id,
+            "cwd": str(self.ws),
+            "exitCode": 0,
+            "toolCall": {"name": "run_command", "args": {"CommandLine": "pytest tests/test_app.py", "Cwd": str(self.ws)}},
+        })
         stop3 = self._run_hook({"conversationId": conv_id, "transcriptPath": str(t_path), "cwd": str(self.ws)})
         self.assertEqual(stop3.get("decision"), "allow")
         self.assertFalse(load_state(conv_id=conv_id, state_dir=self.state_dir)["code_dirty"])
@@ -1484,9 +1484,8 @@ class TestStopHookTranscriptAndTurnDeterminism(unittest.TestCase):
             {"step_index": 7, "type": "GENERIC", "status": "DONE", "content": "Sent", "created_at": "2026-12-01T08:00:03Z"},
         ])
         record_edit("src/fix.py", conv_id=child_cid, state_dir=self.state_dir, cwd=self.ws)
-        st_child = load_state(conv_id=child_cid, state_dir=self.state_dir)
-        st_child["last_dirtied_at"] = "2026-12-01T08:00:01Z"
-        save_state(st_child, conv_id=child_cid, state_dir=self.state_dir)
+        # Direct PostToolUse exit-0 diff test clears child dirtiness without transcript scraping.
+        check_command_verification("pnpm test:diff", exit_code=0, conv_id=child_cid, state_dir=self.state_dir, cwd=self.ws)
 
         child_stop = self._run_hook({
             "conversationId": child_cid,
@@ -1548,7 +1547,7 @@ from harness.hooks.fence_state import (
     _MAX_TEST_RECEIPT_ENTRIES,
     _TEST_RECEIPTS_FILENAME,
     _resolve_git_repo_root,
-    _run_git_bytes,
+    compute_git_tree_oid,
     compute_repo_tree_sig,
     load_valid_test_receipt,
     save_test_verification_receipt,
@@ -1680,22 +1679,29 @@ class TestFenceCommitReceipt(unittest.TestCase):
         self.assertIsNotNone(deny_tracked)
         self.assertEqual(deny_tracked["decision"], "deny")
 
-        # Edit untracked file after test pass -> tree_sig changes -> DENY.
+        # Untracked scratch files MUST preserve the git write-tree OID and receipt validity.
         untracked = self.repo / "scratch_mod.py"
         untracked.write_text("VALUE = 1\n", encoding="utf-8")
         save_test_verification_receipt(self.repo, tier="full", exit_code=0, state_dir=self.state_dir)
+        sig_with_untracked = compute_repo_tree_sig(self.repo)
         self.assertIsNotNone(load_valid_test_receipt(self.repo, state_dir=self.state_dir))
 
         untracked.write_text("VALUE = 2\n", encoding="utf-8")
+        self.assertEqual(compute_repo_tree_sig(self.repo), sig_with_untracked)
+        self.assertIsNotNone(load_valid_test_receipt(self.repo, state_dir=self.state_dir))
+
+        # Staging a brand-new untracked file DOES change the tree OID and invalidates the receipt.
+        _git(self.repo, "add", "scratch_mod.py")
+        self.assertNotEqual(compute_repo_tree_sig(self.repo), sig_with_untracked)
         self.assertIsNone(load_valid_test_receipt(self.repo, state_dir=self.state_dir))
-        deny_untracked = evaluate_commit_gate(
+        deny_staged_new = evaluate_commit_gate(
             state=_base_dirty_state(),
             effective_cwd=self.repo,
-            cmd="git commit -a -m 'feat: edited untracked'",
+            cmd="git commit -a -m 'feat: staged new file'",
             state_dir=self.state_dir,
         )
-        self.assertIsNotNone(deny_untracked)
-        self.assertEqual(deny_untracked["decision"], "deny")
+        self.assertIsNotNone(deny_staged_new)
+        self.assertEqual(deny_staged_new["decision"], "deny")
 
     def test_expired_nonzero_or_diff_tier_receipt_denies_commit(self) -> None:
         (self.repo / ".agyis").mkdir(parents=True, exist_ok=True)
@@ -1732,6 +1738,7 @@ class TestFenceCommitReceipt(unittest.TestCase):
 
     def test_staging_new_change_after_receipt_invalidates_tree_sig_and_denies(self) -> None:
         (self.repo / "app.py").write_text("def add(a, b):\n    return a + b + 9\n", encoding="utf-8")
+        sig_before_add = compute_repo_tree_sig(self.repo)
         save_test_verification_receipt(self.repo, tier="full", exit_code=0, state_dir=self.state_dir)
         self.assertIsNone(
             evaluate_commit_gate(
@@ -1742,13 +1749,29 @@ class TestFenceCommitReceipt(unittest.TestCase):
             )
         )
 
-        # Staging the change mutates index (`git diff --cached` & `git status`) -> invalidates tree_sig -> DENY.
+        # W4-A: Staging an already-tracked edit preserves the git write-tree OID and keeps the receipt valid.
         _git(self.repo, "add", "app.py")
+        self.assertEqual(compute_repo_tree_sig(self.repo), sig_before_add)
+        self.assertIsNotNone(load_valid_test_receipt(self.repo, state_dir=self.state_dir))
+        self.assertIsNone(
+            evaluate_commit_gate(
+                state=_base_dirty_state(),
+                effective_cwd=self.repo,
+                cmd="git commit -m 'feat: staged tracked edit'",
+                state_dir=self.state_dir,
+            )
+        )
+
+        # Staging a brand-new untracked file changes the OID and MUST invalidate the receipt -> DENY.
+        new_file = self.repo / "new_feature.py"
+        new_file.write_text("def extra():\n    return 42\n", encoding="utf-8")
+        _git(self.repo, "add", "new_feature.py")
+        self.assertNotEqual(compute_repo_tree_sig(self.repo), sig_before_add)
         self.assertIsNone(load_valid_test_receipt(self.repo, state_dir=self.state_dir))
         deny_staged = evaluate_commit_gate(
             state=_base_dirty_state(),
             effective_cwd=self.repo,
-            cmd="git commit -m 'feat: newly staged'",
+            cmd="git commit -m 'feat: newly staged file'",
             state_dir=self.state_dir,
         )
         self.assertIsNotNone(deny_staged)
@@ -1854,11 +1877,8 @@ class TestFenceCommitReceipt(unittest.TestCase):
         # _record_test_receipt_safe returns None when is_real_run=False.
         self.assertIsNone(_record_test_receipt_safe(self.repo, tier="full", exit_code=0, is_real_run=False))
 
-        # Invalid path, unborn HEAD (non-zero git exit), and subprocess OSError return strict None.
+        # Invalid path returns strict None.
         self.assertIsNone(_resolve_git_repo_root("\x00invalid"))
-        self.assertIsNone(_run_git_bytes(["rev-parse", "nonexistent-ref-xyz"], self.repo))
-        with patch("harness.hooks.fence_state.subprocess.run", side_effect=OSError("git missing")):
-            self.assertIsNone(_run_git_bytes(["rev-parse", "HEAD"], self.repo))
 
         # Existing verified_tier="pkg" without receipt still passes commit gate.
         allow_session_pkg = evaluate_commit_gate(
@@ -2715,6 +2735,134 @@ class TestFenceDispatchSplitAndOutboundLedger(unittest.TestCase):
                 )
             self.assertEqual(stop_dirty["decision"], "continue")
             self.assertIn("Gate 2", stop_dirty["reason"])
+
+
+class TestTreeHashAndPolicyV3Fence(unittest.TestCase):
+    """W4-A contracts: git write-tree OID invariance, PostToolUse receipt latching, and Policy v3 profiles."""
+
+    def setUp(self) -> None:
+        self._td = tempfile.TemporaryDirectory()
+        self.root = Path(self._td.name).resolve()
+        self.state_dir = self.root / "state"
+        self.state_dir.mkdir()
+        self.repo = self.root / "repo"
+        _init_repo(self.repo)
+
+    def tearDown(self) -> None:
+        self._td.cleanup()
+
+    def test_compute_git_tree_oid_alias_and_invariants(self) -> None:
+        self.assertIs(compute_git_tree_oid, compute_repo_tree_sig)
+        oid_clean = compute_git_tree_oid(self.repo)
+        self.assertIsNotNone(oid_clean)
+        self.assertRegex(oid_clean, r"^[0-9a-f]{40}(?:[0-9a-f]{24})?$")
+
+        # Editing tracked file changes OID; git add preserves exact same OID.
+        (self.repo / "app.py").write_text("def add(a, b):\n    return a + b + 100\n", encoding="utf-8")
+        oid_dirty = compute_git_tree_oid(self.repo)
+        self.assertNotEqual(oid_dirty, oid_clean)
+
+        _git(self.repo, "add", "app.py")
+        self.assertEqual(compute_git_tree_oid(self.repo), oid_dirty)
+
+        # Untracked scratch file does not change OID.
+        scratch = self.repo / "notes.tmp"
+        scratch.write_text("scratch\n", encoding="utf-8")
+        self.assertEqual(compute_git_tree_oid(self.repo), oid_dirty)
+
+        # Staging a newly added file changes OID.
+        new_code = self.repo / "extra.py"
+        new_code.write_text("X = 1\n", encoding="utf-8")
+        _git(self.repo, "add", "extra.py")
+        self.assertNotEqual(compute_git_tree_oid(self.repo), oid_dirty)
+
+    def test_post_tool_use_emits_monotonic_receipts_and_clears_on_failure(self) -> None:
+        for cmd, expected_tier in (
+            ("uv run pytest", "full"),
+            ("cargo test", "full"),
+            ("pnpm test", "full"),
+        ):
+            with self.subTest(cmd=cmd):
+                self.assertTrue(
+                    check_command_verification(cmd, exit_code=0, conv_id="ptu-cid", state_dir=self.state_dir, cwd=self.repo)
+                )
+                rcpt = load_valid_test_receipt(self.repo, state_dir=self.state_dir, min_tier="diff")
+                self.assertIsNotNone(rcpt)
+                self.assertEqual(rcpt["tier"], expected_tier)
+                self.assertEqual(rcpt["tree_sig"], compute_git_tree_oid(self.repo))
+
+        # Running a lower tier (diff) on the exact same tree must NOT downgrade full receipt.
+        self.assertTrue(
+            check_command_verification("pnpm test:diff", exit_code=0, conv_id="ptu-cid", state_dir=self.state_dir, cwd=self.repo)
+        )
+        rcpt_after_diff = load_valid_test_receipt(self.repo, state_dir=self.state_dir, min_tier="diff")
+        self.assertIsNotNone(rcpt_after_diff)
+        self.assertEqual(rcpt_after_diff["tier"], "full")
+
+        # Non-zero exit clears stale pass receipt.
+        self.assertTrue(
+            check_command_verification("uv run pytest", exit_code=1, conv_id="ptu-cid", state_dir=self.state_dir, cwd=self.repo)
+        )
+        self.assertIsNone(load_valid_test_receipt(self.repo, state_dir=self.state_dir, min_tier="diff"))
+
+    def test_policy_v3_profiles_and_mutation_risk_paths(self) -> None:
+        # Keep working tree dirty so reconcile_clean_git_state preserves session_has_code=True.
+        (self.repo / "app.py").write_text("def add(a, b):\n    return a + b + 7\n", encoding="utf-8")
+
+        # 1. external (no .agyis/): accepts diff receipt and skips mutation.
+        allow_ext = evaluate_commit_gate(
+            state={**_base_dirty_state(["src/auth/login.py"]), "verified_tier": "diff"},
+            effective_cwd=self.repo,
+            cmd="git commit -m 'feat: ext'",
+            state_dir=self.state_dir,
+        )
+        self.assertIsNone(allow_ext)
+
+        # 2. dev (default onboarded): requires pkg/full, skips blanket mutation.
+        (self.repo / ".agyis").mkdir(parents=True, exist_ok=True)
+        (self.repo / ".agyis" / "policy.toml").write_text(
+            'schema_version = 3\n[verification]\nprofile = "dev"\n',
+            encoding="utf-8",
+        )
+        deny_dev_diff = evaluate_commit_gate(
+            state={**_base_dirty_state(["src/auth/login.py"]), "verified_tier": "diff"},
+            effective_cwd=self.repo,
+            cmd="git commit -m 'feat: dev diff'",
+            state_dir=self.state_dir,
+        )
+        self.assertIsNotNone(deny_dev_diff)
+        self.assertEqual(deny_dev_diff["decision"], "deny")
+
+        allow_dev_pkg = evaluate_commit_gate(
+            state={**_base_dirty_state(["src/auth/login.py"]), "verified_tier": "pkg"},
+            effective_cwd=self.repo,
+            cmd="git commit -m 'feat: dev pkg'",
+            state_dir=self.state_dir,
+        )
+        self.assertIsNone(allow_dev_pkg)
+
+        # 3. strict: skips mutation when no risk paths touched; blocks when risk path touched.
+        (self.repo / ".agyis" / "policy.toml").write_text(
+            'schema_version = 3\n[verification]\nprofile = "strict"\n',
+            encoding="utf-8",
+        )
+        allow_strict_low_risk = evaluate_commit_gate(
+            state={**_base_dirty_state(["src/ui/banner.py"]), "verified_tier": "pkg"},
+            effective_cwd=self.repo,
+            cmd="git commit -m 'feat: low risk'",
+            state_dir=self.state_dir,
+        )
+        self.assertIsNone(allow_strict_low_risk)
+
+        deny_strict_risk = evaluate_commit_gate(
+            state={**_base_dirty_state(["src/auth/login.py"]), "verified_tier": "pkg"},
+            effective_cwd=self.repo,
+            cmd="git commit -m 'feat: auth risk'",
+            state_dir=self.state_dir,
+        )
+        self.assertIsNotNone(deny_strict_risk)
+        self.assertEqual(deny_strict_risk["decision"], "deny")
+        self.assertIn("agyis test --mutation", deny_strict_risk["reason"])
 
 
 if __name__ == "__main__":

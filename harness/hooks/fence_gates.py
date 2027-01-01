@@ -29,11 +29,15 @@ from harness.hooks.fence_dispatch import (  # noqa: F401 - re-exported for test 
     _resolve_isolated_native_dirs,
 )
 from harness.hooks.fence_gates_steps import (  # noqa: F401 - re-exported for test contracts
+    _DEV_PROFILE_MUTATION_SKIP_MSG,
+    _LOW_RISK_MUTATION_SKIP_MSG,
     _STOP_BYPASS_TERMINATION_REASONS,
     _check_diff_or_push_mutation,
     _check_staged_commit_mutation,
     _evaluate_stop_dirty_gates,
     _is_orchestrator_stop_caller,
+    _matches_risk_paths,
+    _resolve_gate_profile,
     _should_bypass_stop,
     _sync_turn_and_truth_anchor,
     is_repo_onboarded_for_mutation,
@@ -140,25 +144,26 @@ def evaluate_commit_gate(
     if not session_has_code and not (is_git_commit and not has_commit_all):
         return None
     repo_root = Path(effective_cwd or Path.cwd())
+    profile, _policy = _resolve_gate_profile(repo_root)
     eff_tier = verified_tier if verified_tier is not None else state.get("verified_tier")
     eff_tier_rank = TIER_RANKS.get(eff_tier or "", 0)
     if session_has_code and eff_tier_rank < TIER_RANKS["pkg"]:
-        is_onboarded = is_repo_onboarded_for_mutation(repo_root)
+        is_external = profile == "external"
         has_valid_receipt = load_valid_test_receipt(repo_root, state_dir=state_dir, max_age_s=600.0) is not None
         if not has_valid_receipt:
             diff_receipt = (
                 load_valid_test_receipt(repo_root, state_dir=state_dir, max_age_s=600.0, min_tier="diff")
-                if not is_onboarded
+                if is_external
                 else None
             )
-            if not is_onboarded and (eff_tier_rank >= TIER_RANKS["diff"] or diff_receipt is not None):
+            if is_external and (eff_tier_rank >= TIER_RANKS["diff"] or diff_receipt is not None):
                 label = eff_tier if eff_tier_rank >= TIER_RANKS["diff"] else diff_receipt["tier"]
                 emit_stderr_diagnostic(
                     f"[AGYIS FENCE] Advisory: non-onboarded repo (.agyis/ absent); "
                     f"accepting recent exit-0 '{label}' test verification for commit."
                 )
             else:
-                recovery_cmd = "agyis test --diff" if not is_onboarded else "agyis test --full"
+                recovery_cmd = "agyis test --diff" if is_external else "agyis test --full"
                 return {
                     "decision": "deny",
                     "reason": (
@@ -296,7 +301,11 @@ def _evaluate_handoff_gate(
             state_dir,
         )
 
-    if TIER_RANKS.get(verified_tier or "", 0) < TIER_RANKS["affected"]:
+    repo_root = Path(effective_cwd or Path.cwd())
+    profile, policy = _resolve_gate_profile(repo_root)
+    required_tier = "diff" if profile == "external" else "affected"
+    eff_tier_rank = TIER_RANKS.get(verified_tier or "", 0)
+    if eff_tier_rank < TIER_RANKS[required_tier]:
         block_count = state.get("block_count", 0)
         if block_count < 2:
             state["block_count"] = block_count + 1
@@ -311,7 +320,26 @@ def _evaluate_handoff_gate(
             }
         return _trip_handoff_deadlock()
 
+    if profile == "external":
+        emit_stderr_diagnostic(
+            "[AGYIS FENCE] Advisory: external profile; skipping micro-mutation gate for handoff."
+        )
+        return None
+    if profile not in policy.verification.mutation_enabled_profiles:
+        emit_stderr_diagnostic(_DEV_PROFILE_MUTATION_SKIP_MSG)
+        return None
+
     mutation_bypass = bool(os.environ.get("AGYIS_NO_MUTATION") == "1" or os.environ.get("AGYIS_FENCE_BYPASS") == "1")  # agyis: no-mutant bypass check
+    modified_code_files = [
+        f for f in state.get("session_modified_files", [])
+        if (is_code_file(f) or f == "<shell-mutation>")
+        and not is_test_file(f)
+        and not is_artifact_or_scratch_path(f, cwd=effective_cwd, artifact_dir=artifact_dir)
+    ]
+    if modified_code_files and not _matches_risk_paths(modified_code_files, policy.verification.mutation_risk_paths):
+        emit_stderr_diagnostic(_LOW_RISK_MUTATION_SKIP_MSG)
+        return None
+
     has_mutables = check_has_mutable_code(
         state.get("session_modified_files", []), cwd=effective_cwd, artifact_dir=artifact_dir
     )

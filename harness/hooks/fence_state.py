@@ -17,8 +17,10 @@ import math
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from typing import List, Optional
 
@@ -30,16 +32,14 @@ from harness.hooks.fence_classifiers import (
     is_cleanroom_contract_file,
     is_code_file,
 )
-from harness.utils.git import collect_tree_sig_blobs, find_git_root, run_git_stdout
+from harness.utils.git import find_git_root, run_git_stdout
 from harness.utils.state import get_state_dir
 
 _ORIG_GET_STATE_DIR = get_state_dir
 _TEST_RECEIPTS_FILENAME = "test_verification_receipts.json"
 _MAX_TEST_RECEIPT_ENTRIES = 16
 _DEFAULT_TEST_RECEIPT_MAX_AGE_S = 600.0
-_MAX_UNTRACKED_HASH_FILES = 256
-_MAX_UNTRACKED_FILE_BYTES = 4 * 1024 * 1024
-_HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
+_TREE_OID_RE = re.compile(r"^[0-9a-f]{40}(?:[0-9a-f]{24})?$")
 
 
 def _resolve_state_dir(state_dir: Path | None) -> Path:
@@ -163,66 +163,58 @@ def _resolve_git_repo_root(repo_root: Path | str) -> Optional[Path]:
     return find_git_root(target) if target.is_dir() else None
 
 
-def _run_git_bytes(args: List[str], cwd: Path, timeout: float = 5.0) -> Optional[bytes]:
-    """Run a bounded read-only git command returning raw stdout bytes on exit 0, else None."""
-    try:
-        proc = subprocess.run(
-            ["git", "--no-optional-locks", *args], cwd=str(cwd),
-            stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout, check=False,
-        )
-    except (subprocess.SubprocessError, OSError):
-        return None
-    return proc.stdout if proc.returncode == 0 else None
-
-
 def compute_repo_tree_sig(repo_root: Path | str) -> Optional[str]:
-    """Compute SHA-256 over HEAD, porcelain status, working diff, staged diff, and untracked files."""
+    """Compute a git tree OID for tracked content using a temporary GIT_INDEX_FILE.
+
+    Uses ``git --no-optional-locks add -u`` followed by ``git --no-optional-locks write-tree``
+    on a copied temporary index so ``.git/index`` is never locked or mutated:
+    - Editing a tracked file changes the OID.
+    - Running ``git add`` on an already-tracked edit preserves the exact same OID.
+    - Creating/modifying untracked scratch files preserves the exact same OID.
+    - Staging a brand-new untracked file changes the OID.
+    """
     top = _resolve_git_repo_root(repo_root)
     if top is None:
         return None
-    blobs = collect_tree_sig_blobs(top, _run_git_bytes)
-    if blobs is None:
+    idx_path_raw = run_git_stdout(["--no-optional-locks", "rev-parse", "--git-path", "index"], cwd=top)
+    if not idx_path_raw:
         return None
-    head_b, status_b, diff_head_b, diff_cached_b = blobs
-    hasher = hashlib.sha256()
-    for label, blob in ((b"HEAD", head_b), (b"STATUS", status_b), (b"DIFF_HEAD", diff_head_b), (b"DIFF_CACHED", diff_cached_b)):
-        hasher.update(label + b"\x00" + str(len(blob)).encode("ascii") + b"\x00" + blob + b"\x00")
-    tokens = status_b.split(b"\x00")
+    real_idx = Path(idx_path_raw) if os.path.isabs(idx_path_raw) else top / idx_path_raw
+    try:
+        with tempfile.TemporaryDirectory(prefix="agyis-tree-") as tmp:
+            tmp_idx = Path(tmp) / "index"
+            if real_idx.is_file():
+                shutil.copyfile(real_idx, tmp_idx)
+            env = {**os.environ, "GIT_INDEX_FILE": str(tmp_idx)}
+            add_proc = subprocess.run(
+                ["git", "--no-optional-locks", "add", "-u"],
+                cwd=str(top),
+                env=env,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                timeout=5.0,
+                check=False,
+            )
+            if add_proc.returncode != 0:
+                return None
+            tree_proc = subprocess.run(
+                ["git", "--no-optional-locks", "write-tree"],
+                cwd=str(top),
+                env=env,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                timeout=5.0,
+                check=False,
+            )
+            if tree_proc.returncode != 0:
+                return None
+            oid = tree_proc.stdout.decode("ascii", errors="ignore").strip().lower()
+            return oid if _TREE_OID_RE.fullmatch(oid) else None
+    except (subprocess.SubprocessError, OSError):
+        return None
 
-    idx, hashed = 0, 0
-    while idx < len(tokens) and hashed < _MAX_UNTRACKED_HASH_FILES:
-        entry = tokens[idx]
-        idx += 1
-        if len(entry) < 4:
-            continue
-        xy = entry[:2]
-        if xy[:1] in (b"R", b"C") or xy[1:2] in (b"R", b"C"):
-            idx += 1
-            continue
-        if xy != b"??":
-            continue
-        rel_b = entry[3:]
-        cand = top / os.fsdecode(rel_b)
-        hasher.update(b"UNTRACKED\x00" + rel_b + b"\x00")
-        try:
-            if cand.is_symlink():
-                link_b = os.fsencode(os.readlink(cand))
-                hasher.update(b"L\x00" + str(len(link_b)).encode("ascii") + b"\x00" + link_b + b"\x00")
-            elif cand.is_file():
-                st = cand.stat()
-                hasher.update(f"F:{st.st_size}:".encode("ascii"))
-                rem = _MAX_UNTRACKED_FILE_BYTES
-                with cand.open("rb") as fh:
-                    while rem > 0 and (chunk := fh.read(min(65536, rem))):
-                        hasher.update(chunk)
-                        rem -= len(chunk)
-                if st.st_size > _MAX_UNTRACKED_FILE_BYTES:
-                    hasher.update(f":MTIME:{st.st_mtime_ns}".encode("ascii"))
-                hasher.update(b"\x00")
-        except OSError:
-            hasher.update(b"ERR\x00")
-        hashed += 1
-    return hasher.hexdigest()
+
+compute_git_tree_oid = compute_repo_tree_sig
 
 
 def _finite_ts(raw_ts: object) -> Optional[float]:
@@ -305,7 +297,7 @@ def load_valid_test_receipt(
             continue
         if not isinstance(tier, str) or TIER_RANKS.get(tier, 0) < min_rank:
             continue
-        if ts_val is not None and 0.0 <= cur_now - ts_val <= float(max_age_s) and isinstance(sig, str) and bool(_HEX64_RE.fullmatch(sig)):
+        if ts_val is not None and 0.0 <= cur_now - ts_val <= float(max_age_s) and isinstance(sig, str) and bool(_TREE_OID_RE.fullmatch(sig)):
             candidates.append(entry)
     live_sig = compute_repo_tree_sig(top) if candidates else None
     if not live_sig:
