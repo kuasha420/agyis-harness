@@ -196,7 +196,7 @@ class WakeupCoalescer:
         cur = threading.current_thread()
         for t in (timer, inflight):
             if t is not None and t is not cur and t.is_alive():
-                t.join(timeout=1.0)
+                t.join(timeout=5.0)
 
     def pending_count(self, fleet_id: str) -> int:
         with self._lock:
