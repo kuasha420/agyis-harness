@@ -205,7 +205,7 @@ def _count_cli_subcommands_safe() -> Optional[int]:
         register_fleet_parser(subparsers)
         name_map = getattr(subparsers, "_name_parser_map", {})
         return len({id(p) for p in name_map.values()})
-    except Exception:
+    except (ImportError, AttributeError, TypeError, ValueError, RuntimeError):
         return None
 
 

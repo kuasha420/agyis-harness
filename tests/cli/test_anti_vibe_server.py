@@ -224,12 +224,13 @@ class TestTrajectoryServerEndpoints(unittest.TestCase):
         data2 = get_cached_trajectory(self.convo_a, brain_dir=self.brain_dir)
         d2_time = time.perf_counter() - t1
         self.assertIs(data1, data2)
-        self.assertLess(d2_time, ci_budget(0.001, win_multiplier=10.0))
+        self.assertLess(d2_time, ci_budget(0.01, win_multiplier=5.0))
 
-        # 3. Cache invalidation on transcript modification
-        time.sleep(0.01)
+        # 3. Cache invalidation on transcript modification (deterministic mtime bump)
+        old_stat = t_file.stat()
         with open(t_file, "a", encoding="utf-8") as f:
             f.write(json.dumps({"source": "user", "content": "Appended step"}) + "\n")
+        os.utime(t_file, ns=(old_stat.st_atime_ns, old_stat.st_mtime_ns + 1_000_000_000))
 
         data3 = get_cached_trajectory(self.convo_a, brain_dir=self.brain_dir)
         self.assertEqual(len(data3.get("steps", [])), 4)

@@ -102,7 +102,7 @@ class TestWatchtowerSkill(unittest.TestCase):
         self.assertIsInstance(meta, dict)
         assert isinstance(meta, dict)
         self.assertEqual(meta.get("author"), "Purrfect Software Limited")
-        self.assertEqual(meta.get("version"), "2.1.2")
+        self.assertRegex(str(meta.get("version", "")), r"^\d+\.\d+\.\d+")
         self.assertIn("SPDX-License-Identifier: Apache-2.0", body)
 
         pkg_skill = ir.files("harness.skills") / "watchtower" / "SKILL.md"

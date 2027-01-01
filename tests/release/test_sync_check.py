@@ -165,10 +165,10 @@ class TestSyncCheckUplift(unittest.TestCase):
         self.assertIn("uses: ./.github/workflows/_verify.yml", rel_text)
         self.assertIn('release check --version "$TAG" --include-site', rel_text)
 
-    def test_surface_inventory_reports_35_subparsers_and_35_logical_subcommands(self) -> None:
+    def test_surface_inventory_reports_subparsers_and_logical_subcommands_parity(self) -> None:
         surface = count_surface_inventory(REPO_ROOT)
-        self.assertEqual(surface["cli_subparsers"], 35)
-        self.assertEqual(surface["cli_logical_subcommands"], 35)
+        self.assertGreater(surface["cli_subparsers"], 0)
+        self.assertEqual(surface["cli_subparsers"], surface["cli_logical_subcommands"])
 
         formatted = format_sync_check_report({
             "status": "PASS",
@@ -185,7 +185,9 @@ class TestSyncCheckUplift(unittest.TestCase):
             "include_site": False,
             "mismatches": [],
         })
-        self.assertIn("cli_subparsers=35 (35 logical)", formatted)
+        n = surface["cli_subparsers"]
+        m = surface["cli_logical_subcommands"]
+        self.assertIn(f"cli_subparsers={n} ({m} logical)", formatted)
 
     def test_product_skill_purity_catches_repo_leaks_and_passes_clean_skills(self) -> None:
         skills_dir = self.root / "harness" / "skills" / "demo-skill"

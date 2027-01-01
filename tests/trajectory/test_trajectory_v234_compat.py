@@ -218,7 +218,7 @@ class TestTrajectoryV234Compat(unittest.TestCase):
         conn.execute("CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, metadata BLOB, error_details BLOB, step_payload BLOB)")
         conn.execute("CREATE TABLE trajectory_metadata_blob (id TEXT PRIMARY KEY, data BLOB)")
         conn.execute("INSERT INTO trajectory_metadata_blob VALUES ('main', ?)", (_pb_bytes(18, b"4eacf503-1111-2222-3333-444444444444"),))
-        tool_meta = _pb_bytes(4, _pb_bytes(2, b"read_file") + _pb_bytes(3, b'{"Path":"/home/kuasha/Dev/agyis-harness/README.md"}'))
+        tool_meta = _pb_bytes(4, _pb_bytes(2, b"read_file") + _pb_bytes(3, b'{"Path":"/home/operator/Dev/agyis-harness/README.md"}'))
         err_payload = _pb_bytes(140, _pb_bytes(2, _pb_bytes(1, b"Command exited with code 2")))
         conn.execute("INSERT INTO steps VALUES (0, 132, 3, ?, NULL, ?)", (tool_meta, err_payload))
         conn.commit()
@@ -229,7 +229,7 @@ class TestTrajectoryV234Compat(unittest.TestCase):
         s_row, st_rows, tc_rows, _ = harvested
         self.assertEqual(s_row["workspace_path"], "")
         self.assertEqual(st_rows[0]["step_type"], "TOOL_CALL:read_file")
-        self.assertEqual(tc_rows[0]["target_path"], "/home/kuasha/Dev/agyis-harness/README.md")
+        self.assertEqual(tc_rows[0]["target_path"], "/home/operator/Dev/agyis-harness/README.md")
         self.assertEqual(tc_rows[0]["exit_code"], 2)
 
     def test_extractor_full_transcript_multitool_and_model_path(self) -> None:
@@ -240,7 +240,7 @@ class TestTrajectoryV234Compat(unittest.TestCase):
         (sdir / "transcript.jsonl").write_text(json.dumps({"step_index": 0, "type": "USER_INPUT", "content": "hi"}) + "\n", encoding="utf-8")
         full_p = sdir / "transcript_full.jsonl"
         lines = [
-            {"step_index": 0, "type": "USER_INPUT", "content": "Check /home/kuasha/Dev/agyis-harness"},
+            {"step_index": 0, "type": "USER_INPUT", "content": "Check /home/operator/Dev/agyis-harness"},
             {
                 "step_index": 1,
                 "type": "PLANNER_RESPONSE",
@@ -248,8 +248,8 @@ class TestTrajectoryV234Compat(unittest.TestCase):
                 "input_tokens": 1000,
                 "cache_read_tokens": 2000,
                 "tool_calls": [
-                    {"name": "read_file", "args": {"Path": "/home/kuasha/Dev/agyis-harness/a.py"}},
-                    {"name": "edit_file", "args": {"Path": "/home/kuasha/Dev/agyis-harness/b.py"}},
+                    {"name": "read_file", "args": {"Path": "/home/operator/Dev/agyis-harness/a.py"}},
+                    {"name": "edit_file", "args": {"Path": "/home/operator/Dev/agyis-harness/b.py"}},
                 ],
             },
             {"step_index": 2, "type": "GENERIC", "status": "DONE", "content": "ok"},
@@ -266,9 +266,9 @@ class TestTrajectoryV234Compat(unittest.TestCase):
         assert res is not None
         s_row, _, tc_rows, _ = res
         self.assertEqual(s_row["model"], "gemini-4-hydrogen")
-        self.assertEqual(s_row["workspace_path"], "/home/kuasha/Dev/agyis-harness")
+        self.assertEqual(s_row["workspace_path"], "/home/operator/Dev/agyis-harness")
         self.assertEqual(tc_rows[0]["result_step_index"], 2)
-        self.assertEqual(tc_rows[0]["target_path"], "/home/kuasha/Dev/agyis-harness/a.py")
+        self.assertEqual(tc_rows[0]["target_path"], "/home/operator/Dev/agyis-harness/a.py")
         self.assertEqual(tc_rows[1]["result_step_index"], 3)
         self.assertEqual(tc_rows[1]["status"], "ERROR")
         self.assertIn("Target not found", tc_rows[1]["error_snippet"])

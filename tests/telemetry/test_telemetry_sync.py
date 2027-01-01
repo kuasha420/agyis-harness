@@ -555,7 +555,7 @@ class TestSyncPush(_IsolatedSyncTestCase):
                 workspace_path, transcript_path, origin_developer, remote_synced_at
             ) VALUES (
                 'sess-1', '2026-03-01T10:00:00Z', 60.0, 1,
-                '/home/kuasha/Dev/project-alpha', '/home/kuasha/.gemini/antigravity/brain/sess-1/logs/transcript.jsonl',
+                '/home/operator/Dev/project-alpha', '/home/operator/.gemini/antigravity/brain/sess-1/logs/transcript.jsonl',
                 'local', NULL
             )
         """)
@@ -565,7 +565,7 @@ class TestSyncPush(_IsolatedSyncTestCase):
                 content_length, content_snippet, has_thinking, thinking_length, tool_count
             ) VALUES (
                 'sess-1', 0, 'AGENT_OUTPUT', 'MODEL', 'DONE', '2026-03-01T10:01:00Z',
-                50, 'Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.dummy_jwt in /home/kuasha/Dev/project-alpha/src',
+                50, 'Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.dummy_jwt in /home/operator/Dev/project-alpha/src',
                 0, 0, 1
             )
         """)
@@ -575,9 +575,9 @@ class TestSyncPush(_IsolatedSyncTestCase):
                 target_path, command_line, status
             ) VALUES (
                 'sess-1', 0, 'run_command',
-                '{"cmd": "curl -H \\"Authorization: token ghp_1234567890abcdef1234567890abcdef\\" /home/kuasha/Dev/project-alpha"}',
+                '{"cmd": "curl -H \\"Authorization: token ghp_1234567890abcdef1234567890abcdef\\" /home/operator/Dev/project-alpha"}',
                 'curl -H Authorization: token ghp_1234567890abcdef1234567890abcdef',
-                '/home/kuasha/Dev/project-alpha/deploy.sh',
+                '/home/operator/Dev/project-alpha/deploy.sh',
                 'bash --password mysecretpass123',
                 'SUCCESS'
             )
@@ -588,7 +588,7 @@ class TestSyncPush(_IsolatedSyncTestCase):
                 preceding_tool_failed, preceding_tool_name, preceding_error_snippet, intervention_type
             ) VALUES (
                 'sess-1', 0, '2026-03-01T10:02:00Z',
-                'Please use api_key="sk-proj-1234567890abcdef12345678" at /home/kuasha/Dev/project-alpha',
+                'Please use api_key="sk-proj-1234567890abcdef12345678" at /home/operator/Dev/project-alpha',
                 70, 0, 'run_command', NULL, 'OPERATOR_GUIDANCE'
             )
         """)
@@ -600,7 +600,7 @@ class TestSyncPush(_IsolatedSyncTestCase):
                 workspace_path, transcript_path, origin_developer, remote_synced_at, local_dirty
             ) VALUES (
                 'sess-2', '2026-03-01T11:00:00Z', 30.0, 1,
-                '/home/kuasha/Dev/project-beta', '/tmp/sess-2.jsonl',
+                '/home/operator/Dev/project-beta', '/tmp/sess-2.jsonl',
                 'local', '2026-03-01T11:30:00Z', 0
             )
         """)
@@ -612,7 +612,7 @@ class TestSyncPush(_IsolatedSyncTestCase):
                 workspace_path, transcript_path, origin_developer, remote_synced_at
             ) VALUES (
                 'sess-3', '2026-03-01T12:00:00Z', 45.0, 1,
-                '/home/kuasha/Dev/classified-project', '/tmp/sess-3.jsonl',
+                '/home/operator/Dev/classified-project', '/tmp/sess-3.jsonl',
                 'local', NULL
             )
         """)
@@ -620,7 +620,7 @@ class TestSyncPush(_IsolatedSyncTestCase):
         conn.close()
 
         # Add classified project to denylist
-        config.add_to_denylist("/home/kuasha/Dev/classified-project")
+        config.add_to_denylist("/home/operator/Dev/classified-project")
 
     def tearDown(self):
         self.patcher_env.stop()
@@ -643,7 +643,7 @@ class TestSyncPush(_IsolatedSyncTestCase):
         with patch("urllib.request.urlopen", side_effect=fake_urlopen):
             res = sync.push_local_sessions(
                 db_path=self.db_path,
-                workspace_root="/home/kuasha/Dev/project-alpha",
+                workspace_root="/home/operator/Dev/project-alpha",
                 dry_run=True,
             )
             # Verify auth was checked against /api/v1/auth/verify
@@ -675,7 +675,7 @@ class TestSyncPush(_IsolatedSyncTestCase):
         with patch("urllib.request.urlopen", return_value=mock_response) as mock_urlopen:
             res = sync.push_local_sessions(
                 db_path=self.db_path,
-                workspace_root="/home/kuasha/Dev/project-alpha",
+                workspace_root="/home/operator/Dev/project-alpha",
                 dry_run=False,
             )
 
@@ -701,7 +701,7 @@ class TestSyncPush(_IsolatedSyncTestCase):
             p_sess = payload["sessions"][0]
             self.assertEqual(p_sess["session_id"], "sess-1")
             self.assertEqual(p_sess["workspace_path"], "[WORKSPACE_ROOT]")
-            self.assertNotIn("/home/kuasha", p_sess["workspace_path"])
+            self.assertNotIn("/home/operator", p_sess["workspace_path"])
 
             # 2. Steps: JWT redacted, paths anonymized
             p_step = payload["steps"][0]
@@ -777,7 +777,7 @@ class TestSyncPush(_IsolatedSyncTestCase):
             with patch("urllib.request.urlopen", side_effect=[err_404, mock_success]) as mock_urlopen:
                 res = sync.push_local_sessions(
                     db_path=self.db_path,
-                    workspace_root="/home/kuasha/Dev/project-alpha",
+                    workspace_root="/home/operator/Dev/project-alpha",
                     dry_run=False,
                 )
                 self.assertEqual(res["status"], "success")

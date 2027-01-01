@@ -69,11 +69,7 @@ jobs:
       - name: Run full hermetic test suite
         run: |
           set -euo pipefail
-          if [ "${{ runner.os }}" = "macOS" ]; then
-            uv run --frozen pytest -n auto --dist loadfile
-          else
-            uv run --frozen python3 -m harness.cli test
-          fi
+          uv run --frozen pytest -n auto --dist loadfile
 
       - name: Build and smoke-test wheel in isolated environment
         if: ${{ inputs.run_wheel_smoke }}
@@ -169,14 +165,6 @@ jobs:
           fi
           grep -q "invalid choice" "$TMP_SMOKE/audit_err.log"
           echo "Isolated wheel end-to-end smoke test passed."
-
-      - name: Run clean-room FTUE, upgrade/rollback, and quickstart parity suites
-        run: |
-          set -euo pipefail
-          uv run --frozen python3 -m unittest \
-            tests/cleanroom/test_ftue_cleanroom.py \
-            tests/cleanroom/test_upgrade_rollback_e2e.py \
-            tests/release/test_quickstart_parity.py
 
       - name: Lint rendered LaunchAgent plists (macOS)
         if: runner.os == 'macOS'
@@ -300,11 +288,7 @@ jobs:
               uv run --frozen python3 -m harness.cli audit aff --tests
               uv run --frozen python3 -m harness.cli verify --anti-synthetic
               uv run --frozen python3 -m harness.cli audit sync-check --include-site
-              uv run --frozen python3 -m harness.cli test
-              uv run --frozen python3 -m unittest \
-                tests/cleanroom/test_ftue_cleanroom.py \
-                tests/cleanroom/test_upgrade_rollback_e2e.py \
-                tests/release/test_quickstart_parity.py
+              uv run --frozen pytest -n auto --dist loadfile
             ' "$GITHUB_WORKSPACE"
 
   verify-windows:

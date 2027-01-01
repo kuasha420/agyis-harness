@@ -799,17 +799,10 @@ class TestAdversarialReaDoctorProbing(unittest.TestCase):
             },
         ]
 
-        def mock_tool_ok(cmd, *args, **kwargs):
-            proc = MagicMock()
-            proc.returncode = 0
-            proc.stdout = "99.0.0"
-            proc.stderr = ""
-            return proc
+        from tests.helpers.doctor import fast_doctor_probes
 
         for rea_state in rea_states:
-            with patch("shutil.which", side_effect=lambda x: f"/usr/bin/{x}"), \
-                 patch("subprocess.run", side_effect=mock_tool_ok), \
-                 patch("harness.runtime.doctor.check_rea_tooling", return_value=rea_state), \
+            with fast_doctor_probes(rea_state=rea_state), \
                  patch("sys.stdout", new_callable=io.StringIO):
                 code = cmd_doctor(args)
                 self.assertEqual(code, 0, f"Doctor should exit 0 for REA state {rea_state['status']}")

@@ -221,7 +221,10 @@ class TestReaDoctorDeepAudit(unittest.TestCase):
                 proc.stdout = "ok"
             return proc
 
-        with patch("harness.runtime.tool_checks.find_rea_binary", return_value=Path("/usr/local/bin/rea")), \
+        from tests.helpers.doctor import fast_doctor_probes
+
+        with fast_doctor_probes(skip_rea=True), \
+             patch("harness.runtime.tool_checks.find_rea_binary", return_value=Path("/usr/local/bin/rea")), \
              patch("harness.runtime.tool_checks.is_rea_mcp_configured", return_value=True), \
              patch("subprocess.run", side_effect=mock_subproc):
             audit = run_doctor(DEFAULT_MATRIX, rea=True)
@@ -245,7 +248,10 @@ class TestReaDoctorDeepAudit(unittest.TestCase):
                 proc.stdout = "{}"
             return proc
 
-        with patch("harness.runtime.tool_checks.find_rea_binary", return_value=Path("/usr/local/bin/rea")), \
+        from tests.helpers.doctor import fast_doctor_probes
+
+        with fast_doctor_probes(skip_rea=True), \
+             patch("harness.runtime.tool_checks.find_rea_binary", return_value=Path("/usr/local/bin/rea")), \
              patch("harness.runtime.tool_checks.is_rea_mcp_configured", return_value=True), \
              patch("subprocess.run", side_effect=mock_subproc):
             audit = run_doctor(DEFAULT_MATRIX, rea=True)
@@ -255,7 +261,10 @@ class TestReaDoctorDeepAudit(unittest.TestCase):
 
     def test_doctor_deep_audit_missing_rea_warns(self):
         """Verifies deep audit adds warning when REA binary is absent and opt-in was requested."""
-        with patch("harness.runtime.tool_checks.find_rea_binary", return_value=None), \
+        from tests.helpers.doctor import fast_doctor_probes
+
+        with fast_doctor_probes(skip_rea=True), \
+             patch("harness.runtime.tool_checks.find_rea_binary", return_value=None), \
              patch("harness.runtime.tool_checks.is_rea_mcp_configured", return_value=False), \
              patch("subprocess.run", return_value=MagicMock(returncode=0, stdout="1.0.0\n", stderr="")):
             audit = run_doctor(DEFAULT_MATRIX, rea=True)
