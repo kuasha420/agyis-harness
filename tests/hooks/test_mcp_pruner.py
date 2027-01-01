@@ -16,6 +16,10 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 from harness.hooks.mcp_pruner import prune_mcp_payload
 from harness.hooks.mcp_pruner_rea import (
     STATIC_LIMITATION_PREFIXES,

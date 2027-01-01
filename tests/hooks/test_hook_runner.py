@@ -21,6 +21,10 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 from harness.hooks import runner
 
 
@@ -269,6 +273,7 @@ class TestHookRunner(unittest.TestCase):
             self.assertEqual(res["decision"], "allow")
             self.assertIn("[AGYIS FAIL-OPEN HOOK RUNNER]", mock_err.getvalue())
 
+    @pytest.mark.integration
     def test_subprocess_smoke_entrypoint(self):
         """Validates real subprocess invocation (python3 -m harness.hooks.runner <hook>)."""
         payload = json.dumps({
@@ -447,6 +452,7 @@ class TestHookRunner(unittest.TestCase):
                             f"Fail-open PreInvocation payload must emit {{'injectSteps': []}}, got: {res}",
                         )
 
+    @pytest.mark.integration
     def test_subprocess_smoke_pre_invocation_fail_open(self):
         """
         Issue #82: Real subprocess execution of runner with 'pre-invocation'

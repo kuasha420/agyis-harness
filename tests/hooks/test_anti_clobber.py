@@ -16,6 +16,10 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 from harness.hooks import anti_drift_hook, command_safety_hook, completion_fence_hook
 from harness.hooks.anti_clobber import (
     check_anti_clobber,

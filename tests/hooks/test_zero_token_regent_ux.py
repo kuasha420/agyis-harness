@@ -15,6 +15,10 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 from harness.hooks.pre_invocation_hook import (
     MCP_MILESTONE_BUCKET_BYTES,
     _build_mcp_savings_milestone_strip,

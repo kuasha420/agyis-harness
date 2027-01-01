@@ -20,6 +20,10 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 from harness.hooks.anti_drift_hook import (
     check_auditor_write_block,
     check_flight_director_write_guard,
@@ -146,7 +150,7 @@ class TestAntiDriftHook(unittest.TestCase):
         self.assertEqual(res1["decision"], "allow")
 
         # Absolute path suffix match
-        res2 = check_drift("/workspace/kuasha/harness/hooks/anti_drift_hook.py", plan_files)
+        res2 = check_drift("/workspace/operator/harness/hooks/anti_drift_hook.py", plan_files)
         self.assertEqual(res2["decision"], "allow")
 
         # Basename match

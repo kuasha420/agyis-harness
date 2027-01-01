@@ -11,6 +11,10 @@ from __future__ import annotations
 import re
 import unittest
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 from harness.hooks.ast_compactor import fold_code
 
 _LINE_HASH_RE = re.compile(r"L\d+:[0-9a-f]{4}\|")

@@ -16,6 +16,24 @@ import time
 import unittest
 from unittest.mock import patch
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
+import types
+
+from harness.hooks import command_safety_hook as csh
+from harness.hooks import composite_dispatch as cd
+from harness.hooks.inline_script_guard import promote_inline_script_to_scratch
+from harness.hooks.wire_compat import (
+    REMOTE_AGENT_TOOL_ALIASES,
+    drain_pending_advisories,
+    is_remote_agent_4b_payload,
+    normalize_hook_payload,
+    normalize_tool_name,
+)
+
+
 from harness.hooks.gate_state import (
     PauseGateStatus,
     is_pause_gate_active,
@@ -186,6 +204,315 @@ class TestWireCompatHelpers(unittest.TestCase):
         self.assertEqual(extract_hook_event_name({"hook_event": "SessionStart"}), "sessionstart")
         self.assertEqual(extract_hook_event_name({"event": "Stop"}), "stop")
         self.assertEqual(extract_hook_event_name({}), "")
+
+
+class TestWireCompatSurface4B(unittest.TestCase):
+    def test_normalize_tool_name_aliases_and_passthrough(self) -> None:
+        expected = {
+            "code_execution": "run_command",
+            "view_file": "read_file",
+            "write_to_file": "write_file",
+            "replace_file_content": "edit_file",
+            "list_dir": "list_dir",
+            "delete_file": "delete_file",
+        }
+        self.assertEqual(REMOTE_AGENT_TOOL_ALIASES, expected)
+        for src, dst in expected.items():
+            self.assertEqual(normalize_tool_name(src), dst)
+            self.assertEqual(normalize_tool_name(f"  {src.upper()} "), dst)
+
+        for passthrough in ("run_command", "read_file", "edit_file", "invoke_subagent", "mcp_cua-driver_click"):
+            self.assertEqual(normalize_tool_name(passthrough), passthrough)
+        self.assertEqual(normalize_tool_name(""), "")
+        self.assertEqual(normalize_tool_name(None), "")
+
+    def test_normalize_surface_4b_snake_case_payloads(self) -> None:
+        pre_4b = {
+            "hook_event": "pre_tool_execution",
+            "environment_id": "env_cloud_01",
+            "tool_call": {"id": "tc_1", "name": "code_execution", "args": {"command": "git status"}},
+            "step_idx": 4,
+            "workspace_paths": ["/workspace/repo"],
+        }
+        self.assertTrue(is_remote_agent_4b_payload(pre_4b))
+        norm_pre = normalize_hook_payload(pre_4b)
+        self.assertEqual(norm_pre["hookEventName"], "PreToolUse")
+        self.assertEqual(norm_pre["toolName"], "run_command")
+        self.assertEqual(norm_pre["rawToolName"], "code_execution")
+        self.assertEqual(norm_pre["toolCall"], {"id": "tc_1", "name": "run_command", "args": {"command": "git status"}})
+        self.assertEqual(norm_pre["toolInput"], {"command": "git status"})
+        self.assertEqual(norm_pre["conversationId"], "env_cloud_01")
+        self.assertEqual(norm_pre["stepIdx"], 4)
+        self.assertEqual(norm_pre["workspacePaths"], ["/workspace/repo"])
+
+        post_4b = {
+            "event": "post_tool_execution",
+            "environment_id": "env_cloud_02",
+            "tool_name": "replace_file_content",
+            "tool_input": {"TargetFile": "/workspace/a.py", "TargetContent": "x = 1"},
+            "tool_output": "Replaced 1 block",
+            "exit_code": 0,
+        }
+        self.assertTrue(is_remote_agent_4b_payload(post_4b))
+        norm_post = normalize_hook_payload(post_4b)
+        self.assertEqual(norm_post["hookEventName"], "PostToolUse")
+        self.assertEqual(norm_post["toolName"], "edit_file")
+        self.assertEqual(norm_post["rawToolName"], "replace_file_content")
+        self.assertEqual(norm_post["toolCall"]["name"], "edit_file")
+        self.assertEqual(norm_post["toolInput"]["TargetFile"], "/workspace/a.py")
+        self.assertEqual(norm_post["toolOutput"], "Replaced 1 block")
+        self.assertEqual(norm_post["toolResponse"], "Replaced 1 block")
+        self.assertEqual(norm_post["exitCode"], 0)
+        self.assertEqual(norm_post["conversationId"], "env_cloud_02")
+
+        # Remaining 4B container tools + hook_event_name + tool_call.input aliases
+        for raw_tool, expected_tool in (
+            ("view_file", "read_file"),
+            ("write_to_file", "write_file"),
+            ("list_dir", "list_dir"),
+            ("delete_file", "delete_file"),
+        ):
+            norm = normalize_hook_payload({"tool_name": raw_tool, "tool_input": {"path": "x"}})
+            self.assertEqual(norm["toolName"], expected_tool)
+            self.assertEqual(norm["toolCall"]["name"], expected_tool)
+
+        hook_ev_name_payload = {
+            "hook_event_name": "pre_tool_execution",
+            "environment_id": "env_cloud_03",
+            "tool_call": {"name": "view_file", "input": {"Path": "/workspace/README.md"}},
+        }
+        self.assertTrue(is_remote_agent_4b_payload(hook_ev_name_payload))
+        norm_ev = normalize_hook_payload(hook_ev_name_payload)
+        self.assertEqual(norm_ev["hookEventName"], "PreToolUse")
+        self.assertEqual(norm_ev["toolName"], "read_file")
+        self.assertEqual(norm_ev["toolInput"], {"Path": "/workspace/README.md"})
+        self.assertEqual(norm_ev["toolCall"]["args"], {"Path": "/workspace/README.md"})
+
+    def test_normalize_standard_desktop_camelcase_and_invalid_inputs(self) -> None:
+        desktop = {
+            "hookEventName": "PostToolUse",
+            "conversationId": "cid-desktop",
+            "toolName": "edit_file",
+            "toolInput": {"Path": "/repo/app.py", "Target": "a"},
+            "toolResponse": {"output": "Made 1 replacement"},
+        }
+        self.assertFalse(is_remote_agent_4b_payload(desktop))
+        norm = normalize_hook_payload(desktop)
+        self.assertEqual(norm["hookEventName"], "PostToolUse")
+        self.assertEqual(norm["toolName"], "edit_file")
+        self.assertEqual(norm["toolCall"], {"name": "edit_file", "args": {"Path": "/repo/app.py", "Target": "a"}})
+        self.assertEqual(norm["toolResponse"], {"output": "Made 1 replacement"})
+        self.assertEqual(norm["conversationId"], "cid-desktop")
+
+        # JSON string and bytes inputs + fail-open on garbage
+        self.assertEqual(
+            normalize_hook_payload(json.dumps({"hook_event": "pre_tool_execution", "tool_name": "view_file"}))["toolName"],
+            "read_file",
+        )
+        self.assertEqual(
+            normalize_hook_payload(b'{"tool_name": "code_execution"}')["toolName"],
+            "run_command",
+        )
+        self.assertEqual(normalize_hook_payload("not-json"), {})
+        self.assertEqual(normalize_hook_payload(None), {})
+
+    def test_composite_dispatch_handles_surface_4b_payloads_end_to_end(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": str(root / "state")}, clear=False):
+                # 1. Surface 4B pre_tool_execution code_execution -> command-safety adds PAGER=cat
+                pre_4b = json.dumps({
+                    "hook_event": "pre_tool_execution",
+                    "environment_id": "env_dispatch_1",
+                    "tool_call": {"name": "code_execution", "args": {"command": "git status"}},
+                    "workspace_paths": [str(root)],
+                })
+                with patch("harness.hooks.command_safety_hook.sys.platform", "linux"):
+                    pre_res = cd.run_pre_tool_use(pre_4b)
+                self.assertEqual(pre_res.get("decision"), "allow")
+                self.assertIn("PAGER=cat", pre_res.get("overwrite", {}).get("CommandLine", ""))
+
+                # 2. Surface 4B post_tool_execution replace_file_content -> edit-guard catches broken .py
+                bad_py = root / "broken_4b.py"
+                bad_py.write_text("def broken(:\n", encoding="utf-8")
+                post_4b = json.dumps({
+                    "hook_event": "post_tool_execution",
+                    "environment_id": "env_dispatch_1",
+                    "tool_name": "replace_file_content",
+                    "tool_input": {"TargetFile": str(bad_py)},
+                    "tool_output": "Replaced 1 block",
+                    "workspace_paths": [str(root)],
+                })
+                post_res = cd.run_post_tool_use(post_4b)
+                self.assertIn("overwriteResult", post_res)
+                self.assertIn("[AGYIS:SYNTAX_ERR ", post_res["overwriteResult"])
+
+
+def _fake_mod(main_fn):
+    mod = types.ModuleType("_fake_hook")
+    mod.main = main_fn
+    return mod
+
+
+class TestPreToolUseAllowReasonWireSafety(unittest.TestCase):
+    """Ensures non-blocking PreToolUse responses never emit a wire `reason` key."""
+
+    def test_composite_dispatch_strips_reason_on_non_blocking_decisions(self) -> None:
+        payload = json.dumps({"toolCall": {"name": "run_command", "args": {"CommandLine": "git status"}}})
+        cases = (
+            ("allow_no_overwrite", {"decision": "allow", "reason": "[AGYIS COGNITIVE HINT] skipped SyntaxError"}),
+            (
+                "allow_with_overwrite",
+                {
+                    "decision": "allow",
+                    "overwrite": {"CommandLine": "PAGER=cat git status"},
+                    "reason": "[AGYIS COMMAND SAFETY] injected hermetic CPython / PAGER=cat / PATH",
+                },
+            ),
+            (
+                "auto_approve_no_overwrite",
+                {"decision": "auto_approve", "reason": "read-only allowlist match"},
+            ),
+            (
+                "auto_approve_with_overwrite",
+                {
+                    "decision": "auto_approve",
+                    "overwrite": {"CommandLine": "PAGER=cat git status"},
+                    "reason": "[AGYIS COMMAND SAFETY] enforced PAGER=cat",
+                },
+            ),
+            (
+                "passthrough_overwrite_only",
+                {
+                    "overwrite": {"CommandLine": "PAGER=cat git status"},
+                    "reason": "[AGYIS COMMAND SAFETY] enforced PAGER=cat",
+                },
+            ),
+        )
+        for label, member_resp in cases:
+            with self.subTest(case=label):
+                def _mk(resp=member_resp):
+                    def fake_import(mod_name: str):
+                        def _main() -> None:
+                            if mod_name == "harness.hooks.command_safety_hook":
+                                print(json.dumps(resp))
+                            else:
+                                print(json.dumps({"decision": "allow"}))
+                        return _fake_mod(_main)
+                    return fake_import
+
+                with patch("harness.hooks.composite_dispatch.importlib.import_module", side_effect=_mk()):
+                    out = cd.run_pre_tool_use(payload)
+                self.assertNotIn("reason", out, f"{label} leaked wire reason: {out}")
+
+    def test_composite_dispatch_preserves_reason_on_blocking_decisions(self) -> None:
+        payload = json.dumps({"toolCall": {"name": "run_command", "args": {"CommandLine": "echo hi"}}})
+        for blocking_dec in ("ask", "force_ask", "deny_unless_prior_grant", "deny"):
+            with self.subTest(decision=blocking_dec):
+                def fake_import(mod_name: str, dec=blocking_dec):
+                    def _main() -> None:
+                        if mod_name == "harness.hooks.command_safety_hook":
+                            print(json.dumps({"decision": "allow", "reason": "benign note"}))
+                        elif mod_name == "harness.hooks.anti_drift_hook":
+                            print(json.dumps({"decision": dec, "reason": f"blocked:{dec}"}))
+                        else:
+                            print(json.dumps({"decision": "allow"}))
+                    return _fake_mod(_main)
+
+                with patch("harness.hooks.composite_dispatch.importlib.import_module", side_effect=fake_import):
+                    out = cd.run_pre_tool_use(payload)
+                self.assertEqual(out.get("decision"), blocking_dec)
+                self.assertEqual(out.get("reason"), f"blocked:{blocking_dec}")
+
+    def test_command_safety_hook_syntax_error_passthrough_has_no_wire_reason(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            ws, state_dir = root / "ws", root / "state"
+            ws.mkdir()
+            broken_cmd = (
+                "python3 -c 'import json; b={\"port\":1}; pad=\""
+                + ("x" * 240)
+                + "\"; print(f\"http://127.0.0.1:{b[\\\"port\\\"]}/api\")'"
+            )
+            payload = {
+                "workspacePaths": [str(ws)],
+                "toolCall": {"name": "run_command", "args": {"CommandLine": broken_cmd}},
+            }
+            with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": str(state_dir)}):
+                with patch("harness.hooks.command_safety_hook.sys.platform", "linux"), \
+                     patch("sys.stdin", io.StringIO(json.dumps(payload))), \
+                     patch("sys.stdout", new_callable=io.StringIO) as mock_out, \
+                     patch("sys.stderr", new_callable=io.StringIO) as mock_err:
+                    csh.main()
+                resp = json.loads(mock_out.getvalue().strip())
+                self.assertEqual(resp.get("decision"), "allow")
+                self.assertNotIn("reason", resp)
+                self.assertNotIn("inline_exec", json.dumps(resp.get("overwrite") or {}))
+                self.assertIn("SyntaxError", mock_err.getvalue())
+
+    def test_command_safety_hook_rewrite_and_crosstalk_omit_wire_reason(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            ws, state_dir = root / "ws", root / "state"
+            ws.mkdir()
+            with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": str(state_dir)}):
+                # 1. PAGER=cat / CPython rewrite
+                payload = {
+                    "workspacePaths": [str(ws)],
+                    "toolCall": {"name": "run_command", "args": {"CommandLine": "git status"}},
+                }
+                with patch("harness.hooks.command_safety_hook.sys.platform", "linux"), \
+                     patch("sys.stdin", io.StringIO(json.dumps(payload))), \
+                     patch("sys.stdout", new_callable=io.StringIO) as mock_out, \
+                     patch("sys.stderr", new_callable=io.StringIO) as mock_err:
+                    csh.main()
+                resp = json.loads(mock_out.getvalue().strip())
+                self.assertEqual(resp.get("decision"), "allow")
+                self.assertNotIn("reason", resp)
+                self.assertIn("PAGER=cat", resp.get("overwrite", {}).get("CommandLine", ""))
+                self.assertIn("PAGER=cat", mock_err.getvalue())
+
+                # 2. Crosstalk advisory stays off wire, still logged to stderr and enqueued
+                xt_payload = {
+                    "conversationId": "rc2-xt-test",
+                    "workspacePaths": [str(ws)],
+                    "toolCall": {
+                        "name": "run_command",
+                        "args": {"CommandLine": "echo ConversationService/DeleteConversation"},
+                    },
+                }
+                with patch("sys.stdin", io.StringIO(json.dumps(xt_payload))), \
+                     patch("sys.stdout", new_callable=io.StringIO) as mock_out, \
+                     patch("sys.stderr", new_callable=io.StringIO) as mock_err:
+                    csh.main()
+                xt_resp = json.loads(mock_out.getvalue().strip())
+                self.assertIn(xt_resp.get("decision"), ("allow", "auto_approve"))
+                self.assertNotIn("reason", xt_resp)
+                self.assertIn("CROSSTALK ADVISORY", mock_err.getvalue())
+                advisories = drain_pending_advisories("rc2-xt-test", state_dir=state_dir)
+                self.assertTrue(any("DeleteConversation" in a for a in advisories))
+
+    def test_single_quoted_multiline_python_scripts_promote_without_syntax_error(self) -> None:
+        cases = (
+            ("escaped_single_quote", "python3 -c 'print('\\''hi'\\'');\nprint(2)\n'"),
+            ("triple_double_quote", "python3 -c 's = \"\"\"\nhello\nworld\n\"\"\"\nprint(s)'"),
+            ("pep701_fstring", "python3 -c 'd = {\"k\": \"v\"}\nprint(f\"{d[\"k\"]}\")'"),
+            ("raw_regex", "python3 -c 'import re\nprint(re.findall(r\"\\d+\", \"a1b2\"))\n'"),
+            ("comment_with_apostrophe", "python3 -c '# don'\\''t break\nprint(1)\n'"),
+        )
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            ws, state_dir = root / "ws", root / "state"
+            ws.mkdir()
+            with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": str(state_dir)}):
+                for label, cmd in cases:
+                    with self.subTest(case=label):
+                        dec, mod, hint = promote_inline_script_to_scratch(cmd, workspace_dir=ws)
+                        self.assertEqual(dec, "allow", f"{label}: {hint}")
+                        self.assertIsNotNone(mod, f"{label}: expected promotion, got hint={hint}")
+                        self.assertNotIn("SyntaxError", hint or "")
+                        promoted_path = Path(mod.split()[1])
+                        self.assertTrue(promoted_path.is_file())
 
 
 if __name__ == "__main__":

@@ -24,6 +24,10 @@ import time
 import unittest
 from unittest.mock import patch
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 from harness.hooks.role_lineage import _load_cid_sticky_state, resolve_hook_role_and_agent
 from harness.hooks.role_pinning import (
     check_pillar_1_intent,

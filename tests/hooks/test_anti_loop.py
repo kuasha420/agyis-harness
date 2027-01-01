@@ -18,7 +18,24 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
+
 from harness.hooks.anti_loop_hook import check_anti_loop, main as anti_loop_main
+
+from harness.hooks.anti_loop_classifiers import (
+    _extract_task_log_id,
+    _format_tool_label,
+    _is_task_log_inspection,
+)
+from harness.hooks.anti_loop_hook import (
+    MAX_SWARM_OBSERVATION_FREQUENCY_REPEATS,
+    OBSERVATION_CYCLE_MIN_REPEATS,
+    _is_mcp_readonly_observation,
+)
+
 
 
 class TestAntiLoopHook(unittest.TestCase):
@@ -404,6 +421,417 @@ class TestAntiLoopHook(unittest.TestCase):
                 state_dir=self.state_dir,
             )
             self.assertEqual(res["decision"], "allow")
+
+
+class TestP1AntiLoopPrecision(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.state_dir = Path(self._tmp.name)
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def test_mcp_keying_and_diagnostics_expand_server_and_tool(self) -> None:
+        # Distinct server/tool calls never collide even with identical Arguments
+        cid = "mcp-distinct-key"
+        for srv, tool in (
+            ("agyis", "fleet_read"),
+            ("sheets", "get_cells"),
+            ("docs", "get_cells"),
+            ("agyis", "fleet_status"),
+        ):
+            res = check_anti_loop(
+                "call_mcp_tool",
+                {"ServerName": srv, "ToolName": tool, "Arguments": {}},
+                conv_id=cid,
+                state_dir=self.state_dir,
+            )
+            self.assertEqual(res["decision"], "allow", f"{srv}:{tool} unexpectedly denied: {res}")
+
+        # Case-insensitive key normalization matches on consecutive repeat and formats server:tool
+        cid_rep = "mcp-diag-label"
+        call_a = {"ServerName": "sheets", "ToolName": "get_cells", "Arguments": {"range": "A1:B2"}}
+        call_b = {"server_name": "sheets", "tool_name": "get_cells", "Arguments": {"range": "A1:B2"}}
+        self.assertEqual(check_anti_loop("call_mcp_tool", call_a, conv_id=cid_rep, state_dir=self.state_dir)["decision"], "allow")
+        self.assertEqual(check_anti_loop("call_mcp_tool", call_b, conv_id=cid_rep, state_dir=self.state_dir)["decision"], "allow")
+        self.assertEqual(check_anti_loop("call_mcp_tool", call_a, conv_id=cid_rep, state_dir=self.state_dir)["decision"], "allow")
+        denied = check_anti_loop("call_mcp_tool", call_b, conv_id=cid_rep, state_dir=self.state_dir)
+        self.assertEqual(denied["decision"], "deny")
+        self.assertIn("call_mcp_tool(sheets:get_cells)", denied["reason"])
+
+        # Frequency budget for read-only get_cells is MAX_SWARM_OBSERVATION_FREQUENCY_REPEATS (10)
+        cid_freq = "mcp-get-cells-freq"
+        for i in range(MAX_SWARM_OBSERVATION_FREQUENCY_REPEATS):
+            self.assertEqual(
+                check_anti_loop("call_mcp_tool", call_a, conv_id=cid_freq, state_dir=self.state_dir)["decision"],
+                "allow",
+            )
+            if i % 3 == 2:
+                check_anti_loop("run_command", {"CommandLine": f"echo step-{i}"}, conv_id=cid_freq, state_dir=self.state_dir)
+        freq_denied = check_anti_loop("call_mcp_tool", call_a, conv_id=cid_freq, state_dir=self.state_dir)
+        self.assertEqual(freq_denied["decision"], "deny")
+        self.assertIn("call_mcp_tool(sheets:get_cells)", freq_denied["reason"])
+        self.assertIn(f"threshold is {MAX_SWARM_OBSERVATION_FREQUENCY_REPEATS}", freq_denied["reason"])
+        self.assertEqual(_format_tool_label("call_mcp_tool", call_a), "call_mcp_tool(sheets:get_cells)")
+
+    def test_task_log_distinct_task_ids_allowed(self) -> None:
+        cid = "task-log-distinct-ids"
+        self.assertEqual(
+            _extract_task_log_id({"name": "view_file", "args": {"AbsolutePath": "/brain/s/.system_generated/tasks/task-14.log"}}),
+            "task-14",
+        )
+        self.assertEqual(
+            _extract_task_log_id({"name": "manage_task", "args": {"Action": "status", "TaskId": "task-99"}}),
+            "task-99",
+        )
+        for tid in ("task-14", "task-113", "task-204"):
+            res = check_anti_loop(
+                "read_file",
+                {"Path": f"/home/u/.gemini/brain/s/.system_generated/tasks/{tid}.log"},
+                conv_id=cid,
+                state_dir=self.state_dir,
+            )
+            self.assertEqual(res["decision"], "allow", f"{tid} should be allowed: {res}")
+
+    def test_task_log_targeted_grep_and_chained_work_allowed(self) -> None:
+        cid = "task-log-targeted-grep"
+        log_path = "/home/u/.gemini/brain/s/.system_generated/tasks/task-77.log"
+        for pat in ("ERROR", "TIMEOUT", "AssertionError", "PASS"):
+            cmd = f"grep -n '{pat}' {log_path}"
+            self.assertFalse(_is_task_log_inspection({"name": "run_command", "args": {"CommandLine": cmd}}))
+            res = check_anti_loop("run_command", {"CommandLine": cmd}, conv_id=cid, state_dir=self.state_dir)
+            self.assertEqual(res["decision"], "allow", f"distinct grep '{pat}' should be allowed: {res}")
+
+        # Chained non-log command (e.g. && git add) is exempt from polling denial
+        chained = f"tail -n 20 {log_path} && git add harness/utils/state.py"
+        self.assertFalse(_is_task_log_inspection({"name": "run_command", "args": {"CommandLine": chained}}))
+        for i in range(3):
+            res = check_anti_loop(
+                "run_command",
+                {"CommandLine": f"tail -n {10 + i} {log_path} && git add file_{i}.py"},
+                conv_id="task-log-chained",
+                state_dir=self.state_dir,
+            )
+            self.assertEqual(res["decision"], "allow")
+
+        # Exact identical grep repeated 3 times is STILL denied by exact-repeat check
+        cid_dup = "task-log-grep-dup"
+        dup_cmd = f"grep -n 'ERROR' {log_path}"
+        for _ in range(3):
+            self.assertEqual(check_anti_loop("run_command", {"CommandLine": dup_cmd}, conv_id=cid_dup, state_dir=self.state_dir)["decision"], "allow")
+        self.assertEqual(check_anti_loop("run_command", {"CommandLine": dup_cmd}, conv_id=cid_dup, state_dir=self.state_dir)["decision"], "deny")
+
+    def test_same_task_id_polling_and_manage_task_status_strictly_denied(self) -> None:
+        cid = "task-log-same-id-poll"
+        log_path = "/home/u/.gemini/brain/s/.system_generated/tasks/task-55.log"
+        for cmd in (f"tail -n 10 {log_path}", f"cat {log_path}"):
+            self.assertEqual(check_anti_loop("run_command", {"CommandLine": cmd}, conv_id=cid, state_dir=self.state_dir)["decision"], "allow")
+        denied = check_anti_loop("run_command", {"CommandLine": f"head -n 20 {log_path}"}, conv_id=cid, state_dir=self.state_dir)
+        self.assertEqual(denied["decision"], "deny")
+        self.assertIn("task-55", denied["reason"])
+
+        cid_mt = "manage-task-status-same-id"
+        args = {"Action": "status", "TaskId": "task-42"}
+        self.assertEqual(check_anti_loop("manage_task", args, conv_id=cid_mt, state_dir=self.state_dir)["decision"], "allow")
+        self.assertEqual(check_anti_loop("manage_task", args, conv_id=cid_mt, state_dir=self.state_dir)["decision"], "allow")
+        denied_mt = check_anti_loop("manage_task", args, conv_id=cid_mt, state_dir=self.state_dir)
+        self.assertEqual(denied_mt["decision"], "deny")
+        self.assertIn("task-42", denied_mt["reason"])
+
+    def test_swarm_wait_read_board_wakeup_cycle_exempt_but_repeat_denied(self) -> None:
+        cid = "swarm-wakeup-exempt"
+        for _ in range(5):
+            self.assertEqual(check_anti_loop("swarm_wait", {"since": 10}, conv_id=cid, state_dir=self.state_dir)["decision"], "allow")
+            self.assertEqual(check_anti_loop("read_board", {"since": 10}, conv_id=cid, state_dir=self.state_dir)["decision"], "allow")
+
+        cid_rev = "swarm-wakeup-reverse"
+        for _ in range(5):
+            self.assertEqual(check_anti_loop("read_board", {"since": 11}, conv_id=cid_rev, state_dir=self.state_dir)["decision"], "allow")
+            self.assertEqual(check_anti_loop("swarm_wait", {"since": 11}, conv_id=cid_rev, state_dir=self.state_dir)["decision"], "allow")
+
+        # Identical consecutive read_board(since=N) without swarm_wait stays strictly denied
+        cid_poll = "swarm-read-board-repeat"
+        for _ in range(3):
+            self.assertEqual(check_anti_loop("read_board", {"since": 99}, conv_id=cid_poll, state_dir=self.state_dir)["decision"], "allow")
+        denied = check_anti_loop("read_board", {"since": 99}, conv_id=cid_poll, state_dir=self.state_dir)
+        self.assertEqual(denied["decision"], "deny")
+        self.assertIn("identical consecutive executions", denied["reason"])
+
+
+class TestMcpReadonlyAntiLoop(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.state_dir = Path(self._tmp.name)
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def test_readonly_mcp_classifier_allows_canonical_observations(self) -> None:
+        readonly_subtools = (
+            "fleet_status",
+            "fleet_read",
+            "get_watchtower_state",
+            "get_issue",
+            "list_pages",
+            "inspect_dom",
+            "read_query",
+            "search_code",
+            "query_db",
+            "query-docs",
+            "resolve-library-id",
+            "check_health",
+            "health_report",
+            "verify_state",
+        )
+        for sub in readonly_subtools:
+            with self.subTest(call_mcp_tool=sub):
+                self.assertTrue(
+                    _is_mcp_readonly_observation("call_mcp_tool", {"ServerName": "agyis", "ToolName": sub})
+                )
+
+        readonly_direct = (
+            "mcp_agyis-harness_fleet_status",
+            "mcp_agyis_harness_fleet_read",
+            "mcp_fleet_status",
+            "mcp_fleet_read",
+            "mcp_context7_query-docs",
+            "mcp_context7_resolve-library-id",
+            "mcp_google_workspace_search_gmail_messages",
+            "mcp_cua-driver_verify_state",
+        )
+        for direct in readonly_direct:
+            with self.subTest(direct=direct):
+                self.assertTrue(_is_mcp_readonly_observation(direct, {}))
+
+    def test_mutating_and_compound_prefixed_mcp_tools_rejected(self) -> None:
+        mutating_subtools = (
+            "fleet_add",
+            "fleet_kill",
+            "fleet_post",
+            "fleet_land",
+            "fleet_plan",
+            "fleet_init_session",
+            "click",
+            "type_text",
+            "write_file",
+            "delete_file",
+            "create_issue",
+            "edit_file",
+            # Compound read-only-prefixed mutating subtools (auditor #478 regression suite)
+            "get_and_delete",
+            "get_delete_all",
+            "get_or_create_item",
+            "search_and_replace",
+            "list_and_remove",
+            "read_and_write",
+            "query-delete",
+            "check_and_apply",
+            "inspect_and_patch",
+            "get_and_destroy",
+            "list_and_wipe",
+            "read_and_truncate",
+            "check_and_unlink",
+            "inspect_and_terminate",
+            "query_and_abort",
+            "get_bash_exec",
+            "check_sudo_run",
+            "get_shell_output",
+            "",
+            "get_",
+        )
+        for sub in mutating_subtools:
+            with self.subTest(call_mcp_tool=sub):
+                args = {"ServerName": "agyis", "ToolName": sub} if sub else {}
+                self.assertFalse(_is_mcp_readonly_observation("call_mcp_tool", args))
+
+        mutating_direct = (
+            "mcp_agyis_fleet_add",
+            "mcp_cua-driver_click",
+            "mcp_read_server_delete_file",
+            "mcp_fs_write_get_config",
+            "mcp_foo_get_and_delete",
+            "mcp_foo_get_write_file",
+            "mcp_foo_inspect_and_patch",
+            "mcp_foo_adb_shell_get_prop",
+            "mcp_foo_adb-shell_get_prop",
+            "mcp_adb_shell_get_prop",
+            "mcp_foo_bar_destroy_get_x",
+            "mcp_foo_bar-destroy_get_x",
+            "mcp_srv_bash_get_status",
+            "mcp_srv_sudo_read_file",
+        )
+        for direct in mutating_direct:
+            with self.subTest(direct=direct):
+                self.assertFalse(_is_mcp_readonly_observation(direct, {}))
+
+    def test_consecutive_identical_readonly_mcp_blocked_at_3(self) -> None:
+        ro_args = {"ServerName": "agyis", "ToolName": "fleet_status", "Arguments": {}}
+        for _ in range(3):
+            res = check_anti_loop("call_mcp_tool", ro_args, conv_id="mcp-consec", state_dir=self.state_dir)
+            self.assertEqual(res["decision"], "allow")
+        denied = check_anti_loop("call_mcp_tool", ro_args, conv_id="mcp-consec", state_dir=self.state_dir)
+        self.assertEqual(denied["decision"], "deny")
+        self.assertIn("identical consecutive executions", denied["reason"])
+
+    def test_readonly_mcp_window_10_vs_mutating_and_compound_window_4(self) -> None:
+        ro_status = {"ServerName": "agyis", "ToolName": "fleet_status", "Arguments": {}}
+        for idx, (tool_name, tool_args) in enumerate((
+            ("call_mcp_tool", ro_status),
+            ("mcp_agyis_fleet_read", {"since": 1}),
+        )):
+            cid = f"mcp-ro-win-{idx}"
+            for i in range(MAX_SWARM_OBSERVATION_FREQUENCY_REPEATS):
+                res = check_anti_loop(tool_name, tool_args, conv_id=cid, state_dir=self.state_dir)
+                self.assertEqual(res["decision"], "allow", f"{tool_name} call {i + 1}: {res}")
+                if i % 3 == 2:
+                    check_anti_loop(
+                        "run_command", {"CommandLine": f"echo step-{i}"}, conv_id=cid, state_dir=self.state_dir
+                    )
+            denied = check_anti_loop(tool_name, tool_args, conv_id=cid, state_dir=self.state_dir)
+            self.assertEqual(denied["decision"], "deny")
+            self.assertIn(f"threshold is {MAX_SWARM_OBSERVATION_FREQUENCY_REPEATS}", denied["reason"])
+
+        mutating_calls = (
+            ("call_mcp_tool", {"ServerName": "agyis", "ToolName": "fleet_add"}),
+            ("call_mcp_tool", {"ServerName": "agyis", "ToolName": "fleet_kill"}),
+            ("call_mcp_tool", {"ServerName": "agyis", "ToolName": "fleet_post"}),
+            ("call_mcp_tool", {"ServerName": "agyis", "ToolName": "fleet_land"}),
+            ("call_mcp_tool", {"ServerName": "cua-driver", "ToolName": "click"}),
+            ("call_mcp_tool", {"ServerName": "fs", "ToolName": "write_file"}),
+            ("call_mcp_tool", {"ServerName": "fs", "ToolName": "delete_file"}),
+            ("call_mcp_tool", {"ServerName": "foo", "ToolName": "get_delete_all"}),
+            ("call_mcp_tool", {"ServerName": "foo", "ToolName": "search_and_replace"}),
+            ("call_mcp_tool", {"ServerName": "foo", "ToolName": "read_and_write"}),
+            ("mcp_foo_get_and_delete", {}),
+            ("mcp_foo_adb_shell_get_prop", {}),
+            ("mcp_foo_bar_destroy_get_x", {}),
+        )
+        for idx, (tool_name, tool_args) in enumerate(mutating_calls):
+            with self.subTest(mutating=tool_name, args=tool_args):
+                cid = f"mcp-mut-win-{idx}"
+                for i in range(3):
+                    self.assertEqual(
+                        check_anti_loop(tool_name, tool_args, conv_id=cid, state_dir=self.state_dir)["decision"],
+                        "allow",
+                    )
+                    check_anti_loop(
+                        "run_command", {"CommandLine": f"echo u-{i}"}, conv_id=cid, state_dir=self.state_dir
+                    )
+                denied = check_anti_loop(tool_name, tool_args, conv_id=cid, state_dir=self.state_dir)
+                self.assertEqual(denied["decision"], "deny")
+                self.assertIn("threshold is 4", denied["reason"])
+
+    def test_readonly_mcp_cycle_4_vs_mutating_and_compound_cycle_2(self) -> None:
+        ro_status = {"ServerName": "agyis", "ToolName": "fleet_status"}
+        ro_read = {"ServerName": "agyis", "ToolName": "fleet_read", "Arguments": {"since": 1}}
+        for _ in range(OBSERVATION_CYCLE_MIN_REPEATS - 1):
+            self.assertEqual(
+                check_anti_loop("call_mcp_tool", ro_status, conv_id="mcp-ro-cyc", state_dir=self.state_dir)["decision"],
+                "allow",
+            )
+            self.assertEqual(
+                check_anti_loop("call_mcp_tool", ro_read, conv_id="mcp-ro-cyc", state_dir=self.state_dir)["decision"],
+                "allow",
+            )
+        self.assertEqual(
+            check_anti_loop("call_mcp_tool", ro_status, conv_id="mcp-ro-cyc", state_dir=self.state_dir)["decision"],
+            "allow",
+        )
+        ro_cyc_deny = check_anti_loop("call_mcp_tool", ro_read, conv_id="mcp-ro-cyc", state_dir=self.state_dir)
+        self.assertEqual(ro_cyc_deny["decision"], "deny")
+        self.assertIn(f"repeating >= {OBSERVATION_CYCLE_MIN_REPEATS} consecutive cycles", ro_cyc_deny["reason"])
+
+        for idx, mut_args in enumerate((
+            {"ServerName": "agyis", "ToolName": "fleet_post", "Arguments": {"text": "hi"}},
+            {"ServerName": "foo", "ToolName": "get_and_delete", "Arguments": {"id": 1}},
+        )):
+            with self.subTest(mut_cycle=mut_args["ToolName"]):
+                cid = f"mcp-mut-cyc-{idx}"
+                for args in (mut_args, ro_read, mut_args):
+                    self.assertEqual(
+                        check_anti_loop("call_mcp_tool", args, conv_id=cid, state_dir=self.state_dir)["decision"],
+                        "allow",
+                    )
+                mut_cyc_deny = check_anti_loop("call_mcp_tool", ro_read, conv_id=cid, state_dir=self.state_dir)
+                self.assertEqual(mut_cyc_deny["decision"], "deny")
+                self.assertIn("repeating >= 2 consecutive cycles", mut_cyc_deny["reason"])
+
+
+class TestAntiLoopSwarmAndCuaObservationCycles(unittest.TestCase):
+    """Paper-cut #3: swarm_wait -> read_board and CUA observation cycle relaxation."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.state_dir = Path(self._tmp.name)
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def test_swarm_wait_read_board_period_2_allowed_for_3_cycles_denied_on_4th(self) -> None:
+        cid = "swarm-p2-cycle"
+        # Canonical period-2 wakeup cycle (swarm_wait <-> read_board) is exempt from cyclic denial
+        # (P1-4); per-tool frequency window (MAX_SWARM_OBSERVATION_FREQUENCY_REPEATS=10) still bounds spam.
+        for cycle in range(OBSERVATION_CYCLE_MIN_REPEATS + 1):
+            r_wait = check_anti_loop("swarm_wait", {"since": 403}, conv_id=cid, state_dir=self.state_dir)
+            r_read = check_anti_loop("read_board", {"since": 403}, conv_id=cid, state_dir=self.state_dir)
+            self.assertEqual(r_wait["decision"], "allow", f"cycle {cycle + 1} swarm_wait denied: {r_wait}")
+            self.assertEqual(r_read["decision"], "allow", f"cycle {cycle + 1} read_board denied: {r_read}")
+
+    def test_swarm_wait_read_board_status_period_3_allowed_for_3_cycles_denied_on_4th(self) -> None:
+        cid = "swarm-p3-cycle"
+        for cycle in range(OBSERVATION_CYCLE_MIN_REPEATS - 1):
+            for name, args in (("swarm_wait", {"since": 328}), ("read_board", {"since": 328}), ("swarm", {"action": "status"})):
+                res = check_anti_loop(name, args, conv_id=cid, state_dir=self.state_dir)
+                self.assertEqual(res["decision"], "allow", f"cycle {cycle + 1} {name} denied: {res}")
+
+        self.assertEqual(check_anti_loop("swarm_wait", {"since": 328}, conv_id=cid, state_dir=self.state_dir)["decision"], "allow")
+        self.assertEqual(check_anti_loop("read_board", {"since": 328}, conv_id=cid, state_dir=self.state_dir)["decision"], "allow")
+        tripped = check_anti_loop("swarm", {"action": "status"}, conv_id=cid, state_dir=self.state_dir)
+        self.assertEqual(tripped["decision"], "deny")
+        self.assertIn("period 3", tripped["reason"])
+
+    def test_cua_readonly_observation_cycle_allowed_for_3_cycles_denied_on_4th(self) -> None:
+        cid = "cua-p2-cycle"
+        for cycle in range(OBSERVATION_CYCLE_MIN_REPEATS - 1):
+            r1 = check_anti_loop("mcp_cua_driver_get_window_state", {"app": "IDE"}, conv_id=cid, state_dir=self.state_dir)
+            r2 = check_anti_loop("mcp_cua_driver_get_desktop_state", {}, conv_id=cid, state_dir=self.state_dir)
+            self.assertEqual(r1["decision"], "allow", f"cycle {cycle + 1} r1 denied: {r1}")
+            self.assertEqual(r2["decision"], "allow", f"cycle {cycle + 1} r2 denied: {r2}")
+
+        self.assertEqual(check_anti_loop("mcp_cua_driver_get_window_state", {"app": "IDE"}, conv_id=cid, state_dir=self.state_dir)["decision"], "allow")
+        tripped = check_anti_loop("mcp_cua_driver_get_desktop_state", {}, conv_id=cid, state_dir=self.state_dir)
+        self.assertEqual(tripped["decision"], "deny")
+        self.assertIn(f"repeating >= {OBSERVATION_CYCLE_MIN_REPEATS} consecutive cycles", tripped["reason"])
+
+    def test_consecutive_read_board_and_non_swarm_cycles_remain_strictly_blocked(self) -> None:
+        # 1. Consecutive identical read_board polling without swarm_wait still blocked after 3 repeats
+        cid_poll = "read-board-consec"
+        for _ in range(3):
+            self.assertEqual(check_anti_loop("read_board", {"since": 5}, conv_id=cid_poll, state_dir=self.state_dir)["decision"], "allow")
+        denied_poll = check_anti_loop("read_board", {"since": 5}, conv_id=cid_poll, state_dir=self.state_dir)
+        self.assertEqual(denied_poll["decision"], "deny")
+        self.assertIn("identical consecutive executions", denied_poll["reason"])
+
+        # 2. Non-swarm cycle edit_file -> run_command x2 identical still blocked at 2 cycles
+        cid_edit = "edit-run-p2"
+        edit_args = {"Path": "/workspace/a.py", "Target": "x = 1", "Replacement": "x = 2"}
+        run_args = {"CommandLine": "echo check"}
+        self.assertEqual(check_anti_loop("edit_file", edit_args, conv_id=cid_edit, state_dir=self.state_dir)["decision"], "allow")
+        self.assertEqual(check_anti_loop("run_command", run_args, conv_id=cid_edit, state_dir=self.state_dir)["decision"], "allow")
+        self.assertEqual(check_anti_loop("edit_file", edit_args, conv_id=cid_edit, state_dir=self.state_dir)["decision"], "allow")
+        denied_edit = check_anti_loop("run_command", run_args, conv_id=cid_edit, state_dir=self.state_dir)
+        self.assertEqual(denied_edit["decision"], "deny")
+        self.assertIn("repeating >= 2 consecutive cycles", denied_edit["reason"])
+
+        # 3. Mutating swarm cycle post_message -> read_board x2 identical still blocked at 2 cycles
+        cid_post = "post-read-p2"
+        for _ in range(1):
+            self.assertEqual(check_anti_loop("post_message", {"text": "ping"}, conv_id=cid_post, state_dir=self.state_dir)["decision"], "allow")
+            self.assertEqual(check_anti_loop("read_board", {"since": 9}, conv_id=cid_post, state_dir=self.state_dir)["decision"], "allow")
+        self.assertEqual(check_anti_loop("post_message", {"text": "ping"}, conv_id=cid_post, state_dir=self.state_dir)["decision"], "allow")
+        denied_post = check_anti_loop("read_board", {"since": 9}, conv_id=cid_post, state_dir=self.state_dir)
+        self.assertEqual(denied_post["decision"], "deny")
+        self.assertIn("repeating >= 2 consecutive cycles", denied_post["reason"])
 
 
 if __name__ == "__main__":

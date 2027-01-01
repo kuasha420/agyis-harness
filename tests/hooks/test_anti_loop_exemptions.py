@@ -23,6 +23,11 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
+
 from harness.hooks.anti_loop_hook import (
     _is_swarm_readonly_observation,
     check_anti_loop,
