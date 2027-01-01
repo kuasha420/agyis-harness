@@ -184,7 +184,11 @@ def compute_repo_tree_sig(repo_root: Path | str) -> Optional[str]:
         with tempfile.TemporaryDirectory(prefix="agyis-tree-") as tmp:
             tmp_idx = Path(tmp) / "index"
             if real_idx.is_file():
-                shutil.copyfile(real_idx, tmp_idx)
+                # Preserve index metadata and clamp mtime back 2s so Git's racy-git check
+                # never skips re-hashing a same-size edit written in the same tick as git add.
+                shutil.copy2(real_idx, tmp_idx)
+                st = real_idx.stat()
+                os.utime(tmp_idx, ns=(st.st_atime_ns, max(0, st.st_mtime_ns - 2_000_000_000)))
             env = {**os.environ, "GIT_INDEX_FILE": str(tmp_idx)}
             add_proc = subprocess.run(
                 ["git", "--no-optional-locks", "add", "-u"],

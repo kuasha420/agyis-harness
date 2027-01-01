@@ -2776,6 +2776,26 @@ class TestTreeHashAndPolicyV3Fence(unittest.TestCase):
         _git(self.repo, "add", "extra.py")
         self.assertNotEqual(compute_git_tree_oid(self.repo), oid_dirty)
 
+    def test_racy_git_same_size_same_mtime_invalidates_receipt(self) -> None:
+        app = self.repo / "app.py"
+        v1 = "def add(a, b):\n    return a + b + 1\n"
+        v2 = "def add(a, b):\n    return a + b + 2\n"
+        self.assertEqual(len(v1), len(v2))
+        app.write_text(v1, encoding="utf-8")
+        _git(self.repo, "add", "app.py")
+        orig_st = app.stat()
+        sig_before = compute_repo_tree_sig(self.repo)
+        self.assertIsNotNone(sig_before)
+        save_test_verification_receipt(self.repo, tier="full", exit_code=0, state_dir=self.state_dir)
+        self.assertIsNotNone(load_valid_test_receipt(self.repo, state_dir=self.state_dir))
+
+        # Reproduce same-tick racy-git: same byte size AND exact original (atime_ns, mtime_ns).
+        app.write_text(v2, encoding="utf-8")
+        os.utime(app, ns=(orig_st.st_atime_ns, orig_st.st_mtime_ns))
+
+        self.assertNotEqual(compute_repo_tree_sig(self.repo), sig_before)
+        self.assertIsNone(load_valid_test_receipt(self.repo, state_dir=self.state_dir))
+
     def test_post_tool_use_emits_monotonic_receipts_and_clears_on_failure(self) -> None:
         for cmd, expected_tier in (
             ("uv run pytest", "full"),
