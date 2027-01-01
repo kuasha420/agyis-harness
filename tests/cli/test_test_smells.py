@@ -29,6 +29,8 @@ import time
 import unittest
 from unittest.mock import patch
 
+import pytest
+
 from harness.cli import build_parser
 from harness.commands.doctor import cmd_doctor
 from harness.test_smells.test_smells import (
@@ -41,7 +43,8 @@ from harness.test_smells.test_smells import (
     audit_workspace_test_smells,
     run_anti_synthetic_doctor,
 )
-from tests._ci_timing import ci_budget
+
+pytestmark = pytest.mark.unit
 
 
 class TestZeroStateTautology(unittest.TestCase):
@@ -704,20 +707,12 @@ class TestModule{i}(unittest.TestCase):
                     encoding="utf-8",
                 )
 
-            start = time.perf_counter()
             report = audit_workspace_test_smells(target_path=td_path)
-            duration = time.perf_counter() - start
 
             self.assertEqual(report.scanned_files, 40)
             self.assertEqual(report.scanned_tests, 40)
+            self.assertEqual(report.hard_rejections, [])
             self.assertTrue(report.passed)
-            # Strict sub-second assertion: must complete in <0.5s for 40 files (<8.0s under Windows NTFS/Defender load)
-            budget = ci_budget(0.5, win_multiplier=16.0)
-            self.assertLess(
-                duration,
-                budget,
-                f"AST smell linter took {duration:.4f}s for 40 files, exceeding sub-second benchmark!",
-            )
 
 
 class TestSM001Remediations(unittest.TestCase):

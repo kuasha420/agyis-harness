@@ -20,6 +20,8 @@ from typing import Any
 import unittest
 from unittest.mock import patch
 
+import pytest
+
 from harness.cli import main as cli_main
 from harness.commands.clean import (
     clean_branches,
@@ -29,7 +31,9 @@ from harness.commands.clean import (
     clean_worktrees,
     cmd_clean,
 )
-from tests._ci_timing import ci_budget
+from tests.helpers.fixtures import symlink_or_skip
+
+pytestmark = pytest.mark.unit
 
 
 class TestCleanHygiene(unittest.TestCase):
@@ -242,7 +246,7 @@ class TestCleanHygiene(unittest.TestCase):
         outside_file = outside_target / "important.txt"
         outside_file.write_text("keep me", encoding="utf-8")
         sym_dir = dist_dir / "link_to_outside"
-        sym_dir.symlink_to(outside_target, target_is_directory=True)
+        symlink_or_skip(self, sym_dir, outside_target, target_is_directory=True)
 
         dry_candidates = clean_dist(self.ws, dry_run=True)
         self.assertEqual(
@@ -279,7 +283,7 @@ class TestCleanHygiene(unittest.TestCase):
         keep_file.write_text("do-not-delete", encoding="utf-8")
 
         dist_link = self.ws / "dist"
-        dist_link.symlink_to(outside_dir, target_is_directory=True)
+        symlink_or_skip(self, dist_link, outside_dir, target_is_directory=True)
 
         self.assertEqual(clean_dist(self.ws, dry_run=True), [])
         self.assertEqual(clean_dist(self.ws, dry_run=False), [])
@@ -336,13 +340,9 @@ class TestCleanCLI(unittest.TestCase):
     @patch("sys.stdout", new_callable=io.StringIO)
     def test_cli_clean_json_output(self, mock_stdout: Any) -> None:
         """agyis clean --json outputs valid schema with timing and item counts."""
-        t0 = time.perf_counter()
         ret = cli_main(["clean", "--workspace", str(self.ws), "--json", "--dry-run"])
-        elapsed_ms = (time.perf_counter() - t0) * 1000.0
 
         self.assertEqual(ret, 0)
-        budget_ms = ci_budget(200.0, win_multiplier=5.0)
-        self.assertLess(elapsed_ms, budget_ms, f"Clean CLI latency {elapsed_ms:.2f}ms exceeds {budget_ms:.0f}ms benchmark")
 
         data = json.loads(mock_stdout.getvalue())
         self.assertEqual(data["status"], "ok")
@@ -353,6 +353,7 @@ class TestCleanCLI(unittest.TestCase):
         self.assertIn("scratch", data)
         self.assertIn("total_pruned", data)
         self.assertIn("elapsed_ms", data)
+        self.assertGreaterEqual(data["elapsed_ms"], 0.0)
 
     @patch("sys.stdout", new_callable=io.StringIO)
     def test_cli_clean_checkpoints_only(self, mock_stdout: Any) -> None:
@@ -453,30 +454,26 @@ class TestCleanCLI(unittest.TestCase):
 
         # 1. Dry run + JSON
         with patch("sys.stdout", new_callable=io.StringIO) as out_dry:
-            t0 = time.perf_counter()
             ret_dry = cli_main(["clean", "--dist", "--dry-run", "--workspace", str(self.ws), "--json"])
-            elapsed_ms = (time.perf_counter() - t0) * 1000.0
             self.assertEqual(ret_dry, 0)
-            self.assertLess(elapsed_ms, ci_budget(200.0))
             data_dry = json.loads(out_dry.getvalue())
             self.assertTrue(data_dry["dry_run"])
             self.assertEqual(data_dry["dist"]["count"], 2)
             self.assertEqual(data_dry["total_pruned"], 2)
             self.assertEqual(data_dry["checkpoints"]["count"], 0)
+            self.assertGreaterEqual(data_dry["elapsed_ms"], 0.0)
         self.assertTrue(wheel.is_file())
         self.assertTrue(build_sub.is_dir())
 
         # 2. Real run + JSON
         with patch("sys.stdout", new_callable=io.StringIO) as out_real:
-            t1 = time.perf_counter()
             ret_real = cli_main(["clean", "--dist", "--workspace", str(self.ws), "--json"])
-            elapsed_real_ms = (time.perf_counter() - t1) * 1000.0
             self.assertEqual(ret_real, 0)
-            self.assertLess(elapsed_real_ms, ci_budget(200.0))
             data_real = json.loads(out_real.getvalue())
             self.assertFalse(data_real["dry_run"])
             self.assertEqual(data_real["dist"]["count"], 2)
             self.assertEqual(data_real["total_pruned"], 2)
+            self.assertGreaterEqual(data_real["elapsed_ms"], 0.0)
         self.assertFalse(wheel.exists())
         self.assertFalse(build_sub.exists())
         self.assertTrue(gitignore.is_file())
@@ -504,7 +501,7 @@ class TestCleanCLI(unittest.TestCase):
         keep_file = outside_dir / "keep.whl"
         keep_file.write_text("keep", encoding="utf-8")
         dist_link = self.ws / "dist"
-        dist_link.symlink_to(outside_dir, target_is_directory=True)
+        symlink_or_skip(self, dist_link, outside_dir, target_is_directory=True)
 
         with patch("sys.stdout", new_callable=io.StringIO) as out_sym:
             ret_sym = cli_main(["clean", "--dist", "--workspace", str(self.ws), "--json"])

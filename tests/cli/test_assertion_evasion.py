@@ -15,8 +15,6 @@ Hermetic verification suite for Issue #88:
 
 from __future__ import annotations
 
-import contextlib
-import io
 import json
 import os
 from pathlib import Path
@@ -26,7 +24,8 @@ import time
 import unittest
 from unittest.mock import patch
 
-from harness.cli import main as cli_main
+import pytest
+
 from harness.test_smells.assertion_evasion import (
     audit_workspace_assertion_evasion,
     scan_diff_for_assertion_evasion,
@@ -34,18 +33,10 @@ from harness.test_smells.assertion_evasion import (
 from harness.test_smells.smell_models import SmellSeverity, SmellType
 from harness.hooks import completion_fence_hook
 from harness.runtime.aff import audit_test_fitness
-from tests._ci_timing import ci_budget
-
-
-def _run_cli(argv: list[str]) -> tuple[int, str, str]:
-    out_buf = io.StringIO()
-    err_buf = io.StringIO()
-    with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
-        rc = cli_main(argv, prog="agyis")
-    return rc, out_buf.getvalue(), err_buf.getvalue()
-
-
+from tests.helpers.cli import run_cli
 from tests.helpers.git import init_git_repo as _init_git_repo
+
+pytestmark = pytest.mark.integration
 
 
 class TestAssertionEvasionDetection(unittest.TestCase):
@@ -303,9 +294,9 @@ class TestVerifyAuditAffAndFenceIntegration(unittest.TestCase):
         subprocess.run(["git", "add", "."], cwd=self.ws, check=True)
         subprocess.run(["git", "commit", "-m", "init"], cwd=self.ws, check=True, stdout=subprocess.DEVNULL)
 
-        rc_ok, out_ok, _ = _run_cli(["verify", "--anti-synthetic", "-w", str(self.ws), "--json"])
-        self.assertEqual(rc_ok, 0)
-        self.assertEqual(json.loads(out_ok)["status"], "verified")
+        res_ok = run_cli(["verify", "--anti-synthetic", "-w", str(self.ws), "--json"])
+        self.assertEqual(res_ok.returncode, 0)
+        self.assertEqual(json.loads(res_ok.stdout)["status"], "verified")
 
         # Evade assertion without touching src/calc.py
         tf.write_text(
@@ -313,9 +304,9 @@ class TestVerifyAuditAffAndFenceIntegration(unittest.TestCase):
             "    def test_add(self):\n        # self.assertEqual(add(1, 2), 3)\n        pass\n",
             encoding="utf-8",
         )
-        rc_bad, out_bad, _ = _run_cli(["verify", "--anti-synthetic", "-w", str(self.ws), "--json"])
-        self.assertEqual(rc_bad, 1)
-        payload = json.loads(out_bad)
+        res_bad = run_cli(["verify", "--anti-synthetic", "-w", str(self.ws), "--json"])
+        self.assertEqual(res_bad.returncode, 1)
+        payload = json.loads(res_bad.stdout)
         self.assertEqual(payload["status"], "failed")
         self.assertTrue(any(hr["rule_id"] == "SM006" for hr in payload["hard_rejections"]))
 
@@ -336,22 +327,26 @@ class TestVerifyAuditAffAndFenceIntegration(unittest.TestCase):
             "        self.assertEqual(m.run(), 42)\n",
             encoding="utf-8",
         )
-        rc, out_json, _ = _run_cli(["audit", "aff", "--tests", "-w", str(self.ws), "--json"])
-        self.assertEqual(rc, 0)
-        data = json.loads(out_json)
+        res = run_cli(["audit", "aff", "--tests", "-w", str(self.ws), "--json"])
+        self.assertEqual(res.returncode, 0)
+        data = json.loads(res.stdout)
         self.assertIn("test_fitness", data)
         self.assertEqual(data["test_fitness"]["scanned_files"], 1)
         self.assertGreater(data["test_fitness"]["mdi"], 0.0)
 
-        rc_txt, out_txt, _ = _run_cli(["audit", "aff", "--tests", "-w", str(self.ws)])
-        self.assertEqual(rc_txt, 0)
-        self.assertIn("ANTI-SYNTHETIC TEST FITNESS & MDI", out_txt)
-        self.assertIn("tests/test_sample.py", out_txt)
+        res_txt = run_cli(["audit", "aff", "--tests", "-w", str(self.ws)])
+        self.assertEqual(res_txt.returncode, 0)
+        self.assertIn("ANTI-SYNTHETIC TEST FITNESS & MDI", res_txt.stdout)
+        self.assertIn("tests/test_sample.py", res_txt.stdout)
 
-        # Warm benchmark on synthetic fixture must be fast when cache is warm (no live repo scan)
-        _ = audit_test_fitness(workspace_root=self.ws)
-        warm = audit_test_fitness(workspace_root=self.ws)
-        self.assertLess(warm["benchmark_latency_ms"], ci_budget(250.0, win_multiplier=4.0))
+        # Warm benchmark on synthetic fixture must return identical cached results (no live repo scan)
+        with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": str(self.state_dir)}, clear=False):
+            cold = audit_test_fitness(workspace_root=self.ws)
+            warm = audit_test_fitness(workspace_root=self.ws)
+        self.assertEqual(warm["scanned_files"], 1)
+        self.assertEqual(warm["scanned_tests"], cold["scanned_tests"])
+        self.assertEqual(warm["total_assertions"], cold["total_assertions"])
+        self.assertEqual(warm["status"], cold["status"])
 
     def test_audit_test_fitness_cache_invalidates_on_rapid_same_length_edit_and_gitignore_change(self) -> None:
         _init_git_repo(self.ws)

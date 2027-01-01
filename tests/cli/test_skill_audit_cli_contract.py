@@ -14,6 +14,10 @@ import unittest
 
 from harness.cli_parsers_core import _register_audit_parser
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SKILLS_ROOT = REPO_ROOT / "harness" / "skills"
 AUDIT_CMD_RE = re.compile(r"\bagyis\s+audit\s+([a-z][a-z0-9-]*)")

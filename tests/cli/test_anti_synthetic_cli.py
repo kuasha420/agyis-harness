@@ -21,6 +21,10 @@ from harness.commands.test import cmd_test
 from harness.hooks import completion_fence_hook
 from tests.helpers.env import isolated_state_dir
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 
 class TestAntiSyntheticCLI(unittest.TestCase):
     def setUp(self):

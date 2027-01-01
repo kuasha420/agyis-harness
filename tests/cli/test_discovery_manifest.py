@@ -17,6 +17,10 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 from harness.cli import build_parser
 from harness.commands.onboard_gates import run_onboard_verification
 from harness.commands.test import cmd_test

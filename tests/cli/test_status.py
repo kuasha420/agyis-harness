@@ -20,6 +20,10 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 from harness.cli import build_parser  # noqa: E402

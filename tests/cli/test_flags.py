@@ -24,6 +24,10 @@ from harness.commands import cmd_flags as exported_cmd_flags
 
 from tests.helpers.env import isolated_feature_env
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 
 def _IsolatedCliEnv(config_dir: Path, extra_env: dict[str, str] | None = None):
     """Isolate AGYIS_CONFIG_DIR and feature flag env vars for deterministic CLI tests."""

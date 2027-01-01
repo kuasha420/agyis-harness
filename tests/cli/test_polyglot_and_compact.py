@@ -17,6 +17,10 @@ import time
 import unittest
 from unittest.mock import patch
 
+import pytest
+
+pytestmark = pytest.mark.integration
+
 from harness.discovery import (
     get_git_modified_files,
     is_test_file_path,
@@ -440,7 +444,8 @@ class TestPillar2ExemptAndCompactorV1212(unittest.TestCase):
         middle = "M" * 8000
         tail = "T" * 16000
         big_read = head + middle + tail
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory() as tmp, \
+             patch.dict(os.environ, {"AGYIS_CONFIG_DIR": str(Path(tmp) / "cfg")}, clear=False):
             rec = process_payload(
                 {
                     "conversationId": "read-40k",
