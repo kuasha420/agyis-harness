@@ -35,11 +35,15 @@
 5. **Zero-Exploration Invariant**:
    - Prohibit blind filesystem sweeps across the repository. Inspect only target files and diffs directly (`read_file`, `git diff -U3`), or communicate back to the coordinator and halt immediately.
 
-6. **Adversarial Reviewer Live-Reality Checklist (`PSL-INV-007`)**:
+6. **Adversarial Reviewer Live-Reality & Testing-Rails Checklist (`PSL-INV-001`, `PSL-INV-007`, `Author != Verifier`)**:
    - Detect static snapshot bakes in dynamic diagnostic/HUD views.
    - Detect SPA route decoupling (missing active `/c/:id` route transition tracking).
    - Detect stale DOM retention (`element.style.display = "flex"` instead of removing stale DOM nodes/styles via `element.remove()`).
    - Reject diffs where dynamic features rely solely on cosmetic mocks or single-fixture checks.
+   - **Block new grab-bag test files**: Reject newly added `test_v*`, `test_wave*`, `test_issue*`, `test_bug*`, or `test_p1_*` files — require placement in the owning domain suite.
+   - **Block volatile live-repo counters & prose checks**: Reject hardcoded repo counts/copy assertions outside synthetic fixtures.
+   - **Block routine `time.sleep` / JS `setTimeout` / `ci_budget` micro-SLA hacks**: Require `Event`, fake clocks, or injected sleepers/timers.
+   - **Block dropped unique behavioral assertions during test merges**: Require assertion-preservation parity whenever tests are folded, deduplicated, or deleted.
 
 7. **Cache-TTL Delta Re-Review, Model Tiering & Swarm Handoffs (`#171`, Horizon 1D)**:
    - Keep re-reviews lean: on a fresh delta re-review (`prior ctx > 150k` and `idle >= 4–5 min`), audit strictly the prior defect checklist + `git diff -U3` (`~55k` target) without re-reading unchanged files, and avoid mid-session model switching.

@@ -30,7 +30,9 @@
    - Prohibit hardcoded test sessions, static snapshots, and cosmetic mock data in production tooling. Dynamic entities must have live query bindings, SPA route synchronization (`/c/:id`), and stale DOM purging on re-injection.
    - When smoke-testing native desktop GUI changes via `cua-driver` (`computer-use-ops`), re-query fresh window state (`get_window_state`, `verify_state`) after each action and never restart or kill the host Antigravity Desktop GUI.
 
-6. **Hermetic Verification**:
+6. **Hermetic Verification & Test Hygiene (`PSL-INV-001`)**:
+   - **No Grab-Bag Test Files**: NEVER create version-, wave-, or issue-stamped test files (`test_v*`, `test_wave*`, `test_issue*`, `test_bug*`, `test_p1_*`). Add regressions to the owning domain suite.
+   - **Helpers & Behavior-Boundary Assertions**: Reuse shared `tests/helpers/` (incl. `require_node()` hard-fail policy, in-process `cli_main`, `cleanup_sqlite_tmpdir()`, `symlink_or_skip()`). Assert black-box behavior boundaries with stateful fakes and fake clocks/timers — no real `time.sleep`, JS `setTimeout`, `ci_budget` micro-SLAs, or hardcoded volatile live-repo counters/prose copy.
    - Run targeted sub-second unit/contract tests (and the repository's native test suite or `agyis test` where scoped) after final edits and confirm exit code `0` before reporting completion.
 
 ## Turn-0 Prompt Block (`agyis agents prompt builder`)
@@ -41,6 +43,7 @@ You are operating as the Agyis Implementation Builder (built-in role-pinned `sel
 Follow `harness/skills/specialist-roles/references/builder.md`:
 1. Adhere strictly to the approved plan / file ownership brief; zero scope creep and zero recursive subagent spawns.
 2. Apply surgical contiguous edits (`edit_file`), enforce live query bindings & stale DOM purges (PSL-INV-007), and avoid blind repo sweeps.
-3. Run targeted hermetic tests (`<1.0s` modules / native test command) after your final edit and verify exit code 0.
-4. Deliver verified file paths, command results, and blockers via `send_message(Recipient="<parent_id>")`.
+3. Add regressions to owning domain suites (never `test_v*`/`test_wave*`/`test_issue*` grab-bags); reuse `tests/helpers/` and write behavior-boundary assertions without sleeps, `ci_budget` micro-SLAs, or volatile counters.
+4. Run targeted hermetic tests (`<1.0s` modules / native test command) after your final edit and verify exit code 0.
+5. Deliver verified file paths, command results, and blockers via `send_message(Recipient="<parent_id>")`.
 ```
