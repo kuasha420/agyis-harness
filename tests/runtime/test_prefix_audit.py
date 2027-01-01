@@ -339,10 +339,15 @@ class TestTurn0PrefixAudit(unittest.TestCase):
             skill_src = _write_skill(ws / "harness" / "skills", "demo-skill", body="Shared body.\n")
             ws_skills = ws / ".agents" / "skills"
             ws_skills.mkdir(parents=True)
-            (ws_skills / "demo-skill").symlink_to(skill_src.parent)
             plugin_skills = cfg / "plugins" / "demo-plugin" / "skills"
             plugin_skills.mkdir(parents=True)
-            (plugin_skills / "demo-skill").symlink_to(skill_src.parent)
+            try:
+                (ws_skills / "demo-skill").symlink_to(skill_src.parent)
+                (plugin_skills / "demo-skill").symlink_to(skill_src.parent)
+            except (OSError, NotImplementedError) as exc:
+                if os.name == "nt":
+                    self.skipTest(f"Symlink creation unavailable on Windows: {exc}")
+                raise
 
             report = audit_turn0_prefix(ws, config_dir=cfg)
             self.assertEqual(report["skills"]["count"], 1)

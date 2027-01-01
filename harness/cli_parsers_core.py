@@ -142,6 +142,11 @@ def _register_test_parser(subparsers: argparse._SubParsersAction) -> None:
         help="Unfiltered macro test sweep for final commit gates (Tier 2B)",
     )
     p_test.add_argument(
+        "--unittest",
+        action="store_true",
+        help="Force stdlib unittest discovery instead of parallel pytest-xdist",
+    )
+    p_test.add_argument(
         "--harmonize",
         action="store_true",
         help="Harmonize test manifests before executing tests",

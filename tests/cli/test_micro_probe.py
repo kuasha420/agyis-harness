@@ -675,6 +675,10 @@ class TestMicroProbeUnit(unittest.TestCase):
         self.assertTrue(cfg.fail_fast)
         self.assertEqual(cfg.max_mutants_total, 10)
         self.assertEqual(cfg.wallclock_budget_sec, 90.0)
+        parser = build_parser()
+        parsed = parser.parse_args(["test", "--mutation", "--all-mutants", "--unittest"])
+        self.assertTrue(parsed.all_mutants)
+        self.assertTrue(parsed.unittest)
 
     def test_slow_suite_guardrail_not_bypassed_by_test_manifest(self) -> None:
         from harness.mutation.micro_probe import _apply_slow_suite_guardrail

@@ -179,6 +179,8 @@ class TestFenceCommitReceipt(unittest.TestCase):
         self.assertEqual(deny_untracked["decision"], "deny")
 
     def test_expired_nonzero_or_diff_tier_receipt_denies_commit(self) -> None:
+        (self.repo / ".agyis").mkdir(parents=True, exist_ok=True)
+        (self.repo / ".agyis" / "config.json").write_text("{}", encoding="utf-8")
         (self.repo / "app.py").write_text("def add(a, b):\n    return a * b\n", encoding="utf-8")
         _git(self.repo, "add", "app.py")
         sig = compute_repo_tree_sig(self.repo)
@@ -326,9 +328,9 @@ class TestFenceCommitReceipt(unittest.TestCase):
         self.assertIsNone(_resolve_receipt_tier(argparse.Namespace(start_dir=self.repo / "tests" / "sub"), self.repo))
         self.assertEqual(_resolve_receipt_tier(argparse.Namespace(start_dir=self.repo / "tests"), self.repo), "full")
         self.assertEqual(_resolve_receipt_tier(argparse.Namespace(pkg="core"), self.repo), "pkg")
-        self.assertIsNone(_resolve_receipt_tier(argparse.Namespace(pkg="core", diff=True), self.repo))
-        self.assertIsNone(_resolve_receipt_tier(argparse.Namespace(pkg="core", affected=True), self.repo))
-        self.assertIsNone(_resolve_receipt_tier(argparse.Namespace(pkg="core", branch="HEAD"), self.repo))
+        self.assertEqual(_resolve_receipt_tier(argparse.Namespace(pkg="core", diff=True), self.repo), "diff")
+        self.assertEqual(_resolve_receipt_tier(argparse.Namespace(pkg="core", affected=True), self.repo), "affected")
+        self.assertEqual(_resolve_receipt_tier(argparse.Namespace(pkg="core", branch="HEAD"), self.repo), "diff")
 
         # _record_test_receipt_safe returns None when is_real_run=False.
         self.assertIsNone(_record_test_receipt_safe(self.repo, tier="full", exit_code=0, is_real_run=False))
@@ -373,6 +375,38 @@ class TestFenceCommitReceipt(unittest.TestCase):
         # Oldest 5 synthetic entries (00..04) must have been evicted.
         for i in range(5):
             self.assertNotIn(f"/fake/repo_{i:02d}", entries)
+
+    def test_diff_scoped_receipt_saved_without_downgrade_and_accepted_non_onboarded(self) -> None:
+        # Dirty the repo so evaluate_commit_gate sees session_has_code=True
+        (self.repo / "app.py").write_text("def add(a, b):\n    return a + b + 42\n", encoding="utf-8")
+        _git(self.repo, "add", "app.py")
+
+        # Saving a diff receipt works and is visible when min_tier="diff"
+        saved_diff = save_test_verification_receipt(self.repo, tier="diff", exit_code=0, state_dir=self.state_dir)
+        self.assertIsNotNone(saved_diff)
+        self.assertIsNone(load_valid_test_receipt(self.repo, state_dir=self.state_dir))
+        loaded_diff = load_valid_test_receipt(self.repo, state_dir=self.state_dir, min_tier="diff")
+        self.assertIsNotNone(loaded_diff)
+        self.assertEqual(loaded_diff["tier"], "diff")
+
+        # Non-onboarded repo accepts fresh exit-0 diff receipt in evaluate_commit_gate
+        err_buf = io.StringIO()
+        with patch("sys.stderr", err_buf):
+            allow = evaluate_commit_gate(
+                state=_base_dirty_state(),
+                effective_cwd=self.repo,
+                cmd="git commit -m 'feat: non-onboarded diff receipt'",
+                state_dir=self.state_dir,
+            )
+        self.assertIsNone(allow)
+        self.assertIn("non-onboarded repo", err_buf.getvalue())
+
+        # Saving a full receipt upgrades, and a subsequent diff receipt on same tree_sig must NOT downgrade it
+        save_test_verification_receipt(self.repo, tier="full", exit_code=0, state_dir=self.state_dir)
+        save_test_verification_receipt(self.repo, tier="diff", exit_code=0, state_dir=self.state_dir)
+        after = load_valid_test_receipt(self.repo, state_dir=self.state_dir)
+        self.assertIsNotNone(after)
+        self.assertEqual(after["tier"], "full")
 
 
 if __name__ == "__main__":

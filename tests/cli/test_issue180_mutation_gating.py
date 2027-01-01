@@ -180,7 +180,7 @@ class TestNonOnboardedRepoMutationGating(unittest.TestCase):
                 self.assertEqual(deny_onboarded["decision"], "deny")
                 self.assertIn("agyis test --mutation --staged", deny_onboarded["reason"])
 
-                # Slow-suite guardrail also sees primary repo's .agyis/test_manifest.json from linked worktree
+                # Slow-suite guardrail runs even when primary repo has .agyis/test_manifest.json (Horizon 1C)
                 planned_stub = [
                     ("app.py", wt_app, "", FunctionMutant("", "condition_inversion", i + 1, "", f"f{i}"))
                     for i in range(6)
@@ -190,9 +190,9 @@ class TestNonOnboardedRepoMutationGating(unittest.TestCase):
                     kept_wt, did_scale_wt = _apply_slow_suite_guardrail(
                         planned_stub, 0, 0, 25.0, wt_sub, MutationConfig(repo_root=wt_sub), True
                     )
-                self.assertFalse(did_scale_wt)
-                self.assertEqual(len(kept_wt), 6)
-                self.assertEqual(err_wt.getvalue(), "")
+                self.assertTrue(did_scale_wt)
+                self.assertEqual(len(kept_wt), 3)
+                self.assertIn("Slow baseline detected", err_wt.getvalue())
 
     def test_non_onboarded_repo_skips_mutation_but_still_requires_native_tests(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -217,16 +217,29 @@ class TestNonOnboardedRepoMutationGating(unittest.TestCase):
                 os.environ.pop("AGYIS_NO_MUTATION", None)
                 os.environ.pop("AGYIS_FENCE_BYPASS", None)
 
-                # Native test verification (TIER_RANKS["pkg"]) STILL blocks even when not onboarded
-                deny_tier = evaluate_commit_gate(
-                    state=dict(base_state),
+                # Horizon 1C: non-onboarded repo accepts recent exit-0 affected run with advisory
+                err_affected = io.StringIO()
+                with patch("sys.stderr", err_affected):
+                    allow_affected = evaluate_commit_gate(
+                        state=dict(base_state),
+                        effective_cwd=repo,
+                        cmd="git commit -m 'feat: external change'",
+                        state_dir=state_dir,
+                    )
+                self.assertIsNone(allow_affected)
+                self.assertIn("non-onboarded repo", err_affected.getvalue())
+
+                # No test verification at all (None/spec) STILL blocks even when not onboarded
+                untested_state = dict(base_state, verified_tier=None)
+                deny_untested = evaluate_commit_gate(
+                    state=untested_state,
                     effective_cwd=repo,
                     cmd="git commit -m 'feat: external change'",
                     state_dir=state_dir,
                 )
-                self.assertIsNotNone(deny_tier)
-                self.assertEqual(deny_tier["decision"], "deny")
-                self.assertIn("full package or workspace test suite", deny_tier["reason"])
+                self.assertIsNotNone(deny_untested)
+                self.assertEqual(deny_untested["decision"], "deny")
+                self.assertIn("Recovery:", deny_untested["reason"])
 
                 # Once pkg/full tests pass, non-onboarded repo skips staged mutation gate with stderr note
                 verified_state = dict(base_state, verified_tier="full")
@@ -452,7 +465,7 @@ class TestSlowMonolithicSuiteGuardrail(unittest.TestCase):
                 os.chdir(old_cwd)
 
         self.assertEqual(len(captured_configs), 3)
-        self.assertEqual(captured_configs[0].max_mutants_total, 20)
+        self.assertEqual(captured_configs[0].max_mutants_total, 10)
         self.assertFalse(captured_configs[0].max_mutants_explicit)
         self.assertEqual(captured_configs[1].max_mutants_total, 12)
         self.assertTrue(captured_configs[1].max_mutants_explicit)
@@ -628,15 +641,15 @@ class TestSlowMonolithicSuiteGuardrail(unittest.TestCase):
             self.assertFalse(res_fast.sampled)
             self.assertNotIn("Slow baseline", err_fast)
 
-            # 7. Presence of .agyis/test_manifest.json disables the guardrail
+            # 7. Horizon 1C: .agyis/test_manifest.json no longer bypasses the slow-suite guardrail
             (root / ".agyis").mkdir(parents=True, exist_ok=True)
             (root / ".agyis" / "test_manifest.json").write_text("{}\n", encoding="utf-8")
             res_manifest, err_manifest = _run_with_baseline(
                 25.0, MutationConfig(repo_root=root, max_mutants_total=20)
             )
-            self.assertEqual(res_manifest.total_mutants, 18)
-            self.assertFalse(res_manifest.sampled)
-            self.assertNotIn("Slow baseline", err_manifest)
+            self.assertEqual(res_manifest.total_mutants, 3)
+            self.assertTrue(res_manifest.sampled)
+            self.assertIn("Slow baseline", err_manifest)
 
 
 if __name__ == "__main__":

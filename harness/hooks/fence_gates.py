@@ -143,15 +143,22 @@ def evaluate_commit_gate(
     eff_tier = verified_tier if verified_tier is not None else state.get("verified_tier")
     eff_tier_rank = TIER_RANKS.get(eff_tier or "", 0)
     if session_has_code and eff_tier_rank < TIER_RANKS["pkg"]:
+        is_onboarded = is_repo_onboarded_for_mutation(repo_root)
         has_valid_receipt = load_valid_test_receipt(repo_root, state_dir=state_dir, max_age_s=600.0) is not None
         if not has_valid_receipt:
-            if not is_repo_onboarded_for_mutation(repo_root) and eff_tier_rank >= TIER_RANKS["diff"]:
+            diff_receipt = (
+                load_valid_test_receipt(repo_root, state_dir=state_dir, max_age_s=600.0, min_tier="diff")
+                if not is_onboarded
+                else None
+            )
+            if not is_onboarded and (eff_tier_rank >= TIER_RANKS["diff"] or diff_receipt is not None):
+                label = eff_tier if eff_tier_rank >= TIER_RANKS["diff"] else diff_receipt["tier"]
                 emit_stderr_diagnostic(
                     f"[AGYIS FENCE] Advisory: non-onboarded repo (.agyis/ absent); "
-                    f"accepting recent exit-0 '{eff_tier}' test verification for commit."
+                    f"accepting recent exit-0 '{label}' test verification for commit."
                 )
             else:
-                recovery_cmd = "agyis test --diff" if not is_repo_onboarded_for_mutation(repo_root) else "agyis test --full"
+                recovery_cmd = "agyis test --diff" if not is_onboarded else "agyis test --full"
                 return {
                     "decision": "deny",
                     "reason": (
