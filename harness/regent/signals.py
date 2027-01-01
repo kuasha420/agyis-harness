@@ -107,7 +107,7 @@ def resolve_effective_autonomy(
 
 
 def _active_workspace_procs(proc_rows: Sequence[Mapping[str, Any]], workspace_root: str) -> list[dict[str, Any]]:
-    ws_norm = str(workspace_root or "").strip()
+    ws_norm = str(workspace_root or "").strip().replace("\\", "/")
     ws_tail = ws_norm.rstrip("/").rsplit("/", 1)[-1] if ws_norm else ""
     active: list[dict[str, Any]] = []
     for row in proc_rows:
@@ -118,7 +118,8 @@ def _active_workspace_procs(proc_rows: Sequence[Mapping[str, Any]], workspace_ro
         if cpu <= _ACTIVE_PROC_CPU_THRESHOLD:
             continue
         args = str(row.get("args") or "")
-        if ws_norm and (ws_norm in args or (ws_tail and len(ws_tail) >= 4 and ws_tail in args)):
+        args_norm = args.replace("\\", "/")
+        if ws_norm and (ws_norm in args_norm or (ws_tail and len(ws_tail) >= 4 and ws_tail in args_norm)):
             active.append({"pid": row.get("pid"), "pcpu": cpu, "args": args[:140]})
         elif not ws_norm and args:
             active.append({"pid": row.get("pid"), "pcpu": cpu, "args": args[:140]})

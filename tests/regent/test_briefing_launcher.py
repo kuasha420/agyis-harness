@@ -233,7 +233,7 @@ class TestRegentBriefingAndLauncher(unittest.TestCase):
         self.assertIn("[REGENT-HANDOFF-V1]", raw)
 
         self.assertTrue(SKILL_SYMLINK.is_symlink())
-        self.assertEqual(os.readlink(SKILL_SYMLINK), "../../harness/skills/regent")
+        self.assertEqual(os.readlink(SKILL_SYMLINK).replace("\\", "/"), "../../harness/skills/regent")
         self.assertEqual(SKILL_SYMLINK.resolve(), SKILL_PATH.parent.resolve())
 
 

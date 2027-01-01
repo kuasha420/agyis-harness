@@ -128,9 +128,12 @@ class TestIssue202WaitEventRelayTelemetry(unittest.TestCase):
     def test_wait_for_board_event_records_cli_wait_event_telemetry(self) -> None:
         old_ts = (datetime.now(timezone.utc) - timedelta(milliseconds=120)).isoformat().replace("+00:00", "Z")
         msg = self.db.post_message(self.fid, "worker-a", "@coordinator [done] finished slice")
-        with sqlite3.connect(self.db_path) as conn:
+        conn = sqlite3.connect(self.db_path)
+        try:
             conn.execute("UPDATE fleet_messages SET created_at = ? WHERE seq = ?", (old_ts, msg["seq"]))
             conn.commit()
+        finally:
+            conn.close()
 
         res = wait_for_board_event(
             self.db,
