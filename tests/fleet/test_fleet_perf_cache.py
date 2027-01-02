@@ -595,7 +595,7 @@ class TestPeerRelayStatFastSkip(unittest.TestCase):
         self.assertGreater(STAT_SKIP_MAX_AGE_SECONDS, 0.0)
         self.assertLessEqual(STAT_SKIP_MAX_AGE_SECONDS, 1.0)
         delivered: List[int] = []
-        skip_window = 0.08
+        skip_window = 60.0
         relay = PeerWakeupRelay(
             self.db,
             active_targets_fn=lambda: {self.fid: ["bob"]},

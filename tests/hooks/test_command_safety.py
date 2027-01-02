@@ -1309,7 +1309,7 @@ class TestCommandSafetyV1530(unittest.TestCase):
 
         fake_bin = Path("/opt/uv/py314/bin")
         with patch("harness.hooks.command_safety_hook.find_hermetic_uv_python_bin", return_value=fake_bin):
-            with patch.dict(os.environ, {"PATH": f"{fake_bin}:/usr/bin"}, clear=False):
+            with patch.dict(os.environ, {"PATH": f"{fake_bin}{os.pathsep}/usr/bin"}, clear=False):
                 dec, mod, _ = sanitize_command("python3 -V")
                 self.assertEqual(dec, "allow")
                 self.assertIsNone(mod)

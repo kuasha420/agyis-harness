@@ -950,7 +950,7 @@ class TestInlineScriptGuardPolish(unittest.TestCase):
                 self.assertIsNotNone(mod_two, f"Expected promotion: {rsn_two}")
                 runner_cmd = (mod_two or "").replace("\\", "/")
                 bash_bin: str | None = "bash"
-                if _sys.platform == "win32":
+                if os.name == "nt":
                     import shutil as _shutil
 
                     py_posix = _sys.executable.replace("\\", "/")
