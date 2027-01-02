@@ -24,12 +24,17 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from typing import Any, Dict, List, Optional
 import unittest
 from unittest.mock import patch
 
+import pytest
+
 from harness.cli import main as cli_main
+
+pytestmark = pytest.mark.integration
 
 from harness.fleet.board_client import remote_board_post, remote_board_read
 from harness.fleet.board_db import FleetBoardDB, wait_for_board_event
@@ -58,7 +63,6 @@ from harness.fleet.board_server import FleetBoardServer
 from harness.fleet.jobs_db import FleetJobsDB
 from harness.fleet.manifest import FleetManifest, FleetNode
 from harness.remote.runner import RemoteRunner
-from tests._ci_timing import ci_budget
 
 
 class _FakePipeProc:
@@ -642,13 +646,14 @@ class TestStreamSSHCommandAndTokenSecurity(unittest.TestCase):
             self.assertGreater(sup_pid, 0)
 
             # Wait for turn 1 result, then post @w-detached follow-up turn 2 to prove live mention forwarding!
-            deadline = time.monotonic() + ci_budget(3.0, win_multiplier=4.0)
+            poll_ev = threading.Event()
+            deadline = time.monotonic() + 10.0
             mem_t1: Dict[str, Any] = {}
             while time.monotonic() < deadline:
                 mem_t1 = db.get_member("flt_sup", "w-detached") or {}
                 if mem_t1.get("state") == "waiting" and mem_t1.get("tokens_used") == 500:
                     break
-                time.sleep(0.01)
+                poll_ev.wait(0.01)
             self.assertEqual(mem_t1.get("tokens_used"), 500)
             self.assertEqual(mem_t1.get("activity"), "turn 1 ok")
             db.post_message("flt_sup", "coordinator", "@w-detached follow-up-turn-2")
@@ -662,7 +667,7 @@ class TestStreamSSHCommandAndTokenSecurity(unittest.TestCase):
                 sup_gone = not is_pid_alive(sup_pid)
                 if mem_det.get("state") == "waiting" and mem_det.get("tokens_used") == 777 and not sup_broker.exists() and sup_gone:
                     break
-                time.sleep(0.01)
+                poll_ev.wait(0.01)
             self.assertTrue(sup_gone)
             self.assertEqual(mem_det.get("state"), "waiting")
             self.assertEqual(mem_det.get("steps"), 1)
@@ -867,7 +872,8 @@ class TestStreamSSHCommandAndTokenSecurity(unittest.TestCase):
                         finally:
                             conn.close()
 
-                    deadline = time.monotonic() + 2.5
+                    poll_ev = threading.Event()
+                    deadline = time.monotonic() + 5.0
                     sub_snap: Optional[Dict[str, Any]] = None
                     full_snap: Dict[str, Any] = {}
                     while time.monotonic() < deadline:
@@ -876,7 +882,7 @@ class TestStreamSSHCommandAndTokenSecurity(unittest.TestCase):
                         if isinstance(mem.get("sub_swarm"), dict):
                             sub_snap = mem["sub_swarm"]
                             break
-                        time.sleep(0.01)
+                        poll_ev.wait(0.01)
                     assert sub_snap is not None, "subswarm_watcher did not push sub_swarm to /api/fleet"
                     self.assertEqual(sub_snap["swarm_id"], "cid-sub-99")
                     self.assertEqual(sub_snap["surface"], "cli")
@@ -893,7 +899,7 @@ class TestStreamSSHCommandAndTokenSecurity(unittest.TestCase):
 
                     with open(swarm_dir / "board.jsonl", "a", encoding="utf-8") as fh:
                         fh.write(json.dumps({"seq": 2, "agent": "sub-b", "text": "@sub-a [done] verified", "time": "2026-12-26T00:02:00Z"}) + "\n")
-                    deadline2 = time.monotonic() + 2.5
+                    deadline2 = time.monotonic() + 5.0
                     updated_head = 1
                     while time.monotonic() < deadline2:
                         snap2 = _fetch_fleet()
@@ -901,7 +907,7 @@ class TestStreamSSHCommandAndTokenSecurity(unittest.TestCase):
                         updated_head = int((mem2.get("sub_swarm") or {}).get("head") or 0)
                         if updated_head >= 2:
                             break
-                        time.sleep(0.01)
+                        poll_ev.wait(0.01)
                     self.assertEqual(updated_head, 2)
                 finally:
                     parent_proc.stdin.close()
@@ -913,13 +919,13 @@ class TestStreamSSHCommandAndTokenSecurity(unittest.TestCase):
                 w_pid = int(pid_file.read_text(encoding="utf-8").strip())
                 from harness.utils.proc import is_pid_alive
 
-                gone_deadline = time.monotonic() + 2.0
+                gone_deadline = time.monotonic() + 5.0
                 child_gone = False
                 while time.monotonic() < gone_deadline:
                     if not is_pid_alive(w_pid):
                         child_gone = True
                         break
-                    time.sleep(0.01)
+                    poll_ev.wait(0.01)
                 self.assertTrue(child_gone, f"subswarm_watcher pid={w_pid} outlived its parent agy process")
 
 

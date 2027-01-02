@@ -19,6 +19,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import pytest
+
 from harness.re.address import parse_binary_sections
 from harness.re.cli_helpers import (
     add_binary_flag,
@@ -34,6 +36,9 @@ from harness.re.reader import (
     read_binary_batch,
     va_to_file_offset,
 )
+from tests.re._fixtures import build_pe32plus as _build_pe32plus
+
+pytestmark = pytest.mark.unit
 
 # .rodata layout @ 0x402000 for synthetic ELF64
 _OFF_VT = 0x00          # 2x uint64 code ptrs + 1x uint64 non-code sentinel (24B)
@@ -74,42 +79,6 @@ def _build_elf64_with_bss(text_bytes: bytes, rodata_bytes: bytes) -> bytes:
     sh_bss = struct.pack("<IIQQQQIIQQ", 15, 8, 0x3, 0x403000, shstr_off, 0x100, 0, 0, 16, 0)
     sh_shstr = struct.pack("<IIQQQQIIQQ", 20, 3, 0x0, 0, shstr_off, len(shstrtab), 0, 0, 1, 0)
     return ehdr + text_bytes + rodata_bytes + shstrtab + sh_null + sh_text + sh_rodata + sh_bss + sh_shstr
-
-
-def _build_pe32plus(text_bytes: bytes, rdata_bytes: bytes, image_base: int = 0x140000000) -> bytes:
-    """Build synthetic PE32+ (x86-64): .text RVA 0x1000, .rdata RVA 0x2000."""
-    e_lfanew = 0x40
-    dos_hdr = bytearray(e_lfanew)
-    dos_hdr[:2] = b"MZ"
-    struct.pack_into("<I", dos_hdr, 0x3C, e_lfanew)
-
-    opt_hdr_size = 0xF0
-    coff = b"PE\x00\x00" + struct.pack("<HHIIIHH", 0x8664, 2, 0, 0, 0, opt_hdr_size, 0x22)
-    opt = bytearray(opt_hdr_size)
-    struct.pack_into("<H", opt, 0, 0x20B)       # PE32+
-    struct.pack_into("<Q", opt, 24, image_base) # ImageBase
-
-    text_off = 0x200
-    rdata_off = 0x300
-    sec_text = struct.pack(
-        "<8sIIIIIIHHI", b".text\x00\x00\x00", len(text_bytes), 0x1000, len(text_bytes), text_off,
-        0, 0, 0, 0, 0x60000020,
-    )
-    sec_rdata = struct.pack(
-        "<8sIIIIIIHHI", b".rdata\x00\x00", len(rdata_bytes), 0x2000, len(rdata_bytes), rdata_off,
-        0, 0, 0, 0, 0x40000040,
-    )
-    buf = bytearray(rdata_off + len(rdata_bytes))
-    buf[: len(dos_hdr)] = dos_hdr
-    buf[e_lfanew : e_lfanew + len(coff)] = coff
-    opt_start = e_lfanew + len(coff)
-    buf[opt_start : opt_start + len(opt)] = opt
-    sec_start = opt_start + opt_hdr_size
-    buf[sec_start : sec_start + 40] = sec_text
-    buf[sec_start + 40 : sec_start + 80] = sec_rdata
-    buf[text_off : text_off + len(text_bytes)] = text_bytes
-    buf[rdata_off : rdata_off + len(rdata_bytes)] = rdata_bytes
-    return bytes(buf)
 
 
 def _build_rodata_payload() -> bytes:

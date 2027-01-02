@@ -14,9 +14,13 @@ import tempfile
 import threading
 import unittest
 
+import pytest
+
 from harness.gui.server import _ALLOWED_PLAYBACK_ASSETS, TrajectoryServer
 from harness.watchtower.engine import SCHEMA_VERSION, WatchtowerEngine
 from tests.helpers.env import isolated_feature_env
+
+pytestmark = pytest.mark.unit
 
 
 class _TrackingWatchtowerEngine(WatchtowerEngine):

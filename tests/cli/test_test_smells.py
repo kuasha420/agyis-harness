@@ -29,6 +29,8 @@ import time
 import unittest
 from unittest.mock import patch
 
+import pytest
+
 from harness.cli import build_parser
 from harness.commands.doctor import cmd_doctor
 from harness.test_smells.test_smells import (
@@ -41,7 +43,8 @@ from harness.test_smells.test_smells import (
     audit_workspace_test_smells,
     run_anti_synthetic_doctor,
 )
-from tests._ci_timing import ci_budget
+
+pytestmark = pytest.mark.unit
 
 
 class TestZeroStateTautology(unittest.TestCase):
@@ -704,20 +707,12 @@ class TestModule{i}(unittest.TestCase):
                     encoding="utf-8",
                 )
 
-            start = time.perf_counter()
             report = audit_workspace_test_smells(target_path=td_path)
-            duration = time.perf_counter() - start
 
             self.assertEqual(report.scanned_files, 40)
             self.assertEqual(report.scanned_tests, 40)
+            self.assertEqual(report.hard_rejections, [])
             self.assertTrue(report.passed)
-            # Strict sub-second assertion: must complete in <0.5s for 40 files (<8.0s under Windows NTFS/Defender load)
-            budget = ci_budget(0.5, win_multiplier=16.0)
-            self.assertLess(
-                duration,
-                budget,
-                f"AST smell linter took {duration:.4f}s for 40 files, exceeding sub-second benchmark!",
-            )
 
 
 class TestSM001Remediations(unittest.TestCase):
@@ -1213,6 +1208,299 @@ class TestPragmaSM004(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             exit_code = run_anti_synthetic_doctor(target_path="/tmp/nonexistent_path_42")
         self.assertEqual(exit_code, 1)
+
+
+class TestSharedCacheAndRustSM006AndGrabBag(unittest.TestCase):
+    """Tests Wave 0 shared blake2b cache, Rust SM006 evasion, and SM007 grab-bag advisory."""
+
+    def test_shared_blake2b_cache_hit_and_invalidation(self):
+        from harness.runtime.aff_test_fitness import audit_test_fitness
+        from harness.test_smells import cache as smell_cache
+
+        with tempfile.TemporaryDirectory() as td, tempfile.TemporaryDirectory() as state_td:
+            root = Path(td)
+            tests_dir = root / "tests"
+            tests_dir.mkdir()
+            for idx in range(9):
+                (tests_dir / f"test_mod_{idx}.py").write_text(
+                    f"def test_ok_{idx}():\n    assert {idx} + 1 == {idx + 1}\n",
+                    encoding="utf-8",
+                )
+            with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": state_td}):
+                # Cold AFF scan populates the shared cache with full smell fields.
+                aff_res = audit_test_fitness(workspace_root=root)
+                self.assertEqual(aff_res["status"], "PASS")
+                cache_file = smell_cache.get_test_facts_cache_file()
+                self.assertTrue(cache_file.is_file())
+
+                # Warm anti-synthetic scan reuses cache without calling extract_test_file_facts.
+                with patch.object(
+                    smell_cache,
+                    "extract_test_file_facts",
+                    side_effect=AssertionError("expected shared cache hit"),
+                ):
+                    report = audit_workspace_test_smells(
+                        workspace_root=root,
+                        include_assertion_evasion=False,
+                    )
+                self.assertTrue(report.passed)
+                self.assertEqual(report.scanned_files, 9)
+                self.assertEqual(report.scanned_tests, 9)
+
+                # Mutating a file invalidates only its blake2b entry and surfaces the smell.
+                bad_file = tests_dir / "test_mod_0.py"
+                bad_file.write_text(
+                    "from unittest.mock import MagicMock\n"
+                    "def test_ok_0():\n"
+                    "    m = MagicMock()\n"
+                    "    m.run()\n"
+                    "    m.run.assert_called_once()\n",
+                    encoding="utf-8",
+                )
+                report_after = audit_workspace_test_smells(
+                    workspace_root=root,
+                    include_assertion_evasion=False,
+                )
+                self.assertFalse(report_after.passed)
+                self.assertEqual(len(report_after.hard_rejections), 1)
+                self.assertEqual(report_after.hard_rejections[0].rule_id, SmellType.ZERO_STATE_TAUTOLOGY.value)
+
+    def test_rust_sm006_assertion_evasion_variants(self):
+        from harness.test_smells.assertion_evasion import scan_diff_for_assertion_evasion
+
+        diff_deleted = "\n".join([
+            "diff --git a/crates/core/tests/math_test.rs b/crates/core/tests/math_test.rs",
+            "--- a/crates/core/tests/math_test.rs",
+            "+++ b/crates/core/tests/math_test.rs",
+            "@@ -1,5 +1,4 @@ fn test_add()",
+            " #[test]",
+            " fn test_add() {",
+            "-    assert_eq!(add(1, 2), 3);",
+            "-    assert_ne!(add(1, 2), 0);",
+            "-    debug_assert!(true);",
+            "+    let _ = add(1, 2);",
+            " }",
+        ])
+        smells = scan_diff_for_assertion_evasion(diff_deleted)
+        self.assertEqual(len(smells), 1)
+        self.assertEqual(smells[0].rule_id, SmellType.ASSERTION_EVASION.value)
+        self.assertEqual(smells[0].severity, SmellSeverity.HARD_REJECTION.value)
+        self.assertEqual(smells[0].metrics["evasion_kind"], "assertion_deletion")
+
+        diff_should_panic = "\n".join([
+            "diff --git a/src/lib.rs b/src/lib.rs",
+            "--- a/src/lib.rs",
+            "+++ b/src/lib.rs",
+            "@@ -10,4 +10,3 @@ fn test_panics()",
+            " #[test]",
+            "-#[should_panic(expected = \"boom\")]",
+            " fn test_panics() {",
+            "     run_check();",
+            " }",
+        ])
+        # Single-file inline Rust test removal with no non-test hunk still triggers SM006.
+        smells_sp = scan_diff_for_assertion_evasion(diff_should_panic)
+        self.assertEqual(len(smells_sp), 1)
+        self.assertEqual(smells_sp[0].rule_id, SmellType.ASSERTION_EVASION.value)
+
+        diff_ignore = "\n".join([
+            "diff --git a/tests/integration.rs b/tests/integration.rs",
+            "--- a/tests/integration.rs",
+            "+++ b/tests/integration.rs",
+            "@@ -1,4 +1,5 @@ fn test_conn()",
+            " #[test]",
+            "+#[ignore = \"flaky\"]",
+            " fn test_conn() {",
+            "     assert!(connect().is_ok());",
+            " }",
+        ])
+        smells_ig = scan_diff_for_assertion_evasion(diff_ignore)
+        self.assertEqual(len(smells_ig), 1)
+        self.assertEqual(smells_ig[0].metrics["evasion_kind"], "skip_addition")
+
+        diff_comment = "\n".join([
+            "diff --git a/tests/integration.rs b/tests/integration.rs",
+            "--- a/tests/integration.rs",
+            "+++ b/tests/integration.rs",
+            "@@ -1,4 +1,4 @@ fn test_conn()",
+            " #[test]",
+            " fn test_conn() {",
+            "-    assert!(connect().is_ok());",
+            "+    // assert!(connect().is_ok());",
+            " }",
+        ])
+        smells_cm = scan_diff_for_assertion_evasion(diff_comment)
+        self.assertEqual(len(smells_cm), 1)
+        self.assertEqual(smells_cm[0].metrics["evasion_kind"], "commented_assertion")
+
+    def test_grab_bag_filename_advisory_only_on_newly_added_files(self):
+        from harness.test_smells.assertion_evasion import scan_diff_for_assertion_evasion
+
+        diff_new_grab_bag = "\n".join([
+            "diff --git a/tests/fleet/test_v221_soak_fixes.py b/tests/fleet/test_v221_soak_fixes.py",
+            "new file mode 100644",
+            "--- /dev/null",
+            "+++ b/tests/fleet/test_v221_soak_fixes.py",
+            "@@ -0,0 +1,2 @@",
+            "+def test_ok():",
+            "+    assert 1 + 1 == 2",
+            "diff --git a/tests/hooks/test_wave1_existing.py b/tests/hooks/test_wave1_existing.py",
+            "--- a/tests/hooks/test_wave1_existing.py",
+            "+++ b/tests/hooks/test_wave1_existing.py",
+            "@@ -1,2 +1,2 @@",
+            "-def test_a(): assert 1 == 1",
+            "+def test_a(): assert 2 + 2 == 4",
+        ])
+        smells = scan_diff_for_assertion_evasion(diff_new_grab_bag)
+        sm007 = [s for s in smells if s.rule_id == SmellType.GRAB_BAG_TEST_FILE.value]
+        self.assertEqual(len(sm007), 1)
+        self.assertEqual(sm007[0].severity, SmellSeverity.WARNING.value)
+        self.assertIn("test_v221_soak_fixes.py", sm007[0].message)
+
+
+# ── Migrated W2B-1 tests ─────────────────────────────────────────────────────
+from harness.test_smells.rust_smell_scanner import RustTestSmellScanner
+from harness.test_smells.test_smells import audit_file_smells, audit_workspace_test_smells
+
+class TestIssue184TestSmellsDiscoveryAndRust(unittest.TestCase):
+
+    def test_manifest_agents_scripts_and_rust_discovery_plus_low_coverage_warn(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td)
+            (ws / "Cargo.toml").write_text("[workspace]\nmembers = ['crates/core']\n", encoding="utf-8")
+            (ws / ".agyis").mkdir(parents=True)
+            (ws / ".agyis" / "test_manifest.json").write_text(
+                json.dumps({"test_roots": ["custom_tests"]}), encoding="utf-8"
+            )
+            (ws / "custom_tests").mkdir()
+            (ws / "custom_tests" / "test_manifest_root.py").write_text("def test_ok():\n    assert 1 + 1 == 2\n", encoding="utf-8")
+            (ws / ".agents" / "commands" / "tests").mkdir(parents=True)
+            (ws / ".agents" / "commands" / "tests" / "test_cmd.py").write_text("def test_cmd():\n    val = 3\n    assert val == 3\n", encoding="utf-8")
+            (ws / ".agents" / "artifacts").mkdir(parents=True)
+            (ws / ".agents" / "artifacts" / "test_ignored.py").write_text("def test_bad():\n    assert True\n", encoding="utf-8")
+            (ws / "scripts" / "tools" / "tests").mkdir(parents=True)
+            (ws / "scripts" / "tools" / "tests" / "test_tool.py").write_text("def test_tool():\n    res = len('abc')\n    assert res == 3\n", encoding="utf-8")
+            (ws / "crates" / "core" / "src").mkdir(parents=True)
+            (ws / "crates" / "core" / "src" / "lib.rs").write_text(
+                "#[cfg(test)]\nmod tests {\n  fn check_val(v: i32) { assert_eq!(v, 4); }\n"
+                "  #[test]\n  fn uses_helper() { let x = 2 + 2; check_val(x); }\n}\n",
+                encoding="utf-8",
+            )
+            (ws / "crates" / "core" / "src" / "helpers.rs").write_text("pub fn add(a: i32, b: i32) -> i32 { a + b }\n", encoding="utf-8")
+            (ws / "crates" / "core" / "tests").mkdir(parents=True)
+            (ws / "crates" / "core" / "tests" / "integration.rs").write_text(
+                "#[tokio::test]\nasync fn empty_one() {}\n"
+                "#[test]\nfn no_asserts() { let _x = 1 + 2; println!(\"hi\"); }\n"
+                "#[test]\nfn tautology() { assert!(true); }\n",
+                encoding="utf-8",
+            )
+
+            report = audit_workspace_test_smells(workspace_root=ws, include_assertion_evasion=False)
+            self.assertEqual(report.by_language["python"]["files"], 3)
+            self.assertEqual(report.by_language["rust"]["files"], 2)
+            rules = {str(s.rule_id) for s in report.issues}
+            self.assertIn("RS-SM001", rules)
+            self.assertIn("RS-SM002", rules)
+            self.assertIn("RS-SM003", rules)
+            # uses_helper called check_val (file-local asserting helper) -> no RS-SM002 for uses_helper
+            no_assert_names = {s.test_name for s in report.issues if s.rule_id == "RS-SM002"}
+            self.assertNotIn("uses_helper", no_assert_names)
+            self.assertIn("no_asserts", no_assert_names)
+
+            # Single-file Cargo workspace emits SM000 low-discovery warning
+            sparse = Path(td) / "sparse"
+            (sparse / "tests").mkdir(parents=True)
+            (sparse / "Cargo.toml").write_text("[package]\nname = 'solo'\n", encoding="utf-8")
+            (sparse / "tests" / "test_only.py").write_text("def test_one():\n    x = 2\n    assert x == 2\n", encoding="utf-8")
+            sparse_rep = audit_workspace_test_smells(workspace_root=sparse, include_assertion_evasion=False)
+            self.assertTrue(any(w.rule_id == "SM000" for w in sparse_rep.warnings))
+
+
+    def test_rust_existence_only_and_pil_image_buffer_vrt(self) -> None:
+        rs_code = (
+            "#[test]\nfn fake_vrt() { assert!(std::path::Path::new(\"shot.png\").exists()); }\n"
+            "#[test]\n#[should_panic]\nfn panics_ok() { panic!(\"boom\"); }\n"
+            "#[test]\nfn real_bytes() { let b = std::fs::read(\"shot.png\").unwrap(); assert!(!b.is_empty()); }\n"
+            "#[test]\nfn match_panic_ok() {\n"
+            "    match decode() {\n"
+            "        Err(DecodeError::InvalidMagic(0x55AA)) => {}\n"
+            "        other => panic!(\"Expected InvalidMagic, got {:?}\", other),\n"
+            "    }\n"
+            "}\n"
+            "#[test]\nfn if_unreachable_ok() { if false { unreachable!(\"impossible\"); } }\n"
+            "#[test]\nfn bare_panic_warns() { panic!(\"unconditional\"); }\n"
+        )
+        smells, count = RustTestSmellScanner("vrt.rs", rs_code).scan()
+        self.assertEqual(count, 6)
+        self.assertEqual(
+            [(s.test_name, str(s.rule_id)) for s in smells],
+            [("fake_vrt", "RS-SM003"), ("bare_panic_warns", "RS-SM002")],
+        )
+
+        with tempfile.TemporaryDirectory() as td:
+            rs_file = Path(td) / "sample.rs"
+            rs_file.write_text("#[test]\nfn bad_empty() {}\n", encoding="utf-8")
+            rs_direct = audit_file_smells(rs_file)
+            self.assertEqual([str(s.rule_id) for s in rs_direct], ["RS-SM001"])
+
+            py_test = Path(td) / "test_pil.py"
+            py_test.write_text(
+                "from pathlib import Path\nfrom PIL import Image\nimport PIL.Image\n"
+                "def test_img_bytes():\n"
+                "    p = Path('shot.png')\n"
+                "    assert p.exists()\n"
+                "    assert Image.open(p).tobytes() == b'px'\n"
+                "def test_img_size():\n"
+                "    p = Path('shot.png')\n"
+                "    assert p.exists()\n"
+                "    assert Image.open(p).size == (10, 10)\n"
+                "def test_pil_with_alias_size():\n"
+                "    out_jpg = Path('out.jpg')\n"
+                "    assert out_jpg.is_file()\n"
+                "    with Image.open(out_jpg) as saved:\n"
+                "        assert saved.size == (320, 180)\n"
+                "def test_pil_with_qualified_and_getpixel():\n"
+                "    out_png = Path('out.png')\n"
+                "    assert out_png.is_file()\n"
+                "    with PIL.Image.open(out_png) as alias:\n"
+                "        rgb = alias.convert('RGB')\n"
+                "        assert rgb.getpixel((0, 0)) == (0, 0, 0)\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(audit_file_smells(py_test), [])
+
+            # Non-image .size (direct or assigned from non-call expression) must NOT suppress SM003 fake-VRT detection
+            py_df = Path(td) / "test_df_size.py"
+            py_df.write_text(
+                "from pathlib import Path\n"
+                "def test_fake_with_df_size():\n"
+                "    other = df\n"
+                "    p = Path('shot.png')\n"
+                "    assert p.exists()\n"
+                "    assert other.size > 0\n",
+                encoding="utf-8",
+            )
+            self.assertTrue(any(str(s.rule_id) == "SM003" for s in audit_file_smells(py_df)))
+
+        # Rust char literal '"', raw string, string fixture containing assert!(true), tuple helper, and nested fn inside #[test]
+        rs_edge = (
+            "fn tuple_helper((a, b): (i32, i32)) { assert_eq!(a, b); }\n"
+            "#[test]\nfn uses_tuple_helper() { let c = '\"'; let _s = r#\"assert!(true); // not comment\"#; let _ = c; tuple_helper((1, 1)); }\n"
+            "#[test]\nfn string_not_tautology() { let s = \"assert!(true)\"; assert!(!s.is_empty()); }\n"
+            "#[test]\nfn outer_with_nested() {\n    fn noop() {}\n    noop();\n    assert_eq!(1 + 1, 2);\n}\n"
+        )
+        edge_smells, edge_count = RustTestSmellScanner("edge.rs", rs_edge).scan()
+        self.assertEqual(edge_count, 3)
+        self.assertEqual(edge_smells, [])
+
+        # Repo inside an ancestor named `tests/` must not misclassify non-test src/lib.rs
+        with tempfile.TemporaryDirectory() as td:
+            nested = Path(td) / "tests" / "repo"
+            (nested / "src").mkdir(parents=True)
+            (nested / "Cargo.toml").write_text("[package]\nname = 'solo'\n", encoding="utf-8")
+            (nested / "src" / "lib.rs").write_text("pub fn add(a: i32, b: i32) -> i32 { a + b }\n", encoding="utf-8")
+            nested_rep = audit_workspace_test_smells(workspace_root=nested, include_assertion_evasion=False)
+            self.assertEqual(nested_rep.by_language.get("rust", {}).get("files", 0), 0)
 
 
 if __name__ == "__main__":

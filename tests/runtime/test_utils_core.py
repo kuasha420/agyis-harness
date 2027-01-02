@@ -19,6 +19,11 @@ from unittest.mock import patch
 
 from harness.utils import context, git, sqlite as sqlite_util, state, theme
 
+import pytest
+from tests.helpers.fixtures import symlink_or_skip
+
+pytestmark = pytest.mark.unit
+
 
 class TestUtilsContext(unittest.TestCase):
     """Tests for get_config_dir and get_active_app_data_dir precedence."""
@@ -123,7 +128,7 @@ class TestUtilsState(unittest.TestCase):
             self.assertEqual(target.read_text(encoding="utf-8"), "updated")
 
             link = tmp_p / "link.txt"
-            link.symlink_to(target)
+            symlink_or_skip(self, link, target)
             with self.assertRaises(OSError):
                 state.atomic_write_bytes(link, b"nope", reject_symlink=True)
             self.assertEqual(target.read_text(encoding="utf-8"), "updated")

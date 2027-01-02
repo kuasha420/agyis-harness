@@ -30,8 +30,15 @@ from unittest.mock import patch
 import urllib.error
 import urllib.request
 
+import pytest
+
 from harness.gui.server import start_trajectory_server
 from harness.gui import trajectory_catalog
+from tests.helpers.fixtures import require_node
+
+pytestmark = pytest.mark.integration
+
+_MOCK_DOM_JS = json.dumps(str(Path(__file__).resolve().parents[1] / "fixtures" / "mock_dom.js"))
 from harness.gui.trajectory_hud import (
     atc_context_layout,
     build_trajectory_hud_script,
@@ -59,9 +66,7 @@ class TestGuiV235ParityAndOrbitalAegis(unittest.TestCase):
         """Runs all 5 JS/DOM unit scenarios in a single Node vm subprocess (<=2 total spawns)."""
         if cls._batched_node_out is not None:
             return cls._batched_node_out
-        node_bin = shutil.which("node")
-        if not node_bin:
-            test_case.skipTest("node binary unavailable")
+        node_bin = require_node()
 
         assets = importlib.resources.files("harness.gui.assets")
         asset_texts = {
@@ -76,7 +81,10 @@ class TestGuiV235ParityAndOrbitalAegis(unittest.TestCase):
         m_payload = re.search(r"const __PAYLOAD__ = (\{.*?\});", sample_hud, re.S)
         payload_json = json.loads(m_payload.group(1)) if m_payload else {}
 
-        driver = r"""
+        driver = (
+            f"const __mockDom = require({_MOCK_DOM_JS});\n"
+            "const __timers = __mockDom.createFakeTimers();\n"
+        ) + r"""
 const vm = require("vm");
 const fs = require("fs");
 const input = JSON.parse(fs.readFileSync(0, "utf8"));
@@ -85,7 +93,9 @@ const A = input.assets;
 function runCtx(setupFn, scripts) {
     const ctx = {
         console, JSON, Math, Date, Number, String, Array, Object, Boolean, RegExp, Error,
-        Set, Map, URLSearchParams, Promise, setTimeout, clearTimeout, setInterval, clearInterval,
+        Set, Map, URLSearchParams, Promise,
+        setTimeout: __timers.setTimeout, clearTimeout: __timers.clearTimeout,
+        setInterval: __timers.setInterval, clearInterval: __timers.clearInterval,
     };
     ctx.global = ctx;
     ctx.globalThis = ctx;
@@ -242,7 +252,9 @@ function runCtx(setupFn, scripts) {
         A["hud_timeline.js"], A["hud_inspector.js"], A["hud_deck.js"], A["hud_stream.js"],
         A["hud_rpc.js"], A["playback_boot.js"],
     ]);
-    await new Promise(r => setTimeout(r, 25));
+    await __timers.flushMicrotasks(20);
+    __timers.flushTimers();
+    await __timers.flushMicrotasks(20);
     const hudHtml = c5.__els["agyis-trajectory-hud"].innerHTML;
     const playbackBoot = {
         mounted: hudHtml.includes("Trajectory Debug View") && hudHtml.includes("Context Window"),
@@ -443,9 +455,7 @@ function runCtx(setupFn, scripts) {
 
     def test_checkpoint_navigation_selection_rpc_timeline_and_playback_regression_in_node(self) -> None:
         """Consolidated sub-second Node VM verification of all 14 RCA regressions across Electron HUD & :40624 playback."""
-        node_bin = shutil.which("node")
-        if not node_bin:
-            self.skipTest("node binary unavailable")
+        node_bin = require_node()
 
         with tempfile.TemporaryDirectory() as tmp:
             brain = Path(tmp)
@@ -525,7 +535,11 @@ function runCtx(setupFn, scripts) {
         )
 
         # Compact Node VM harness with full HTML-parsing DOM for both Electron HUD and :40624 playback
-        node_driver = r"""
+        node_driver = (
+            f"const __mockDom = require({_MOCK_DOM_JS});\n"
+            "const __timers = __mockDom.createFakeTimers();\n"
+            "const __flushAsync = async () => { __timers.flushTimers(); await __timers.flushMicrotasks(10); };\n"
+        ) + r"""
 const fs = require("fs");
 const vm = require("vm");
 const bundle = JSON.parse(fs.readFileSync(0, "utf8"));
@@ -534,7 +548,6 @@ function createDomSandbox(initialPath) {
     const scrollCalls = [];
     const rafQueue = [];
     const winListeners = [];
-    const realSetTimeout = setTimeout;
     const VOID_TAGS = new Set(["INPUT", "BR", "HR", "IMG", "META", "LINK", "PATH", "LINE", "RECT", "CIRCLE", "POLYGON", "STOP"]);
     let doc = null;
     class FakeEl {
@@ -675,7 +688,8 @@ function createDomSandbox(initialPath) {
         CSS: { escape: (s) => String(s ?? "").replace(/([^\w-])/g, "\\$1") },
         Event: class Event { constructor(t) { this.type = t; } },
         URLSearchParams, AbortController, TextEncoder, TextDecoder, crypto: globalThis.crypto,
-        console, setTimeout: (fn, ms) => realSetTimeout(fn, ms >= 100 ? 10 : ms), clearTimeout, setInterval, clearInterval, Promise,
+        console, setTimeout: __timers.setTimeout, clearTimeout: __timers.clearTimeout,
+        setInterval: __timers.setInterval, clearInterval: __timers.clearInterval, Promise,
         requestAnimationFrame: (cb) => { rafQueue.push(cb); return rafQueue.length; },
         cancelAnimationFrame: () => {},
         fetch: async () => ({ ok: false, status: 503, async json() { return null; } }),
@@ -760,7 +774,7 @@ function createDomSandbox(initialPath) {
     st.currentData = JSON.parse(JSON.stringify(st.rootData));
     st.activeCheckpointIndex = 2; st.selectedIndex = 80;
     sA.__agyis_hud_start_stream("repro-checkpoints");
-    await new Promise(r => setTimeout(r, 2)); sA.__flushRaf();
+    await __flushAsync(); sA.__flushRaf();
     const cpAfterStreamAt80 = st.activeCheckpointIndex;
 
     // Select step 50, collapse <details> + scroll inspector, receive stream tick
@@ -770,7 +784,7 @@ function createDomSandbox(initialPath) {
     hud.querySelector("#agyis-inspector-body").scrollTop = 210;
     streamCount = 122;
     sA.__agyis_hud_start_stream("repro-checkpoints");
-    await new Promise(r => setTimeout(r, 2)); sA.__flushRaf();
+    await __flushAsync(); sA.__flushRaf();
     const thinkingOpenAfterStream = hud.querySelector("details.agyis-thinking-block").open;
     const inspScrollAfterStream = hud.querySelector("#agyis-inspector-body").scrollTop;
 
@@ -803,7 +817,8 @@ function createDomSandbox(initialPath) {
     const si = hud.querySelector("#agyis-search-input");
     si.focus(); si.value = "alpha"; si.setSelectionRange(2, 2);
     si.dispatchEvent({ type: "input", target: si });
-    await new Promise(r => setTimeout(r, 18));
+    __timers.advanceTimersByTime(200);
+    await __timers.flushMicrotasks(10);
     const searchInitMatchIdx = st.currentMatchIdx;
     const searchCounterBeforeEnter = hud.querySelector(".agyis-hud-search-counter")._innerHTML;
     const caretAfterInput = [hud.querySelector("#agyis-search-input").selectionStart, hud.querySelector("#agyis-search-input").selectionEnd];
@@ -847,7 +862,7 @@ function createDomSandbox(initialPath) {
     st.selectedIndex = 75;
     sA.loadConversationViaRpc = async () => JSON.parse(JSON.stringify(st.rootData));
     hud.querySelector("#agyis-refresh-btn").dispatchEvent({ type: "click" });
-    await new Promise(r => setTimeout(r, 2));
+    await __flushAsync();
     const hudRefreshSelected = st.selectedIndex;
 
     // --- Context B: :40624 Playback Shell ---
@@ -864,7 +879,7 @@ function createDomSandbox(initialPath) {
         return { ok: false, status: 404 };
     };
     vm.runInContext(bundle.pbScript, sB);
-    await new Promise(r => setTimeout(r, 4));
+    await __flushAsync();
     const stB = sB.__agyis_hud_state;
     const pbCpBefore80 = stB.activeCheckpointIndex;
     pbHud.querySelector('.agyis-context-segment[data-step-index="80"]').dispatchEvent({ type: "click" });
@@ -880,7 +895,7 @@ function createDomSandbox(initialPath) {
     stB.tablePage = 2; sB.__agyis_hud_render();
     pbHud.querySelector('.agyis-step-grid-item[data-index="105"]').dispatchEvent({ type: "click" });
     pbHud.querySelector("#agyis-refresh-btn").dispatchEvent({ type: "click" });
-    await new Promise(r => setTimeout(r, 2));
+    await __flushAsync();
     const pbSelAfterRefresh = stB.selectedIndex;
 
     // Keyboard nav k works & Esc does NOT hide playback HUD

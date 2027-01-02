@@ -18,7 +18,8 @@ import unittest
 from unittest.mock import patch
 from typing import Any, Dict, List
 
-from harness.cli import main as cli_main
+import pytest
+
 from harness.fleet.board_db import (
     FleetBoardDB,
     MAX_LEDGER_BYTES,
@@ -36,6 +37,9 @@ from harness.fleet.board_mentions import (
     resolve_wake_targets,
 )
 from harness.fleet.board_server import FleetBoardServer
+from tests.helpers.cli import run_cli as _shared_run_cli
+
+pytestmark = pytest.mark.integration
 
 
 class TestBoardMentions(unittest.TestCase):
@@ -338,10 +342,8 @@ class TestFleetBoardDBAndCLI(unittest.TestCase):
         db_file = self.root / "cli_board.db"
 
         def _run_cli(argv: List[str]) -> tuple[int, str]:
-            buf = io.StringIO()
-            with contextlib.redirect_stdout(buf):
-                rc = cli_main(argv)
-            return rc, buf.getvalue()
+            res = _shared_run_cli(argv)
+            return res.returncode, res.stdout
 
         rc, out = _run_cli(["fleet", "start", "--title", "CLI Fleet", "--fleet-id", "flt_cli", "--repo", str(self.root), "--db", str(db_file), "--json"])
         self.assertEqual(rc, 0)
@@ -464,10 +466,8 @@ class TestFleetBoardDBAndCLI(unittest.TestCase):
         db_file = self.root / "cli_live.db"
 
         def _run_cli(argv: List[str]) -> tuple[int, str]:
-            buf = io.StringIO()
-            with contextlib.redirect_stdout(buf):
-                rc = cli_main(argv)
-            return rc, buf.getvalue()
+            res = _shared_run_cli(argv)
+            return res.returncode, res.stdout
 
         rc, _ = _run_cli(["fleet", "start", "--title", "CLI Auto", "--fleet-id", "flt_auto", "--repo", str(self.root), "--db", str(db_file), "--json"])
         self.assertEqual(rc, 0)
@@ -495,6 +495,7 @@ class TestFleetBoardDBAndCLI(unittest.TestCase):
                 closed_count[0] += 1
 
         with (
+            patch("harness.fleet.capabilities.preflight_node_transport", return_value={"ok": True, "transport": "headless_stream"}),
             patch("harness.fleet.sync_git.provision_remote_worktree", side_effect=_fake_provision),
             patch("harness.fleet.board_driver.FleetBoardDriver", _MockDriver),
         ):
@@ -522,7 +523,10 @@ class TestFleetBoardDBAndCLI(unittest.TestCase):
             def spawn_headless_stream_worker(self, fid: str, name: str, node: str, **kw: Any) -> WorkerHandle:
                 raise RuntimeError("ssh mux dead")
 
-        with patch("harness.fleet.board_driver.FleetBoardDriver", _FailDriver):
+        with (
+            patch("harness.fleet.capabilities.preflight_node_transport", return_value={"ok": True, "transport": "headless_stream"}),
+            patch("harness.fleet.board_driver.FleetBoardDriver", _FailDriver),
+        ):
             rc_fail, out_fail = _run_cli([
                 "fleet", "add", "w-fail", "--fleet", "flt_auto", "--node", "gpu-node",
                 "--workspace", "share", "--no-provision", "--wait", "--db", str(db_file), "--json",
@@ -541,7 +545,10 @@ class TestFleetBoardDBAndCLI(unittest.TestCase):
             sup_specs.append(dict(spec))
             return {"ok": True, "transport": "headless_stream", "supervisor_pid": 42424, "handle": {"state": "working"}}
 
-        with patch("harness.commands.fleet._spawn_detached_stream_supervisor", side_effect=_fake_detached_sup):
+        with (
+            patch("harness.fleet.capabilities.preflight_node_transport", return_value={"ok": True, "transport": "headless_stream"}),
+            patch("harness.commands.fleet._spawn_detached_stream_supervisor", side_effect=_fake_detached_sup),
+        ):
             rc_det, out_det = _run_cli([
                 "fleet", "add", "w-detached", "--fleet", "flt_auto", "--node", "local",
                 "--role", "lead", "--nested-swarm",

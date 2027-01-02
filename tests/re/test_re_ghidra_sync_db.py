@@ -23,6 +23,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import pytest
+
 from harness.re.preanalyze import preanalyze_binary
 from harness.re.scaffold import get_dirtyroom_db, scaffold_dirtyroom
 from harness.re.sync_db import (
@@ -32,22 +34,9 @@ from harness.re.sync_db import (
     load_export_script_source,
     sync_ghidra_symbols_to_db,
 )
+from tests.re._fixtures import isolate_registry as _isolate_registry
 
-
-def _isolate_registry(test_case: unittest.TestCase) -> None:
-    reg_td = tempfile.TemporaryDirectory()
-    reg_path = Path(reg_td.name) / "agyis_dirtyrooms.json"
-    orig_val = os.environ.get("AGYIS_DIRTYROOM_REGISTRY")
-    os.environ["AGYIS_DIRTYROOM_REGISTRY"] = str(reg_path)
-
-    def _restore() -> None:
-        if orig_val is None:
-            os.environ.pop("AGYIS_DIRTYROOM_REGISTRY", None)
-        else:
-            os.environ["AGYIS_DIRTYROOM_REGISTRY"] = orig_val
-        reg_td.cleanup()
-
-    test_case.addCleanup(_restore)
+pytestmark = pytest.mark.unit
 
 
 def _sample_export_payload(

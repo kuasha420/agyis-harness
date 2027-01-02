@@ -16,6 +16,10 @@ import subprocess
 import tarfile
 import tempfile
 import unittest
+
+import pytest
+
+pytestmark = pytest.mark.integration
 from typing import Any, List, Optional, Sequence
 
 from harness.cli import build_parser, main as cli_main

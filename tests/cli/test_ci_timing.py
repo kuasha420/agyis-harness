@@ -14,6 +14,10 @@ from unittest.mock import patch
 
 from tests._ci_timing import ci_budget, is_ci, is_xdist_worker
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 
 class TestCiTiming(unittest.TestCase):
     """Verify strict local Linux budgets and deterministic CI/OS/xdist scaling."""

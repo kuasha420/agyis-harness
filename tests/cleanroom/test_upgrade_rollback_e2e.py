@@ -42,6 +42,10 @@ from harness.delivery.upgrade_release import (
     verify_wheel_sha256,
 )
 
+import pytest
+
+pytestmark = pytest.mark.cleanroom
+
 
 def _sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest().lower()

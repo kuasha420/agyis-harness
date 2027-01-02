@@ -18,6 +18,10 @@ import types
 import unittest
 from unittest.mock import patch
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 from harness.hooks import composite_dispatch as cd
 from harness.hooks import runner
 from harness.runtime.hygiene_checks import check_hooks_health
@@ -30,32 +34,7 @@ def _fake_mod(fn) -> types.SimpleNamespace:
 
 
 class TestCompositeHookDispatch(unittest.TestCase):
-    def test_hooks_json_consolidates_pre_and_post_tool_use(self) -> None:
-        cfg = json.loads((REPO_ROOT / "harness" / "hooks" / "hooks.json").read_text(encoding="utf-8"))
-        self.assertEqual(len(cfg), 5)
-        self.assertEqual(set(cfg.keys()), {
-            "agyis-pre-tool-use",
-            "agyis-post-tool-use",
-            "agyis-stop-verification-fence",
-            "agyis-compaction-advisory",
-            "agyis-post-invocation",
-        })
-        pre_entries = [name for name, spec in cfg.items() if "PreToolUse" in spec]
-        post_entries = [name for name, spec in cfg.items() if "PostToolUse" in spec]
-        self.assertEqual(pre_entries, ["agyis-pre-tool-use"])
-        self.assertEqual(post_entries, ["agyis-post-tool-use"])
-        self.assertEqual(
-            cfg["agyis-pre-tool-use"]["PreToolUse"][0]["hooks"][0]["command"],
-            'PYTHONPATH="${PLUGIN_ROOT:-.}${PYTHONPATH:+:$PYTHONPATH}" python3 -m harness.hooks.runner pre-tool-use',
-        )
-        self.assertEqual(
-            cfg["agyis-post-tool-use"]["PostToolUse"][0]["hooks"][0]["command"],
-            'PYTHONPATH="${PLUGIN_ROOT:-.}${PYTHONPATH:+:$PYTHONPATH}" python3 -m harness.hooks.runner post-tool-use',
-        )
-        self.assertIn("Stop", cfg["agyis-stop-verification-fence"])
-        self.assertIn("PreInvocation", cfg["agyis-compaction-advisory"])
-        self.assertIn("SessionStart", cfg["agyis-compaction-advisory"])
-
+    # agyis: no-smell SM006 hooks.json registration assertions consolidated into test_hooks_json.py (sole owner)
     def test_doctor_health_check_expands_composite_members(self) -> None:
         res = check_hooks_health(REPO_ROOT / "harness" / "hooks" / "hooks.json")
         self.assertEqual(res["status"], "OK")
@@ -385,6 +364,7 @@ class TestCompositeHookDispatch(unittest.TestCase):
         self.assertEqual(cd.run_post_tool_use("{bad"), {})
         self.assertEqual(cd.run_pre_tool_use("{bad"), {"decision": "allow"})
 
+    @pytest.mark.integration
     def test_subprocess_smoke_pre_and_post_tool_use(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             env = dict(os.environ)

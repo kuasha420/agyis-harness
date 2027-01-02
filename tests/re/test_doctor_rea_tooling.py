@@ -19,8 +19,11 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
+import pytest
 from harness.commands.doctor import DEFAULT_MATRIX, cmd_doctor
 from harness.runtime.doctor import print_cli_report, run_doctor
+
+pytestmark = pytest.mark.unit
 from harness.runtime.tool_checks import (
     _parse_rea_providers,
     check_rea_tooling,
@@ -799,10 +802,12 @@ class TestAdversarialReaDoctorProbing(unittest.TestCase):
             },
         ]
 
-        from tests.helpers.doctor import fast_doctor_probes
+        from tests.helpers.doctor import fast_doctor_probes as fast_doctor_legacy_probes
+        from tests.helpers.fixtures import fast_doctor_probes as fast_doctor_all_probes
 
         for rea_state in rea_states:
-            with fast_doctor_probes(rea_state=rea_state), \
+            with fast_doctor_all_probes(), \
+                 fast_doctor_legacy_probes(rea_state=rea_state), \
                  patch("sys.stdout", new_callable=io.StringIO):
                 code = cmd_doctor(args)
                 self.assertEqual(code, 0, f"Doctor should exit 0 for REA state {rea_state['status']}")

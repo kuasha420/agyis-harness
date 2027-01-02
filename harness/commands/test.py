@@ -59,6 +59,8 @@ def _resolve_receipt_tier(args: argparse.Namespace, cwd: Path) -> Optional[str]:
             return None
     if getattr(args, "full", False):
         return "full"
+    if getattr(args, "unit", False):
+        return "affected"
     is_diff = bool(getattr(args, "diff", False))
     is_affected = bool(getattr(args, "affected", False))
     branch = getattr(args, "branch", None)
@@ -176,6 +178,8 @@ def _build_delegated_test_cmd(runner_py: str, args: argparse.Namespace) -> List[
         cmd.extend(["--pkg", str(pkg)])
     if getattr(args, "full", False):
         cmd.append("--full")
+    if getattr(args, "unit", False):
+        cmd.append("--unit")
     if getattr(args, "harmonize", False):
         cmd.append("--harmonize")
     if getattr(args, "dry_run", False):
@@ -193,6 +197,10 @@ def _build_delegated_test_cmd(runner_py: str, args: argparse.Namespace) -> List[
         cmd.extend(["--max-mutants", str(max_mutants)])
     if getattr(args, "all_mutants", False):
         cmd.append("--all-mutants")
+    if getattr(args, "risk_only", False):
+        cmd.append("--risk-only")
+    if getattr(args, "force", False):
+        cmd.append("--force")
     if getattr(args, "unittest", False):
         cmd.append("--unittest")
     sample = getattr(args, "sample", None)

@@ -21,6 +21,8 @@ from pathlib import Path
 import tempfile
 import unittest
 
+import pytest
+
 from harness.subagents.spec import (
     AgentArchetype,
     AgentSpec,
@@ -28,6 +30,8 @@ from harness.subagents.spec import (
     load_agent_spec,
 )
 from harness.subagents.validator import validate_agent_spec
+
+pytestmark = pytest.mark.unit
 
 
 class TestSubagentsMCPScoping(unittest.TestCase):

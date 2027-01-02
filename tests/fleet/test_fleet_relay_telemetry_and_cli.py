@@ -17,10 +17,15 @@ import sqlite3
 import tempfile
 import unittest
 
+import pytest
+
 from harness.commands.fleet import register_fleet_parser
 from harness.commands.fleet_board import handle_board_read_land_commands, handle_board_write_commands
 from harness.fleet.board_db import FleetBoardDB
+from harness.fleet.board_waiter import wait_for_board_event
 from harness.fleet.board_wakeups import WakeupCoalescer
+
+pytestmark = pytest.mark.unit
 
 
 def _build_cli_parser() -> argparse.ArgumentParser:
@@ -309,6 +314,71 @@ class TestFleetCliFlagParityAndStatusHint(unittest.TestCase):
         self.assertEqual(_event_relay_latency_ms("2026-06-01T12:00:20Z", now_ep), 0.0)
         self.assertEqual(_event_relay_latency_ms("not-a-timestamp", now_ep), 0.0)
         self.assertEqual(_event_relay_latency_ms("2026-06-01T11:50:00Z", now_ep), 60_000.0)
+
+
+class TestIssue202WaitEventRelayTelemetry(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.db_path = Path(self._tmp.name) / "board.db"
+        self.db = FleetBoardDB(self.db_path)
+        self.fid = "flt_wait_tel_202"
+        self.db.create_fleet("Wait Event Telemetry", fleet_id=self.fid)
+        self.db.upsert_member(self.fid, "coordinator", role="coordinator", state="waiting", local=True)
+        self.db.upsert_member(self.fid, "worker-a", role="worker", state="working")
+
+    def test_wait_for_board_event_records_cli_wait_event_telemetry(self) -> None:
+        old_ts = (datetime.now(timezone.utc) - timedelta(milliseconds=120)).isoformat().replace("+00:00", "Z")
+        msg = self.db.post_message(self.fid, "worker-a", "@coordinator [done] finished slice")
+        conn = sqlite3.connect(self.db_path)
+        try:
+            conn.execute("UPDATE fleet_messages SET created_at = ? WHERE seq = ?", (old_ts, msg["seq"]))
+            conn.commit()
+        finally:
+            conn.close()
+
+        res = wait_for_board_event(
+            self.db,
+            self.fid,
+            since=0,
+            target="coordinator",
+            timeout=1.0,
+            clock=lambda: 100.0,
+            sleeper=lambda _s: None,
+        )
+        self.assertTrue(res["ok"])
+        self.assertEqual(len(res["events"]), 1)
+        ev = res["events"][0]
+        self.assertIsNotNone(ev.get("delivered_at"))
+        self.assertGreaterEqual(float(ev.get("relay_latency_ms") or 0.0), 0.0)
+
+        persisted = self.db.read_messages(self.fid, seqs=[msg["seq"]])[0]
+        self.assertFalse(persisted["direct_peer"])
+        self.assertIsNotNone(persisted["delivered_at"])
+        self.assertGreaterEqual(float(persisted["relay_latency_ms"]), 0.0)
+
+    def test_wait_for_board_event_survives_telemetry_sqlite_error(self) -> None:
+        msg = self.db.post_message(self.fid, "worker-a", "@coordinator [done] resilient wake")
+        orig_record = self.db.record_relay_telemetry
+
+        def _boom(*_args: object, **_kwargs: object) -> None:
+            raise sqlite3.OperationalError("database is locked")
+
+        self.db.record_relay_telemetry = _boom  # type: ignore[method-assign]
+        try:
+            res = wait_for_board_event(
+                self.db,
+                self.fid,
+                since=0,
+                target="coordinator",
+                timeout=1.0,
+                clock=lambda: 100.0,
+                sleeper=lambda _s: None,
+            )
+        finally:
+            self.db.record_relay_telemetry = orig_record  # type: ignore[method-assign]
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["events"][0]["seq"], msg["seq"])
 
 
 if __name__ == "__main__":

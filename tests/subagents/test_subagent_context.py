@@ -21,8 +21,10 @@ import json
 import os
 from pathlib import Path
 import tempfile
-import time
 import unittest
+from unittest.mock import patch
+
+import pytest
 
 from harness.subagents import (
     SubagentContextStatus,
@@ -30,7 +32,8 @@ from harness.subagents import (
     estimate_subagent_context,
     list_active_subagent_statuses,
 )
-from tests._ci_timing import ci_budget
+
+pytestmark = pytest.mark.unit
 
 
 class TestSubagentContext(unittest.TestCase):
@@ -80,7 +83,7 @@ class TestSubagentContext(unittest.TestCase):
         self.assertEqual(status.health_zone, "HEALTHY")
         self.assertEqual(status.recommendation, "REUSE")
         self.assertEqual(status.step_count, 10)
-        self.assertLess(status.latency_ms, ci_budget(5.0, win_multiplier=10.0))
+        self.assertGreaterEqual(status.latency_ms, 0.0)
         self.assertEqual(status.role, "harness_builder")
 
     def test_estimate_subagent_context_amber_by_steps(self) -> None:
@@ -96,7 +99,7 @@ class TestSubagentContext(unittest.TestCase):
         self.assertEqual(status.health_zone, "AMBER")
         self.assertEqual(status.recommendation, "COMPACT_SOON")
         self.assertEqual(status.step_count, 85)
-        self.assertLess(status.latency_ms, ci_budget(5.0, win_multiplier=10.0))
+        self.assertGreaterEqual(status.latency_ms, 0.0)
 
     def test_estimate_subagent_context_amber_by_tokens(self) -> None:
         """Transcripts >=65% and <80% window fill evaluate to AMBER and COMPACT_SOON."""
@@ -111,7 +114,7 @@ class TestSubagentContext(unittest.TestCase):
         self.assertEqual(status.health_zone, "AMBER")
         self.assertEqual(status.recommendation, "COMPACT_SOON")
         self.assertEqual(status.token_count, 170_000)
-        self.assertLess(status.latency_ms, ci_budget(5.0, win_multiplier=10.0))
+        self.assertGreaterEqual(status.latency_ms, 0.0)
 
     def test_estimate_subagent_context_below_horizon_remains_healthy(self) -> None:
         """Transcripts at 45 steps and <65% tokens stay HEALTHY (no premature 40-step retirement)."""
@@ -126,7 +129,7 @@ class TestSubagentContext(unittest.TestCase):
         self.assertEqual(status.health_zone, "HEALTHY")
         self.assertEqual(status.recommendation, "REUSE")
         self.assertEqual(status.step_count, 45)
-        self.assertLess(status.latency_ms, ci_budget(5.0, win_multiplier=10.0))
+        self.assertGreaterEqual(status.latency_ms, 0.0)
 
     def test_estimate_subagent_context_red_alert_by_tokens(self) -> None:
         """Transcripts >=80% window fill evaluate to RED_ALERT and HANDOFF_OR_COMPACT."""
@@ -141,7 +144,7 @@ class TestSubagentContext(unittest.TestCase):
         self.assertEqual(status.health_zone, "RED_ALERT")
         self.assertEqual(status.recommendation, "HANDOFF_OR_COMPACT")
         self.assertEqual(status.token_count, 210_000)
-        self.assertLess(status.latency_ms, ci_budget(5.0, win_multiplier=10.0))
+        self.assertGreaterEqual(status.latency_ms, 0.0)
 
     def test_estimate_subagent_context_size_heuristic_fallback(self) -> None:
         """Files >2MB read bounded head/tail steps quickly without bogus file_size // 4 inflation."""
@@ -163,18 +166,44 @@ class TestSubagentContext(unittest.TestCase):
 
         self.assertGreater(t_path.stat().st_size, 2 * 1024 * 1024)
 
-        t0 = time.perf_counter()
-        status = estimate_subagent_context(t_path)
-        duration_ms = (time.perf_counter() - t0) * 1000.0
+        real_open = open
+        bytes_read = 0
+
+        class _CountingReader:
+            def __init__(self, fh):
+                self._fh = fh
+
+            def read(self, size: int = -1) -> bytes:
+                nonlocal bytes_read
+                data = self._fh.read(size)
+                bytes_read += len(data)
+                return data
+
+            def seek(self, *args, **kwargs):
+                return self._fh.seek(*args, **kwargs)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return self._fh.__exit__(*args)
+
+        def _spy_open(path, mode="r", *args, **kwargs):
+            fh = real_open(path, mode, *args, **kwargs)
+            if "b" in mode and Path(path) == t_path:
+                return _CountingReader(fh)
+            return fh
+
+        with patch("harness.subagents.context.open", side_effect=_spy_open):
+            status = estimate_subagent_context(t_path)
 
         self.assertEqual(status.conversation_id, "titan-conv-1234")
         self.assertEqual(status.role, "ladder_executioner")
         self.assertEqual(status.health_zone, "RED_ALERT")
         self.assertEqual(status.recommendation, "HANDOFF_OR_COMPACT")
         self.assertEqual(status.token_count, 215_000)
-        lat_limit = ci_budget(10.0, win_multiplier=5.0)
-        self.assertLess(duration_ms, lat_limit)
-        self.assertLess(status.latency_ms, lat_limit)
+        self.assertGreaterEqual(status.latency_ms, 0.0)
+        self.assertLessEqual(bytes_read, 65_536 + 2 * 1024 * 1024)
 
     def test_estimate_subagent_context_missing_or_empty_file(self) -> None:
         """Missing or empty files return safe default healthy status."""
@@ -184,7 +213,7 @@ class TestSubagentContext(unittest.TestCase):
         self.assertEqual(status.token_count, 0)
         self.assertEqual(status.health_zone, "HEALTHY")
         self.assertEqual(status.recommendation, "REUSE")
-        self.assertLess(status.latency_ms, ci_budget(5.0))
+        self.assertGreaterEqual(status.latency_ms, 0.0)
 
         empty = self.tmp / "empty.jsonl"
         empty.touch()
@@ -353,14 +382,44 @@ class TestSubagentLargeTranscriptBoundedScan(unittest.TestCase):
                 for _ in range(210):
                     f.write(tail_line)
 
-            t0 = time.perf_counter()
-            status = estimate_subagent_context(p, max_context_tokens=256000)
-            elapsed = time.perf_counter() - t0
-            self.assertGreater(p.stat().st_size, 2 * 1024 * 1024)
+            real_open = open
+            bytes_read = 0
+
+            class _CountingReader:
+                def __init__(self, fh):
+                    self._fh = fh
+
+                def read(self, size: int = -1) -> bytes:
+                    nonlocal bytes_read
+                    data = self._fh.read(size)
+                    bytes_read += len(data)
+                    return data
+
+                def seek(self, *args, **kwargs):
+                    return self._fh.seek(*args, **kwargs)
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *args):
+                    return self._fh.__exit__(*args)
+
+            def _spy_open(path, mode="r", *args, **kwargs):
+                fh = real_open(path, mode, *args, **kwargs)
+                if "b" in mode and Path(path) == p:
+                    return _CountingReader(fh)
+                return fh
+
+            with patch("harness.subagents.context.open", side_effect=_spy_open):
+                status = estimate_subagent_context(p, max_context_tokens=256000)
+            file_size = p.stat().st_size
+            self.assertGreater(file_size, 2 * 1024 * 1024)
             self.assertEqual(status.checkpoint_step_count, 210)
             self.assertLess(status.step_count, 250)
             self.assertLess(status.token_count, 200_000)
-            self.assertLess(elapsed, ci_budget(0.5))
+            self.assertIsInstance(status.latency_ms, float)
+            self.assertLess(bytes_read, file_size)
+            self.assertLessEqual(bytes_read, 65_536 + 2 * 262_144)
 
 
 if __name__ == "__main__":

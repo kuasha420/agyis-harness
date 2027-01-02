@@ -60,6 +60,45 @@ def _mutation_meta(res: Any) -> Dict[str, Any]:
     }
 
 
+def _collect_mutation_candidate_files(cwd: Path, args: argparse.Namespace) -> List[str]:
+    """Collect changed file paths for --risk-only mutation scoping via git diff --name-only."""
+    import subprocess
+
+    staged = bool(getattr(args, "staged", False))
+    working_tree = bool(getattr(args, "working_tree", False))
+    branch = getattr(args, "branch", None)
+
+    def _git_names(git_args: List[str]) -> Optional[List[str]]:
+        try:
+            proc = subprocess.run(
+                ["git", *git_args],
+                cwd=str(cwd),
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            if proc.returncode != 0:
+                return None
+            return [line.strip() for line in proc.stdout.splitlines() if line.strip()]
+        except (subprocess.SubprocessError, OSError):
+            return None
+
+    if staged:
+        return _git_names(["diff", "--cached", "--name-only"]) or []
+    if branch:
+        mb = _git_names(["merge-base", "HEAD", str(branch)])
+        base = mb[0] if mb else str(branch)
+        return _git_names(["diff", "--name-only", base]) or []
+    if working_tree:
+        names = _git_names(["diff", "--name-only", "HEAD"])
+        return names if names is not None else (_git_names(["diff", "--cached", "--name-only"]) or [])
+    cached = _git_names(["diff", "--cached", "--name-only"])
+    if cached:
+        return cached
+    names = _git_names(["diff", "--name-only", "HEAD"])
+    return names if names is not None else []
+
+
 def run_mutation_step(
     cwd: Path,
     args: argparse.Namespace,
@@ -68,6 +107,7 @@ def run_mutation_step(
 ) -> int:
     """Execute micro-mutation testing gate and record verification receipt."""
     from harness.mutation.micro_probe import MutationConfig, run_micro_mutation
+    from harness.mutation.probe_safety import should_trigger_mutation
 
     raw_files = getattr(args, "files", None)
     scoped_files: Optional[List[str]] = None
@@ -80,13 +120,46 @@ def run_mutation_step(
         ] or None
 
     is_dry_run = bool(getattr(args, "dry_run", False))
+    risk_only = bool(getattr(args, "risk_only", False))
+    force_mutation = bool(getattr(args, "force", False)) or bool(getattr(args, "all_mutants", False)) or bool(scoped_files)
     raw_max_mutants = getattr(args, "max_mutants", None)
     max_mutants_explicit = raw_max_mutants is not None
     resolved_max_mutants = max(1, int(raw_max_mutants if raw_max_mutants is not None else 10))
+    if risk_only and not force_mutation:
+        candidates = _collect_mutation_candidate_files(cwd, args)
+        should_run, reason, matched_files = should_trigger_mutation(cwd, candidates, force=False)
+        if not should_run:
+            if as_json:
+                test_mod._emit_test_json({
+                    "passed": True,
+                    "success": True,
+                    "status": "skipped_low_risk",
+                    "skipped_reason": reason,
+                    "total_mutants": 0,
+                    "killed": 0,
+                    "killed_mutants": 0,
+                    "survived": 0,
+                    "surviving_mutants": [],
+                    "score": 100.0,
+                    "scoped_files": [],
+                    "dry_run": is_dry_run,
+                    "exit_code": 0,
+                })
+            else:
+                print(
+                    test_mod.theme.badge(
+                        "PASS",
+                        f"Mutation skipped cleanly (status=skipped_low_risk, reason={reason}).",
+                    )
+                )
+            return 0
+        scoped_files = matched_files
+
     config = MutationConfig(
         max_mutants_total=resolved_max_mutants,
         max_mutants_explicit=max_mutants_explicit,
         timeout_sec=getattr(args, "timeout", None),
+        wallclock_budget_sec=90.0,
         fail_fast=not bool(getattr(args, "all_mutants", False)),
         verbose=getattr(args, "verbose", False),
         repo_root=cwd,
@@ -391,22 +464,57 @@ def _run_pytest_parallel_full(
     cwd: Path,
     args: argparse.Namespace,
     test_mod: Any,
+    *,
+    as_json: bool = False,
 ) -> int:
-    """Run full source-repo test suite via pytest-xdist loadfile parallelism."""
+    """Run full or unit source-repo test suite via pytest-xdist loadfile parallelism."""
     import os
+    import shlex
     import subprocess
 
+    is_unit = bool(getattr(args, "unit", False))
+    mode = "unit" if is_unit else "full"
+    tier = "affected" if is_unit else "full"
     cmd = [sys.executable, "-m", "pytest", "-n", "auto", "--dist", "loadfile"]
+    if is_unit:
+        cmd.extend(["-m", "not integration and not cleanroom and not slow"])
     if getattr(args, "verbose", False):
         cmd.append("-v")
+    cmd_display = " ".join(shlex.quote(tok) if " " in tok else tok for tok in cmd)
     if getattr(args, "dry_run", False):
-        print(test_mod.theme.badge("PASS", f"[DRY-RUN] Would execute: {' '.join(cmd)}"))
+        if as_json:
+            test_mod._emit_test_json({
+                "passed": True,
+                "success": True,
+                "mode": mode,
+                "tier": tier,
+                "dry_run": True,
+                "command": cmd_display,
+                "exit_code": 0,
+            })
+        else:
+            print(test_mod.theme.badge("PASS", f"[DRY-RUN] Would execute: {cmd_display}"))
         return 0
     env = os.environ.copy()
     env.setdefault("AGYIS_NO_UPDATE_CHECK", "1")
+    if as_json:
+        proc = subprocess.run(cmd, cwd=str(cwd), env=env, capture_output=True, text=True)
+        success = proc.returncode == 0
+        test_mod._record_verification_all(success=success, tier=tier)
+        test_mod._emit_test_json({
+            "passed": success,
+            "success": success,
+            "mode": mode,
+            "tier": tier,
+            "command": cmd_display,
+            "exit_code": proc.returncode,
+            "stdout": proc.stdout or "",
+            "stderr": proc.stderr or "",
+        })
+        return proc.returncode
     proc = subprocess.run(cmd, cwd=str(cwd), env=env)
     success = proc.returncode == 0
-    test_mod._record_verification_all(success=success, tier="full")
+    test_mod._record_verification_all(success=success, tier=tier)
     return proc.returncode
 
 
@@ -424,10 +532,14 @@ def resolve_full_test_dir(
     if test_mod._is_agyis_source_repo(cwd):
         import os
 
+        is_unit = bool(getattr(args, "unit", False))
+        is_dry_run = bool(getattr(args, "dry_run", False))
         force_unittest = bool(getattr(args, "unittest", False))
         inside_pytest = bool(os.environ.get("PYTEST_CURRENT_TEST") or os.environ.get("PYTEST_XDIST_WORKER"))
-        if not force_unittest and not as_json and not inside_pytest and _can_run_pytest_xdist():
-            return _run_pytest_parallel_full(cwd, args, test_mod)
+        if is_unit and is_dry_run:
+            return _run_pytest_parallel_full(cwd, args, test_mod, as_json=as_json)
+        if not force_unittest and (is_unit or not as_json) and not inside_pytest and _can_run_pytest_xdist():
+            return _run_pytest_parallel_full(cwd, args, test_mod, as_json=as_json)
         return cwd / "tests", False
 
     external_runner = test_mod.resolve_manifest_full_command(cwd) or test_mod.detect_project_test_runner(cwd)

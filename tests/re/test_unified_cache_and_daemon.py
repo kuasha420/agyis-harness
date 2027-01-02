@@ -7,6 +7,8 @@
 
 from __future__ import annotations
 
+import argparse
+import io
 import json
 import os
 from pathlib import Path
@@ -16,7 +18,15 @@ import threading
 import unittest
 from unittest.mock import MagicMock, patch
 
+import pytest
+
+from harness.commands.re import cmd_decompile
 from harness.re import cache, daemon, daemon_worker, decompile, priming
+from harness.re.daemon import get_socket_file
+from harness.re.patcher import apply_patch, check_patch
+from tests.helpers.fixtures import symlink_or_skip
+
+pytestmark = pytest.mark.unit
 
 
 class TestUnifiedTier1Cache(unittest.TestCase):
@@ -47,7 +57,7 @@ class TestUnifiedTier1Cache(unittest.TestCase):
         outside = Path(self.td.name) / "secret.txt"
         outside.write_text("secret", encoding="utf-8")
         sym = cat_dir / "evil.c"
-        sym.symlink_to(outside)
+        symlink_or_skip(self, sym, outside)
 
         self.assertIsNone(cache.read_cache_entry(self.dr, "decompile", "evil", ext=".c"))
         with self.assertRaises(OSError):
@@ -203,6 +213,137 @@ class TestPrimingTimeoutFix(unittest.TestCase):
 
             self.assertTrue(res["success"])
             self.assertEqual(seen_timeouts, [45.0])
+
+
+class TestReBridgeAndDynamicPatcher(unittest.TestCase):
+    """Tests cmd_decompile Unix-socket routing -> CLI fallback and dynamic Ghidra 12.x patching."""
+
+    def setUp(self) -> None:
+        self.td = tempfile.TemporaryDirectory()
+        self.ws = Path(self.td.name).resolve()
+        self.dr = self.ws / ".dirtyroom"
+        self.dr.mkdir(parents=True, exist_ok=True)
+        self.target_bin = self.ws / "sample.bin"
+        self.target_bin.write_bytes(b"\x7fELF" + b"\x00" * 64)
+
+    def tearDown(self) -> None:
+        self.td.cleanup()
+
+    @unittest.skipUnless(hasattr(socket, "AF_UNIX"), "AF_UNIX sockets are not supported on this platform")
+    def test_cmd_decompile_routes_via_socket_then_caches(self) -> None:
+        sock_path = get_socket_file(self.dr)
+        methods_seen = []
+
+        srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        srv.bind(str(sock_path))
+        srv.listen(4)
+        srv.settimeout(2.0)
+
+        def _serve() -> None:
+            for _ in range(2):
+                conn, _ = srv.accept()
+                with conn, conn.makefile("r", encoding="utf-8") as reader:
+                    req = json.loads(reader.readline())
+                    tool_name = req["params"]["name"]
+                    methods_seen.append(tool_name)
+                    text = "opened" if tool_name == "open_binary" else "int main(void) { return 42; }"
+                    resp = {"jsonrpc": "2.0", "id": req["id"], "result": {"content": [{"type": "text", "text": text}]}}
+                    conn.sendall((json.dumps(resp) + "\n").encode("utf-8"))
+
+        thread = threading.Thread(target=_serve, daemon=True)
+        thread.start()
+
+        try:
+            args = argparse.Namespace(procedure="main", binary=str(self.target_bin), no_cache=True, timeout=5.0)
+            out_buf = io.StringIO()
+            with patch("harness.commands.re.get_dirtyroom_db", return_value=None), \
+                 patch("harness.commands.re.get_dirtyroom_root", return_value=self.dr), \
+                 patch("shutil.which", return_value=None), \
+                 patch("subprocess.run") as mock_sub, \
+                 patch("sys.stdout", out_buf):
+                code = cmd_decompile(args)
+            thread.join(timeout=2.0)
+            self.assertEqual(code, 0)
+            self.assertEqual(methods_seen, ["open_binary", "procedure_pseudo_code"])
+            self.assertIn("return 42", out_buf.getvalue())
+            mock_sub.assert_not_called()
+            cached = list((self.dr / "cache" / "decompile").glob("*.c"))
+            self.assertEqual(len(cached), 1)
+            self.assertIn("return 42", cached[0].read_text(encoding="utf-8"))
+        finally:
+            srv.close()
+
+    def test_cmd_decompile_falls_back_to_cli_when_socket_absent(self) -> None:
+        args = argparse.Namespace(procedure="main", binary=str(self.target_bin), no_cache=True, timeout=5.0)
+        out_buf = io.StringIO()
+        with patch("harness.commands.re.get_dirtyroom_db", return_value=None), \
+             patch("harness.commands.re.get_dirtyroom_root", return_value=self.dr), \
+             patch("shutil.which", return_value="/usr/local/bin/rea"), \
+             patch("subprocess.run", return_value=MagicMock(returncode=0, stdout="void fallback() {}", stderr="")) as mock_run, \
+             patch("sys.stdout", out_buf):
+            code = cmd_decompile(args)
+        self.assertEqual(code, 0)
+        self.assertIn("fallback", out_buf.getvalue())
+        mock_run.assert_called_once()
+
+    @unittest.skipUnless(hasattr(socket, "AF_UNIX"), "AF_UNIX sockets are not supported on this platform")
+    def test_cmd_decompile_daemon_error_warns_stderr_and_falls_back(self) -> None:
+        sock_path = get_socket_file(self.dr)
+        srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        srv.bind(str(sock_path))
+        srv.listen(2)
+        srv.settimeout(2.0)
+
+        def _serve_err() -> None:
+            conn, _ = srv.accept()
+            with conn, conn.makefile("r", encoding="utf-8") as reader:
+                req = json.loads(reader.readline())
+                resp = {"jsonrpc": "2.0", "id": req["id"], "error": {"code": -32001, "message": "project locked"}}
+                conn.sendall((json.dumps(resp) + "\n").encode("utf-8"))
+
+        thread = threading.Thread(target=_serve_err, daemon=True)
+        thread.start()
+        try:
+            args = argparse.Namespace(procedure="main", binary=str(self.target_bin), no_cache=True, timeout=5.0)
+            out_buf = io.StringIO()
+            err_buf = io.StringIO()
+            with patch("harness.commands.re.get_dirtyroom_db", return_value=None), \
+                 patch("harness.commands.re.get_dirtyroom_root", return_value=self.dr), \
+                 patch("shutil.which", return_value="/usr/local/bin/rea"), \
+                 patch("subprocess.run", return_value=MagicMock(returncode=0, stdout="void recovered() {}", stderr="")), \
+                 patch("sys.stdout", out_buf), \
+                 patch("sys.stderr", err_buf):
+                code = cmd_decompile(args)
+            thread.join(timeout=2.0)
+            self.assertEqual(code, 0)
+            self.assertIn("recovered", out_buf.getvalue())
+            self.assertIn("falling back to CLI", err_buf.getvalue())
+        finally:
+            srv.close()
+
+    def test_patcher_matches_dynamic_ghidra_12x_release(self) -> None:
+        rea_root = self.ws / "rea-agents"
+        gh_dir = rea_root / "dist" / "ghidra"
+        mcp_dir = rea_root / "dist" / "mcp"
+        cli_dir = rea_root / "dist" / "cli-runtime"
+        for d in (gh_dir, mcp_dir, cli_dir):
+            d.mkdir(parents=True, exist_ok=True)
+        (gh_dir / "GhidraLauncher.js").write_text("const bridgeDirectory = scriptPath.dirname(options.bridgeScriptPath);\nconst ghidraHeadlessArguments = [];\n", encoding="utf-8")
+        (gh_dir / "GhidraReleasePolicy.js").write_text('export const SUPPORTED_GHIDRA_VERSION = "12.1.4";\n', encoding="utf-8")
+        (mcp_dir / "binary-abc.js").write_text('const bridgeDirectory = scriptPath.dirname(options.bridgeScriptPath);\nconst ghidraHeadlessArguments = [];\nexport const SUPPORTED_GHIDRA_VERSION = \'12.0\';\n', encoding="utf-8")
+        (cli_dir / "KunaCommand-xyz.js").write_text('export const SUPPORTED_GHIDRA_VERSION = "12.2";\n', encoding="utf-8")
+
+        with patch("harness.re.patcher.detect_installed_ghidra_version", side_effect=lambda *_a, **_kw: "12.3.1"), \
+             patch("harness.re.patcher.is_ghidra_12_2_installed", return_value=True):
+            res = apply_patch(rea_root)
+            self.assertTrue(res["success"])
+            chk = check_patch(rea_root)
+            self.assertEqual(chk["status"], "applied")
+            self.assertTrue(chk["policy_patched"])
+            self.assertEqual(chk["target_ghidra_version"], "12.3.1")
+            self.assertIn('SUPPORTED_GHIDRA_VERSION = "12.3.1"', (gh_dir / "GhidraReleasePolicy.js").read_text(encoding="utf-8"))
+            self.assertIn("SUPPORTED_GHIDRA_VERSION = '12.3.1'", (mcp_dir / "binary-abc.js").read_text(encoding="utf-8"))
+            self.assertIn('SUPPORTED_GHIDRA_VERSION = "12.3.1"', (cli_dir / "KunaCommand-xyz.js").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

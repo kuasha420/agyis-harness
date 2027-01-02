@@ -17,6 +17,10 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import pytest
+
+pytestmark = pytest.mark.integration
+
 from harness.commands.test import _build_delegated_test_cmd
 from harness.discovery import resolve_affected_tests
 from harness.discovery_manifest import guard_package_manager_cmd

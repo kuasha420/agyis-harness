@@ -19,6 +19,8 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from harness.cleanroom.obligation import (
     EvidenceBundle,
     ObligationManifest,
@@ -41,6 +43,8 @@ from harness.runtime.tool_checks import (
     find_jdk21_path,
     is_rea_node_compatible,
 )
+
+pytestmark = pytest.mark.unit
 
 
 class TestREANodeSemverCompatibility(unittest.TestCase):

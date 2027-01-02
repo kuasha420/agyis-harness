@@ -22,6 +22,10 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 from harness.gui.server import (
     TrajectoryRequestHandler,
     TrajectoryServer,

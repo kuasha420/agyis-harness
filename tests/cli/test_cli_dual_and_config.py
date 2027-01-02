@@ -12,12 +12,19 @@ import io
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from harness.cli import main
+from harness.commands.onboard import cmd_onboard
+from tests.helpers.git import git_run, init_git_repo
+
+pytestmark = pytest.mark.unit
 
 DYNAMIC_TEST_MODULES = (
     "test_sample",
@@ -293,6 +300,151 @@ class TestCliDualExecutionMatrix(unittest.TestCase):
                 args_rea = parser.parse_args([subcmd, "--rea"])
                 self.assertTrue(args_rea.rea)
                 self.assertEqual(err_rea.getvalue(), "")
+
+
+@pytest.mark.integration
+class TestOnboardWave1Contracts(unittest.TestCase):
+    """Tests onboard --rea, --verify, --no-verify, --commit, and untracked safety warnings."""
+
+    def setUp(self) -> None:
+        self.td = tempfile.TemporaryDirectory()
+        self.ws = Path(self.td.name).resolve()
+        self.cfg = self.ws / "cfg"
+        self.cfg.mkdir(parents=True, exist_ok=True)
+        self.repo = self.ws / "repo"
+        init_git_repo(self.repo, branch="main", user_name="Tester", user_email="t@example.com")
+        (self.repo / "README.md").write_text("# Demo\n", encoding="utf-8")
+        git_run(self.repo, "add", "README.md")
+        git_run(self.repo, "commit", "-m", "init")
+
+    def tearDown(self) -> None:
+        self.td.cleanup()
+
+    def test_onboard_rea_and_atomic_commit_with_untracked_warning(self) -> None:
+        # Leave tracked README dirty AND create untracked file
+        (self.repo / "README.md").write_text("# Dirty\n", encoding="utf-8")
+        (self.repo / "stray_untracked.txt").write_text("note\n", encoding="utf-8")
+
+        with patch("harness.runtime.healing.provision_rea_skill") as mock_prov, \
+             patch("sys.stdout", new_callable=io.StringIO) as out_buf, \
+             patch("sys.stderr", new_callable=io.StringIO) as err_buf:
+            code = cmd_onboard(
+                self.repo,
+                allow_dirty=True,
+                commit=True,
+                rea=True,
+                json_output=True,
+                config_dir=self.cfg,
+            )
+        self.assertEqual(code, 0)
+        self.assertIn("untracked", err_buf.getvalue().lower())
+        data = json.loads(out_buf.getvalue())
+        self.assertTrue(data["rea"])
+        self.assertTrue(data["committed"])
+        self.assertIsNotNone(data["untracked_warning"])
+        mock_prov.assert_called_once()
+        cfg_data = json.loads((self.repo / ".agyis" / "config.json").read_text(encoding="utf-8"))
+        self.assertTrue(cfg_data["rea"])
+        self.assertTrue((self.repo / ".agents" / "ledger").is_dir())
+        # Verify atomic commit includes tracked AGENTS.md (not .agyis/config.json, excluded via .git/info/exclude, nor dirty README.md)
+        show_files = git_run(self.repo, "show", "--name-only", "--format=", "HEAD")
+        self.assertIn("AGENTS.md", show_files)
+        self.assertNotIn(".agyis/config.json", show_files)
+        self.assertNotIn("README.md", show_files)
+
+    def test_onboard_detected_runner_and_verify_no_verify_precedence(self) -> None:
+        # 1. Authentic detected runner path (package.json -> npm test via inject_non_interactive_guards)
+        shim_bin = self.ws / "shim_bin"
+        shim_bin.mkdir()
+        receipt = self.ws / "npm_receipt.txt"
+        if os.name == "nt":
+            npm_shim = shim_bin / "npm.cmd"
+            npm_shim.write_text(
+                f'@echo off\r\n"{sys.executable}" -c "import os, sys, pathlib; pathlib.Path(sys.argv[1]).write_text(\' \'.join(sys.argv[2:]) + \'|\' + os.environ.get(\'CI\',\'\') + \'\\n\', encoding=\'utf-8\')" "{receipt}" %*\r\n',
+                encoding="utf-8",
+            )
+        else:
+            npm_shim = shim_bin / "npm"
+            npm_shim.write_text(
+                f"#!/bin/sh\nprintf '%s|%s\\n' \"$*\" \"$CI\" > '{receipt}'\n",
+                encoding="utf-8",
+            )
+            npm_shim.chmod(0o755)
+        (self.repo / "package.json").write_text(json.dumps({"name": "demo", "scripts": {"test": "echo ok"}}), encoding="utf-8")
+        git_run(self.repo, "add", "package.json")
+        git_run(self.repo, "commit", "-m", "add package.json")
+
+        with patch.dict(os.environ, {"PATH": f"{shim_bin}{os.pathsep}{os.environ.get('PATH', '')}"}), \
+             patch("sys.stdout", new_callable=io.StringIO) as out_pkg:
+            code_pkg = cmd_onboard(self.repo, verify=True, json_output=True, config_dir=self.cfg)
+        self.assertEqual(code_pkg, 0)
+        pkg_data = json.loads(out_pkg.getvalue())
+        self.assertTrue(pkg_data["verification"]["ran"])
+        self.assertTrue(pkg_data["verification"]["passed"])
+        self.assertEqual(pkg_data["verification"]["command"], "npm test")
+        self.assertEqual(receipt.read_text(encoding="utf-8").strip(), "test -- --no-watch|true")
+
+        # 2. Explicit --verify --no-verify combination suppresses failing verification
+        (self.repo / "package.json").unlink()
+        git_run(self.repo, "add", "-A")
+        git_run(self.repo, "commit", "-m", "drop package.json")
+        tdir = self.repo / "tests"
+        tdir.mkdir()
+        (tdir / "test_fail.py").write_text(
+            "import unittest\nclass F(unittest.TestCase):\n    def test_bad(self):\n        self.fail('boom')\n",
+            encoding="utf-8",
+        )
+        git_run(self.repo, "add", "tests/test_fail.py")
+        git_run(self.repo, "commit", "-m", "add failing test")
+
+        with patch("sys.stdout", new_callable=io.StringIO) as out_nov:
+            code_nov = cmd_onboard(self.repo, verify=True, no_verify=True, json_output=True, config_dir=self.cfg)
+        self.assertEqual(code_nov, 0)
+        nov_data = json.loads(out_nov.getvalue())
+        self.assertIsNone(nov_data["verification"])
+
+    def test_onboard_verify_failure_aborts_and_no_verify_skips(self) -> None:
+        tdir = self.repo / "tests"
+        tdir.mkdir()
+        (tdir / "test_fail.py").write_text(
+            "import unittest\nclass F(unittest.TestCase):\n    def test_bad(self):\n        self.fail('boom')\n",
+            encoding="utf-8",
+        )
+        git_run(self.repo, "add", "tests/test_fail.py")
+        git_run(self.repo, "commit", "-m", "add failing test")
+
+        with patch("sys.stdout", new_callable=io.StringIO) as out_fail:
+            code_fail = cmd_onboard(self.repo, verify=True, commit=True, json_output=True, config_dir=self.cfg)
+        self.assertEqual(code_fail, 1)
+        data_fail = json.loads(out_fail.getvalue())
+        self.assertFalse(data_fail["success"])
+        self.assertFalse(data_fail["verification"]["passed"])
+
+        # Commit/clean worktree from aborted attempt isn't created, and --pr --no-verify bypasses verification
+        real_run = subprocess.run
+
+        def _mock_push(cmd, *args, **kwargs):
+            if cmd and cmd[0] == "git" and len(cmd) > 1 and cmd[1] == "push":
+                return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+            return real_run(cmd, *args, **kwargs)
+
+        with patch("harness.commands.onboard.create_pull_request", return_value=(True, "https://github.com/o/r/pull/1")), \
+             patch("subprocess.run", side_effect=_mock_push), \
+             patch("sys.stdout", new_callable=io.StringIO) as out_ok, \
+             patch("sys.stderr", new_callable=io.StringIO):
+            code_ok = cmd_onboard(
+                self.repo,
+                allow_dirty=True,
+                open_pr=True,
+                no_verify=True,
+                json_output=True,
+                config_dir=self.cfg,
+            )
+        self.assertEqual(code_ok, 0)
+        data_ok = json.loads(out_ok.getvalue())
+        self.assertTrue(data_ok["success"])
+        self.assertTrue(data_ok["committed"])
+        self.assertTrue(data_ok["pr_opened"])
 
 
 if __name__ == "__main__":

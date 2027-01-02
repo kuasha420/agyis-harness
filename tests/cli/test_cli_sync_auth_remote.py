@@ -20,6 +20,10 @@ from unittest.mock import MagicMock, patch
 
 from harness.cli import main
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 DYNAMIC_TEST_MODULES = (
     "test_sample",
     "test_clear_state_sample",

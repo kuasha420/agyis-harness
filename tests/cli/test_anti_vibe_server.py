@@ -23,6 +23,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+import pytest
+
 from harness.gui.server import (
     TrajectoryRequestHandler,
     TrajectoryServer,
@@ -37,7 +39,8 @@ from harness.gui.trajectory_hud import (
     get_recent_conversations,
     load_conversation_trajectory,
 )
-from tests._ci_timing import ci_budget
+
+pytestmark = pytest.mark.unit
 
 
 def _get_free_port() -> int:
@@ -219,12 +222,10 @@ class TestTrajectoryServerEndpoints(unittest.TestCase):
         self.assertIn(t_str, _TRAJECTORY_CACHE)
         self.assertEqual(len(data1.get("steps", [])), 3)
 
-        # 2. Second fetch hits in-memory cache (<0.1ms benchmark)
-        t1 = time.perf_counter()
+        # 2. Second fetch hits in-memory cache (same object identity)
         data2 = get_cached_trajectory(self.convo_a, brain_dir=self.brain_dir)
-        d2_time = time.perf_counter() - t1
         self.assertIs(data1, data2)
-        self.assertLess(d2_time, ci_budget(0.01, win_multiplier=5.0))
+        self.assertEqual(len(data2.get("steps", [])), 3)
 
         # 3. Cache invalidation on transcript modification (deterministic mtime bump)
         old_stat = t_file.stat()

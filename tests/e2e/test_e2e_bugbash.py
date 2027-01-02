@@ -51,6 +51,10 @@ from harness.harmonize.test_runner import (
     harmonize_test_runners,
 )
 
+import pytest
+
+pytestmark = pytest.mark.integration
+
 
 class BaseBugBashTestCase(unittest.TestCase):
     """Hermetic base test case providing isolated temporary workspaces, git scaffolding, and CLI runner."""

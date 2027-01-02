@@ -21,6 +21,10 @@ from harness.commands.test import cmd_test
 from harness.hooks import completion_fence_hook
 from tests.helpers.env import isolated_state_dir
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 
 class TestAntiSyntheticCLI(unittest.TestCase):
     def setUp(self):
@@ -120,6 +124,10 @@ class TestAntiSyntheticCLI(unittest.TestCase):
     def test_completion_fence_commit_gate_requires_mutation_verification(self):
         """Commit gate blocks when modified code contains unverified mutants."""
         self._write_file(".agyis/config.json", "{}\n")
+        self._write_file(
+            ".agyis/policy.toml",
+            'schema_version = 3\n\n[verification]\nprofile = "strict"\nmutation_risk_paths = ["app"]\n',
+        )
         impl_file = self._write_file(
             "app/compute.py",
             "def compute(x):\n    if x > 10:\n        return x * 2\n    return x\n",
@@ -161,6 +169,89 @@ class TestAntiSyntheticCLI(unittest.TestCase):
             self.assertEqual(res.get("decision"), "deny")
             self.assertIn("Commit Verification Required", res.get("reason", ""))
             self.assertIn("unverified mutants", res.get("reason", ""))
+
+    def test_test_unit_dry_run_json_and_text(self):
+        """agyis test --unit --dry-run uses fast pytest-xdist marker lane and records tier 'affected'."""
+        from harness.commands.test import _build_delegated_test_cmd, _resolve_receipt_tier
+
+        parser = build_parser("agyis")
+        args_json = parser.parse_args(["test", "--unit", "--dry-run", "--json"])
+        self.assertTrue(args_json.unit)
+        self.assertIn("--unit", _build_delegated_test_cmd("python3", args_json))
+        self.assertEqual(
+            _resolve_receipt_tier(parser.parse_args(["test", "--unit"]), self.root),
+            "affected",
+        )
+
+        # Simulate agyis source checkout layout
+        self._write_file("pyproject.toml", '[project]\nname = "agyis-harness"\n')
+        (self.root / "tests").mkdir(exist_ok=True)
+        self._write_file("harness/cli.py", "# stub\n")
+
+        stdout_json = io.StringIO()
+        with (
+            patch.dict("os.environ", {"_AGYIS_TEST_REEXEC": "1"}),
+            patch("pathlib.Path.cwd", return_value=self.root),
+            patch("sys.stdout", stdout_json),
+        ):
+            rc_json = cmd_test(args_json)
+        self.assertEqual(rc_json, 0)
+        payload = json.loads(stdout_json.getvalue())
+        self.assertEqual(payload["mode"], "unit")
+        self.assertEqual(payload["tier"], "affected")
+        self.assertTrue(payload["dry_run"])
+        self.assertIn("not integration and not cleanroom and not slow", payload["command"])
+
+        args_txt = parser.parse_args(["test", "--unit", "--dry-run"])
+        stdout_txt = io.StringIO()
+        with (
+            patch.dict("os.environ", {"_AGYIS_TEST_REEXEC": "1"}),
+            patch("pathlib.Path.cwd", return_value=self.root),
+            patch("sys.stdout", stdout_txt),
+        ):
+            rc_txt = cmd_test(args_txt)
+        self.assertEqual(rc_txt, 0)
+        self.assertIn("[DRY-RUN]", stdout_txt.getvalue())
+        self.assertIn("-n auto --dist loadfile", stdout_txt.getvalue())
+
+    def test_verify_ci_static_json_and_text(self):
+        """agyis verify --ci-static bundles governance checks in a single process."""
+        from types import SimpleNamespace
+        from harness.commands.verify import cmd_verify
+
+        self._write_file("docs/specs/spec.md", "# clean spec\n")
+        parser = build_parser("agyis")
+        args_json = parser.parse_args(["verify", "--ci-static", "--json", "--workspace", str(self.root)])
+        fake_aff = SimpleNamespace(status="PASS", score=100.0)
+        fake_tf = {"passed": True, "hard_rejects_count": 0}
+        stdout_json = io.StringIO()
+        with (
+            patch("harness.runtime.aff.audit_architectural_fitness", return_value=fake_aff),
+            patch("harness.runtime.aff_test_fitness.audit_test_fitness", return_value=fake_tf),
+            patch("sys.stdout", stdout_json),
+        ):
+            rc = cmd_verify(args_json)
+        self.assertEqual(rc, 0)
+        report = json.loads(stdout_json.getvalue())
+        self.assertEqual(report["status"], "passed")
+        self.assertIn("elapsed_ms", report)
+        for key in ("spec", "agents_validate", "rules_lint", "aff_tests"):
+            self.assertIn(key, report["checks"])
+            self.assertTrue(report["checks"][key]["passed"])
+        self.assertNotIn("sync_check", report["checks"])
+
+        args_txt = parser.parse_args(["verify", "--ci-static", "--include-site", "--workspace", str(self.root)])
+        stdout_txt = io.StringIO()
+        with (
+            patch("harness.runtime.aff.audit_architectural_fitness", return_value=fake_aff),
+            patch("harness.runtime.aff_test_fitness.audit_test_fitness", return_value=fake_tf),
+            patch("harness.release.sync_check.run_sync_check", return_value={"status": "PASS", "mismatches": []}) as mock_sync,
+            patch("sys.stdout", stdout_txt),
+        ):
+            rc_txt = cmd_verify(args_txt)
+        self.assertEqual(rc_txt, 0)
+        mock_sync.assert_called_once()
+        self.assertIn("ci-static completed", stdout_txt.getvalue())
 
 
 if __name__ == "__main__":

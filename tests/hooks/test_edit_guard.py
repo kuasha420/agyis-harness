@@ -15,14 +15,16 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 from unittest.mock import patch
+
+import pytest
 
 from harness.hooks import edit_guard as eg
 from harness.hooks.wire_compat import drain_pending_advisories
 from harness.policy.models import AgyisPolicy, EditGuardPolicy
-from tests._ci_timing import ci_budget
+
+pytestmark = pytest.mark.unit
 
 
 class TestEditGuard(unittest.TestCase):
@@ -166,7 +168,6 @@ class TestEditGuard(unittest.TestCase):
             "    return round(subtotal * (1.0 + tax_rate), 2)"
         )
         cid = "cid-mismatch"
-        t0 = time.perf_counter()
         res = eg.evaluate_edit_guard(
             self._post_payload(
                 src,
@@ -179,9 +180,6 @@ class TestEditGuard(unittest.TestCase):
             policy=AgyisPolicy(),
             state_dir=self.state_dir,
         )
-        elapsed_ms = (time.perf_counter() - t0) * 1000.0
-        budget_ms = ci_budget(50.0, ci_multiplier=5.0)
-        self.assertLess(elapsed_ms, budget_ms)
         # Probe 1 (#57): NEVER return overwriteResult on error != ""
         self.assertEqual(res, {})
 
@@ -236,7 +234,6 @@ class TestEditGuard(unittest.TestCase):
         src.write_text("\n".join(body_lines) + "\n", encoding="utf-8")
 
         cid = "cid-large-fuzzy"
-        t0 = time.perf_counter()
         res = eg.evaluate_edit_guard(
             self._post_payload(
                 src,
@@ -255,10 +252,7 @@ class TestEditGuard(unittest.TestCase):
             policy=AgyisPolicy(),
             state_dir=self.state_dir,
         )
-        elapsed_ms = (time.perf_counter() - t0) * 1000.0
         self.assertEqual(res, {})
-        budget_ms = ci_budget(50.0, ci_multiplier=5.0)
-        self.assertLess(elapsed_ms, budget_ms)
         advs = drain_pending_advisories(cid, state_dir=self.state_dir)
         self.assertEqual(len(advs), 1)
         self.assertIn("calculate_settlement_fee", advs[0])

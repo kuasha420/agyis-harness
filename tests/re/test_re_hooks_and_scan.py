@@ -22,6 +22,8 @@ import threading
 import unittest
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from harness.commands.re import main as re_main
 from harness.hooks.command_safety_hook import main as run_command_safety_hook
 from harness.hooks.drift_guards import _is_mutating_shell_command
@@ -30,39 +32,10 @@ from harness.hooks.pre_invocation_hook import _build_pinning_and_reanchor_steps,
 from harness.re.daemon import get_socket_file, query_daemon_tool
 from harness.re.decompile import execute_cmd_decompile
 from harness.re.scaffold import get_dirtyroom_root
+from tests.helpers.fixtures import symlink_or_skip
+from tests.re._fixtures import build_elf64 as _build_minimal_elf64
 
-
-def _build_minimal_elf64(text_bytes: bytes, rodata_bytes: bytes) -> bytes:
-    """Build a minimal ELF64 little-endian binary with .text (0x401000) and .rodata (0x402000)."""
-    shstrtab = b"\x00.text\x00.rodata\x00.shstrtab\x00"
-    ehdr_size = 64
-    text_off = ehdr_size
-    rodata_off = text_off + len(text_bytes)
-    shstr_off = rodata_off + len(rodata_bytes)
-    shoff = shstr_off + len(shstrtab)
-
-    ehdr = struct.pack(
-        "<16sHHIQQQIHHHHHH",
-        b"\x7fELF\x02\x01\x01" + b"\x00" * 9,
-        2,  # ET_EXEC
-        62,  # EM_X86_64
-        1,
-        0x401000,
-        0,
-        shoff,
-        0,
-        ehdr_size,
-        0,
-        0,
-        64,
-        4,
-        3,
-    )
-    sh_null = struct.pack("<IIQQQQIIQQ", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
-    sh_text = struct.pack("<IIQQQQIIQQ", 1, 1, 0x6, 0x401000, text_off, len(text_bytes), 0, 0, 16, 0)
-    sh_rodata = struct.pack("<IIQQQQIIQQ", 7, 1, 0x2, 0x402000, rodata_off, len(rodata_bytes), 0, 0, 8, 0)
-    sh_shstr = struct.pack("<IIQQQQIIQQ", 15, 3, 0x0, 0, shstr_off, len(shstrtab), 0, 0, 1, 0)
-    return ehdr + text_bytes + rodata_bytes + shstrtab + sh_null + sh_text + sh_rodata + sh_shstr
+pytestmark = pytest.mark.unit
 
 
 class TestSymlinkAndExternalRoot1A(unittest.TestCase):
@@ -79,7 +52,7 @@ class TestSymlinkAndExternalRoot1A(unittest.TestCase):
             # Symlinked workspace/dirtyroom -> external_analysis
             ws = root / "ws_sym"
             ws.mkdir()
-            (ws / "dirtyroom").symlink_to(ext_root)
+            symlink_or_skip(self, ws / "dirtyroom", ext_root, target_is_directory=True)
             resolved = get_dirtyroom_root(ws)
             self.assertEqual(resolved, ext_root.resolve())
 

@@ -53,25 +53,27 @@ test-full = "test --workspace"
 ```toml
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+python_files = ["test_*.py"]
+markers = ["unit", "integration", "cleanroom", "slow"]
 addopts = "-ra -q"
 ```
 ```makefile
 .PHONY: test test:diff test:watch test:affected test:full
 
 test:
-	pytest
+	pytest -n auto --dist loadfile
 
 test:diff:
-	pytest --picked -q
+	pytest -n auto --dist loadfile -m unit
 
 test:watch:
 	ptw
 
 test:affected:
-	pytest -q
+	pytest -n auto --dist loadfile -m "unit or integration"
 
 test:full:
-	pytest -v
+	pytest -n auto --dist loadfile -v
 ```
 
 ## 2. Anti-Synthetic Runner Snippets

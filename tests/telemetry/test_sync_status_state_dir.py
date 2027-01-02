@@ -14,7 +14,11 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import pytest
+
 from harness.telemetry.sync import daemon
+
+pytestmark = pytest.mark.unit
 
 
 def _write_json(path: Path, payload: object, *, mtime: float | None = None) -> Path:

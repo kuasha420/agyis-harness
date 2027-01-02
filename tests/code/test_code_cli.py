@@ -23,6 +23,10 @@ from harness.code.lsp_bridge import probe_lsp_diagnostics
 from harness.code.queries import query_refs
 from harness.code.slice_patch import line_hash
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 
 class TestCodeCliAndBridges(unittest.TestCase):
     """Validates `agyis code` CLI text/--json contracts, refs fallback, and stdio LSP bridge."""

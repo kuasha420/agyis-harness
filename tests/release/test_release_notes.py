@@ -17,9 +17,10 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
-import time
 import unittest
 from unittest.mock import MagicMock, patch
+
+import pytest
 
 from harness.cli import main
 import harness.release as release_pkg
@@ -45,7 +46,9 @@ from harness.release.release_notes import (
     resolve_git_ref,
     sync_github_release,
 )
-from tests._ci_timing import ci_budget
+from tests.helpers.git import git_fast_import, make_repo
+
+pytestmark = pytest.mark.integration
 
 
 class TestCommitParsing(unittest.TestCase):
@@ -368,38 +371,16 @@ class TestReleaseNotesIntegration(unittest.TestCase):
     """Sub-second hermetic integration test with synthetic git lifecycle."""
 
     def test_synthetic_git_repo_generation_subsecond(self):
-        t0 = time.perf_counter()
         with tempfile.TemporaryDirectory() as td:
             repo_path = Path(td)
-            subprocess.run(
-                ["git", "init", "-b", "main"],
-                cwd=repo_path,
-                check=True,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
+            make_repo(repo_path)
+            git_fast_import(
+                repo_path,
+                [
+                    ("feat: initial feature (#1)", "2026-10-01T10:00:00Z", "v0.1.0", False),
+                    ("fix(core): remediate bug (#2)", "2026-10-02T10:00:00Z", "v0.2.0", False),
+                ],
             )
-            subprocess.run(["git", "config", "user.name", "Tester"], cwd=repo_path, check=True)
-            subprocess.run(["git", "config", "user.email", "tester@example.com"], cwd=repo_path, check=True)
-
-            # Commit 1
-            subprocess.run(
-                ["git", "commit", "--allow-empty", "-m", "feat: initial feature (#1)"],
-                cwd=repo_path,
-                check=True,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-            subprocess.run(["git", "tag", "v0.1.0"], cwd=repo_path, check=True)
-
-            # Commit 2
-            subprocess.run(
-                ["git", "commit", "--allow-empty", "-m", "fix(core): remediate bug (#2)"],
-                cwd=repo_path,
-                check=True,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-            subprocess.run(["git", "tag", "v0.2.0"], cwd=repo_path, check=True)
 
             notes = generate_release_notes(
                 repo_dir=repo_path,
@@ -409,10 +390,6 @@ class TestReleaseNotesIntegration(unittest.TestCase):
             self.assertIn("### Bug Fixes & Hardening", notes)
             self.assertIn("fix(core): remediate bug (#2)", notes)
             self.assertIn("compare/v0.1.0...v0.2.0", notes)
-
-        duration = time.perf_counter() - t0
-        budget = ci_budget(1.0, win_multiplier=3.0)
-        self.assertLess(duration, budget, f"Benchmark exceeded {budget}s: {duration:.3f}s")
 
 
 class TestBreakingChangesAndPublicExports(unittest.TestCase):
@@ -509,33 +486,21 @@ class TestTagOrderingAndRefValidation(unittest.TestCase):
     def test_lightweight_annotated_tags_and_find_previous_tag(self):
         with tempfile.TemporaryDirectory() as td:
             repo = Path(td)
-            subprocess.run(["git", "init", "-b", "main"], cwd=repo, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            subprocess.run(["git", "config", "user.name", "Tester"], cwd=repo, check=True)
-            subprocess.run(["git", "config", "user.email", "tester@example.com"], cwd=repo, check=True)
+            make_repo(repo)
 
             # Unborn repo returns empty ReleaseNotesResult when base_tag is None
             unborn_res = collect_release_notes(repo, target_ref="v0.1.0")
             self.assertEqual(unborn_res.commits_count, 0)
             self.assertIn("*No changes.*", unborn_res.markdown)
 
-            def commit_and_tag(msg: str, tag: str, ts: str, annotated: bool) -> None:
-                env = os.environ | {"GIT_AUTHOR_DATE": ts, "GIT_COMMITTER_DATE": ts}
-                subprocess.run(
-                    ["git", "commit", "--allow-empty", "-m", msg],
-                    cwd=repo,
-                    env=env,
-                    check=True,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                )
-                if annotated:
-                    subprocess.run(["git", "tag", "-a", tag, "-m", tag], cwd=repo, env=env, check=True)
-                else:
-                    subprocess.run(["git", "tag", tag], cwd=repo, env=env, check=True)
-
-            commit_and_tag("feat: rc2", "v1.0.0-rc2", "2026-10-02T10:00:00Z", annotated=False)
-            commit_and_tag("feat: rc9", "v1.0.0-rc9", "2026-10-09T10:00:00Z", annotated=True)
-            commit_and_tag("feat: rc10", "v1.0.0-rc10", "2026-10-10T10:00:00Z", annotated=False)
+            git_fast_import(
+                repo,
+                [
+                    ("feat: rc2", "2026-10-02T10:00:00Z", "v1.0.0-rc2", False),
+                    ("feat: rc9", "2026-10-09T10:00:00Z", "v1.0.0-rc9", True),
+                    ("feat: rc10", "2026-10-10T10:00:00Z", "v1.0.0-rc10", False),
+                ],
+            )
             # Co-locate v1.0.0 with v1.0.0-rc10 on the same commit
             subprocess.run(["git", "tag", "-a", "v1.0.0", "-m", "v1.0.0"], cwd=repo, env=os.environ | {"GIT_COMMITTER_DATE": "2026-10-11T10:00:00Z"}, check=True)
 

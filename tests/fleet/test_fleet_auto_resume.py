@@ -19,6 +19,10 @@ from typing import Any, Dict, List, Optional
 import unittest
 from unittest.mock import patch
 
+import pytest
+
+pytestmark = pytest.mark.integration
+
 from harness.fleet.auto_resume import (
     AutoResumeTracker,
     DEFAULT_AUTO_NUDGE_COOLDOWN_S,
@@ -577,17 +581,18 @@ class TestAutoResumeWiringIntegration(unittest.TestCase):
             ):
                 t = threading.Thread(target=_run_sup, daemon=True)
                 t.start()
-                deadline = time.monotonic() + 2.0
+                stall_ev = threading.Event()
+                deadline = time.monotonic() + 5.0
                 stall_msgs: List[Dict[str, Any]] = []
                 while time.monotonic() < deadline:
                     stall_msgs = [m for m in db.read_messages("flt_sup_ar", since=0, limit=50) if m.get("kind") == "stall"]
                     mem = db.get_member("flt_sup_ar", "pod-stall") or {}
                     if stall_msgs and mem.get("state") == "stalled":
                         break
-                    time.sleep(0.01)
+                    stall_ev.wait(0.01)
 
                 db.create_fleet("Supervisor Auto-Resume", fleet_id="flt_sup_ar", status="done")
-                t.join(timeout=2.0)
+                t.join(timeout=5.0)
 
             with contextlib.suppress(OSError):
                 out_rf.close()

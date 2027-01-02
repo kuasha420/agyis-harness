@@ -18,6 +18,8 @@ from pathlib import Path
 import tempfile
 import unittest
 
+import pytest
+
 from harness.subagents import (
     DEFAULT_AGENTS_DIR,
     DEFAULT_TARGET_DIR,
@@ -30,6 +32,8 @@ from harness.subagents import (
     load_agent_spec,
     rehydrate_subagent_session,
 )
+
+pytestmark = pytest.mark.unit
 
 
 class TestSpecialistSubagents(unittest.TestCase):

@@ -9,7 +9,12 @@ from __future__ import annotations
 
 import unittest
 
+import pytest
+from hypothesis import HealthCheck, given, settings, strategies as st
+
 from harness.utils.frontmatter import _parse_inline_dict, _parse_scalar_or_inline, parse_frontmatter
+
+pytestmark = pytest.mark.unit
 
 
 class TestFrontmatterParser(unittest.TestCase):
@@ -97,6 +102,53 @@ class TestFrontmatterParser(unittest.TestCase):
         self.assertEqual(eof_block_fm, {"config": {"retries": 3}})
         eof_sublist_fm, _ = parse_frontmatter("---\nconfig:\n  items:\n    - one\n---\nbody\n")
         self.assertEqual(eof_sublist_fm, {"config": {"items": ["one"]}})
+
+
+_SAFE_VAL_ST = st.text(
+    alphabet="abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 _-./",
+    min_size=1,
+    max_size=40,
+).filter(lambda s: s == s.strip() and s.lower() not in ("true", "false") and not s.startswith(("-", "[", "{", '"', "'", ">", "|")))
+
+
+@pytest.mark.unit
+class TestFrontmatterProperties(unittest.TestCase):
+    """Hypothesis property-based invariants for parse_frontmatter."""
+
+    @settings(max_examples=50, deadline=None, derandomize=True, suppress_health_check=[HealthCheck.too_slow])
+    @given(raw=st.text(max_size=200))
+    def test_parse_frontmatter_never_crashes(self, raw: str) -> None:
+        fm, body = parse_frontmatter(raw)
+        self.assertIsInstance(fm, dict)
+        self.assertIsInstance(body, str)
+
+    @settings(max_examples=50, deadline=None, derandomize=True, suppress_health_check=[HealthCheck.too_slow])
+    @given(raw=st.text(max_size=200).filter(lambda s: not s.startswith("---")))
+    def test_no_frontmatter_identity(self, raw: str) -> None:
+        fm, body = parse_frontmatter(raw)
+        self.assertEqual(fm, {})
+        self.assertEqual(body, raw)
+
+    @settings(max_examples=50, deadline=None, derandomize=True, suppress_health_check=[HealthCheck.too_slow])
+    @given(
+        name=_SAFE_VAL_ST,
+        description=_SAFE_VAL_ST,
+        license_val=_SAFE_VAL_ST,
+        body_text=st.text(
+            alphabet="abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 \n#.",
+            min_size=1,
+            max_size=80,
+        ).filter(lambda s: s == s.lstrip() and "---" not in s),
+    )
+    def test_header_key_value_roundtrip(
+        self, name: str, description: str, license_val: str, body_text: str
+    ) -> None:
+        doc = f"---\nname: {name}\ndescription: {description}\nlicense: {license_val}\n---\n{body_text}"
+        fm, body = parse_frontmatter(doc)
+        self.assertEqual(fm.get("name"), name)
+        self.assertEqual(fm.get("description"), description)
+        self.assertEqual(fm.get("license"), license_val)
+        self.assertEqual(body, body_text)
 
 
 if __name__ == "__main__":

@@ -24,9 +24,12 @@ from harness.skills.detection import (
 )
 from harness.skills.presets import (
     ARCHITECTURAL_ROLE_PRESETS,
+    CORE_SKILLS,
     GROUP_PRESETS,
     LANGUAGE_RUNTIME_PRESETS,
+    OPT_IN_SKILL_PACKS,
     STACK_PRESETS,
+    classify_skill_pack,
 )
 from harness.skills.registry import (
     DEFAULT_SKILLS_DIR,
@@ -43,12 +46,15 @@ from harness.utils.frontmatter import parse_frontmatter
 
 __all__ = [
     "ARCHITECTURAL_ROLE_PRESETS",
+    "CORE_SKILLS",
     "DEFAULT_SKILLS_DIR",
     "DEFAULT_TARGET_DIR",
     "GROUP_PRESETS",
     "LANGUAGE_RUNTIME_PRESETS",
+    "OPT_IN_SKILL_PACKS",
     "STACK_PRESETS",
     "SkillSpec",
+    "classify_skill_pack",
     "detect_monorepo_stack",
     "detect_workspace_role",
     "detect_workspace_stack",

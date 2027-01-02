@@ -25,6 +25,10 @@ from harness.trajectory.checkpoint_summarizer import (
     summarize_conversation,
 )
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -525,6 +529,90 @@ class TestSummarize(unittest.TestCase):
             html_text = html_files[0].read_text(encoding="utf-8")
             self.assertIn("fleet_tokens", html_text)
             self.assertIn("Thread Token-ROI", html_text)
+
+
+# ── Migrated W2B-1 tests ─────────────────────────────────────────────────────
+import os
+from unittest.mock import patch
+import urllib.error
+
+class TestSharedConversationApiAndSummariesDb(unittest.TestCase):
+    """Shared ConversationService transport and summaries DB row normalization."""
+
+    def test_shared_conversation_api_and_summarizer_enrichment(self) -> None:
+        from harness.crosstalk import crosstalk_db
+        from harness.trajectory.checkpoint_summarizer import summarize_conversation
+        from harness.utils import conversation_api
+
+        self.assertIs(crosstalk_db.call_conversation_service, conversation_api.call_conversation_service)
+        self.assertIs(crosstalk_db.get_live_conversation_metadata, conversation_api.get_live_conversation_metadata)
+
+        # Offline / missing credentials fails open
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertIsNone(conversation_api.get_live_conversation_metadata("cid-1"))
+
+        # Sandbox refusal fails open
+        with patch.dict(os.environ, {"ANTIGRAVITY_LS_ADDRESS": "127.0.0.1:9999", "ANTIGRAVITY_CSRF_TOKEN": "tok"}, clear=False):
+            with patch("urllib.request.OpenerDirector.open", side_effect=urllib.error.URLError(PermissionError("sandbox"))):
+                self.assertIsNone(conversation_api.get_live_conversation_metadata("cid-1"))
+
+        # Summarizer enrichment via mocked live metadata
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            logs = root / "brain" / "cid-live" / ".system_generated" / "logs"
+            logs.mkdir(parents=True)
+            (logs / "transcript.jsonl").write_text(
+                json.dumps({"step_index": 0, "type": "USER_INPUT", "user_input": "hello"}) + "\n",
+                encoding="utf-8",
+            )
+            live_payload = {"title": "Live RPC Title", "run_state": "RUNNING", "tags": ["v2.40"], "parent_conversation_id": "root-0"}
+            with patch.dict(os.environ, {"ANTIGRAVITY_LS_ADDRESS": "127.0.0.1:9999", "ANTIGRAVITY_CSRF_TOKEN": "tok"}, clear=False):
+                with patch("harness.utils.conversation_api.get_live_conversation_metadata", return_value=live_payload):
+                    res = summarize_conversation("cid-live", brain_dir=root / "brain", app_data_roots=[root], use_rpc=True)
+                    self.assertTrue(res["success"])
+                    self.assertIn("Live RPC", res["title"])
+                    self.assertNotEqual(res["run_state"], "UNKNOWN")
+                    self.assertEqual(res["tags"], ["v2.40"])
+                    self.assertIn("root-", res["parent_conversation_id"])
+                    self.assertTrue(res["live_rpc_enriched"])
+
+
+    def test_query_single_summaries_db_returns_normalized_rows(self) -> None:
+        import sqlite3
+        from harness.crosstalk.crosstalk_db import _query_single_summaries_db
+
+        with tempfile.TemporaryDirectory() as td:
+            app_root = Path(td)
+            db_path = app_root / "conversation_summaries.db"
+            conn = sqlite3.connect(db_path)
+            conn.execute(
+                "CREATE TABLE conversation_summaries ("
+                "conversation_id TEXT PRIMARY KEY, title TEXT, preview TEXT, step_count INTEGER, "
+                "last_modified_time TEXT, workspace_uris TEXT, parent_conversation_id TEXT)"
+            )
+            conn.execute(
+                "INSERT INTO conversation_summaries VALUES "
+                "('cid-sum-1', 'Summary Title', 'Preview body', 4, '2026-12-15T12:00:00Z', 'file:///repo', '')"
+            )
+            conn.commit()
+            conn.close()
+
+            rows = _query_single_summaries_db(
+                db_path,
+                app_root,
+                "desktop",
+                query=None,
+                project_id=None,
+                norm_ws_uri=None,
+                parent_conversation_id=None,
+                include_children=True,
+                limit=10,
+                timeout=0.5,
+            )
+            self.assertIsInstance(rows, list)
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["conversation_id"], "cid-sum-1")
+            self.assertEqual(rows[0]["title"], "Summary Title")
 
 
 if __name__ == "__main__":

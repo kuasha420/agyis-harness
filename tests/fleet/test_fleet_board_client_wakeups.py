@@ -9,13 +9,19 @@
 from __future__ import annotations
 
 import ast
+from datetime import datetime, timedelta, timezone
 import os
 from pathlib import Path
+import stat
 import subprocess
+import sys
 import tempfile
 import unittest
 
+import pytest
+
 from harness.fleet.board_client import (
+    _parse_loopback_board_url,
     notify_broker_wake,
     register_fleet_token,
     remote_board_activity,
@@ -24,6 +30,11 @@ from harness.fleet.board_client import (
     resolve_fleet_data_dir,
     resolve_nodes_snapshot_path,
     resolve_remote_board_env,
+)
+from harness.fleet.board_descriptor import (
+    cleanup_descriptor,
+    resolve_descriptor_path,
+    write_descriptor,
 )
 from harness.fleet.board_db import FleetBoardDB
 from harness.fleet.board_mentions import (
@@ -45,6 +56,8 @@ from harness.fleet.status import build_node_probe_command, parse_node_probe_outp
 from harness.watchtower.fleet_cloud import resolve_fleet_nodes_path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
+
+pytestmark = pytest.mark.integration
 
 
 class _EnvGuard:
@@ -495,6 +508,104 @@ class TestBoardClientAndWakeups(unittest.TestCase):
         self.assertEqual(len(flushed_67), 1)
         self.assertEqual(flushed_67[0]["seqs"], [m6["seq"], m7["seq"]])
         self.assertEqual(len(pushed), 5)
+
+
+class TestIssue203RemoteBoardDescriptor(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.desc_path = Path(self._tmp.name) / "remote_board.json"
+
+    def test_descriptor_roundtrip_permissions_scoping_and_cleanup(self) -> None:
+        written = write_descriptor(
+            self.desc_path,
+            board_url="http://127.0.0.1:41999/api/board",
+            token="tok_secret_203",
+            fleet_id="flt_vis_203",
+            worker="win-qa",
+            validate_url_fn=_parse_loopback_board_url,
+        )
+        self.assertEqual(written, self.desc_path)
+        if sys.platform != "win32":
+            mode = stat.S_IMODE(self.desc_path.stat().st_mode)
+            self.assertEqual(mode, 0o600)
+
+        env = {"AGYIS_FLEET_REMOTE_DESCRIPTOR": str(self.desc_path)}
+        self.assertEqual(resolve_descriptor_path(resolve_fleet_data_dir, env), self.desc_path)
+
+        matched = resolve_remote_board_env(env, fleet_id="flt_vis_203")
+        assert matched is not None
+        self.assertEqual(matched["source"], "descriptor")
+        self.assertEqual(matched["board_url"], "http://127.0.0.1:41999/api/board")
+        self.assertEqual(matched["token"], "tok_secret_203")
+        self.assertEqual(matched["worker"], "win-qa")
+
+        self.assertIsNone(resolve_remote_board_env(env, fleet_id="flt_other"))
+        self.assertFalse(cleanup_descriptor(self.desc_path, fleet_id="flt_other"))
+        self.assertTrue(self.desc_path.is_file())
+        self.assertTrue(cleanup_descriptor(self.desc_path, fleet_id="flt_vis_203"))
+        self.assertFalse(self.desc_path.exists())
+
+    def test_expired_descriptor_is_ignored(self) -> None:
+        expired_iso = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat().replace("+00:00", "Z")
+        write_descriptor(
+            self.desc_path,
+            board_url="http://127.0.0.1:41999/api/board",
+            token="tok_expired",
+            fleet_id="flt_exp",
+            expires_at=expired_iso,
+            validate_url_fn=_parse_loopback_board_url,
+        )
+        env = {"AGYIS_FLEET_REMOTE_DESCRIPTOR": str(self.desc_path)}
+        self.assertIsNone(resolve_remote_board_env(env, fleet_id="flt_exp"))
+
+    def test_mcp_post_and_read_ignore_mismatched_descriptor_fleet_id(self) -> None:
+        from unittest.mock import patch
+        from harness.fleet.mcp_tools import FleetToolsContext, _handle_post, _handle_read
+
+        write_descriptor(
+            self.desc_path,
+            board_url="http://127.0.0.1:41999/api/board",
+            token="tok_stale_other",
+            fleet_id="flt_other_remote",
+            worker="win-qa",
+            validate_url_fn=_parse_loopback_board_url,
+        )
+        db = FleetBoardDB(Path(self._tmp.name) / "local_board.db")
+        db.create_fleet("Local Anchor Fleet", fleet_id="flt_local_anchor")
+        db.upsert_member("flt_local_anchor", "coordinator", role="coordinator", state="waiting", local=True)
+
+        class _LocalSrv:
+            _allow_remote_board_http = True
+
+            def __init__(self, ctx: FleetToolsContext) -> None:
+                self._fleet_context = ctx
+
+            def _build_result(self, text: str, payload: dict) -> dict:
+                return {"text": text, "structuredContent": payload, "isError": False}
+
+        srv = _LocalSrv(FleetToolsContext(board_db=db, allow_remote_http=True))
+        with patch.dict(os.environ, {"AGYIS_FLEET_REMOTE_DESCRIPTOR": str(self.desc_path)}, clear=False):
+            os.environ.pop("AGYIS_FLEET_BOARD_URL", None)
+            os.environ.pop("AGYIS_FLEET_TOKEN", None)
+            os.environ.pop("AGYIS_FLEET_ID", None)
+            posted = _handle_post(
+                srv,
+                {"fleet_id": "flt_local_anchor", "agent": "coordinator", "text": "local only post"},
+                lambda msg: {"isError": True, "text": msg},
+            )
+            self.assertFalse(posted.get("isError"))
+            self.assertFalse(posted["structuredContent"].get("remote", False))
+            self.assertEqual(posted["structuredContent"]["fleet_id"], "flt_local_anchor")
+
+            read = _handle_read(
+                srv,
+                {"fleet_id": "flt_local_anchor", "since": 0},
+                lambda msg: {"isError": True, "text": msg},
+            )
+            self.assertFalse(read.get("isError"))
+            self.assertFalse(read["structuredContent"].get("remote", False))
+            self.assertEqual(read["structuredContent"]["count"], 1)
 
 
 if __name__ == "__main__":

@@ -21,6 +21,10 @@ from harness.gui import systemd as gui_systemd
 from harness.telemetry.sync import systemd as sync_systemd
 from harness.utils import schtasks, schtasks_services
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 
 def _cp(args: list[str] | None = None, returncode: int = 0, stdout: str = "", stderr: str = "") -> subprocess.CompletedProcess[str]:
     return subprocess.CompletedProcess(args=args or ["schtasks"], returncode=returncode, stdout=stdout, stderr=stderr)

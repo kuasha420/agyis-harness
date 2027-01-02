@@ -25,7 +25,12 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from harness.cli import build_parser
+from tests.helpers.fixtures import require_node
+
+pytestmark = pytest.mark.integration
 from harness.gui.trajectory_hud import (
     atc_context_layout,
     build_trajectory_hud_script,
@@ -586,8 +591,7 @@ class TestTrajectoryHUDDataModel(unittest.TestCase):
 
     def test_hud_script_vm_preserves_minified_globals(self) -> None:
         """Black-box Node VM verification that executing compiled HUD script preserves xtc/ytc/ztc/Atc."""
-        if (node_bin := shutil.which("node")) is None:
-            self.skipTest("node binary not found; skipping Node VM runtime verification")
+        node_bin = require_node()
         trajectory = {
             "conversation_id": "convo-vm-no-clobber", "model": "claude-sonnet-4", "total_tokens": 12500, "max_context_tokens": 200000,
             "steps": [{"step_index": 0, "type": "USER_INPUT", "content": "Hello", "tokens": 500}, {"step_index": 1, "type": "PLANNER_RESPONSE", "content": "World", "tokens": 2000}],

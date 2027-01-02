@@ -12,8 +12,9 @@ description: PSL Invariant Codex v2 — universal empirical agent rules and inva
 Operational invariants for cognitive discipline, epistemic honesty, and architectural hygiene. Deterministic runtime guards (hermetic CPython, pager normalization, grep/diff exit sanitization, compaction, runway advisories) are enforced by harness hooks.
 
 ## 1. Empirical Verification & Clean-Room Testing (PSL-INV-001)
-- **Native Verification**: Always execute the active repository's native verification command (`pnpm test`, `cargo test`, `pytest`, `go test`, `make test`) after the final edit and observe exit `0` before declaring work complete or fixed.
-- **Fast, Hermetic, Non-Synthetic Tests**: Use `tempfile.TemporaryDirectory()` or in-memory fixtures (no networks or unbounded `time.sleep()`); assert black-box contracts without duplicating production logic or file-existence mocks.
+- **Profile-Aware Native Verification**: Always execute the active repository's native verification command (`pnpm test`, `cargo test`, `pytest`, `go test`, `make test`) after the final edit and observe exit `0`, scaled by `.agyis/policy.toml` profile: `external` (scoped exit-`0` tests when un-onboarded), `dev` (fast `--unit`/affected lane), and `strict` (full parallel suite + risk-triggered checks on PR/handoff).
+- **Fast, Hermetic, Non-Synthetic Tests**: Use `tempfile.TemporaryDirectory()` or in-memory fixtures (no networks). Ban real `time.sleep`, JS `setTimeout`, and `ci_budget` micro-SLA wallclock assertions in unit tests (use `Event`, fake clocks, or injected sleepers); ban hardcoded volatile live-repo counters or prose copy (assert SSOT mechanisms on synthetic fixtures only).
+- **Domain Suite Placement**: Never create version-, wave-, or issue-stamped grab-bag test files (`test_v221_*`, `test_wave*`, `test_issue*`, `test_bug*`, `test_p1_*`); add regression tests to the owning domain suite.
 - **Build Cache Purge**: Clear `.next/`, `.turbo/`, and `node_modules/.cache` before verification gates in rebase, migration, or onboarding flows.
 
 ## 2. Epistemic Honesty & Observed Evidence (PSL-INV-002)

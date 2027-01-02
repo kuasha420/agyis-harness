@@ -39,15 +39,17 @@ Trigger when a repo lacks `test:diff`/`test:affected`/`test:pkg`, burns turns on
 
 - **Polyglot Injection**: Node/TS (`package.json`, `pnpm-workspace.yaml` -> `vitest related --run` / `jest --findRelatedTests`), Rust (`Cargo.toml`, `.cargo/config.toml`), and Python (`pyproject.toml`, `pytest.ini`, `Makefile` -> `pytest --picked -q`). Templates: [references/templates-and-manifest.md](references/templates-and-manifest.md).
 - **Anti-Synthetic Smells (`SM001`–`SM006`)**:
-  - `SM001`/`SM004`/`SM005`: Replace brittle `MagicMock`/`vi.fn` mock chains with stateful fakes or `tempfile.TemporaryDirectory()` (boundary adapters `socket`/`subprocess`/`docker`/`pty` exempt).
+  - `SM001` (enforced) / `SM004`, `SM005` (advisory): Prefer stateful fakes or `tempfile.TemporaryDirectory()` over brittle `MagicMock`/`vi.fn` mock chains (boundary adapters `socket`/`subprocess`/`docker`/`pty` exempt). Only `SM001`/`SM003`/`SM006` hard-block; `SM004`/`SM005` remain advisory to avoid false-positive rejections.
   - `SM002`: Require `'happy-dom'`/`'jsdom'` + `@testing-library/react` (`render(<Component />)`).
-  - `SM003`: Require `await expect(page).toHaveScreenshot(...)` + `@axe-core/playwright` (`injectAxe`, `checkA11y`).
-  - `SM006` (`ASSERTION_EVASION`): Enforced by `agyis verify --anti-synthetic`, `agyis doctor --anti-synthetic`, and `completion_fence_hook` (and `agyis audit aff --tests` for `<50ms` Mock Density Index).
+  - `SM003` (enforced): Require `await expect(page).toHaveScreenshot(...)` + `@axe-core/playwright` (`injectAxe`, `checkA11y`).
+  - `SM006` (`ASSERTION_EVASION`, enforced incl. Rust parity): Scans modified Python, JS/TS, and Rust test diff hunks for deleted/relaxed assertions or newly added skips without matching SUT edits.
+  - **Shared blake2b Cache (`A3`)**: `agyis verify --anti-synthetic` and `agyis audit aff --tests` share a blake2b disk cache (`<0.60s` warm) to avoid uncached double scans; `verify --anti-synthetic` is slated for alias deprecation in `v3.0`.
+- **Policy v3 Profiles (`.agyis/policy.toml`)**: Wire `external` (auto when `.agyis/` absent; scoped exit-`0` test OK, zero full-suite block), `dev` (default onboarded; `--unit`/affected + AFF + cached smells), and `strict` (PR/release/risk paths; full parallel suite + bounded risk-triggered mutation + `audit certify`).
 
 ## 3. Harmonization Manifest, UX, and Verification
 
-`.agyis/test_manifest.json` records `stack`, `role`, `framework`, `package_manager`, `backup_patch`, tier scripts, `human_loop` guards, and `ui_mounting` for `agyis test` and `completion_fence_hook`. Reports adapt via `harness.ux` (Desktop `<agent-embed>` + `file://` pills via `agyis onboard . --widget` / `agyis status --widget`; CLI `--surface cli` plain-Unicode tables).
+`.agyis/test_manifest.json` records `stack`, `role`, `framework`, `package_manager`, `backup_patch`, tier scripts, `human_loop` guards, `ui_mounting`, and policy profile context for `agyis test` and `completion_fence_hook`. Reports adapt via `harness.ux` (Desktop `<agent-embed>` + `file://` pills via `agyis onboard . --widget` / `agyis status --widget`; CLI `--surface cli` plain-Unicode tables).
 ```bash
 agyis harmonize test --dry-run && agyis harmonize test --apply
-agyis test --diff && agyis verify --anti-synthetic && agyis doctor --anti-synthetic && agyis audit aff --tests
+agyis test --diff && agyis audit aff --tests && agyis verify --anti-synthetic
 ```

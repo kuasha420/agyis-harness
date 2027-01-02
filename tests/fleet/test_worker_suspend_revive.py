@@ -23,6 +23,8 @@ from typing import Any, Dict, List, Optional, Sequence
 import unittest
 from unittest.mock import patch
 
+import pytest
+
 from harness.fleet.board_db import FleetBoardDB
 from harness.fleet.board_driver import (
     FleetBoardDriver,
@@ -35,14 +37,17 @@ from harness.fleet.board_revive import (
     AGYIS_FLEET_WORKER_SETTINGS_ENV,
     parse_control_directive,
     run_supervisor_loop,
+    switch_worker_model_impl,
     wait_for_supervisor_tick,
 )
 from harness.fleet.board_server import _touch_board_wake_sentinel
 from harness.fleet.manifest import FleetNode
+from harness.fleet.mcp_tools_lifecycle import execute_fleet_revive
 from harness.fleet.quota import clear_quota_cache
 from harness.policy.models import AgyisPolicy
 from harness.remote.runner import RemoteRunner
-from tests._ci_timing import ci_budget
+
+pytestmark = pytest.mark.integration
 
 
 class _CaptureStringIO(io.StringIO):
@@ -505,28 +510,34 @@ class TestEventDrivenSupervisorLoop(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "board.db"
             stop_ev = threading.Event()
-            t0 = time.monotonic()
+            touch_ready = threading.Event()
 
-            # Trigger sentinel update from another thread in 30ms — should wake well before 0.5s fallback
+            # Trigger sentinel update from another thread once signaled — should wake cleanly on sentinel
             def _touch() -> None:
-                time.sleep(0.03)
+                touch_ready.wait(timeout=5.0)
                 _touch_board_wake_sentinel(db_path, "flt_s", 1)
 
             th = threading.Thread(target=_touch, daemon=True)
             th.start()
-            sig, reason = wait_for_supervisor_tick(db_path, stop_ev, None, fallback_interval_s=ci_budget(0.5), sentinel_poll_s=0.01)
-            elapsed = time.monotonic() - t0
-            th.join(timeout=1.0)
+            orig_wait_sleep = stop_ev.wait
+
+            def _trigger_after_first_check(timeout: float | None = None) -> bool:
+                touch_ready.set()
+                return orig_wait_sleep(timeout)
+
+            with patch.object(stop_ev, "wait", side_effect=_trigger_after_first_check):
+                sig, reason = wait_for_supervisor_tick(
+                    db_path, stop_ev, None, fallback_interval_s=5.0, sentinel_poll_s=0.01
+                )
+            th.join(timeout=5.0)
             self.assertEqual(reason, "sentinel")
             self.assertIsNotNone(sig)
-            self.assertLess(elapsed, ci_budget(0.35))
 
             # Without sentinel change, waits bounded fallback interval cleanly
-            t1 = time.monotonic()
-            _sig2, reason2 = wait_for_supervisor_tick(db_path, stop_ev, sig, fallback_interval_s=0.06, sentinel_poll_s=0.015)
-            elapsed2 = time.monotonic() - t1
+            _sig2, reason2 = wait_for_supervisor_tick(
+                db_path, stop_ev, sig, fallback_interval_s=0.03, sentinel_poll_s=0.01
+            )
             self.assertEqual(reason2, "fallback")
-            self.assertGreaterEqual(elapsed2, 0.045)
 
     def test_parse_control_directives(self) -> None:
         members = [{"name": "worker-1", "role": "worker", "state": "waiting"}]
@@ -567,10 +578,13 @@ class TestEventDrivenSupervisorLoop(unittest.TestCase):
                 state="working",
             )
             launched: List[_FakePipeProc] = []
+            relaunch_ev = threading.Event()
 
             def _fake_popen(argv: List[str], **_kw: Any) -> _FakePipeProc:
                 proc = _FakePipeProc(argv)
                 launched.append(proc)
+                if len(launched) >= 2:
+                    relaunch_ev.set()
                 return proc
 
             driver = FleetBoardDriver(
@@ -588,10 +602,12 @@ class TestEventDrivenSupervisorLoop(unittest.TestCase):
                 h1 = driver.spawn_headless_stream_worker("flt_sup", "w1", "local", model="gemini-4-neon", resume_cid="cid-sup-1")
                 read_count = 0
                 orig_get_member = db.get_member
+                idle_polled = threading.Event()
 
                 def _counted_get_member(fid: str, name: str) -> Optional[Dict[str, Any]]:
                     nonlocal read_count
                     read_count += 1
+                    idle_polled.set()
                     return orig_get_member(fid, name)
 
                 stop_ev = threading.Event()
@@ -615,8 +631,8 @@ class TestEventDrivenSupervisorLoop(unittest.TestCase):
                         daemon=True,
                     )
                     t.start()
-                    time.sleep(0.32)
-                    # With 0.25s fallback (instead of 50Hz = ~16+ calls), idle get_member polls stay tiny (<=4)!
+                    self.assertTrue(idle_polled.wait(timeout=5.0))
+                    # With 0.25s fallback (instead of 50Hz), idle get_member polls stay tiny (<=4)!
                     idle_reads = read_count
                     self.assertLessEqual(idle_reads, 5)
 
@@ -624,9 +640,7 @@ class TestEventDrivenSupervisorLoop(unittest.TestCase):
                     m_mod = db.post_message("flt_sup", "operator", "[control:model] @w1 gemini-4-helium (upgrade)", kind="control")
                     _touch_board_wake_sentinel(db_path, "flt_sup", int(m_mod["seq"]))
 
-                    deadline = time.monotonic() + 1.0
-                    while time.monotonic() < deadline and len(launched) < 2:
-                        time.sleep(0.01)
+                    self.assertTrue(relaunch_ev.wait(timeout=5.0))
                     self.assertEqual(len(launched), 2)
                     self.assertTrue(launched[0].terminated)
                     self.assertIn("gemini-helium-medium", launched[1].argv)
@@ -635,7 +649,7 @@ class TestEventDrivenSupervisorLoop(unittest.TestCase):
                     # Send [control:suspend] and verify clean zero-RAM exit without forwarding control text
                     m_sus = db.post_message("flt_sup", "operator", "[control:suspend] @w1 (idle budget)", kind="control")
                     _touch_board_wake_sentinel(db_path, "flt_sup", int(m_sus["seq"]))
-                    t.join(timeout=1.5)
+                    t.join(timeout=5.0)
                     self.assertFalse(t.is_alive())
                 finally:
                     db.get_member = orig_get_member  # type: ignore[method-assign]
@@ -653,25 +667,33 @@ class TestEventDrivenSupervisorLoop(unittest.TestCase):
                 # 2) Verify [control:kill] stops worker & exits supervisor cleanly
                 h2 = driver.spawn_headless_stream_worker("flt_sup", "w1", "local", model="gemini-4-helium", resume_cid="cid-sup-1")
                 stop_ev2 = threading.Event()
-                t2 = threading.Thread(
-                    target=lambda: run_supervisor_loop(
-                        driver,
-                        db,
-                        "flt_sup",
-                        "w1",
-                        h2,
-                        stop_ev2,
-                        send_turn_fn=send_turn_to_worker,
-                        fallback_interval_s=0.25,
-                        sentinel_poll_s=0.02,
-                    ),
-                    daemon=True,
-                )
-                t2.start()
-                time.sleep(0.03)
-                m_kill = db.post_message("flt_sup", "operator", "[control:kill] @w1 (finished)", kind="control")
-                _touch_board_wake_sentinel(db_path, "flt_sup", int(m_kill["seq"]))
-                t2.join(timeout=1.5)
+                loop2_ready = threading.Event()
+                orig_wait_tick = wait_for_supervisor_tick
+
+                def _signaling_wait_tick(*a: Any, **kw: Any) -> Any:
+                    loop2_ready.set()
+                    return orig_wait_tick(*a, **kw)
+
+                with patch("harness.fleet.board_revive.wait_for_supervisor_tick", side_effect=_signaling_wait_tick):
+                    t2 = threading.Thread(
+                        target=lambda: run_supervisor_loop(
+                            driver,
+                            db,
+                            "flt_sup",
+                            "w1",
+                            h2,
+                            stop_ev2,
+                            send_turn_fn=send_turn_to_worker,
+                            fallback_interval_s=0.25,
+                            sentinel_poll_s=0.02,
+                        ),
+                        daemon=True,
+                    )
+                    t2.start()
+                    self.assertTrue(loop2_ready.wait(timeout=5.0))
+                    m_kill = db.post_message("flt_sup", "operator", "[control:kill] @w1 (finished)", kind="control")
+                    _touch_board_wake_sentinel(db_path, "flt_sup", int(m_kill["seq"]))
+                    t2.join(timeout=5.0)
                 self.assertFalse(t2.is_alive())
                 self.assertTrue(launched[2].terminated)
                 k_turns = [e["message"]["content"] for e in _stdin_events(launched[2]) if e.get("event") == "user"]
@@ -722,6 +744,147 @@ class TestEventDrivenSupervisorLoop(unittest.TestCase):
             ready_obj = json.loads(ready_buf.getvalue().splitlines()[0])
             self.assertTrue(ready_obj["ok"])
             self.assertEqual(ready_obj["handle"]["remote_conversation_id"], "cid-sup-resume-88")
+
+
+class _FakeReviveRegistry:
+    def __init__(self) -> None:
+        self._handles: dict[tuple[str, str], object] = {}
+
+    def get(self, fleet_id: str, worker_name: str) -> object | None:
+        return self._handles.get((fleet_id, worker_name))
+
+
+class _FakeReviveDriver:
+    def __init__(self, board_db: FleetBoardDB) -> None:
+        self.board_db = board_db
+        self.registry = _FakeReviveRegistry()
+        self.revive_calls: list[dict[str, object]] = []
+        self._usage_runner = _make_usage_runner(90.0, 90.0)
+        self._policy = None
+
+    def stop_worker(self, _fleet_id: str, _worker_name: str) -> dict[str, object]:
+        return {"ok": True}
+
+    def revive_worker(
+        self,
+        fleet_id: str,
+        worker_name: str,
+        *,
+        model: str = "",
+        effort: str = "",
+        message: str = "",
+    ) -> dict[str, object]:
+        self.revive_calls.append(
+            {
+                "fleet_id": fleet_id,
+                "worker_name": worker_name,
+                "model": model,
+                "effort": effort,
+                "message": message,
+            }
+        )
+        return {"ok": True, "revived": True, "model": model, "effort": effort}
+
+
+class TestIssue204Turn0StoppedRevive(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.db_path = Path(self._tmp.name) / "board.db"
+        self.db = FleetBoardDB(self.db_path)
+        self.fid = "flt_revive_204"
+        self.db.create_fleet("Turn-0 Revive", fleet_id=self.fid)
+
+    def test_switch_worker_model_relaunches_turn0_stopped_worker_without_cid(self) -> None:
+        self.db.upsert_member(
+            self.fid,
+            "w-turn0",
+            role="worker",
+            transport="headless_stream",
+            state="stopped",
+            model="gemini-4-helium",
+            conversation_id="",
+            metadata={"brief": "Fix issue #204 cleanly"},
+        )
+        driver = _FakeReviveDriver(self.db)
+        res = switch_worker_model_impl(
+            driver,
+            self.fid,
+            "w-turn0",
+            "gemini-helium-medium",
+            reason="recover from invalid model id",
+            usage_runner=_make_usage_runner(90.0, 90.0),
+        )
+        self.assertTrue(res["ok"])
+        self.assertTrue(res["switched"][0]["revived"])
+        self.assertEqual(len(driver.revive_calls), 1)
+        call = driver.revive_calls[0]
+        self.assertEqual(call["model"], "gemini-helium-medium")
+        self.assertIn("Fix issue #204 cleanly", str(call["message"]))
+
+    def test_switch_worker_model_recovers_brief_from_board_message_when_metadata_empty(self) -> None:
+        self.db.upsert_member(
+            self.fid,
+            "w-board-brief",
+            role="worker",
+            transport="headless_stream",
+            state="stopped",
+            model="gemini-4-helium",
+            conversation_id="",
+        )
+        self.db.post_message(self.fid, "coordinator", "@w-board-brief Real posted brief from board", kind="brief")
+        driver = _FakeReviveDriver(self.db)
+        res = switch_worker_model_impl(
+            driver,
+            self.fid,
+            "w-board-brief",
+            "gemini-helium-medium",
+            reason="recover turn-0 exit",
+            usage_runner=_make_usage_runner(90.0, 90.0),
+        )
+        self.assertTrue(res["ok"])
+        self.assertTrue(res["switched"][0]["revived"])
+        self.assertEqual(len(driver.revive_calls), 1)
+        self.assertIn("Real posted brief from board", str(driver.revive_calls[0]["message"]))
+
+    def test_switch_worker_model_does_not_relaunch_intentionally_suspended_worker_without_cid(self) -> None:
+        self.db.upsert_member(
+            self.fid,
+            "w-susp",
+            role="worker",
+            transport="headless_stream",
+            state="stopped",
+            model="gemini-4-helium",
+            conversation_id="",
+            metadata={"suspended": True},
+        )
+        driver = _FakeReviveDriver(self.db)
+        res = switch_worker_model_impl(
+            driver,
+            self.fid,
+            "w-susp",
+            "gemini-helium-medium",
+            usage_runner=_make_usage_runner(90.0, 90.0),
+        )
+        self.assertTrue(res["ok"])
+        self.assertFalse(res["switched"][0]["revived"])
+        self.assertEqual(driver.revive_calls, [])
+
+    def test_execute_fleet_revive_db_only_reports_no_live_driver(self) -> None:
+        self.db.upsert_member(
+            self.fid,
+            "w-cli",
+            role="worker",
+            transport="headless_stream",
+            state="stopped",
+            model="gemini-4-helium",
+        )
+        res = execute_fleet_revive(self.db, self.fid, "w-cli", driver=None, model="gemini-helium-medium")
+        self.assertTrue(res["ok"])
+        self.assertFalse(res["delegated"])
+        self.assertFalse(res["driver_attached"])
+        self.assertTrue(res["db_only"])
+        self.assertIn("no live FleetBoardDriver attached", res["note"])
 
 
 if __name__ == "__main__":

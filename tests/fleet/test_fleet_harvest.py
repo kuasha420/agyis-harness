@@ -19,6 +19,12 @@ import subprocess
 import tarfile
 import tempfile
 import unittest
+
+import pytest
+
+from tests.helpers.fixtures import symlink_or_skip
+
+pytestmark = pytest.mark.integration
 from typing import Dict, List, Optional, Sequence, Tuple
 
 from harness.cli import main as cli_main
@@ -226,9 +232,9 @@ class TestTarballHardening(unittest.TestCase):
         (wt / "victim.txt").write_text("original\n", encoding="utf-8")
         secret_dir = wt / "secret_dir"
         secret_dir.mkdir()
-        os.symlink("victim.txt", wt / "link_to_victim")
-        os.symlink(".git", wt / "innocent")
-        os.symlink("secret_dir", wt / "dirlink")
+        symlink_or_skip(self, wt / "link_to_victim", Path("victim.txt"), target_is_directory=False)
+        symlink_or_skip(self, wt / "innocent", Path(".git"), target_is_directory=True)
+        symlink_or_skip(self, wt / "dirlink", Path("secret_dir"), target_is_directory=True)
 
         for idx, (member_name, payload) in enumerate((
             ("link_to_victim", b"overwritten\n"),
@@ -551,7 +557,7 @@ class TestHarvestCleanroomPatchAndJobsPersistence(unittest.TestCase):
             self.assertIn(err_substr.lower(), err.lower())
 
         # Defense-in-depth: post-apply staged verification rejects staged 120000 symlink independently of preflight regex
-        os.symlink("/etc/passwd", self.anchor / "staged_sym")
+        symlink_or_skip(self, self.anchor / "staged_sym", Path("/etc/passwd"), target_is_directory=False)
         _git(self.anchor, "add", "staged_sym")
         ok_staged, err_staged = _verify_staged_patch_entries(self.anchor)
         _git(self.anchor, "rm", "-f", "staged_sym")

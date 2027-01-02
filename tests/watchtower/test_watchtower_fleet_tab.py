@@ -19,6 +19,8 @@ import tempfile
 import time
 import unittest
 
+import pytest
+
 from harness.fleet.board_db import FleetBoardDB
 from harness.fleet.jobs_db import FleetJobsDB
 from harness.fleet.status import write_fleet_nodes_snapshot
@@ -31,6 +33,11 @@ from harness.watchtower import (
     probe_ring4a_sessions,
 )
 from harness.watchtower.fleet_cloud import load_fleet_board_summary, load_local_subswarms_summary
+from tests.helpers.fixtures import require_node
+
+pytestmark = pytest.mark.integration
+
+_MOCK_DOM_JS = str(Path(__file__).resolve().parents[1] / "fixtures" / "mock_dom.js")
 
 _BANNED_MCP_RE = re.compile(
     r"#(?:18181b|121214|141416|202023|27272a|3f3f46|71717a|a1a1aa|f4f4f5|fbbf24|eab308|f59e0b|ef4444|38bdf8|22c55e)\b"
@@ -744,9 +751,8 @@ class TestWatchtowerFleetCloudTab(unittest.TestCase):
         self.assertNotIn("Fleet &amp; DAG", wt_shell)
         self.assertIn('id="panel-fleet-cloud"', wt_shell)
 
-        node_bin = shutil.which("node")
-        self.assertIsNotNone(node_bin, "Node.js is required to validate JS syntax and DOM rendering")
-        assert node_bin is not None
+        node_bin = require_node()
+        self.assertTrue(node_bin, "Node.js binary path must be non-empty")
 
         # Syntax check watchtower_v2.js and extracted mcp_app_hud.html <script> via node --check
         script_match = re.search(r"<script>\s*([\s\S]*?)\s*</script>", mcp_html)
@@ -991,35 +997,32 @@ function walk(n, out) { out.push(n); for (const c of n.children || []) walk(c, o
             },
         }
         wt_driver = (
+            "const { createMockDom, createMockNode, collectText } = require(" + json.dumps(_MOCK_DOM_JS) + ");\n"
             "const POP = " + json.dumps(populated_state) + ";\n"
             "const EMPTY_NG = " + json.dumps(wt_empty_no_guidance) + ";\n"
             "const SWARM_POS = " + json.dumps(wt_swarm_pos) + ";\n"
             r"""
 let CURRENT = POP;
-const elements = {}, listeners = {};
-function mkNode(tag, id) {
-  let _html = "";
-  const attrs = {};
-  return {
-    nodeType: 1, tagName: String(tag || "div").toUpperCase(), id: id || "", textContent: "",
-    className: "", value: "", checked: false, style: {}, children: [],
-    get innerHTML(){return _html;}, set innerHTML(v){_html=String(v||""); if(_html==="") this.children=[];},
-    classList: { _s: new Set(), add(c){this._s.add(c);}, remove(c){this._s.delete(c);}, toggle(c,f){ if(f) this._s.add(c); else this._s.delete(c); }, contains(c){return this._s.has(c);} },
-    appendChild(c){ this.children.push(c); return c; },
-    setAttribute(k, v){ attrs[k] = String(v); }, getAttribute(k){ return attrs[k] || null; },
-    addEventListener(e, fn){ (listeners[(id || tag) + ":" + e] ||= []).push(fn); }
-  };
-}
-const fleetTab = mkNode("button", "tab-fleet");
+const dom = createMockDom({ url: "http://127.0.0.1:40624/" });
+const origGetById = dom.document.getElementById.bind(dom.document);
+dom.document.getElementById = (id) => origGetById(id) || (dom.byId[id] = createMockNode("div", id));
+const fleetTab = dom.document.createElement("button");
+fleetTab.id = "tab-fleet";
 fleetTab.setAttribute("data-tab", "fleet");
-const fcTab = mkNode("button", "tab-fc");
+const fcTab = dom.document.createElement("button");
+fcTab.id = "tab-fc";
 fcTab.setAttribute("data-tab", "fleet_cloud");
-global.window = { location: { port: "40624", search: "" }, addEventListener(){} };
-global.document = {
-  getElementById(id){ return (elements[id] ||= mkNode("div", id)); },
-  createElement(tag){ return mkNode(tag); },
-  querySelectorAll(sel){ return sel === ".wt-tab" ? [fleetTab, fcTab] : []; }
-};
+dom.byId["tab-fleet"] = fleetTab;
+dom.byId["tab-fc"] = fcTab;
+const origQsa = dom.document.querySelectorAll.bind(dom.document);
+dom.document.querySelectorAll = (sel) => sel === ".wt-tab" ? [fleetTab, fcTab] : origQsa(sel);
+dom.window.location.port = "40624";
+global.window = dom.window;
+global.document = dom.document;
+global.setTimeout = dom.timers.setTimeout;
+global.clearTimeout = dom.timers.clearTimeout;
+global.setInterval = dom.timers.setInterval;
+global.clearInterval = dom.timers.clearInterval;
 global.fetch = async (url) => ({
   ok: true, status: 200,
   async json(){
@@ -1028,61 +1031,56 @@ global.fetch = async (url) => ({
   }
 });
 """ + wt_js + r"""
-function collect(n) { return (n.textContent || "") + " " + (n.children || []).map(collect).join(" "); }
-// Switch from default Pulse & DAG to Fleet & Cloud via tab click, then verify #wt-refresh preserves activeTab
-(listeners["tab-fc:click"] || []).forEach((fn) => fn({}));
-setTimeout(() => {
-  const txt = collect(elements["panel-fleet-cloud"]);
+(async () => {
+  const flush = async () => {
+    await dom.flushMicrotasks(12);
+    dom.flushTimers();
+    await dom.flushMicrotasks(12);
+  };
+  // Switch from default Pulse & DAG to Fleet & Cloud via tab click, then verify #wt-refresh preserves activeTab
+  fcTab.dispatchEvent({ type: "click" });
+  await flush();
+  const txt = collectText(dom.document.getElementById("panel-fleet-cloud"));
   for (const tok of ["CONFIGURED", "Quota 18.0%", "3P CACHE 03:45", "FORK COLD:", "RTX-GPU", "flt_cloud_77", "PR #42", "PASS"]) {
-    if (!txt.includes(tok)) { console.error("Missing wt_v2 token:", tok, txt); process.exit(1); }
+    if (!txt.includes(tok)) throw new Error("Missing wt_v2 token: " + tok + " in " + txt);
   }
   CURRENT = EMPTY_NG;
-  (listeners["wt-refresh:click"] || []).forEach((fn) => fn({}));
-  setTimeout(() => {
-    if (elements["panel-fleet-cloud"].classList.contains("hidden") || !elements["panel-fleet"].classList.contains("hidden")) {
-      console.error("Clicking #wt-refresh kicked user off Fleet & Cloud tab!");
-      process.exit(1);
-    }
-    if (!fcTab.classList.contains("active") || fcTab.getAttribute("aria-selected") !== "true" || fleetTab.classList.contains("active")) {
-      console.error("Active tab highlight reset after #wt-refresh click!");
-      process.exit(1);
-    }
-    const emptyTxt = collect(elements["panel-fleet-cloud"]);
-    if (!emptyTxt.includes("agyis fleet init && agyis fleet status")) {
-      console.error("Missing fallback empty_guidance command:", emptyTxt);
-      process.exit(1);
-    }
-    if (!emptyTxt.includes("0/1 local swarms") || emptyTxt.includes("· 0 active")) {
-      console.error("Unexpected zero active_workers pill text:", emptyTxt);
-      process.exit(1);
-    }
-    if (!emptyTxt.includes("local swarm")) {
-      console.error("Missing fallback 'local swarm' title:", emptyTxt);
-      process.exit(1);
-    }
-    CURRENT = SWARM_POS;
-    (listeners["wt-refresh:click"] || []).forEach((fn) => fn({}));
-    setTimeout(() => {
-      const posTxt = collect(elements["panel-fleet-cloud"]);
-      if (!posTxt.includes("· 2 active") || !posTxt.includes("Nested UI Swarm")) {
-        console.error("Missing active swarm workers or title fallback:", posTxt);
-        process.exit(1);
-      }
-      CURRENT = EMPTY_NG;
-      (listeners["tab-fleet:click"] || []).forEach((fn) => fn({}));
-      (listeners["wt-refresh:click"] || []).forEach((fn) => fn({}));
-      setTimeout(() => {
-        const dagTxt = collect(elements["panel-fleet"]);
-        if (!dagTxt.includes("Barrier DAG") || !dagTxt.includes("Gate 1")) {
-          console.error("Missing Barrier DAG entry on panel-fleet:", dagTxt);
-          process.exit(1);
-        }
-        console.log("WT_V2_FLEET_CLOUD_DOM_OK");
-        process.exit(0);
-      }, 20);
-    }, 20);
-  }, 20);
-}, 25);
+  dom.document.getElementById("wt-refresh").dispatchEvent({ type: "click" });
+  await flush();
+  if (dom.document.getElementById("panel-fleet-cloud").classList.contains("hidden") || !dom.document.getElementById("panel-fleet").classList.contains("hidden")) {
+    throw new Error("Clicking #wt-refresh kicked user off Fleet & Cloud tab!");
+  }
+  if (!fcTab.classList.contains("active") || fcTab.getAttribute("aria-selected") !== "true" || fleetTab.classList.contains("active")) {
+    throw new Error("Active tab highlight reset after #wt-refresh click!");
+  }
+  const emptyTxt = collectText(dom.document.getElementById("panel-fleet-cloud"));
+  if (!emptyTxt.includes("agyis fleet init && agyis fleet status")) {
+    throw new Error("Missing fallback empty_guidance command: " + emptyTxt);
+  }
+  if (!emptyTxt.includes("0/1 local swarms") || emptyTxt.includes("· 0 active")) {
+    throw new Error("Unexpected zero active_workers pill text: " + emptyTxt);
+  }
+  if (!emptyTxt.includes("local swarm")) {
+    throw new Error("Missing fallback 'local swarm' title: " + emptyTxt);
+  }
+  CURRENT = SWARM_POS;
+  dom.document.getElementById("wt-refresh").dispatchEvent({ type: "click" });
+  await flush();
+  const posTxt = collectText(dom.document.getElementById("panel-fleet-cloud"));
+  if (!posTxt.includes("· 2 active") || !posTxt.includes("Nested UI Swarm")) {
+    throw new Error("Missing active swarm workers or title fallback: " + posTxt);
+  }
+  CURRENT = EMPTY_NG;
+  fleetTab.dispatchEvent({ type: "click" });
+  dom.document.getElementById("wt-refresh").dispatchEvent({ type: "click" });
+  await flush();
+  const dagTxt = collectText(dom.document.getElementById("panel-fleet"));
+  if (!dagTxt.includes("Barrier DAG") || !dagTxt.includes("Gate 1")) {
+    throw new Error("Missing Barrier DAG entry on panel-fleet: " + dagTxt);
+  }
+  console.log("WT_V2_FLEET_CLOUD_DOM_OK");
+  process.exit(0);
+})().catch((e) => { console.error(e); process.exit(1); });
 """
         )
         wt_proc = subprocess.run([node_bin], input=wt_driver, capture_output=True, text=True, timeout=5.0)

@@ -75,13 +75,13 @@ Load only the specific reference file required for the active workflow stage:
 | Role Tag (`[AGYIS-ROLE: ...]`) | Canonical Bucket | Write Posture | Playbook Reference |
 | :--- | :--- | :--- | :--- |
 | `architect` | `deep_execution` | Full (`Workspace="share"`/`"inherit"`) | [`references/architect.md`](references/architect.md) |
-| `auditor` | `forensic_auditor` | Read-only + `run_command` (Gate 2 `HEAD`) | [`references/auditor.md`](references/auditor.md) |
-| `builder` | `deep_execution` | Plan-scoped surgical edits | [`references/builder.md`](references/builder.md) |
+| `auditor` | `forensic_auditor` | Read-only + `run_command` (Gate 2 `HEAD` + anti-grab-bag/assertion-preservation checks) | [`references/auditor.md`](references/auditor.md) |
+| `builder` | `deep_execution` | Plan-scoped surgical edits (domain suites, `tests/helpers/`, behavior-boundary asserts) | [`references/builder.md`](references/builder.md) |
 | `coordinator` | `flight_director` | Artifacts/plans/ledgers only | [`references/coordinator.md`](references/coordinator.md) |
 | `custodian` | `deep_execution` | Read-only edits + git staging/commit gate | [`references/custodian.md`](references/custodian.md) |
 | `investigator` | `forensic_auditor` | Read-only on code; `scratch/*` & RCA only | [`references/investigator.md`](references/investigator.md) |
 | `planner` | `flight_director` | Artifacts/plans only | [`references/planner.md`](references/planner.md) |
-| `reviewer` | `forensic_auditor` | Strictly read-only (`git diff -U3`) | [`references/reviewer.md`](references/reviewer.md) |
+| `reviewer` | `forensic_auditor` | Strictly read-only (`git diff -U3` + testing-rails & assertion-preservation checklist) | [`references/reviewer.md`](references/reviewer.md) |
 | `swarm_orchestrator` | `swarm_orchestrator` | Local coordinator host (multi-node SSH + local Gate 2; delegates to `/fleet` & `fleet-ops`) | [`references/swarm-orchestrator.md`](references/swarm-orchestrator.md) |
 
 ---

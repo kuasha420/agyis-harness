@@ -16,7 +16,11 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import pytest
 from harness.delivery.bin_launcher import _build_windows_cmd_shim, install_launchers, is_agyis_launcher_file
+from tests.helpers.fixtures import symlink_or_skip
+
+pytestmark = pytest.mark.unit
 from harness.delivery.copy_install import _adapt_windows_installed_configs
 from harness.delivery.surfaces import sync_surfaces_impl
 from harness.runtime.hygiene_checks import _classify_hook_command, _get_hook_module_resolver
@@ -380,7 +384,7 @@ class TestWindowsCompat(unittest.TestCase):
             plugins_dir = root / "config" / "plugins"
             plugins_dir.mkdir(parents=True)
             target = plugins_dir / "agyis-harness"
-            target.symlink_to(src)
+            symlink_or_skip(self, target, src)
 
             inst = PluginInstaller(
                 source_dir=src,
@@ -423,7 +427,7 @@ class TestWindowsCompat(unittest.TestCase):
             # Junction (is_symlink=False) -> WHEEL passes real verify_target_path_safety and preserves source_dir
             wheel_target = root / "wheel_plugins" / "agyis-harness"
             wheel_target.parent.mkdir(parents=True)
-            wheel_target.symlink_to(src)
+            symlink_or_skip(self, wheel_target, src)
             fake_whl = root / "fake.whl"
             with zipfile.ZipFile(fake_whl, "w") as zf:
                 zf.writestr("harness/__init__.py", "")

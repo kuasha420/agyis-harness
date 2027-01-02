@@ -19,6 +19,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import pytest
+
 from harness.re.scanner import (
     execute_cmd_scan,
     execute_cmd_vtable,
@@ -33,60 +35,13 @@ from harness.re.scanner_x86 import (
     intersect_match_sets,
 )
 from harness.re.xrefs import find_cross_references
+from tests.re._fixtures import (
+    build_elf64 as _build_elf64,
+    build_pe32plus as _build_pe32plus,
+    rip_disp32 as _rip_disp32,
+)
 
-
-def _build_elf64(text_bytes: bytes, rodata_bytes: bytes, *, text_va: int = 0x401000, rodata_va: int = 0x402000) -> bytes:
-    shstrtab = b"\x00.text\x00.rodata\x00.shstrtab\x00"
-    ehdr_size = 64
-    text_off = ehdr_size
-    rodata_off = text_off + len(text_bytes)
-    shstr_off = rodata_off + len(rodata_bytes)
-    shoff = shstr_off + len(shstrtab)
-    ehdr = struct.pack(
-        "<16sHHIQQQIHHHHHH",
-        b"\x7fELF\x02\x01\x01" + b"\x00" * 9,
-        2, 62, 1, text_va, 0, shoff, 0, ehdr_size, 0, 0, 64, 4, 3,
-    )
-    sh_null = struct.pack("<IIQQQQIIQQ", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
-    sh_text = struct.pack("<IIQQQQIIQQ", 1, 1, 0x6, text_va, text_off, len(text_bytes), 0, 0, 16, 0)
-    sh_rodata = struct.pack("<IIQQQQIIQQ", 7, 1, 0x2, rodata_va, rodata_off, len(rodata_bytes), 0, 0, 8, 0)
-    sh_shstr = struct.pack("<IIQQQQIIQQ", 15, 3, 0x0, 0, shstr_off, len(shstrtab), 0, 0, 1, 0)
-    return ehdr + text_bytes + rodata_bytes + shstrtab + sh_null + sh_text + sh_rodata + sh_shstr
-
-
-def _build_pe32plus(text_bytes: bytes, rdata_bytes: bytes, *, image_base: int = 0x140000000) -> bytes:
-    """Build a minimal valid PE32+ (AMD64) binary with .text (RVA 0x1000) and .rdata (RVA 0x2000)."""
-    e_lfanew = 0x40
-    mz = bytearray(e_lfanew)
-    mz[0:2] = b"MZ"
-    struct.pack_into("<I", mz, 0x3C, e_lfanew)
-
-    pe_sig = b"PE\x00\x00"
-    coff = struct.pack("<HHIIIHH", 0x8664, 2, 0, 0, 0, 240, 0x0022)
-    opt = bytearray(240)
-    struct.pack_into("<H", opt, 0, 0x020B)  # PE32+
-    struct.pack_into("<Q", opt, 24, image_base)
-    struct.pack_into("<I", opt, 32, 0x1000)  # SectionAlignment
-    struct.pack_into("<I", opt, 36, 0x200)   # FileAlignment
-    struct.pack_into("<I", opt, 56, 0x3000)  # SizeOfImage
-    struct.pack_into("<I", opt, 60, 0x200)   # SizeOfHeaders
-    struct.pack_into("<I", opt, 108, 16)     # NumberOfRvaAndSizes
-
-    text_pad = text_bytes.ljust(max(0x200, ((len(text_bytes) + 0x1FF) // 0x200) * 0x200), b"\x00")
-    rdata_pad = rdata_bytes.ljust(max(0x200, ((len(rdata_bytes) + 0x1FF) // 0x200) * 0x200), b"\x00")
-    text_raw_off = 0x200
-    rdata_raw_off = text_raw_off + len(text_pad)
-
-    sec_text = struct.pack("<8sIIIIIIHHI", b".text\x00\x00\x00", len(text_bytes), 0x1000, len(text_pad), text_raw_off, 0, 0, 0, 0, 0x60000020)
-    sec_rdata = struct.pack("<8sIIIIIIHHI", b".rdata\x00\x00", len(rdata_bytes), 0x2000, len(rdata_pad), rdata_raw_off, 0, 0, 0, 0, 0x40000040)
-
-    headers = bytes(mz) + pe_sig + coff + bytes(opt) + sec_text + sec_rdata
-    headers = headers.ljust(0x200, b"\x00")
-    return headers + text_pad + rdata_pad
-
-
-def _rip_disp32(instr_va: int, instr_len: int, target_va: int) -> bytes:
-    return struct.pack("<i", target_va - (instr_va + instr_len))
+pytestmark = pytest.mark.unit
 
 
 class TestScannerX86Decoders(unittest.TestCase):

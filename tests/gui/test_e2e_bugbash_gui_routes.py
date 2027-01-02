@@ -20,7 +20,14 @@ import subprocess
 import tempfile
 import unittest
 
+import pytest
+
 from harness.gui.trajectory_hud import build_trajectory_hud_script
+from tests.helpers.fixtures import require_node
+
+pytestmark = pytest.mark.integration
+
+_MOCK_DOM_JS = json.dumps(str(Path(__file__).resolve().parents[1] / "fixtures" / "mock_dom.js"))
 
 
 _DOM_PREAMBLE = r"""
@@ -176,10 +183,15 @@ class TestBugBashGuiRoutes(unittest.TestCase):
     """Real Node.js DOM execution of hud.js and hud_header.js (F10, F11, T2, T3)."""
 
     def _run_node(self, js_body: str) -> dict:
-        node_bin = shutil.which("node")
-        if not node_bin:
-            self.skipTest("node binary unavailable in PATH")
-        script = f"{_DOM_PREAMBLE}\n(async () => {{\n{js_body}\n}})();\n"
+        node_bin = require_node()
+        timer_preamble = (
+            f"const __mockDom = require({_MOCK_DOM_JS});\n"
+            "const __timers = __mockDom.createFakeTimers();\n"
+            "const __flushAsync = async () => { __timers.flushTimers(); await __timers.flushMicrotasks(15); __timers.flushTimers(); };\n"
+            "window.setTimeout = __timers.setTimeout;\n"
+            "window.clearTimeout = __timers.clearTimeout;\n"
+        )
+        script = f"{_DOM_PREAMBLE}\n{timer_preamble}\n(async () => {{\n{js_body}\n}})();\n"
         proc = subprocess.run([node_bin, "-e", script], capture_output=True, text=True, timeout=5, check=False)
         self.assertEqual(proc.returncode, 0, f"Node harness failed:\nSTDOUT:{proc.stdout}\nSTDERR:{proc.stderr}")
         lines = [line.strip() for line in proc.stdout.splitlines() if line.strip()]
@@ -220,18 +232,18 @@ class TestBugBashGuiRoutes(unittest.TestCase):
         eval(fs.readFileSync({hud_path}, 'utf8'));
 
         window.history.pushState({{}}, "", "/c/route-alpha");
-        await new Promise(r => setTimeout(r, 15));
+        await __flushAsync();
         const afterPush = window.__agyis_hud_state.convoId;
 
         window.location.pathname = "/c/route-beta";
         window.dispatchEvent(new Event("popstate"));
-        await new Promise(r => setTimeout(r, 15));
+        await __flushAsync();
         const afterPop = window.__agyis_hud_state.convoId;
 
         window.__agyis_hud_route_cleanup();
         window.location.pathname = "/c/route-after-cleanup";
         window.dispatchEvent(new Event("popstate"));
-        await new Promise(r => setTimeout(r, 15));
+        await __flushAsync();
         console.log(JSON.stringify({{ afterPush, afterPop, loaded }}));
         """)
         self.assertEqual(res["afterPush"], "route-alpha")
@@ -338,7 +350,7 @@ class TestBugBashGuiRoutes(unittest.TestCase):
         eval(fs.readFileSync({hud_path}, 'utf8'));
 
         window.history.pushState({{}}, "", "/c/{parent_id}?tab=subagent_convo__{sub_id}");
-        await new Promise(r => setTimeout(r, 15));
+        await __flushAsync();
         console.log(JSON.stringify({{
             detected: window.__agyis_extract_convo_id(),
             activeConvo: window.__agyis_hud_state.convoId,

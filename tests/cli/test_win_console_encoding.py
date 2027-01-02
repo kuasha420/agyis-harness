@@ -32,7 +32,11 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import pytest
+
 from harness.utils import stdio, theme
+
+pytestmark = pytest.mark.integration
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 

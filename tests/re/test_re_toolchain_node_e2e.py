@@ -23,6 +23,8 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from harness.re.patcher import (
     AUTO_DISCOVERY_SIGNATURE,
     DIRECT_MOUNT_SIGNATURE,
@@ -38,24 +40,10 @@ from harness.re.scaffold import (
     init_dirtyroom_db,
     scaffold_dirtyroom,
 )
+from tests.helpers.fixtures import require_node, symlink_or_skip
+from tests.re._fixtures import isolate_registry as _isolate_registry
 
-
-def _isolate_registry(test_case: unittest.TestCase) -> Path:
-    """Redirects AGYIS_DIRTYROOM_REGISTRY into an isolated temp dir for test hermeticity."""
-    reg_td = tempfile.TemporaryDirectory()
-    reg_path = Path(reg_td.name).resolve() / "agyis_dirtyrooms.json"
-    orig_val = os.environ.get("AGYIS_DIRTYROOM_REGISTRY")
-    os.environ["AGYIS_DIRTYROOM_REGISTRY"] = str(reg_path)
-
-    def _restore() -> None:
-        if orig_val is None:
-            os.environ.pop("AGYIS_DIRTYROOM_REGISTRY", None)
-        else:
-            os.environ["AGYIS_DIRTYROOM_REGISTRY"] = orig_val
-        reg_td.cleanup()
-
-    test_case.addCleanup(_restore)
-    return reg_path
+pytestmark = pytest.mark.integration
 
 
 class TestGlobalReaDirectMountNodeE2E(unittest.TestCase):
@@ -71,9 +59,7 @@ class TestGlobalReaDirectMountNodeE2E(unittest.TestCase):
 
     def test_node_e2e_direct_mount_autodiscovery_without_static_env_vars(self):
         """Real Node.js E2E test proving global direct-mount works with ONLY REA_GHIDRA_DIRECT_MOUNT=1."""
-        node_bin = shutil.which("node")
-        if not node_bin:
-            self.skipTest("node binary not available in PATH")
+        node_bin = require_node()
 
         # 1. Build a realistic ESM rea-agents layout matching rea-agents@6.9.0
         mock_rea = self.root / "rea-agents"
@@ -153,7 +139,7 @@ class TestGlobalReaDirectMountNodeE2E(unittest.TestCase):
         (re_ws / ".dirtyroom" / "ghidra" / "MyProj.gpr").write_text("gpr", encoding="utf-8")
         target_exe = re_ws / ".dirtyroom" / "binaries" / "test.exe"
         target_exe.write_bytes(b"MZTEST")
-        (re_ws / "dirtyroom").symlink_to(".dirtyroom", target_is_directory=True)
+        symlink_or_skip(self, re_ws / "dirtyroom", Path(".dirtyroom"), target_is_directory=True)
 
         # Unrelated cwd and non-RE target
         unrelated_cwd = self.root / "unrelated_cwd"
@@ -274,9 +260,7 @@ class TestGlobalReaDirectMountNodeE2E(unittest.TestCase):
 
     def test_node_e2e_adversarial_edge_cases_and_real_rea_bundles(self):
         """Real Node.js E2E test covering auto-symlink, multi-GPR selection, overrides, and real rea-agents bundles."""
-        node_bin = shutil.which("node")
-        if not node_bin:
-            self.skipTest("node binary not available in PATH")
+        node_bin = require_node()
 
         # 1. Minimal mock ESM modules (note: GhidraProjectSnapshot has ZERO imports to test aliased import injection)
         mock_rea = self.root / "rea-adv"
@@ -342,7 +326,7 @@ class TestGlobalReaDirectMountNodeE2E(unittest.TestCase):
         t_beta.write_bytes(b"MZ")
         t_unimported = ws_multi / ".dirtyroom" / "binaries" / "unimported.so"
         t_unimported.write_bytes(b"\x7fELF")
-        (ws_multi / "dirtyroom").symlink_to(".dirtyroom", target_is_directory=True)
+        symlink_or_skip(self, ws_multi / "dirtyroom", Path(".dirtyroom"), target_is_directory=True)
 
         # 4. Custom standalone Ghidra project dir (not named dirtyroom/ghidra)
         custom_proj = self.root / "custom_proj"
@@ -468,9 +452,7 @@ class TestGlobalReaDirectMountNodeE2E(unittest.TestCase):
 
     def test_node_e2e_v4_symlinked_binaries_and_registry_autodiscovery(self):
         """Real Node.js E2E reproducing the exact Antigravity IDE symlink + CWD=/tmp failure and V4 fix."""
-        node_bin = shutil.which("node")
-        if not node_bin:
-            self.skipTest("node binary not available in PATH")
+        node_bin = require_node()
 
         from harness.re.registry import register_dirtyroom
 
@@ -550,7 +532,7 @@ class TestGlobalReaDirectMountNodeE2E(unittest.TestCase):
         ws_game = self.root / "ws_game"
         scaffold_dirtyroom(ws_game, project_name="GameProj")
         dr_game = ws_game / ".dirtyroom"
-        (dr_game / "binaries").symlink_to(steam_dir, target_is_directory=True)
+        symlink_or_skip(self, dr_game / "binaries", steam_dir, target_is_directory=True)
         (dr_game / "ghidra" / "GameProj.rep").mkdir(parents=True)
         (dr_game / "ghidra" / "GameProj.gpr").write_text("gpr", encoding="utf-8")
         conn = sqlite3.connect(dr_game / "symbols" / "dirtyroom.db")
@@ -580,7 +562,7 @@ class TestGlobalReaDirectMountNodeE2E(unittest.TestCase):
         )
         ws_prp = self.root / "ws_prp_ext"
         ws_prp.mkdir()
-        (ws_prp / ".dirtyroom").symlink_to(ext_dr_storage, target_is_directory=True)
+        symlink_or_skip(self, ws_prp / ".dirtyroom", ext_dr_storage, target_is_directory=True)
         reg_prp = register_dirtyroom(ws_prp / ".dirtyroom", registry_path=reg_file)
         self.assertTrue(reg_prp["registered"])
         self.assertEqual(reg_prp["ghidra_dir"], str((ext_dr_storage / "ghidra").resolve()))
@@ -589,8 +571,8 @@ class TestGlobalReaDirectMountNodeE2E(unittest.TestCase):
         ws_unreg = self.root / "ws_unreg_sym"
         (ws_unreg / ".dirtyroom" / "ghidra" / "UnregProj.rep").mkdir(parents=True)
         (ws_unreg / ".dirtyroom" / "ghidra" / "UnregProj.gpr").write_text("gpr", encoding="utf-8")
-        (ws_unreg / ".dirtyroom" / "binaries").symlink_to(steam_dir, target_is_directory=True)
-        (ws_unreg / "dirtyroom").symlink_to(".dirtyroom", target_is_directory=True)
+        symlink_or_skip(self, ws_unreg / ".dirtyroom" / "binaries", steam_dir, target_is_directory=True)
+        symlink_or_skip(self, ws_unreg / "dirtyroom", Path(".dirtyroom"), target_is_directory=True)
 
         runtime_tmp = self.root / "rea_v4_runtime"
         runtime_tmp.mkdir()
@@ -715,9 +697,7 @@ class TestGlobalReaDirectMountNodeE2E(unittest.TestCase):
 
     def test_node_launcher_nan_safe_sort_and_hidden_ancestor_guards(self):
         """Real Node.js test verifying NaN-safe last_seen sorting and hidden-ancestor non-dot guards in launcher_direct_mount.js."""
-        node_bin = shutil.which("node")
-        if not node_bin:
-            self.skipTest("node binary not available in PATH")
+        node_bin = require_node()
 
         mock_rea = self.root / "rea-hardening"
         (mock_rea / "dist" / "ghidra").mkdir(parents=True)

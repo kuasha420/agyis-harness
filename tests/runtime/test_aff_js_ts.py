@@ -14,6 +14,10 @@ import unittest
 
 from harness.runtime.aff import audit_architectural_fitness
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 
 class TestAffJsTsDiscovery(unittest.TestCase):
     """Verify JS/TS source discovery, declaration/build exclusions, and >800L GOD_COMPONENT checks."""
@@ -50,9 +54,27 @@ class TestAffJsTsDiscovery(unittest.TestCase):
                 self.assertEqual(report.scanned_assets_count, 2)
                 self.assertEqual(report.status, "PASS")
 
-                # Exceeding 800 lines in a .ts module triggers GOD_COMPONENT
+                # 1005 lines in a .ts module emits WARNING without failing or docking score
                 (repo / "src" / "lib" / "util.ts").write_text(
-                    "\n".join(f"export const v{i} = {i};" for i in range(805)) + "\n",
+                    "\n".join(f"export const v{i} = {i};" for i in range(1005)) + "\n",
+                    encoding="utf-8",
+                )
+                warn_report = audit_architectural_fitness(workspace_root=repo, strict_no_baseline=True)
+                self.assertEqual(warn_report.scanned_assets_count, 2)
+                self.assertEqual(warn_report.status, "WARNING")
+                self.assertEqual(warn_report.score, 100.0)
+                self.assertTrue(
+                    any(
+                        d.smell_type == "GOD_COMPONENT"
+                        and d.severity == "WARNING"
+                        and d.file == "src/lib/util.ts"
+                        for d in warn_report.smell_defects
+                    )
+                )
+
+                # Exceeding 2000 lines in a .ts module triggers MAJOR GOD_COMPONENT (FAIL)
+                (repo / "src" / "lib" / "util.ts").write_text(
+                    "\n".join(f"export const v{i} = {i};" for i in range(2005)) + "\n",
                     encoding="utf-8",
                 )
                 god_report = audit_architectural_fitness(workspace_root=repo, strict_no_baseline=True)
@@ -60,7 +82,9 @@ class TestAffJsTsDiscovery(unittest.TestCase):
                 self.assertEqual(god_report.status, "FAIL")
                 self.assertTrue(
                     any(
-                        d.smell_type == "GOD_COMPONENT" and d.file == "src/lib/util.ts"
+                        d.smell_type == "GOD_COMPONENT"
+                        and d.severity == "MAJOR"
+                        and d.file == "src/lib/util.ts"
                         for d in god_report.smell_defects
                     )
                 )

@@ -21,6 +21,10 @@ import tempfile
 import time
 from typing import Any, Dict, List, Optional
 import unittest
+
+import pytest
+
+pytestmark = pytest.mark.integration
 from unittest.mock import patch
 
 from harness.fleet.board_db import FleetBoardDB

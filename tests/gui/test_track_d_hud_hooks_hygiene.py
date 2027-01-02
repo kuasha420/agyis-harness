@@ -20,10 +20,17 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import pytest
+
 from harness.gui.trajectory_hud import (
     _resolve_session_metadata,
     build_trajectory_hud_script,
 )
+from tests.helpers.fixtures import require_node
+
+pytestmark = pytest.mark.integration
+
+_MOCK_DOM_JS = json.dumps(str(Path(__file__).resolve().parents[1] / "fixtures" / "mock_dom.js"))
 from harness.hooks import pre_invocation_hook
 from harness.hooks.anti_loop_hook import (
     _compact_history_args,
@@ -70,9 +77,7 @@ class TestTrackDHudFixes(unittest.TestCase):
             self.assertEqual(max_ctx_c, 840_000)
 
     def test_hud_js_fixes_in_single_node_batch(self) -> None:
-        node_bin = shutil.which("node")
-        if not node_bin:
-            self.skipTest("node binary unavailable")
+        node_bin = require_node()
 
         assets = importlib.resources.files("harness.gui.assets")
         asset_texts = {
@@ -83,7 +88,10 @@ class TestTrackDHudFixes(unittest.TestCase):
                 "hud_rpc.js", "playback_boot.js",
             )
         }
-        driver = r"""
+        driver = (
+            f"const __mockDom = require({_MOCK_DOM_JS});\n"
+            "const __timers = __mockDom.createFakeTimers();\n"
+        ) + r"""
 const vm = require("vm");
 const fs = require("fs");
 const input = JSON.parse(fs.readFileSync(0, "utf8"));
@@ -92,7 +100,9 @@ const A = input.assets;
 function runCtx(setupFn, scripts) {
     const ctx = {
         console, JSON, Math, Date, Number, String, Array, Object, Boolean, RegExp, Error,
-        Set, Map, URLSearchParams, Promise, setTimeout, clearTimeout, setInterval, clearInterval,
+        Set, Map, URLSearchParams, Promise,
+        setTimeout: __timers.setTimeout, clearTimeout: __timers.clearTimeout,
+        setInterval: __timers.setInterval, clearInterval: __timers.clearInterval,
     };
     ctx.global = ctx;
     ctx.globalThis = ctx;
@@ -194,7 +204,8 @@ function runCtx(setupFn, scripts) {
         A["hud_timeline.js"], A["hud_inspector.js"], A["hud_deck.js"], A["hud_stream.js"],
         A["hud_rpc.js"], A["playback_boot.js"],
     ]);
-    await new Promise(r => setTimeout(r, 20));
+    __timers.flushTimers();
+    await __timers.flushMicrotasks(10);
     await c3.window.__agyis_hud_load_convo("convo-b");
     c3.__listeners["agyis-playback-live"].change({ target: { checked: true } });
     (c3.__winListeners.beforeunload || []).forEach(fn => fn());

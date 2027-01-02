@@ -22,6 +22,10 @@ from unittest.mock import MagicMock, patch
 from harness.cli import build_parser, main as cli_main
 from harness.commands.verify import cmd_verify
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 
 class TestVerifyCommand(unittest.TestCase):
     def setUp(self) -> None:

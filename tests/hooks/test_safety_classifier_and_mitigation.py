@@ -16,6 +16,10 @@ import sqlite3
 import tempfile
 import unittest
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 from harness.commands.subagents import cmd_subagents
 from harness.hooks.pre_invocation_hook import evaluate_pre_invocation
 from harness.subagents.context import estimate_subagent_context

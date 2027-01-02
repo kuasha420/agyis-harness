@@ -12,8 +12,10 @@ import os
 from pathlib import Path
 import re
 import sys
+import threading
 import tomllib
-from typing import Any, Dict, Mapping, Optional, Tuple, Union
+from typing import Any, Dict, Mapping, Optional, Set, Tuple, Union
+import warnings
 
 from harness.policy.models import (
     POLICY_SCHEMA_VERSION,
@@ -21,6 +23,7 @@ from harness.policy.models import (
     VALID_FLEET_DISPATCH_MODES,
     VALID_MCP_PRUNER_PROFILES,
     VALID_REGENT_AUTONOMY_MODES,
+    VALID_VERIFICATION_PROFILES,
     AgyisPolicy,
     CloudPolicy,
     EditGuardPolicy,
@@ -36,6 +39,7 @@ from harness.policy.models import (
     RegentProcessWatchProbe,
     RePolicy,
     SubagentsPolicy,
+    VerificationPolicy,
 )
 from harness.telemetry.config import find_workspace_root, get_config_dir
 
@@ -141,6 +145,12 @@ _SECTION_SPECS: Dict[str, Dict[str, _FieldSpec]] = {
         "cold_watchman_model": ("nonempty_str", None, None, None),
         "strategist_model": ("nonempty_str", None, None, None),
     },
+    "verification": {
+        "profile": ("str", None, None, VALID_VERIFICATION_PROFILES),
+        "mutation_risk_paths": ("str_tuple", None, None, None),
+        "mutation_enabled_profiles": ("str_tuple", None, None, None),
+        "require_node": ("bool", None, None, None),
+    },
 }
 
 _REGENT_PROBES_KEYS = frozenset({
@@ -162,9 +172,29 @@ _SECTION_CLASSES = {
     "cloud": CloudPolicy,
     "local_llm": LocalLlmPolicy,
     "regent": RegentPolicy,
+    "verification": VerificationPolicy,
 }
 
 _VALID_TOP_LEVEL = frozenset({"schema_version", *_SECTION_SPECS.keys()})
+_WARNED_V1_SOURCES_LOCK = threading.Lock()
+_WARNED_V1_SOURCES: Set[str] = set()
+_MAX_WARNED_V1_SOURCES = 64
+
+
+def _warn_v1_schema_deprecated(source: str) -> None:
+    """Emit a DeprecationWarning for schema_version = 1 at most once per resolved source path."""
+    with _WARNED_V1_SOURCES_LOCK:
+        if source in _WARNED_V1_SOURCES:
+            return
+        if len(_WARNED_V1_SOURCES) >= _MAX_WARNED_V1_SOURCES:
+            _WARNED_V1_SOURCES.clear()
+        _WARNED_V1_SOURCES.add(source)
+    warnings.warn(
+        f"{source}: .agyis/policy.toml schema_version = 1 is deprecated and will be removed in v3.0; "
+        f"migrate to schema_version = {POLICY_SCHEMA_VERSION}.",
+        DeprecationWarning,
+        stacklevel=4,
+    )
 
 
 def _validate_value(
@@ -338,6 +368,8 @@ def _validate_policy_dict(raw: Mapping[str, Any], source: str) -> Dict[str, Any]
             raise PolicyValidationError(
                 f"{source}: schema_version must be one of ({supported}), got {ver!r}"
             )
+        if ver == 1:
+            _warn_v1_schema_deprecated(source)
         normalized["schema_version"] = ver
 
     for section, table in raw.items():
@@ -402,6 +434,17 @@ def _validate_cross_field_invariants(
                 f"{source}: [regent].worker_amber_pct ({amber}) must be < "
                 f"[regent].worker_red_pct ({red})"
             )
+    verification = sections.get("verification")
+    if isinstance(verification, Mapping):
+        enabled_profiles = verification.get("mutation_enabled_profiles")
+        if enabled_profiles is not None:
+            invalid = [p for p in enabled_profiles if p not in VALID_VERIFICATION_PROFILES]
+            if invalid:
+                allowed = ", ".join(sorted(VALID_VERIFICATION_PROFILES))
+                raise PolicyValidationError(
+                    f"{source}: [verification].mutation_enabled_profiles entries must be in "
+                    f"({allowed}), got invalid {invalid!r}"
+                )
 
 
 def _parse_policy_file(path: Path) -> Dict[str, Any]:
@@ -481,6 +524,8 @@ def load_policy(
         defaults["mcp_pruner"][list_key] = tuple(defaults["mcp_pruner"][list_key])
     for probe_key in ("mount_paths", "json_metrics", "process_watchlist"):
         defaults["regent"]["probes"][probe_key] = tuple(defaults["regent"]["probes"][probe_key])
+    for ver_key in ("mutation_risk_paths", "mutation_enabled_profiles"):
+        defaults["verification"][ver_key] = tuple(defaults["verification"][ver_key])
 
     merged = defaults
     global_path = get_config_dir() / "policy.toml"
@@ -536,11 +581,28 @@ def _format_toml_value(value: Any) -> str:
     raise TypeError(f"Unsupported TOML value type: {type(value).__name__}")
 
 
+def resolve_effective_profile(
+    cwd: Optional[Union[str, Path]] = None,
+    policy: Optional[AgyisPolicy] = None,
+) -> str:
+    """Resolve effective verification profile ('external', 'dev', or 'strict').
+
+    Returns 'external' automatically when the target directory has no '.agyis/'
+    directory (un-onboarded / external OSS repository). Otherwise returns the
+    configured verification.profile ('dev' default, or 'strict'/'external').
+    """
+    target_dir = Path(cwd).resolve() if cwd is not None else Path.cwd().resolve()
+    if not (target_dir / ".agyis").is_dir():
+        return "external"
+    active_policy = policy if policy is not None else load_policy_safe(workspace_root=target_dir)
+    return active_policy.verification.profile
+
+
 def render_default_policy_toml() -> str:
     """Render the default AgyisPolicy as round-trip parseable TOML."""
     data = AgyisPolicy().to_dict()
     lines = [
-        "# Agyis Harness Declarative Workspace Policy (v2.2.0, stdlib tomllib)",
+        "# Agyis Harness Declarative Workspace Policy (v2.3.0 / schema v3, stdlib tomllib)",
         f"schema_version = {data['schema_version']}",
     ]
     for section in _SECTION_SPECS:

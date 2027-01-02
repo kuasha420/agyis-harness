@@ -25,31 +25,19 @@ import os
 from pathlib import Path
 import sqlite3
 import tempfile
-import time
 import unittest
+
+import pytest
 
 from harness.commands.audit import cmd_audit, print_prune_summary
 from harness.telemetry.db import get_db_connection, prune_historical_tool_arguments
 from harness.telemetry.schema import SCHEMA_SQL
-from tests._ci_timing import ci_budget
+
+pytestmark = pytest.mark.unit
 
 
 class TestAuditPrune(unittest.TestCase):
     """Hermetic unit test suite for Issue #56 telemetry database compaction."""
-
-    @classmethod
-    def setUpClass(cls):
-        cls.suite_start = time.perf_counter()
-
-    @classmethod
-    def tearDownClass(cls):
-        elapsed = time.perf_counter() - cls.suite_start
-        # Assert sub-second benchmark SLA (<0.20s locally on POSIX, <1.0s on CI / Windows)
-        max_elapsed = ci_budget(0.20, ci_multiplier=5.0, win_multiplier=10.0)
-        if elapsed >= max_elapsed:
-            raise AssertionError(
-                f"TestAuditPrune exceeded sub-second SLA: {elapsed:.3f}s >= {max_elapsed:.2f}s"
-            )
 
     def _create_fixture_db(self, db_path: Path) -> None:
         """Populates a fixture database with old and recent sessions."""

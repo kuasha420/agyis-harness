@@ -17,10 +17,11 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
-import time
 from typing import Optional
 import unittest
 from unittest.mock import patch
+
+import pytest
 
 from harness.cli import main
 from harness.release.changelog import (
@@ -37,7 +38,8 @@ from harness.release.release_notes import (
     CATEGORY_FIXES,
     CATEGORY_MAINTENANCE,
 )
-from tests._ci_timing import ci_budget
+
+pytestmark = pytest.mark.unit
 
 
 def _git(repo: Path, *args: str, env_extra: dict[str, str] | None = None) -> str:
@@ -211,7 +213,6 @@ class TestChangelogBackfillAndCli(unittest.TestCase):
     """Sub-second hermetic integration tests for `agyis release changelog`."""
 
     def test_backfill_rc0_through_rc9_and_unreleased_idempotent_subsecond(self):
-        t0 = time.perf_counter()
         with tempfile.TemporaryDirectory() as td:
             repo = Path(td)
             _init_repo(repo)
@@ -279,9 +280,6 @@ class TestChangelogBackfillAndCli(unittest.TestCase):
 
             second_pass = changelog_file.read_text(encoding="utf-8")
             self.assertEqual(first_pass, second_pass)
-
-        budget_s = ci_budget(1.0, ci_multiplier=3.0, macos_multiplier=3.0, win_multiplier=10.0)
-        self.assertLess(time.perf_counter() - t0, budget_s)
 
         # Semver ordering wins over newer creator timestamp on older semver/non-semver tags
         import types

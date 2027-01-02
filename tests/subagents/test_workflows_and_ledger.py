@@ -16,6 +16,8 @@ from pathlib import Path
 import tempfile
 import unittest
 
+import pytest
+
 from harness.commands.workflow import cmd_workflow
 from harness.workflows import (
     MANIFEST_REL_PATH,
@@ -33,6 +35,8 @@ from harness.workflows import (
     validate_manifest,
     validate_task_dag,
 )
+
+pytestmark = pytest.mark.unit
 
 
 def _sample_phases() -> list[dict]:

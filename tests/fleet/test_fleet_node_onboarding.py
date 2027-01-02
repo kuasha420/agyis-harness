@@ -17,6 +17,10 @@ import subprocess
 import sys
 import tempfile
 import unittest
+
+import pytest
+
+pytestmark = pytest.mark.integration
 from unittest import mock
 
 from harness.commands.fleet import cmd_fleet, register_fleet_parser
@@ -622,7 +626,9 @@ class TestInteractiveAndAgentCliFlows(unittest.TestCase):
         parser = _build_parser()
         with mock.patch.object(sys, "stdin", _ExplodingTty()), mock.patch(
             "harness.fleet.node_onboarding._refresh_snapshot_safe"
-        ) as refresh_mock:
+        ) as refresh_mock, mock.patch(
+            "harness.fleet.node_discovery.discover_mdns_candidates", return_value=[]
+        ):
             for argv in (
                 ["fleet", "onboard", "--json", "--no-tailscale", "--no-probe", "--ssh-config", str(self.ssh_cfg), "--manifest", str(self.manifest_path)],
                 ["fleet", "onboard", "--yes", "--no-tailscale", "--no-probe", "--ssh-config", str(self.ssh_cfg), "--manifest", str(self.manifest_path)],
@@ -652,7 +658,8 @@ class TestInteractiveAndAgentCliFlows(unittest.TestCase):
         with mock.patch.object(sys, "stdin", None):
             self.assertFalse(_can_prompt(argparse.Namespace()))
 
-        with mock.patch.object(sys, "stdin", _CancelTty("q\n")), mock.patch.object(sys, "stdout", io.StringIO()):
+        with mock.patch.object(sys, "stdin", _CancelTty("q\n")), mock.patch.object(sys, "stdout", io.StringIO()), \
+             mock.patch("harness.fleet.node_discovery.discover_mdns_candidates", return_value=[]):
             rc_cancel = cmd_fleet(parser.parse_args([
                 "fleet", "onboard", "--no-tailscale", "--no-probe",
                 "--ssh-config", str(self.ssh_cfg), "--manifest", str(fresh_manifest),

@@ -23,6 +23,9 @@ from harness.fleet.board_db import FleetBoardDB
 from harness.fleet.board_driver import FleetBoardDriver
 from harness.fleet.manifest import LOCAL_NODE_ALIASES, FleetManifest, FleetNode
 from harness.fleet.mcp_tools import FleetToolsContext, dispatch_fleet_tool
+import pytest
+
+pytestmark = pytest.mark.unit
 from harness.fleet.sync_git import _resolve_fleet_node, cleanup_remote_worktree
 from harness.gui import watchtower_data
 from harness.utils.paths import safe_cwd

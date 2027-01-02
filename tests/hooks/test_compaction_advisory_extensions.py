@@ -32,6 +32,10 @@ from typing import Any, Dict, Optional
 import unittest
 from unittest.mock import patch
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 from harness.hooks import pre_invocation_hook, runner

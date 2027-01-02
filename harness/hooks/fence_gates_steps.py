@@ -69,11 +69,72 @@ _NON_ORCH_EXACT = frozenset({
 _NON_ONBOARDED_MUTATION_SKIP_MSG = (
     "[AGYIS FENCE] Skipping micro-mutation gate: repository not onboarded with /onboard (.agyis/ absent)."
 )
+_DEV_PROFILE_MUTATION_SKIP_MSG = (
+    "[AGYIS FENCE] Skipping micro-mutation gate: profile is not enabled in verification.mutation_enabled_profiles."
+)
+_LOW_RISK_MUTATION_SKIP_MSG = (
+    "[AGYIS FENCE] Skipping micro-mutation gate: no modified files match verification.mutation_risk_paths."
+)
+
+
+def _matches_risk_paths(files: list[str], risk_paths: tuple[str, ...]) -> list[str]:
+    """Returns files matching any normalized POSIX segment in mutation_risk_paths."""
+    if not files or not risk_paths:
+        return []
+    normalized_risks = [
+        str(rp).replace("\\", "/").strip("/").lower()
+        for rp in risk_paths
+        if str(rp).strip("/ ")
+    ]
+    if not normalized_risks:
+        return []
+    matched: list[str] = []
+    for raw_file in files:
+        if raw_file == "<shell-mutation>":
+            matched.append(raw_file)
+            continue
+        norm = str(raw_file).replace("\\", "/").lower()
+        segments = [seg for seg in norm.split("/") if seg]
+        if any(
+            (rp in segments) if "/" not in rp else (f"/{rp}/" in f"/{norm}/" or norm.endswith(f"/{rp}") or norm == rp)
+            for rp in normalized_risks
+        ):
+            matched.append(raw_file)
+    return matched
+
+
+def _is_force_mutation_gate() -> bool:
+    """Returns True when AGYIS_FORCE_MUTATION_GATE is explicitly enabled."""
+    return os.environ.get("AGYIS_FORCE_MUTATION_GATE", "").strip().lower() in ("1", "true", "yes")
+
+
+def _resolve_gate_profile(repo_root: Path):
+    """Resolve (effective_profile, policy) using Policy v3 with env override support."""
+    from harness.mutation.probe_safety import iter_repo_onboarding_roots
+    from harness.policy.loader import load_policy_safe, resolve_effective_profile
+
+    policy_root = Path(repo_root)
+    for base in iter_repo_onboarding_roots(policy_root):
+        if (base / ".agyis").is_dir() or is_harness_workspace(base):
+            policy_root = base
+            break
+    policy = load_policy_safe(workspace_root=policy_root)
+    if (
+        os.environ.get("AGYIS_STRICT_PROFILE", "").strip().lower() in ("1", "true", "yes")
+        or _is_force_mutation_gate()
+    ):
+        return "strict", policy
+    if not is_repo_onboarded_for_mutation(repo_root):
+        return "external", policy
+    profile = resolve_effective_profile(policy_root, policy)
+    if profile == "external" and is_harness_workspace(policy_root):
+        return policy.verification.profile, policy
+    return profile, policy
 
 
 def is_repo_onboarded_for_mutation(repo_root: Path) -> bool:
     """Returns True when repo_root, an intermediate ancestor, git root, or linked-worktree primary root is onboarded."""
-    if os.environ.get("AGYIS_FORCE_MUTATION_GATE", "").strip().lower() in ("1", "true", "yes"):
+    if _is_force_mutation_gate():
         return True
 
     from harness.mutation.probe_safety import iter_repo_onboarding_roots
@@ -124,9 +185,13 @@ def _check_staged_commit_mutation(
     state: dict,
     state_dir: Path | None,
 ) -> tuple[bool, Optional[dict]]:
-    """Checks staged git diff candidates against repo/state mutation receipts."""
-    if not is_repo_onboarded_for_mutation(repo_root):
+    """Checks staged git diff candidates against repo/state mutation receipts and Policy v3 profiles."""
+    profile, policy = _resolve_gate_profile(repo_root)
+    if profile == "external":
         emit_stderr_diagnostic(_NON_ONBOARDED_MUTATION_SKIP_MSG)
+        return True, None
+    if profile not in policy.verification.mutation_enabled_profiles:
+        emit_stderr_diagnostic(_DEV_PROFILE_MUTATION_SKIP_MSG)
         return True, None
 
     if is_merge_in_progress(repo_root):
@@ -150,7 +215,12 @@ def _check_staged_commit_mutation(
     if not has_staged_changes:
         return False, None
 
-    if not any(is_code_file(f) and not is_test_file(f) for f in staged_files):
+    staged_code_files = [f for f in staged_files if is_code_file(f) and not is_test_file(f)]
+    if not staged_code_files:
+        return True, None
+
+    if not _is_force_mutation_gate() and not _matches_risk_paths(staged_code_files, policy.verification.mutation_risk_paths):
+        emit_stderr_diagnostic(_LOW_RISK_MUTATION_SKIP_MSG)
         return True, None
 
     try:
@@ -206,8 +276,26 @@ def _check_diff_or_push_mutation(
     artifact_dir: Path | str | None = None,
 ) -> Optional[dict]:
     """Checks diff-aware micro-mutation verification for push/PR or non-staged commits."""
-    if not is_repo_onboarded_for_mutation(repo_root):
+    profile, policy = _resolve_gate_profile(repo_root)
+    if profile == "external":
         emit_stderr_diagnostic(_NON_ONBOARDED_MUTATION_SKIP_MSG)
+        return None
+    if profile not in policy.verification.mutation_enabled_profiles:
+        emit_stderr_diagnostic(_DEV_PROFILE_MUTATION_SKIP_MSG)
+        return None
+
+    modified_code_files = [
+        f for f in state.get("session_modified_files", [])
+        if (is_code_file(f) or f == "<shell-mutation>")
+        and not is_test_file(f)
+        and not is_artifact_or_scratch_path(f, cwd=effective_cwd, artifact_dir=artifact_dir)
+    ]
+    if (
+        not _is_force_mutation_gate()
+        and modified_code_files
+        and not _matches_risk_paths(modified_code_files, policy.verification.mutation_risk_paths)
+    ):
+        emit_stderr_diagnostic(_LOW_RISK_MUTATION_SKIP_MSG)
         return None
 
     if is_push_or_pr:

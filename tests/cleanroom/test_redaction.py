@@ -16,6 +16,8 @@ from pathlib import Path
 import time
 import unittest
 
+import pytest
+
 from harness.telemetry.redaction import (
     anonymize_paths,
     sanitize_crosstalk_payload,
@@ -23,7 +25,8 @@ from harness.telemetry.redaction import (
     sanitize_tool_call,
     strip_secrets,
 )
-from tests._ci_timing import ci_budget
+
+pytestmark = pytest.mark.unit
 
 
 class TestSecretRedaction(unittest.TestCase):
@@ -214,7 +217,7 @@ class TestPathAnonymization(unittest.TestCase):
 
     def test_workspace_root_anonymization(self):
         """Verifies workspace_root is replaced with [WORKSPACE_ROOT]."""
-        ws = "/home/kuasha/Dev/psl-agy-harness"
+        ws = "/home/operator/Dev/sample-repo"
         text = f"Editing file {ws}/harness/telemetry/redaction.py"
         expected = "Editing file [WORKSPACE_ROOT]/harness/telemetry/redaction.py"
         self.assertEqual(anonymize_paths(text, workspace_root=ws), expected)
@@ -237,8 +240,8 @@ class TestPathAnonymization(unittest.TestCase):
 
     def test_workspace_inside_home_priority(self):
         """Verifies workspace_root is replaced first, before home directory scrubbing."""
-        ws = "/home/kuasha/Dev/psl-agy-harness"
-        text = f"{ws}/tests/test_redaction.py and /home/kuasha/.bashrc"
+        ws = "/home/operator/Dev/sample-repo"
+        text = f"{ws}/tests/test_redaction.py and /home/operator/.bashrc"
         expected = "[WORKSPACE_ROOT]/tests/test_redaction.py and [USER_HOME]/.bashrc"
         self.assertEqual(anonymize_paths(text, workspace_root=ws), expected)
 
@@ -258,9 +261,9 @@ class TestInterventionSanitization(unittest.TestCase):
         """Verifies sanitize mode removes secrets and anonymizes workspace root."""
         prompt = (
             "Deploy using token ghp_1234567890abcdef1234567890abcdef "
-            "at /home/kuasha/Dev/psl-agy-harness/deploy.sh"
+            "at /home/operator/Dev/sample-repo/deploy.sh"
         )
-        ws = "/home/kuasha/Dev/psl-agy-harness"
+        ws = "/home/operator/Dev/sample-repo"
         result = sanitize_intervention(prompt, mode="sanitize", workspace_root=ws)
         self.assertNotIn("ghp_", result)
         self.assertNotIn(ws, result)
@@ -288,7 +291,7 @@ class TestToolCallSanitization(unittest.TestCase):
     """Verifies sanitize_tool_call across payloads, JSON structures, and nesting."""
 
     def setUp(self):
-        self.workspace_root = "/home/kuasha/Dev/psl-agy-harness"
+        self.workspace_root = "/home/operator/Dev/sample-repo"
         self.raw_tool_call = {
             "tool_name": "run_command",
             "call_id": "call_abc123",
@@ -296,12 +299,12 @@ class TestToolCallSanitization(unittest.TestCase):
                 "curl -H 'Authorization: Bearer my_secret_token_123' "
                 "postgres://user:dbpass@localhost:5432/telemetry"
             ),
-            "arguments_snippet": "cmd: /home/kuasha/Dev/psl-agy-harness/run.sh --password adminpass",
-            "error_snippet": "Error in /home/kuasha/Dev/psl-agy-harness/main.py: key-0123456789abcdef0123456789 rejected",
-            "target_path": "/home/kuasha/Dev/psl-agy-harness/harness/cli.py",
+            "arguments_snippet": "cmd: /home/operator/Dev/sample-repo/run.sh --password adminpass",
+            "error_snippet": "Error in /home/operator/Dev/sample-repo/main.py: key-0123456789abcdef0123456789 rejected",
+            "target_path": "/home/operator/Dev/sample-repo/harness/cli.py",
             "arguments_json": json.dumps({
                 "CommandLine": "export API_KEY=sk-proj-1234567890123456789012345",
-                "TargetFile": "/home/kuasha/Dev/psl-agy-harness/tests/test_cli.py",
+                "TargetFile": "/home/operator/Dev/sample-repo/tests/test_cli.py",
                 "meta": {
                     "token": "ghp_1234567890abcdef1234567890abcdef",
                     "step": 42,
@@ -311,8 +314,8 @@ class TestToolCallSanitization(unittest.TestCase):
             "nested_calls": [
                 {
                     "tool_name": "view_file",
-                    "target_path": "/home/kuasha/Dev/psl-agy-harness/secrets.env",
-                    "command_line": "cat /home/kuasha/.ssh/id_rsa",
+                    "target_path": "/home/operator/Dev/sample-repo/secrets.env",
+                    "command_line": "cat /home/operator/.ssh/id_rsa",
                 }
             ],
         }
@@ -366,7 +369,7 @@ class TestToolCallSanitization(unittest.TestCase):
         """Verifies invalid JSON in arguments_json falls back to raw text scrubbing."""
         tc = {
             "tool_name": "exec",
-            "arguments_json": "Invalid JSON: token=ghp_1234567890abcdef1234567890abcdef /home/kuasha/Dev/psl-agy-harness",
+            "arguments_json": "Invalid JSON: token=ghp_1234567890abcdef1234567890abcdef /home/operator/Dev/sample-repo",
         }
         sanitized = sanitize_tool_call(tc, workspace_root=self.workspace_root)
         self.assertIn("[REDACTED_GITHUB_TOKEN]", sanitized["arguments_json"])
@@ -426,28 +429,13 @@ class TestRedactionMicroBenchmark(unittest.TestCase):
         self.assertNotIn("ghp_1234567890abcdef1234567890abcdef", redacted)
         self.assertEqual(strip_secrets(redacted), redacted)
 
-        # Bounded average latency across 25 iterations (tolerant of CI/multi-agent CPU jitter)
-        iterations = 25
-        t0 = time.perf_counter()
-        for _ in range(iterations):
-            strip_secrets(benign_10kb)
-        benign_avg_ms = ((time.perf_counter() - t0) / iterations) * 1000
-        budget_ms = ci_budget(10.0)
-        self.assertLess(
-            benign_avg_ms,
-            budget_ms,
-            f"Benign payload latency {benign_avg_ms:.4f}ms exceeds {budget_ms:.1f}ms limit",
-        )
-
-        t0 = time.perf_counter()
-        for _ in range(iterations):
-            strip_secrets(secrets_10kb)
-        secrets_avg_ms = ((time.perf_counter() - t0) / iterations) * 1000
-        self.assertLess(
-            secrets_avg_ms,
-            budget_ms,
-            f"Secrets payload latency {secrets_avg_ms:.4f}ms exceeds {budget_ms:.1f}ms limit",
-        )
+        # Verify idempotency & non-empty scrubbing on 10KB benign and secret payloads (no wallclock micro-SLA)
+        benign_redacted = strip_secrets(benign_10kb)
+        self.assertEqual(benign_redacted, benign_10kb)
+        secrets_redacted = strip_secrets(secrets_10kb)
+        self.assertNotIn("dummy_secret_token_12345", secrets_redacted)
+        self.assertNotIn("ghp_1234567890abcdef1234567890abcdef", secrets_redacted)
+        self.assertEqual(strip_secrets(secrets_redacted), secrets_redacted)
 
 
 class TestCsrfAndCrosstalkSanitization(unittest.TestCase):

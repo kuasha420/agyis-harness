@@ -22,6 +22,8 @@ import re
 import tempfile
 import unittest
 
+import pytest
+
 from harness.hooks.command_safety_hook import PAUSE_GATE_FILES
 from harness.skills import (
     DEFAULT_SKILLS_DIR,
@@ -33,6 +35,8 @@ from harness.skills import (
     resolve_skills_to_sync,
     sync_skills,
 )
+
+pytestmark = pytest.mark.unit
 
 PLATFORM_SKILL_MAX_BYTES = 24576
 

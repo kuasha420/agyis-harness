@@ -13,7 +13,12 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from harness.utils.state import atomic_write_json
 
-from .aff_models import MAX_FUNCTION_CC, MAX_FUNCTION_LINES, SmellDefect
+from .aff_models import (
+    MAX_FUNCTION_CC,
+    MAX_FUNCTION_LINES,
+    WARN_FUNCTION_LINES,
+    SmellDefect,
+)
 
 DEFAULT_AFF_BASELINE_REL_PATH = ".agyis/aff_baseline.json"
 
@@ -105,7 +110,19 @@ def evaluate_function_complexity(
 
     func_map = _collect_current_function_map(root_path, py_files, facts_by_file)
     for key, (rel_posix, qualname, lineno, loc, cc) in func_map.items():
+        if loc <= WARN_FUNCTION_LINES and cc <= MAX_FUNCTION_CC:
+            continue
         if loc <= MAX_FUNCTION_LINES and cc <= MAX_FUNCTION_CC:
+            smells.append(
+                SmellDefect(
+                    rel_posix,
+                    lineno,
+                    "FUNCTION_COMPLEXITY",
+                    "WARNING",
+                    f"Function '{qualname}' exceeds advisory {WARN_FUNCTION_LINES}-line budget (LOC={loc}; hard limit {MAX_FUNCTION_LINES}).",
+                    f"Consider decomposing function into focused helpers <= {WARN_FUNCTION_LINES} LOC (hard limit {MAX_FUNCTION_LINES}).",
+                )
+            )
             continue
         if strict_no_baseline or baseline_entries is None or key not in baseline_entries:
             smells.append(
@@ -115,7 +132,7 @@ def evaluate_function_complexity(
                     "FUNCTION_COMPLEXITY",
                     "MAJOR",
                     f"Function '{qualname}' exceeds complexity budget (LOC={loc} > {MAX_FUNCTION_LINES} or CC={cc} > {MAX_FUNCTION_CC}).",
-                    "Decompose function into focused helpers with <= 200 LOC and <= 50 cyclomatic complexity.",
+                    f"Decompose function into focused helpers with <= {MAX_FUNCTION_LINES} LOC and <= {MAX_FUNCTION_CC} cyclomatic complexity.",
                 )
             )
             continue

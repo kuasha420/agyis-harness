@@ -15,6 +15,8 @@ import sqlite3
 import tempfile
 import unittest
 
+import pytest
+
 from harness import cli as harness_cli
 from harness.trajectory.fleet_tokens import (
     MCP_EAGER_FALLBACK_THRESHOLD,
@@ -25,27 +27,14 @@ from harness.trajectory.fleet_tokens import (
     discover_fleet_conversations,
     render_fleet_tokens_cli,
 )
+from tests.helpers.protobuf import (
+    build_step_ts_blob as _build_step_ts_blob,
+    pb_ld as _pb_ld,
+    pb_varint as _pb_varint,
+    pb_varint_field as _pb_varint_field,
+)
 
-
-def _pb_varint(n: int) -> bytes:
-    out = bytearray()
-    while True:
-        b = n & 0x7F
-        n >>= 7
-        if n:
-            out.append(b | 0x80)
-        else:
-            out.append(b)
-            break
-    return bytes(out)
-
-
-def _pb_varint_field(fn: int, val: int) -> bytes:
-    return _pb_varint((fn << 3) | 0) + _pb_varint(val)
-
-
-def _pb_ld(fn: int, data: bytes) -> bytes:
-    return _pb_varint((fn << 3) | 2) + _pb_varint(len(data)) + data
+pytestmark = pytest.mark.unit
 
 
 def _build_gen_blob(
@@ -74,10 +63,6 @@ def _build_gen_blob(
         cwm = _pb_ld(3, tb_inner)
         blob += _pb_ld(10, cwm)
     return blob
-
-
-def _build_step_ts_blob(epoch_sec: int) -> bytes:
-    return _pb_ld(1, _pb_varint_field(1, epoch_sec))
 
 
 def _create_conv_db(

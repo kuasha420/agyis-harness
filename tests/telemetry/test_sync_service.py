@@ -20,9 +20,14 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, call, patch
 
+import pytest
+
 from harness.cli import main
 from harness.telemetry.sync import systemd
 from harness.utils.systemd import format_systemd_env, quote_systemd_token
+from tests.helpers.fixtures import symlink_or_skip
+
+pytestmark = pytest.mark.unit
 
 
 class TestSyncServiceGenerator(unittest.TestCase):
@@ -119,7 +124,7 @@ class TestSyncServiceGenerator(unittest.TestCase):
             venv_bin.touch()
             dev_symlink = tmp_path / "bin" / "agyis"
             dev_symlink.parent.mkdir(parents=True, exist_ok=True)
-            dev_symlink.symlink_to(venv_bin)
+            symlink_or_skip(self, dev_symlink, venv_bin)
             expected_db = (fake_home / ".local" / "share" / "agyis" / "telemetry.db").resolve()
 
             with patch.dict(os.environ, self._clean_telemetry_env(HOME=str(fake_home)), clear=True):

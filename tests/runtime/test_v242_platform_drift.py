@@ -28,6 +28,10 @@ from harness.trajectory.health import MODEL_ID_PATTERN, infer_model_context_wind
 from harness.utils.context import is_child_from_root_conversation_id
 from harness.utils.jsonc import load_jsonc_file, loads_jsonc, strip_jsonc
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 
 def _fake_mod(fn) -> types.SimpleNamespace:
     return types.SimpleNamespace(main=fn)

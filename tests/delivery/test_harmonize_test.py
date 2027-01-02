@@ -24,7 +24,10 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
+import pytest
 from harness.cli import main
+
+pytestmark = pytest.mark.unit
 from harness.harmonize.test_runner import (
     HarmonizeTestResult,
     TestAuditReport,

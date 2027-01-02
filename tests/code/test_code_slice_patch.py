@@ -15,6 +15,10 @@ import unittest
 
 from harness.code.slice_patch import format_slice_text, line_hash, patch_file, slice_file
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 
 class TestCodeSlicePatch(unittest.TestCase):
     """Validates deterministic 4-char blake2b hashes, slices, atomic patches, and stale rejection."""

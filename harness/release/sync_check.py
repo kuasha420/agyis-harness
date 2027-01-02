@@ -11,18 +11,22 @@ Pure `harness.release` validator with zero coupling to `pipeline/` (lazily impor
 
 from __future__ import annotations
 
-import argparse
 import json
 from pathlib import Path
 import re
-import sys
 import tomllib
-import unittest
 from typing import Any, Dict, List, Optional, Tuple
 
+from harness.release.ssot_common import (
+    ASSET_QUERY_VER_MATCH_RE,
+    FROZEN_HTML_MARKER,
+    SEMVER_PATTERN,
+    count_cli_subcommands,
+    count_live_tests_and_modules,
+    is_historically_frozen_html,
+    read_pyproject_meta,
+)
 from harness.subagents.roles import CANONICAL_ROLES
-from harness.cli_parsers_core import register_core_parsers
-from harness.cli_parsers_ops import register_ops_parsers
 from harness.subagents.tool_registry import (
     ANTIGRAVITY_PLATFORM_TOOLS,
     CANONICAL_PLATFORM_TOOLS,
@@ -112,12 +116,10 @@ def _is_historical_line(line: str, current_ver: Optional[str]) -> bool:
         if not current_ver or row_ver != current_ver:
             return True
     return False
-_SEMVER_PATTERN = r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?"
+_SEMVER_PATTERN = SEMVER_PATTERN
 _OG_OVERLAY_VER_RE = re.compile(rf"\bVersion\s+(?P<ver>{_SEMVER_PATTERN})\b")
-_ASSET_QUERY_VER_RE = re.compile(
-    rf'(?:href|src)=["\'][^"\']+\.(?:css|js)\?v=(?P<ver>{_SEMVER_PATTERN})["\']'
-)
-_FROZEN_MARKER = 'data-historical-freeze="true"'
+_ASSET_QUERY_VER_RE = ASSET_QUERY_VER_MATCH_RE
+_FROZEN_MARKER = FROZEN_HTML_MARKER
 _SITE_RELEASE_VERSION_PATTERNS: Tuple[Tuple[str, re.Pattern[str]], ...] = (
     ("title/brand release version", re.compile(rf"\bAgyis(?:\s+Harness)?\s+(?P<ver>{_SEMVER_PATTERN})\b")),
     ("release tag URL", re.compile(rf"/releases/tag/v(?P<ver>{_SEMVER_PATTERN})\b")),
@@ -129,34 +131,6 @@ _SITE_RELEASE_VERSION_PATTERNS: Tuple[Tuple[str, re.Pattern[str]], ...] = (
 )
 _FLEET_MCP_CLAIM_RE = re.compile(r"(?:\*\*)?(?P<count>\d+)(?:\*\*)?\s+`?fleet_\*`?(?:\s+MCP)?\s+tools?\b", re.I)
 _RE_CMD_CLAIM_RE = re.compile(r"(?:\*\*)?(?P<count>\d+)(?:\*\*)?\s+(?:RE|`agyis\s+re`)\s+(?:sub)?commands?\b", re.I)
-
-
-def is_historically_frozen_html(rel_html: str, content: str) -> bool:
-    """Return True for archived/frozen Field Notes exempt from live metric & prose checks."""
-    norm = rel_html.replace("\\", "/").lstrip("./")
-    if _FROZEN_MARKER in content:
-        return True
-    if norm.startswith("website/blog/") and norm != "website/blog/index.html" and norm.endswith("/index.html"):
-        return True
-    return False
-
-
-def count_live_tests_and_modules(tests_dir: Path, workspace_root: Path) -> Tuple[int, int]:
-    """Discover exact live unittest cases and test_*.py module file count."""
-    if not tests_dir.is_dir():
-        return 0, 0
-    mod_count = sum(1 for p in tests_dir.rglob("test_*.py") if p.is_file())
-    top_dir = workspace_root if (tests_dir / "__init__.py").is_file() else tests_dir
-    orig_path = list(sys.path)
-    try:
-        for p_ins in (str(top_dir), str(workspace_root)):
-            if p_ins not in sys.path:
-                sys.path.insert(0, p_ins)
-        loader = unittest.TestLoader()
-        suite = loader.discover(start_dir=str(tests_dir), top_level_dir=str(top_dir))
-        return suite.countTestCases(), mod_count
-    finally:
-        sys.path[:] = orig_path
 
 
 def count_surface_inventory(workspace_root: Path) -> Dict[str, int]:
@@ -176,18 +150,7 @@ def count_surface_inventory(workspace_root: Path) -> Dict[str, int]:
         except (OSError, json.JSONDecodeError, ValueError):
             hooks = 0
 
-    parser = argparse.ArgumentParser(prog="agyis", add_help=False)
-    subparsers = parser.add_subparsers(dest="command")
-    register_core_parsers(subparsers)
-    register_ops_parsers(subparsers)
-    from harness.commands.code import register_code_parser
-    from harness.commands.fleet import register_fleet_parser
-
-    register_code_parser(subparsers)
-    register_fleet_parser(subparsers)
-    name_parser_map = getattr(subparsers, "_name_parser_map", {})
-    cli_subparsers = len(name_parser_map)
-    cli_logical_subcommands = len({id(p) for p in name_parser_map.values()})
+    cli_subparsers, cli_logical_subcommands = count_cli_subcommands()
     return {
         "skills": skills,
         "agents": agents,
@@ -208,27 +171,7 @@ def _normalize_pep440_version(ver: str) -> str:
     return s
 
 
-def _read_pyproject_meta(root: Path) -> Tuple[Optional[str], str]:
-    """Read project version and name from pyproject.toml."""
-    py_ver: Optional[str] = None
-    py_name: str = "agyis-harness"
-    py_file = root / "pyproject.toml"
-    if not py_file.is_file():
-        return py_ver, py_name
-    py_raw = py_file.read_text(encoding="utf-8", errors="replace")
-    try:
-        py_doc = tomllib.loads(py_raw)
-        proj = py_doc.get("project") if isinstance(py_doc, dict) else None
-        if isinstance(proj, dict):
-            if isinstance(proj.get("version"), str) and proj["version"].strip():
-                py_ver = proj["version"].strip()
-            if isinstance(proj.get("name"), str) and proj["name"].strip():
-                py_name = proj["name"].strip()
-    except (tomllib.TOMLDecodeError, ValueError):
-        m = re.search(r'^version\s*=\s*"([^"]+)"', py_raw, re.M)
-        if m:
-            py_ver = m.group(1).strip()
-    return py_ver, py_name
+_read_pyproject_meta = read_pyproject_meta
 
 
 def _check_plugin_manifests(root: Path, py_ver: Optional[str], mismatches: List[str]) -> Optional[str]:

@@ -14,6 +14,10 @@ import unittest
 
 from pipeline.classify_failures import generate_markdown_report, run_classification_audit
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 
 class TestTruncatedOutputFalseErrors(unittest.TestCase):
     def test_adjusted_errors_excludes_truncated_output_and_benign_exit_1(self) -> None:

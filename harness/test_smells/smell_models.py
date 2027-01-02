@@ -231,12 +231,14 @@ class RuleIdStr(str):
         "sm004": "echo-assertion",
         "sm005": "mock-density-warning",
         "sm006": "assertion-evasion",
+        "sm007": "grab-bag-test-file",
         "zero-state-tautology": "sm001",
         "direct-component-call": "sm002",
         "fake-vrt": "sm003",
         "echo-assertion": "sm004",
         "mock-density-warning": "sm005",
         "assertion-evasion": "sm006",
+        "grab-bag-test-file": "sm007",
     }
 
     def __eq__(self, other: Any) -> bool:
@@ -270,6 +272,7 @@ class SmellType(str, Enum):
     ECHO_ASSERTION = RuleIdStr("SM004")
     MOCK_DENSITY_WARNING = RuleIdStr("SM005")
     ASSERTION_EVASION = RuleIdStr("SM006")
+    GRAB_BAG_TEST_FILE = RuleIdStr("SM007")
     BOUNDARY_EXEMPT = RuleIdStr("BOUNDARY_EXEMPT")
 
 

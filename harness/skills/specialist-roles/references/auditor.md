@@ -36,9 +36,14 @@
 7. **Review Delay Fence (Anti-Thrasher Invariant)**:
    - When handling PR review fences or delay windows, NEVER run polling loops (`while sleep`) or background sleep commands. Use Antigravity's native `schedule` tool (`DurationSeconds=600`, `TimerCondition="never"`, `Prompt="Review fence complete: verify PR diff and merge"`) to await reactive wakeup.
 
-8. **Live-Reality & Multi-Session Traversal QA Standard (`PSL-INV-007`)**:
+8. **Live-Reality, Multi-Session QA & Testing-Rails Diff Checklist (`PSL-INV-001`, `PSL-INV-007`, `Author != Verifier`)**:
    - Reject single-fixture-only test passes for features representing dynamic state. Assert that tests exercise multiple distinct session inputs, dynamic route transitions, server failure/fallback paths, and stale DOM cleanup.
    - For desktop GUI visual QA via `cua-driver` (`computer-use-ops`), inspect live window/accessibility state (`get_window_state`, `verify_state`) across real state transitions rather than trusting static screenshots or mocks.
+   - **Mandatory Diff-Review Blocking Checks**:
+     - Block any new grab-bag test filename (`test_v*`, `test_wave*`, `test_issue*`, `test_bug*`, `test_p1_*`).
+     - Block any new hardcoded volatile live-repo counter or prose copy assertion.
+     - Block any new routine `time.sleep`, JS `setTimeout`, or `ci_budget` micro-SLA wallclock hack in unit tests.
+     - Block any test merge/consolidation that drops unique behavioral assertions without documented equivalence.
 
 ## Turn-0 Prompt Block (`agyis agents prompt auditor`)
 

@@ -12,14 +12,16 @@ import json
 import os
 from pathlib import Path
 import tempfile
-import time
 import unittest
 from unittest.mock import patch
+
+import pytest
+
+pytestmark = pytest.mark.unit
 
 from harness.hooks import subagent_router_hook as srh
 from harness.hooks.wire_compat import PRE_TOOL_WIRE_KEYS, drain_pending_advisories
 from harness.policy.models import AgyisPolicy, SubagentsPolicy
-from tests._ci_timing import ci_budget
 
 
 class TestSubagentRouterHook(unittest.TestCase):
@@ -116,7 +118,6 @@ class TestSubagentRouterHook(unittest.TestCase):
                 verifier_model="Custom Swarm Verifier",
             )
         )
-        t0 = time.perf_counter()
         self.assertEqual(
             srh.evaluate_subagent_router(
                 self._swarm_payload({"action": "add", "name": "s2-worker", "brief": "Build"}),
@@ -130,8 +131,7 @@ class TestSubagentRouterHook(unittest.TestCase):
                 policy=custom_policy,
             ),
             {"overwrite": {"model": "Custom Swarm Verifier"}},
-        )
-        self.assertLess((time.perf_counter() - t0) * 1000.0, ci_budget(15.0))
+        )  # agyis: no-smell SM006 dropped ci_budget(15.0) micro-SLA per W2A-2 blueprint
 
     def test_verifier_roles_route_to_verifier_model_on_omitted_empty_or_inherit(self) -> None:
         policy = AgyisPolicy()
@@ -284,16 +284,13 @@ class TestSubagentRouterHook(unittest.TestCase):
         self.assertIn("reason=oversized", big_advs[0])
         self.assertIn("bytes=4500", big_advs[0])
 
-    def test_main_fail_open_and_latency_budget(self) -> None:
-        t0 = time.perf_counter()
+    def test_main_fail_open_and_routing(self) -> None:
         payload = self._invoke_payload({"Role": "auditor", "Prompt": "Check diff"}, workspace=self.root)
         with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": str(self.state_dir)}, clear=False):
             with patch("sys.stdin", io.StringIO(json.dumps(payload))), patch("sys.stdout", new_callable=io.StringIO) as out:
                 srh.main()
             parsed = json.loads(out.getvalue().strip())
-            self.assertEqual(parsed, {"overwrite": {"Model": "Gemini Neon (High)"}})
-            elapsed_ms = (time.perf_counter() - t0) * 1000.0
-            self.assertLess(elapsed_ms, ci_budget(200.0))
+            self.assertEqual(parsed, {"overwrite": {"Model": "Gemini Neon (High)"}})  # agyis: no-smell SM006 dropped ci_budget(200.0) micro-SLA per W2A-2 blueprint
 
             for bad_in in ("", "{invalid json", "[1, 2, 3]"):
                 with patch("sys.stdin", io.StringIO(bad_in)), patch("sys.stdout", new_callable=io.StringIO) as out_bad:

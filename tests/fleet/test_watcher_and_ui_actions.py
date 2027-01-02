@@ -26,7 +26,11 @@ from harness.fleet.board_server import FleetBoardServer
 from harness.fleet.board_server_routes import _touch_wake_sentinel_safe
 from harness.fleet.board_sse import BoardEventHub
 from harness.fleet.board_stream import parse_stream_json_event, prepare_activity_update, sanitize_activity
-from tests._ci_timing import ci_budget
+import pytest
+
+from tests.helpers.fixtures import require_node
+
+pytestmark = pytest.mark.integration
 
 BOARD_DIR = Path(__file__).resolve().parents[2] / "harness" / "fleet" / "assets" / "board"
 
@@ -340,9 +344,7 @@ class TestPhase2BWatcherStreamAndUiActions(unittest.TestCase):
         self.assertEqual(ev["head_seq"], 11)
 
     def test_app_js_overview_auto_threads_and_sse_debounce(self) -> None:
-        node_bin = shutil.which("node")
-        self.assertIsNotNone(node_bin, "Node.js is required for app.js regression tests")
-        assert node_bin is not None
+        node_bin = require_node()
 
         script = r"""
 require("./bridge.js");
@@ -525,7 +527,7 @@ console.log("OK_PHASE2B_APP_JS");
             _event_hub=hub,
             board_db=SimpleNamespace(resolve_active_fleet_id=lambda _x: "flt-1"),
             _sse_keepalive=0.015,
-            sse_max_lifetime_seconds=ci_budget(0.20),
+            sse_max_lifetime_seconds=0.25,
         )
         # 1) Missing token & session -> 401
         h_deny = _FakeSSEHandler()

@@ -27,11 +27,12 @@ Consolidated language test runner contracts pack (`v2.2 D3`). Read ONLY the runn
 | **Rust / Cargo** | [references/cargo.md](references/cargo.md) | `cargo test --quiet`, `cargo test --test <name> -- --nocapture`, `CARGO_TARGET_DIR`, `cargo clippy --all-targets -- -D warnings`, `tempfile` crate teardown |
 | **Go** | [references/go.md](references/go.md) | `go test ./...`, `go test -race ./...`, `go test -v ./pkg/...`, `t.TempDir()`, `t.Cleanup()`, `t.Fatalf`/`t.Errorf`, channel signaling |
 | **Node.js / TypeScript** | [references/node.md](references/node.md) | `pnpm`/`yarn`/`npm test`, Vitest (`vitest run --reporter=verbose`), Jest (`--runInBand --colors=false`), `set -euo pipefail`, mock teardown (`vi`/`jest`) |
-| **Python (`>=3.12`)** | [references/python.md](references/python.md) | `agyis test`, `python3 -m unittest discover`, `pytest -q`, Sub-Second Benchmark Invariant (`<1.0s`/module), `tempfile.TemporaryDirectory()`, zero bare `except:` |
+| **Python (`>=3.12`)** | [references/python.md](references/python.md) | `agyis test`, `pytest -n auto --dist loadfile`, `--unit` fast lane (`<4s`), in-process `cli_main`, boundary fakes, fake timers/clocks, `require_node()` hard-fail, Win32 SQLite/symlink hygiene |
 
 ## 2. Universal Hermetic Runner Invariants
 
-- **Sub-Second Component Benchmark (ADR-015)**: Keep unit and contract test modules under `<1.0s` using in-memory mocks, deterministic loops, and zero real `time.sleep()` or external network calls.
+- **Sub-Second Component Benchmark (ADR-015)**: Keep unit and contract test modules under `<1.0s` using in-memory boundary fakes, deterministic loops, fake clocks/timers (zero real `time.sleep()`, JS `setTimeout`, or `ci_budget` micro-SLA checks), and zero external network calls.
 - **Clean-Room Isolation**: Isolate all filesystem state in ephemeral directories (`tempfile`, `t.TempDir()`, `TemporaryDirectory()`) with guaranteed teardown; never mutate repo working trees or shared user config.
+- **Domain Placement & Helpers**: Add regressions to the owning domain suite (never `test_v*`/`test_wave*`/`test_issue*`/`test_bug*`/`test_p1_*` grab-bags) and reuse shared `tests/helpers/` (`require_node()` hard-fails missing `node`).
 - **Failure Transparency (PSL-INV-001 / PSL-INV-003)**: Exit non-zero immediately on failure; never mask runner exit codes in pipelines (`| cat` without `pipefail`) or swallow exceptions; test black-box outcomes without duplicating production logic.
-- **Diff-Aware Index Integration**: Combine `agyis code impacted` and `agyis test --diff --use-index` for sub-second affected test runs during active edits, then run the full suite before handoff.
+- **Profile-Aware Diff Integration**: Combine `agyis code impacted` and `agyis test --diff --use-index` (or `pytest -m unit`) for fast loops in `dev`, scoped exit-`0` checks in `external`, and full parallel suites in `strict`/PR/handoff.

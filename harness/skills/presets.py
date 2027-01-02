@@ -9,7 +9,63 @@ Modular Skills Preset Dictionaries & Runtime Configurations.
 
 from __future__ import annotations
 
-from typing import Dict, List
+from typing import Dict, List, Tuple
+
+# v2.3.x Core vs. Opt-In Skill Pack Taxonomy (Decision A7: 32 -> 14 core + 3 packs)
+CORE_SKILLS: Tuple[str, ...] = (
+    "agyis-stack-standards",
+    "agyis-test-contracts",
+    "agyis-test-harmonize",
+    "cockpit-director",
+    "code-review",
+    "crosstalk",
+    "fleet-monitor",
+    "fleet-ops",
+    "milestone-handoff",
+    "onboard",
+    "pause",
+    "resume",
+    "specialist-roles",
+    "subagent-router",
+)
+
+OPT_IN_SKILL_PACKS: Dict[str, Tuple[str, ...]] = {
+    "host-ops": (
+        "audio-ops",
+        "db-ops",
+        "display-ops",
+        "git-worktree-ops",
+        "media-ops",
+        "remote-ops",
+        "storage-ops",
+    ),
+    "sec-re-desktop": (
+        "computer-use-ops",
+        "re-ops",
+        "sec-forensics",
+    ),
+    "obs-migration-ext": (
+        "agent-builder",
+        "agyis-audit-toolkit",
+        "agyis-harmonize",
+        "fleet",
+        "regent",
+        "summarize",
+        "telemetry-sync",
+        "watchtower",
+    ),
+}
+
+_SKILL_TO_PACK: Dict[str, str] = {
+    **{name: "core" for name in CORE_SKILLS},
+    **{name: pack for pack, members in OPT_IN_SKILL_PACKS.items() for name in members},
+}
+
+
+def classify_skill_pack(skill_name: str) -> str:
+    """Return 'core', an opt-in pack slug, or 'custom' for a skill name."""
+    norm = str(skill_name or "").strip().lower().replace("_", "-")
+    return _SKILL_TO_PACK.get(norm, "custom")
 
 LANGUAGE_RUNTIME_PRESETS: Dict[str, List[str]] = {
     "typescript": [

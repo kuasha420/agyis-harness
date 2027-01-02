@@ -21,7 +21,12 @@ from typing import Any, Dict, Optional
 import unittest
 from unittest.mock import patch
 
+import pytest
+
 from harness.cli import build_parser
+from tests.helpers.fixtures import require_node, symlink_or_skip
+
+pytestmark = pytest.mark.integration
 from harness.commands.gui import cmd_gui
 from harness.delivery.constants import DISTRIBUTABLE_ITEMS, DeliveryMode
 from harness.delivery.copy_install import copy_distributable_tree
@@ -1248,7 +1253,7 @@ class TestMCPConfigDeliveryAndPermissions(unittest.TestCase):
             # copy_distributable_tree replaces existing symlink at target/mcp_config.json
             copy_dst = tmp_path / "copy_replace_target"
             copy_dst.mkdir(parents=True, exist_ok=True)
-            (copy_dst / "mcp_config.json").symlink_to(tmp_path / "dangling_target.json")
+            symlink_or_skip(self, copy_dst / "mcp_config.json", tmp_path / "dangling_target.json")
             installed = copy_distributable_tree(
                 installer.source_dir,
                 copy_dst,
@@ -1332,8 +1337,7 @@ class TestMCPConfigDeliveryAndPermissions(unittest.TestCase):
 
         script_match = re.search(r"<script>\s*([\s\S]*?)\s*</script>", html)
         self.assertIsNotNone(script_match)
-        node_bin = shutil.which("node")
-        self.assertIsNotNone(node_bin, "Node.js is required to verify mcp_app_hud.html runtime behavior")
+        node_bin = require_node()
 
         harness_js = r"""
 const posted = [];

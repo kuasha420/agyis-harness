@@ -31,6 +31,10 @@ from harness.cockpit.rings import (
 )
 from harness.commands.cockpit import _has_teamwork_artifacts, cmd_cockpit
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 

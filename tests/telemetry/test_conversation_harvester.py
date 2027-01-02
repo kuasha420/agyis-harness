@@ -25,6 +25,8 @@ import tempfile
 from typing import Any, Dict, List
 import unittest
 
+import pytest
+
 from pipeline import benchmark_reasoning_tiers
 from pipeline.harvest_conversations import (
     decode_varint,
@@ -35,6 +37,8 @@ from pipeline.harvest_conversations import (
     parse_proto_timestamp,
     parse_protobuf_fields,
 )
+
+pytestmark = pytest.mark.unit
 
 
 def _encode_varint(val: int) -> bytes:

@@ -23,9 +23,13 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import pytest
+
 from harness.telemetry import migrate_db
 from harness.telemetry.integrity import audit_database_integrity
 from harness.telemetry.schema import init_db
+
+pytestmark = pytest.mark.unit
 
 
 def _init_modern_db(path: Path) -> sqlite3.Connection:

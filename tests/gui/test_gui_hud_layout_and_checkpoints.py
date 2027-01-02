@@ -25,7 +25,11 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from harness.cli import build_parser
+
+pytestmark = pytest.mark.unit
 from harness.gui.trajectory_hud import (
     atc_context_layout,
     build_trajectory_hud_script,

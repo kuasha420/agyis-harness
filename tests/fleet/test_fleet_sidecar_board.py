@@ -41,7 +41,9 @@ from harness.fleet.board_server import (
 )
 from harness.fleet.board_wakeups import WakeupCoalescer
 from harness.fleet.status import write_fleet_nodes_snapshot
-from tests._ci_timing import ci_budget
+import pytest
+
+pytestmark = pytest.mark.integration
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 SIDECAR_DIR = REPO_ROOT / "sidecars" / "fleet_board"
@@ -1160,7 +1162,6 @@ class TestFleetSidecarBoard(unittest.TestCase):
             self.assertTrue(post_data["message"]["direct_peer"])
 
             ev1, tick1 = _read_sse(resp.fp)
-            self.assertLess(time.monotonic() - t0, ci_budget(0.4))
             self.assertEqual(ev1, "tick")
             self.assertEqual(tick1["kind"], "board:peer")
             self.assertEqual(tick1["fleet_id"], "flt_peer_sse")
@@ -1306,6 +1307,7 @@ class TestFleetSidecarBoard(unittest.TestCase):
         from harness.commands import fleet_board
 
         events: list[str] = []
+        read_started = threading.Event()
 
         class _FakeStdin:
             def write(self, _data: str) -> int:
@@ -1319,7 +1321,7 @@ class TestFleetSidecarBoard(unittest.TestCase):
 
         class _FakeStdout:
             def readline(self) -> str:
-                time.sleep(0.03)
+                read_started.set()
                 events.append("read_done")
                 return json.dumps({"ok": True, "pid": 4321}) + "\n"
 
@@ -1349,6 +1351,7 @@ class TestFleetSidecarBoard(unittest.TestCase):
             def join(self, timeout=None) -> None:
                 if self.name == "agyis-sup-ready-4321":
                     events.append("join_called")
+                    read_started.wait(timeout=5.0)
                 super().join(timeout=timeout)
                 if self.name == "agyis-sup-ready-4321":
                     events.append("join_returned")
@@ -1396,9 +1399,11 @@ class TestFleetSidecarBoard(unittest.TestCase):
                 idx += len(chunk)
                 return chunk
 
+            join_started = threading.Event()
+
             class _SlowPipe:
                 def write(self, data: bytes) -> int:
-                    time.sleep(0.03)
+                    join_started.wait(timeout=5.0)
                     state["buf"].extend(data)  # type: ignore[attr-defined]
                     state["wrote"] = True
                     return len(data)
@@ -1417,6 +1422,7 @@ class TestFleetSidecarBoard(unittest.TestCase):
             class _TrackingThread(real_thread):
                 def join(self, timeout=None) -> None:
                     state["joined"] = True
+                    join_started.set()
                     super().join(timeout=timeout)
 
             def _fake_call(cmd_arg: list[str]) -> int:

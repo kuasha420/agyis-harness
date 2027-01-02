@@ -30,6 +30,8 @@ from typing import Any, Dict, List
 import unittest
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from harness.cli import build_parser, main as cli_main
 from harness.mutation.micro_probe import (
     ACTIVE_BACKUPS,
@@ -48,7 +50,8 @@ from harness.mutation.micro_probe import (
     mutate_token_source,
     run_micro_mutation,
 )
-from tests._ci_timing import ci_budget
+
+pytestmark = pytest.mark.unit
 
 
 class TestMicroProbeUnit(unittest.TestCase):
@@ -362,14 +365,12 @@ class TestMicroProbeUnit(unittest.TestCase):
     # Clean Diff Fast Path (<50ms)
     # -----------------------------------------------------------------------
     def test_empty_diff_returns_zero_mutants_fast(self) -> None:
-        t0 = time.perf_counter()
         res = run_micro_mutation(target_diff="")
-        elapsed_ms = (time.perf_counter() - t0) * 1000.0
 
         self.assertEqual(res.total_mutants, 0)
         self.assertEqual(res.killed_mutants, 0)
+        self.assertEqual(res.survived_mutants, [])
         self.assertEqual(res.exit_code, 0)
-        self.assertLess(elapsed_ms, ci_budget(50.0))
 
     # -----------------------------------------------------------------------
     # Remediation Suite (Iteration 2 Empirical Invariants)

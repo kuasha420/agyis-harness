@@ -26,6 +26,8 @@ import threading
 import unittest
 import uuid
 
+import pytest
+
 import harness.crosstalk as crosstalk_pkg
 from harness.crosstalk import (
     HARD_MAX_CROSSTALK_HOPS,
@@ -48,6 +50,8 @@ from harness.delivery import (
     configure_git_exclude,
     resolve_project_target,
 )
+
+pytestmark = pytest.mark.unit
 
 
 class _MockLsState:

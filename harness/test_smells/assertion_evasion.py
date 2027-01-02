@@ -39,6 +39,12 @@ _NON_SUT_DIR_PARTS = frozenset({
 
 _PY_TEST_FILE_RE = re.compile(r"(?:^|/)(?:test_[^/]+\.py|[^/]+_test\.py)$", re.IGNORECASE)
 _JS_TEST_FILE_RE = re.compile(r"(?:^|/)(?:[^/]+\.(?:test|spec)\.[tj]sx?|test_[^/]+\.[tj]sx?)$", re.IGNORECASE)
+_RS_TEST_FILE_RE = re.compile(r"(?:^|/)tests/.*\.rs$|(?:^|/)(?:test_[^/]+\.rs|[^/]+_test\.rs|tests\.rs)$", re.IGNORECASE)
+_RS_TEST_HUNK_RE = re.compile(r"(?:#\[\s*(?:[a-zA-Z_][a-zA-Z0-9_]*::)*test\b|#\[\s*should_panic\b|\bmod\s+tests\b|\bfn\s+test_)")
+_GRAB_BAG_TEST_FILE_RE = re.compile(
+    r"^test_(?:v\d+|wave\d*|issue\d+|bug\d*|p[0-9]_|rc\d+|w0_).*\.py$",
+    re.IGNORECASE,
+)
 
 _HUNK_HEADER_RE = re.compile(r"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@(?:\s*(.*))?$")
 _DIFF_FILE_RE = re.compile(r"^diff --git a/(.+?) b/(.+?)$")
@@ -49,16 +55,19 @@ _PY_ASSERT_STMT_RE = re.compile(
 _JS_ASSERT_STMT_RE = re.compile(
     r"^\s*(?:await\s+)?(?:expect\s*\(.*\)\.|assert\.(?:equal|strictEqual|deepEqual|deepStrictEqual|ok|isTrue|isFalse|throws|rejects|match|include|lengthOf)\s*\(|assert\s*\()"
 )
+_RS_ASSERT_STMT_RE = re.compile(
+    r"^\s*(?:(?:debug_|prop_)?assert(?:_eq|_ne|_matches)?\s*!|#\[\s*should_panic(?:\s*\([^)]*\))?\s*\])"
+)
 _TRIVIAL_ASSERT_RE = re.compile(
-    r"^\s*(?:assert\s+True\b|self\.assertTrue\s*\(\s*True\s*\)|expect\s*\(\s*true\s*\)\s*\.\s*toBe\s*\(\s*true\s*\)|pass\s*$)"
+    r"^\s*(?:assert\s+True\b|self\.assertTrue\s*\(\s*True\s*\)|expect\s*\(\s*true\s*\)\s*\.\s*toBe\s*\(\s*true\s*\)|(?:debug_)?assert!\s*\(\s*true\s*(?:,|\))|pass\s*$)"
 )
 
 _COMMENTED_OUT_ASSERT_RE = re.compile(
-    r"^\s*(?:#|//)\s*(?:await\s+)?(?:self\.assert[A-Z]\w*\s*\(|assert\s+(?:not\s+)?[A-Za-z_0-9(\[{]+(?:\s*(?:==|!=|<=|>=|<|>|\bin\b|\bis\b)|[.(])|expect\s*\(|assert\.(?:equal|strictEqual|deepEqual|deepStrictEqual|ok|isTrue|isFalse|throws|rejects|match)\s*\()"
+    r"^\s*(?:#|//)\s*(?:await\s+)?(?:self\.assert[A-Z]\w*\s*\(|assert\s+(?:not\s+)?[A-Za-z_0-9(\[{]+(?:\s*(?:==|!=|<=|>=|<|>|\bin\b|\bis\b)|[.(])|expect\s*\(|assert\.(?:equal|strictEqual|deepEqual|deepStrictEqual|ok|isTrue|isFalse|throws|rejects|match)\s*\(|(?:debug_|prop_)?assert(?:_eq|_ne|_matches)?\s*!|#\[\s*should_panic\b)"
 )
 
 _SKIP_ADDITION_RE = re.compile(
-    r"^\s*(?:@(?:unittest\.skip(?:If|Unless)?|pytest\.mark\.skip(?:if)?)\s*\(|self\.skipTest\s*\(|pytest\.skip\s*\(|(?:it|test|describe)\.skip\s*\(|(?:xit|xtest|xdescribe)\s*\()"
+    r"^\s*(?:@(?:unittest\.skip(?:If|Unless)?|pytest\.mark\.skip(?:if)?)\s*\(|self\.skipTest\s*\(|pytest\.skip\s*\(|(?:it|test|describe)\.skip\s*\(|(?:xit|xtest|xdescribe)\s*\(|#\[\s*ignore(?:\s*(?:=|\())?)"
 )
 
 _UPPER_BOUND_NUM_RE = re.compile(
@@ -86,9 +95,19 @@ class _DiffHunk:
 
 
 def is_test_file_path(rel_path: str) -> bool:
-    """Return True when rel_path denotes a Python or TS/JS test file."""
+    """Return True when rel_path denotes a Python, TS/JS, or Rust test file."""
     norm = rel_path.replace("\\", "/").lstrip("./")
-    return bool(_PY_TEST_FILE_RE.search(norm) or _JS_TEST_FILE_RE.search(norm))
+    return bool(
+        _PY_TEST_FILE_RE.search(norm)
+        or _JS_TEST_FILE_RE.search(norm)
+        or _RS_TEST_FILE_RE.search(norm)
+    )
+
+
+def is_grab_bag_test_filename(rel_path: str) -> bool:
+    """Return True when a Python test filename matches version/wave/issue grab-bag patterns."""
+    name = Path(rel_path.replace("\\", "/")).name
+    return bool(_GRAB_BAG_TEST_FILE_RE.match(name))
 
 
 def is_sut_file_path(rel_path: str) -> bool:
@@ -103,30 +122,50 @@ def is_sut_file_path(rel_path: str) -> bool:
 
 
 def _is_assertion_line(line: str) -> bool:
-    """Return True if line is a substantive Python or JS/TS test assertion."""
+    """Return True if line is a substantive Python, JS/TS, or Rust test assertion."""
     stripped = line.strip()
-    if not stripped or stripped.startswith(("#", "//", "/*", "*")):
+    if not stripped or stripped.startswith(("# ", "//", "/*", "*")):
+        return False
+    if stripped.startswith("#") and not stripped.startswith("#["):
         return False
     if _TRIVIAL_ASSERT_RE.match(stripped):
         return False
-    return bool(_PY_ASSERT_STMT_RE.match(stripped) or _JS_ASSERT_STMT_RE.match(stripped))
+    return bool(
+        _PY_ASSERT_STMT_RE.match(stripped)
+        or _JS_ASSERT_STMT_RE.match(stripped)
+        or _RS_ASSERT_STMT_RE.match(stripped)
+    )
 
 
 def _extract_test_name_from_header(header_tail: str) -> str:
-    """Extract enclosing Python or JS test name from a @@ hunk header tail."""
+    """Extract enclosing Python, JS, or Rust test name from a @@ hunk header tail."""
     m_py = re.search(r"\bdef\s+(test_[A-Za-z0-9_]+|[A-Za-z0-9_]+_test)\s*\(", header_tail)
     if m_py:
         return m_py.group(1)
     m_js = re.search(r"\b(?:it|test)\s*\(\s*['\"`]([^'\"`]+)['\"`]", header_tail)
     if m_js:
         return m_js.group(1)
+    m_rs = re.search(r"\bfn\s+([A-Za-z0-9_]+)\s*\(", header_tail)
+    if m_rs:
+        return m_rs.group(1)
     return ""
 
 
-def _parse_unified_diff(diff_text: str) -> Tuple[List[str], List[_DiffHunk], set[str]]:
-    """Parse unified git diff text into `(all_modified_files, test_file_hunks, deleted_files)`."""
+def _is_rust_test_hunk(hunk: _DiffHunk) -> bool:
+    """Return True when a hunk in an inline .rs file contains Rust test code or assertions."""
+    if not hunk.file_path.lower().endswith(".rs"):
+        return False
+    if hunk.test_name.startswith("test_") or hunk.test_name.endswith("_test"):
+        return True
+    lines = hunk.removed + [txt for _, txt in hunk.added] + [txt for _, txt in hunk.context_lines]
+    return any(_RS_TEST_HUNK_RE.search(line) for line in lines)
+
+
+def _parse_unified_diff(diff_text: str) -> Tuple[List[str], List[_DiffHunk], set[str], set[str], set[str]]:
+    """Parse unified git diff text into `(all_modified_files, test_file_hunks, deleted_files, added_files, sut_hunk_files)`."""
     modified_files: List[str] = []
     deleted_files: set[str] = set()
+    added_files: set[str] = set()
     hunks: List[_DiffHunk] = []
     current_file: Optional[str] = None
     current_hunk: Optional[_DiffHunk] = None
@@ -148,6 +187,11 @@ def _parse_unified_diff(diff_text: str) -> Tuple[List[str], List[_DiffHunk], set
                 modified_files.append(cand)
             continue
 
+        if raw_line.startswith("new file mode "):
+            if current_file:
+                added_files.add(current_file)
+            continue
+
         if raw_line.startswith("+++ "):
             _flush_hunk()
             target = raw_line[4:].strip()
@@ -164,6 +208,8 @@ def _parse_unified_diff(diff_text: str) -> Tuple[List[str], List[_DiffHunk], set
 
         if raw_line.startswith("--- "):
             src = raw_line[4:].strip()
+            if src == "/dev/null" and current_file:
+                added_files.add(current_file)
             if current_file is None and src != "/dev/null":
                 if src.startswith("a/"):
                     src = src[2:]
@@ -200,7 +246,14 @@ def _parse_unified_diff(diff_text: str) -> Tuple[List[str], List[_DiffHunk], set
             cur_new_line += 1
 
     _flush_hunk()
-    return modified_files, [h for h in hunks if is_test_file_path(h.file_path)], deleted_files
+    test_hunks: List[_DiffHunk] = []
+    sut_hunk_files: set[str] = set()
+    for h in hunks:
+        if is_test_file_path(h.file_path) or _is_rust_test_hunk(h):
+            test_hunks.append(h)
+        else:
+            sut_hunk_files.add(h.file_path)
+    return modified_files, test_hunks, deleted_files, added_files, sut_hunk_files
 
 
 def _detect_threshold_relaxation(removed: List[str], added: List[Tuple[int, str]]) -> Optional[Tuple[int, str]]:
@@ -320,13 +373,86 @@ def _make_evasion_smell(
     )
 
 
+def _collect_grab_bag_warnings(
+    added_files: set[str],
+    deleted_files: set[str],
+    test_hunks: List[_DiffHunk],
+    ws: Optional[Path],
+    pragma_cache: Dict[str, Dict[int, set[str]]],
+) -> List[TestSmell]:
+    """Emit advisory SM007 warnings (never fail) for newly added version/wave/issue grab-bag test files."""
+    warnings: List[TestSmell] = []
+    for rel_path in sorted(added_files):
+        if rel_path in deleted_files or not is_grab_bag_test_filename(rel_path):
+            continue
+        full_path = str((ws / rel_path).resolve()) if ws else rel_path
+        matching_hunk = next((h for h in test_hunks if h.file_path == rel_path), None)
+        if matching_hunk is not None:
+            pragmas = _load_file_pragmas(rel_path, ws, matching_hunk, pragma_cache)
+            if _is_rule_suppressed("SM007", 1, 1, 1, pragmas):
+                continue
+        warnings.append(
+            TestSmell(
+                file_path=full_path,
+                line_number=1,
+                rule_id=SmellType.GRAB_BAG_TEST_FILE.value,
+                severity=SmellSeverity.WARNING.value,
+                message=(
+                    f"Grab-bag test filename detected (SM007): '{Path(rel_path).name}' "
+                    "appears version/wave/issue-stamped."
+                ),
+                test_name=Path(rel_path).stem,
+                remediation=(
+                    "Extend the owning domain test module instead of creating a new "
+                    "version/wave/issue grab-bag test file (or document '# agyis: no-smell SM007')."
+                ),
+                metrics={"grab_bag_file": True},
+            )
+        )
+    return warnings
+
+
+def _resolve_deleted_coverage(
+    deleted_files: set[str],
+    file_removed_counts: Dict[str, int],
+    file_added_counts: Dict[str, int],
+    file_removed_norm: Dict[str, List[str]],
+    non_deleted_added_norm: set[str],
+) -> set[str]:
+    """Return deleted test files whose removed assertions are covered by surplus added assertions."""
+    if not deleted_files:
+        return set()
+    non_deleted_surplus = sum(
+        max(0, file_added_counts.get(fp, 0) - file_removed_counts.get(fp, 0))
+        for fp in (set(file_added_counts) | set(file_removed_counts))
+        if fp not in deleted_files
+    )
+    if non_deleted_surplus <= 0:
+        return set()
+
+    def _del_sort_key(df: str) -> Tuple[int, int]:
+        rems = file_removed_norm.get(df, [])
+        overlap = sum(1 for r in rems if r in non_deleted_added_norm)
+        return (-overlap, file_removed_counts.get(df, 0))
+
+    covered: set[str] = set()
+    rem_surplus = non_deleted_surplus
+    for df in sorted((f for f in deleted_files if file_removed_counts.get(f, 0) > 0), key=_del_sort_key):
+        need = file_removed_counts[df]
+        if rem_surplus >= need:
+            covered.add(df)
+            rem_surplus -= need
+    return covered
+
+
 def scan_diff_for_assertion_evasion(
     diff_text: str,
     workspace_root: Optional[Union[Path, str]] = None,
     modified_files: Optional[Sequence[str]] = None,
 ) -> List[TestSmell]:
     """
-    Analyze a unified git diff string for SM006 ASSERTION_EVASION patterns.
+    Analyze a unified git diff string for SM006 ASSERTION_EVASION and advisory
+    SM007 grab-bag filename patterns.
 
     Returns list of TestSmell violations.
     """
@@ -334,12 +460,22 @@ def scan_diff_for_assertion_evasion(
         return []
 
     ws = Path(workspace_root).resolve() if workspace_root else None
-    diff_files, test_hunks, deleted_files = _parse_unified_diff(diff_text)
+    diff_files, test_hunks, deleted_files, added_files, sut_hunk_files = _parse_unified_diff(diff_text)
+
+    pragma_cache: Dict[str, Dict[int, set[str]]] = {}
+    smells = _collect_grab_bag_warnings(added_files, deleted_files, test_hunks, ws, pragma_cache)
     if not test_hunks:
-        return []
+        return smells
 
     all_mod_files = list(dict.fromkeys([*diff_files, *(modified_files or ())]))
-    has_sut_edit = any(is_sut_file_path(f) for f in all_mod_files)
+    inline_rs_test_only = {
+        h.file_path for h in test_hunks
+        if h.file_path.lower().endswith(".rs") and h.file_path not in sut_hunk_files
+    }
+    has_sut_edit = any(
+        is_sut_file_path(f) and f not in inline_rs_test_only
+        for f in all_mod_files
+    )
 
     # Pre-compute per-hunk & per-file assertion counts for cross-hunk / file-split balancing
     hunk_stats: List[Tuple[List[str], List[Tuple[int, str]]]] = []
@@ -361,27 +497,9 @@ def scan_diff_for_assertion_evasion(
             for _, a in add_a:
                 non_deleted_added_norm.add(a.strip())
 
-    non_deleted_surplus = sum(
-        max(0, file_added_counts.get(fp, 0) - file_removed_counts.get(fp, 0))
-        for fp in (set(file_added_counts) | set(file_removed_counts))
-        if fp not in deleted_files
+    deleted_covered = _resolve_deleted_coverage(
+        deleted_files, file_removed_counts, file_added_counts, file_removed_norm, non_deleted_added_norm,
     )
-    deleted_covered: set[str] = set()
-    if deleted_files and non_deleted_surplus > 0:
-        def _del_sort_key(df: str) -> Tuple[int, int]:
-            rems = file_removed_norm.get(df, [])
-            overlap = sum(1 for r in rems if r in non_deleted_added_norm)
-            return (-overlap, file_removed_counts.get(df, 0))
-
-        rem_surplus = non_deleted_surplus
-        for df in sorted((f for f in deleted_files if file_removed_counts.get(f, 0) > 0), key=_del_sort_key):
-            need = file_removed_counts[df]
-            if rem_surplus >= need:
-                deleted_covered.add(df)
-                rem_surplus -= need
-
-    smells: List[TestSmell] = []
-    pragma_cache: Dict[str, Dict[int, set[str]]] = {}
 
     for hunk, (removed_asserts, added_asserts) in zip(test_hunks, hunk_stats):
         rel_path = hunk.file_path
@@ -595,6 +713,7 @@ def audit_workspace_assertion_evasion(
 
 __all__ = [
     "audit_workspace_assertion_evasion",
+    "is_grab_bag_test_filename",
     "is_sut_file_path",
     "is_test_file_path",
     "scan_diff_for_assertion_evasion",

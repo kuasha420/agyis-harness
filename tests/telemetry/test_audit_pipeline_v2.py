@@ -13,6 +13,8 @@ import sqlite3
 import tempfile
 import unittest
 
+import pytest
+
 from harness.telemetry.extractor import (
     ensure_telemetry_schema,
     extract_session,
@@ -30,6 +32,8 @@ from pipeline.classify_failures import (
     generate_markdown_report as generate_audit_md,
     run_classification_audit,
 )
+
+pytestmark = pytest.mark.unit
 
 
 class TestAuditPipelineV2(unittest.TestCase):

@@ -18,6 +18,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import pytest
+
 from harness.commands.onboard import cmd_onboard
 from harness.commands.skills import cmd_skills
 from harness.delivery.skill_dedup import (
@@ -29,6 +31,10 @@ from harness.delivery.skill_dedup import (
 )
 from harness.runtime.healing import heal_environment
 from harness.runtime.hygiene_checks import check_duplicate_skills, check_in_tree_skills_symlinks
+from tests.helpers.fixtures import symlink_or_skip
+from tests.helpers.git import commit_file, git_run
+
+pytestmark = pytest.mark.integration
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -77,7 +83,7 @@ class TestSkillsDuplicationFix(unittest.TestCase):
         alt_skills.mkdir(parents=True)
 
         # 1. Symlink duplicate to plugin skill
-        (ws_skills / "code-review").symlink_to(self.plugin_skills / "code-review")
+        symlink_or_skip(self, ws_skills / "code-review", self.plugin_skills / "code-review")
         # 2. Underscore variant copy
         _write_skill(ws_skills / "agyis_stack_python", "agyis-stack-python")
         # 3. Legacy renamed psl-* copy
@@ -87,7 +93,7 @@ class TestSkillsDuplicationFix(unittest.TestCase):
         # 5. Alt _agents/skills duplicate copy
         _write_skill(alt_skills / "code-review", "code-review")
         # 6. Dangling symlink shadowing a plugin skill
-        (ws_skills / "watchtower").symlink_to(self.root / "deleted_target")
+        symlink_or_skip(self, ws_skills / "watchtower", self.root / "deleted_target")
         # 7. Repo-local custom skill that MUST survive healing
         _write_skill(ws_skills / "repo-local-custom", "repo-local-custom")
 
@@ -216,15 +222,15 @@ class TestSkillsDuplicationFix(unittest.TestCase):
         # Pre-existing symlink duplicate, legacy workflow with underscore, and custom skill
         ws_skills = repo / ".agents" / "skills"
         ws_skills.mkdir(parents=True)
-        (ws_skills / "code-review").symlink_to(self.plugin_skills / "code-review")
+        symlink_or_skip(self, ws_skills / "code-review", self.plugin_skills / "code-review")
         _write_skill(ws_skills / "custom-domain-skill", "custom-domain-skill")
 
         legacy_wf = repo / ".agent" / "workflows"
         legacy_wf.mkdir(parents=True)
         (legacy_wf / "code_review.md").write_text("# Legacy workflow colliding with plugin\n", encoding="utf-8")
 
-        subprocess.run(["git", "add", "."], cwd=repo, check=True)
-        subprocess.run(["git", "commit", "-m", "add skills"], cwd=repo, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        git_run(repo, "add", ".")
+        git_run(repo, "commit", "-q", "-m", "add skills")
 
         out_buf = io.StringIO()
         env_override = {"AGYIS_PLUGINS_DIR": str(self.cfg / "plugins" / "agyis-harness")}
@@ -307,7 +313,7 @@ class TestSkillsDuplicationFix(unittest.TestCase):
         # Case 1: Reverse-linked standalone symlink -> canonical non-symlink workspace skill (no plugin shadow)
         ws_local = ws / ".agents" / "skills" / "my-local"
         _write_skill(ws_local, "my-local")
-        (empty_cfg / "skills" / "my-local").symlink_to(ws_local)
+        symlink_or_skip(self, empty_cfg / "skills" / "my-local", ws_local)
 
         self.assertEqual(detect_duplicate_skills(workspace_root=ws, config_dir=empty_cfg)["status"], "PASS")
         self.assertEqual(enforce_single_source_skills(config_dir=empty_cfg, workspace_dir=ws, dry_run=False), [])
@@ -406,9 +412,9 @@ class TestSkillsDuplicationFix(unittest.TestCase):
         (bare_plugin_skill / "SKILL.md").write_text("# Bare Cap\nNo frontmatter here.\n", encoding="utf-8")
 
         # Workspace symlink with a DIFFERENT directory name pointing straight to the plugin skill
-        (ws_skills / "renamed-alias-link").symlink_to(bare_plugin_skill)
+        symlink_or_skip(self, ws_skills / "renamed-alias-link", bare_plugin_skill)
         # Dangling symlink with an alias name whose target basename matches an active plugin skill
-        (ws_skills / "stale-alias-link").symlink_to(self.root / "deleted_plugin" / "skills" / "code-review")
+        symlink_or_skip(self, ws_skills / "stale-alias-link", self.root / "deleted_plugin" / "skills" / "code-review")
 
         detected = detect_duplicate_skills(workspace_root=ws, config_dir=self.cfg)
         self.assertEqual(detected["status"], "WARNING")

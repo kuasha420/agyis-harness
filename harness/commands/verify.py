@@ -15,6 +15,8 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import time
+from typing import Any, Dict
 
 from harness.hooks.completion_fence_hook import clear_spec_dirty, is_manifest_verified
 from harness.hooks.fence_classifiers import resolve_cleanroom_ledger_path
@@ -35,9 +37,24 @@ def _is_legacy_manifest_file(path: Path) -> bool:
 
 
 def _verify_anti_synthetic(args: argparse.Namespace, workspace: Path, is_json: bool) -> int:
-    """Runs anti-synthetic and assertion-evasion verification (SM001-SM006)."""
+    """Runs anti-synthetic and assertion-evasion verification (SM001-SM007).
+
+    Deprecated in v2.3.x (A3): shares the blake2b disk cache with
+    `agyis audit aff --tests`; will become an alias in v3.0.
+    """
     from harness.test_smells.smell_models import print_ansi_smell_report
     from harness.test_smells.test_smells import audit_workspace_test_smells
+
+    if not is_json:
+        print(
+            theme.badge(
+                "WARN",
+                "Deprecation note (v2.3.x): 'agyis verify --anti-synthetic' shares the blake2b cache with "
+                "'agyis audit aff --tests' and will become an alias in v3.0.",
+                stream=sys.stderr,
+            ),
+            file=sys.stderr,
+        )
 
     test_path = getattr(args, "test_path", None)
     report = audit_workspace_test_smells(
@@ -348,6 +365,105 @@ def _verify_native_ledger(workspace: Path, is_json: bool) -> int:
     return 0
 
 
+def _verify_ci_static(args: argparse.Namespace, workspace: Path, is_json: bool) -> int:
+    """Run all static governance checks in a single Python process for fast CI.
+
+    Bundles:
+      1. Cleanroom spec check (read-only)
+      2. Agent manifest validation
+      3. Rule echo lint
+      4. Architectural fitness + cached test smells (shared blake2b cache; no duplicate scan)
+      5. Optional ``--include-site`` SSOT sync-check
+    """
+    from harness.delivery.surfaces import lint_rule_echo
+    from harness.runtime.aff import audit_architectural_fitness
+    from harness.runtime.aff_test_fitness import audit_test_fitness
+    from harness.subagents import DEFAULT_AGENTS_DIR, list_agent_specs, list_role_playbooks, validate_agent_spec
+
+    t0 = time.perf_counter()
+    checks: Dict[str, Dict[str, Any]] = {}
+
+    # 1. Cleanroom specs check (read-only)
+    specs_dir = workspace / "docs" / "specs"
+    spec_files = [p for p in specs_dir.rglob("*") if p.is_file()] if specs_dir.is_dir() else []
+    code_exts = {".py", ".ts", ".js", ".rs", ".go", ".sh", ".c", ".cpp"}
+    code_specs = [str(p.relative_to(workspace)) for p in spec_files if p.suffix.lower() in code_exts]
+    checks["spec"] = {
+        "passed": len(code_specs) == 0,
+        "specs_count": len(spec_files),
+        "code_specs": code_specs,
+    }
+
+    # 2. Agent manifest validation
+    agent_specs = list_agent_specs(DEFAULT_AGENTS_DIR)
+    ws_agents_dir = workspace / ".agents" / "agents"
+    if ws_agents_dir.is_dir():
+        agent_specs.extend(list_agent_specs(ws_agents_dir))
+    agent_errors: Dict[str, list[str]] = {}
+    for spec in agent_specs:
+        if spec.source_file and spec.source_file.is_file():
+            errs = validate_agent_spec(spec.source_file)
+            if errs:
+                agent_errors[spec.source_file.name] = errs
+    checks["agents_validate"] = {
+        "passed": len(agent_errors) == 0,
+        "custom_agent_files": len(agent_specs),
+        "playbooks": len(list_role_playbooks()),
+        "errors": agent_errors,
+    }
+
+    # 3. Rule echo lint
+    echo_res = lint_rule_echo(workspace)
+    checks["rules_lint"] = {
+        "passed": bool(echo_res.get("clean", False)),
+        "files_scanned": int(echo_res.get("files_scanned", 0)),
+        "echoes": echo_res.get("echoes", []),
+    }
+
+    # 4. Architectural fitness + cached test smells (single shared blake2b pass)
+    aff_report = audit_architectural_fitness(workspace_root=workspace)
+    test_fitness = audit_test_fitness(workspace_root=workspace)
+    test_fitness_passed = bool(test_fitness.get("passed", test_fitness.get("hard_rejects_count", 0) == 0))
+    aff_passed = aff_report.status != "FAIL" and test_fitness_passed
+    checks["aff_tests"] = {
+        "passed": aff_passed,
+        "status": aff_report.status,
+        "score": aff_report.score,
+        "test_fitness_passed": test_fitness_passed,
+        "hard_rejects_count": int(test_fitness.get("hard_rejects_count", 0)),
+    }
+
+    # 5. Optional SSOT sync-check
+    if getattr(args, "include_site", False):
+        from harness.release.sync_check import run_sync_check
+
+        sync_res = run_sync_check(workspace, include_site=True)
+        mismatches = sync_res.get("mismatches", [])
+        checks["sync_check"] = {
+            "passed": sync_res.get("status") == "PASS" and not mismatches,
+            "include_site": True,
+            "mismatches_count": len(mismatches),
+            "mismatches": mismatches,
+        }
+
+    all_passed = all(bool(item.get("passed", False)) for item in checks.values())
+    elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+    payload: Dict[str, Any] = {
+        "status": "passed" if all_passed else "failed",
+        "checks": checks,
+        "elapsed_ms": elapsed_ms,
+    }
+    if is_json:
+        print(json.dumps(payload, indent=2))
+    else:
+        for name, detail in checks.items():
+            badge = "PASS" if detail["passed"] else "FAIL"
+            print(theme.badge(badge, f"{name}: {'ok' if detail['passed'] else 'failed'}"))
+        summary_badge = "PASS" if all_passed else "FAIL"
+        print(theme.badge(summary_badge, f"ci-static completed in {elapsed_ms:.1f}ms"))
+    return 0 if all_passed else 1
+
+
 def cmd_verify(args: argparse.Namespace) -> int:
     """
     Verifies cleanroom specifications in docs/specs/** and reconstruction ledger/manifest
@@ -366,7 +482,10 @@ def cmd_verify(args: argparse.Namespace) -> int:
     is_scaffold = getattr(args, "scaffold", False)
     is_sync = getattr(args, "sync", False)
     is_anti_synthetic = getattr(args, "anti_synthetic", False)
+    is_ci_static = getattr(args, "ci_static", False)
 
+    if is_ci_static:
+        return _verify_ci_static(args, workspace, is_json)
     if is_anti_synthetic:
         return _verify_anti_synthetic(args, workspace, is_json)
     if is_sync:

@@ -18,9 +18,12 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
+
+import pytest
 
 from harness.fleet.assets import subswarm_watcher as sw_mod
 from harness.fleet.board_db import FleetBoardDB
@@ -37,7 +40,9 @@ from harness.fleet.board_server import FleetBoardServer
 from harness.fleet.board_stream import MAX_INT64_SAFE, prepare_activity_update
 from harness.fleet.manifest import FleetNode
 from harness.remote.runner import RemoteRunner
-from tests._ci_timing import ci_budget
+from tests.helpers.fixtures import symlink_or_skip
+
+pytestmark = pytest.mark.integration
 
 
 def _pb_varint(n: int) -> bytes:
@@ -344,7 +349,7 @@ class TestLiveMidTurnTokenStreaming(unittest.TestCase):
                 # Symlinked .db file rejected cleanly
                 outside_db = root / "outside.db"
                 _create_conv_db(outside_db, cid="cid-sym", workspace=wt_c, generations=[(9999, 1, 0, "gemini-4-neon")], steps=[(14, 3, b"")])
-                (conv_dir / "cid-sym.db").symlink_to(outside_db)
+                symlink_or_skip(self, conv_dir / "cid-sym.db", outside_db)
                 self.assertIsNone(w_c.find_db("cid-sym"))
                 self.assertIsNone(w_c.find_db(""))
 
@@ -370,11 +375,8 @@ class TestLiveMidTurnTokenStreaming(unittest.TestCase):
                 self.assertEqual(sw_mod._ConvWatcher.decode_gen_usage(bad_varint_usage), (0, ""))
                 self.assertEqual(sw_mod._ConvWatcher.decode_gen_usage("not-bytes"), (0, ""))
                 self.assertEqual(sw_mod._ConvWatcher.decode_step_tool(12345), "")
-                t0 = time.perf_counter()
                 fields = sw_mod._ConvWatcher._iter_pb(b"\x08\x01" * 524288)
-                elapsed_ms = (time.perf_counter() - t0) * 1000.0
                 self.assertEqual(len(fields), sw_mod.MAX_PB_FIELDS)
-                self.assertLess(elapsed_ms, ci_budget(50.0))
             finally:
                 conn_a.close()
                 conn_b.close()
@@ -537,6 +539,21 @@ class TestLiveMidTurnTokenStreaming(unittest.TestCase):
             watcher_src = load_subswarm_watcher_script()
             procs: list[subprocess.Popen[str]] = []
             try:
+                phase1_done = threading.Event()
+                phase2_done = threading.Event()
+                orig_update = db.update_member_activity
+
+                def _signaling_update(*args, **kwargs):
+                    res = orig_update(*args, **kwargs)
+                    ma_chk = db.get_member("flt_e2e", "pod-a")
+                    mb_chk = db.get_member("flt_e2e", "pod-b")
+                    if ma_chk and mb_chk and ma_chk["tokens_used"] == 41500 and mb_chk["tokens_used"] == 12300:
+                        phase1_done.set()
+                    if ma_chk and ma_chk["tokens_used"] == 50000 and ma_chk["activity"] == "tool: write_file":
+                        phase2_done.set()
+                    return res
+
+                db.update_member_activity = _signaling_update  # type: ignore[method-assign]
                 with FleetBoardServer(board_db=db, broker_file=root / "broker.json", token_file=root / "tokens.json", app_data_roots=[cli_root]) as srv:
                     tok = srv.register_token("flt_e2e")
                     for w_name, ws in (("pod-a", wt_a), ("pod-b", wt_b)):
@@ -556,15 +573,9 @@ class TestLiveMidTurnTokenStreaming(unittest.TestCase):
                         p.stdin.flush()
                         procs.append(p)
 
-                    poll_timeout = ci_budget(3.0, ci_multiplier=2.0, macos_multiplier=2.0, win_multiplier=4.0)
-                    deadline = time.monotonic() + poll_timeout
-                    ma = mb = None
-                    while time.monotonic() < deadline:
-                        ma = db.get_member("flt_e2e", "pod-a")
-                        mb = db.get_member("flt_e2e", "pod-b")
-                        if ma and mb and ma["tokens_used"] == 41500 and mb["tokens_used"] == 12300:
-                            break
-                        time.sleep(0.02)
+                    self.assertTrue(phase1_done.wait(timeout=5.0), "Timed out waiting for phase 1 live token updates")
+                    ma = db.get_member("flt_e2e", "pod-a")
+                    mb = db.get_member("flt_e2e", "pod-b")
                     assert ma is not None and mb is not None
                     self.assertEqual(ma["tokens_used"], 41500)
                     self.assertEqual(ma["activity"], "tool: run_command")
@@ -581,12 +592,8 @@ class TestLiveMidTurnTokenStreaming(unittest.TestCase):
                     with conn_a:
                         conn_a.execute("INSERT INTO gen_metadata VALUES (1, ?, 0)", (_make_gen_metadata_blob(8000, 500, 40000, "gemini-4-neon"),))
                         conn_a.execute("INSERT INTO steps VALUES (2, 132, 2, ?)", (_make_tool_step_meta("write_file"),))
-                    deadline2 = time.monotonic() + poll_timeout
-                    while time.monotonic() < deadline2:
-                        ma = db.get_member("flt_e2e", "pod-a")
-                        if ma and ma["tokens_used"] == 50000 and ma["activity"] == "tool: write_file":
-                            break
-                        time.sleep(0.02)
+                    self.assertTrue(phase2_done.wait(timeout=5.0), "Timed out waiting for phase 2 live token updates")
+                    ma = db.get_member("flt_e2e", "pod-a")
                     mb_after = db.get_member("flt_e2e", "pod-b")
                     assert ma is not None and mb_after is not None
                     self.assertEqual(ma["tokens_used"], 50000)

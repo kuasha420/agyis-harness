@@ -20,6 +20,8 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 
+import pytest
+
 from harness.re.pcap_diff import carve_fixture, diff_pcaps, execute_cmd_pcap_v2, iter_capture_frames
 from harness.re.vault import (
     check_vault_mutation_guard,
@@ -28,6 +30,8 @@ from harness.re.vault import (
     register_capture,
     verify_captures,
 )
+
+pytestmark = pytest.mark.unit
 
 
 def _eth_ipv4_udp(src_ip: str, dst_ip: str, src_port: int, dst_port: int, payload: bytes, *, vlan: int | None = None) -> bytes:

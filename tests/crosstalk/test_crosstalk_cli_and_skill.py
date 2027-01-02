@@ -23,10 +23,15 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import pytest
+
 from harness.cli import build_parser, main as cli_main
 from harness.delivery.projects import ensure_project_registered
 from harness.skills import GROUP_PRESETS, get_skill
 from harness.subagents.succession import build_succession_prompt, resolve_self_alias
+from tests.helpers.cli import run_cli
+
+pytestmark = pytest.mark.unit
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -335,12 +340,10 @@ class TestCrosstalkCliAndSkill(unittest.TestCase):
         self.assertEqual(ar_data["rpc_method"], "UpdateConversation")
         self.assertTrue(ar_data["rpc_payload"]["annotations"]["archived"])
 
-        parser = build_parser("agyis")
-        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as ctx:
-            parser.parse_args(["crosstalk", "delete", "conv-desktop-001"])
-        self.assertNotEqual(ctx.exception.code, 0)
-        cmd_src = (REPO_ROOT / "harness" / "commands" / "crosstalk.py").read_text(encoding="utf-8")
-        self.assertNotIn("DeleteConversation", cmd_src)
+        res_del = run_cli(["crosstalk", "delete", "conv-desktop-001"], env=self.env)
+        self.assertNotEqual(res_del.returncode, 0)
+        self.assertNotIn("DeleteConversation", res_del.stdout)
+        self.assertNotIn("DeleteConversation", res_del.stderr)
 
     def test_crosstalk_skill_symlink_presets_and_succession_guidance(self) -> None:
         skill = get_skill("crosstalk")

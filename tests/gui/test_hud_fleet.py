@@ -9,10 +9,18 @@ from __future__ import annotations
 
 import importlib.resources
 import json
+from pathlib import Path
 import re
-import shutil
 import subprocess
 import unittest
+
+import pytest
+
+from tests.helpers.fixtures import require_node
+
+pytestmark = pytest.mark.integration
+
+_MOCK_DOM_JS = json.dumps(str(Path(__file__).resolve().parents[1] / "fixtures" / "mock_dom.js"))
 
 _BANNED_HEX_RE = re.compile(
     r"#(?:18181b|121214|141416|202023|27272a|3f3f46|71717a|a1a1aa|f4f4f5|fbbf24|eab308|f59e0b|ef4444|38bdf8|22c55e)\b",
@@ -279,27 +287,24 @@ class TestHudFleetAssets(unittest.TestCase):
         )
         self.assertLess(total_bytes, 950 * 1024, f"GUI assets exceeded 950 KiB: {total_bytes} B")
 
-        # Syntax check JS assets with node --check when available
-        node_bin = shutil.which("node")
-        if node_bin is not None:
-            for js_name in ("hud_fleet.js", "watchtower_v2.js"):
-                js_path = assets_dir.joinpath(js_name)
-                proc = subprocess.run(
-                    [node_bin, "--check", str(js_path)],
-                    capture_output=True,
-                    text=True,
-                    timeout=5.0,
-                )
-                self.assertEqual(proc.returncode, 0, f"node --check failed for {js_name}: {proc.stderr}")
+        # Syntax check JS assets with node --check
+        node_bin = require_node()
+        for js_name in ("hud_fleet.js", "watchtower_v2.js"):
+            js_path = assets_dir.joinpath(js_name)
+            proc = subprocess.run(
+                [node_bin, "--check", str(js_path)],
+                capture_output=True,
+                text=True,
+                timeout=5.0,
+            )
+            self.assertEqual(proc.returncode, 0, f"node --check failed for {js_name}: {proc.stderr}")
 
 
 class TestHudFleetRuntimeExecution(unittest.TestCase):
     """Real Node.js DOM-mock execution tests for hud_fleet.js and mcp_app_hud.html Fleet tab."""
 
     def test_hud_fleet_mount_render_sse_xss_tooltip_and_unmount(self) -> None:
-        node_bin = shutil.which("node")
-        self.assertIsNotNone(node_bin, "Node.js is required to verify hud_fleet.js runtime behavior")
-        assert node_bin is not None
+        node_bin = require_node()
 
         hud_fleet_src = _read_asset("hud_fleet.js")
         fixture_json = json.dumps(_sample_watchtower_fixture())
@@ -783,9 +788,7 @@ window.AgyisHudFleet = {
             self.assertIn("WT_V2_FLEET_UNMOUNT_OK", proc_dl.stdout)
 
     def test_mcp_app_hud_fleet_tab_calls_get_watchtower_state_and_renders(self) -> None:
-        node_bin = shutil.which("node")
-        self.assertIsNotNone(node_bin, "Node.js is required to verify hud_fleet.js runtime behavior")
-        assert node_bin is not None
+        node_bin = require_node()
 
         html = _read_asset("mcp_app_hud.html")
         match = re.search(r"<script>\s*([\s\S]*?)\s*</script>", html)
@@ -801,57 +804,25 @@ const listeners = {};
 const docListeners = {};
 const elements = {};
 
-function makeClassList(initial) {
-  const set = new Set((initial || "").split(/\s+/).filter(Boolean));
-  return {
-    add(c) { set.add(c); },
-    remove(c) { set.delete(c); },
-    toggle(c, f) { if (f === undefined) { set.has(c) ? set.delete(c) : set.add(c); } else if (f) { set.add(c); } else { set.delete(c); } },
-    contains(c) { return set.has(c); }
-  };
-}
-
+const { createMockNode } = require(""" + _MOCK_DOM_JS + r""");
 function makeEl(id, tag, ns) {
-  let _html = "";
-  let _cls = "";
-  const attrs = {};
-  const localListeners = {};
-  const obj = {
-    id,
-    tagName: String(tag || "div").toUpperCase(),
-    namespaceURI: ns || null,
-    textContent: "",
-    value: "",
-    title: "",
-    href: "",
-    dataset: {},
-    style: { width: "", setProperty() {} },
-    classList: makeClassList("hidden"),
-    get className() { return _cls; },
-    set className(v) { _cls = String(v || ""); this.classList = makeClassList(_cls); },
-    get innerHTML() { return _html; },
-    set innerHTML(v) { _html = String(v || ""); if (_html === "") this.children = []; },
-    children: [],
-    replaceChildren(...kids) { _html = ""; this.textContent = ""; this.children = []; for (const ch of kids) this.appendChild(ch); },
-    appendChild(ch) { this.children.push(ch); return ch; },
-    addEventListener(ev, fn) {
-      (listeners["el:" + id + ":" + ev] ||= []).push(fn);
-      (localListeners[ev] ||= []).push(fn);
-    },
-    dispatch(ev, payload) {
-      for (const fn of (localListeners[ev] || []).slice()) fn(payload || {});
-    },
-    setAttribute(k, v) { attrs[k] = String(v); if (k === "class") this.className = String(v); },
-    getAttribute(k) { return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : "all"; },
-    contains(t) {
-      if (t === this) return true;
-      for (const ch of this.children) {
-        if (ch && typeof ch.contains === "function" && ch.contains(t)) return true;
-      }
-      return false;
-    }
+  const node = createMockNode(tag || "div", id, ns || null);
+  node.classList.add("hidden");
+  node.replaceChildren = function(...kids) {
+    this.innerHTML = "";
+    this.textContent = "";
+    this.children = [];
+    for (const ch of kids) this.appendChild(ch);
   };
-  return obj;
+  const origAdd = node.addEventListener.bind(node);
+  node.addEventListener = (ev, fn) => {
+    (listeners["el:" + id + ":" + ev] ||= []).push(fn);
+    origAdd(ev, fn);
+  };
+  const origGetAttr = node.getAttribute.bind(node);
+  node.getAttribute = (k) => { const v = origGetAttr(k); return v !== null ? v : "all"; };
+  node.contains = (t) => t === node || node.children.some((ch) => ch && typeof ch.contains === "function" && ch.contains(t));
+  return node;
 }
 
 const tabFleetBtn = makeEl("tab-btn-fleet", "button");
@@ -968,9 +939,7 @@ function walk(node, out) {
         self.assertIn("MCP_FLEET_HUD_OK", proc.stdout)
 
     def test_hud_fleet_gemma_brief_and_readonly_autoheal_cli(self) -> None:
-        node_bin = shutil.which("node")
-        self.assertIsNotNone(node_bin, "Node.js is required to verify hud_fleet.js runtime behavior")
-        assert node_bin is not None
+        node_bin = require_node()
 
         hud_fleet_src = _read_asset("hud_fleet.js")
         fixture = _sample_watchtower_fixture()
@@ -1288,9 +1257,7 @@ global.fetch = (url, opts) => {
         self.assertIn("HUD_FLEET_GEMMA_CLI_OK", proc.stdout)
 
     def test_mcp_app_hud_autoheal_controls_and_gemma_brief(self) -> None:
-        node_bin = shutil.which("node")
-        self.assertIsNotNone(node_bin, "Node.js is required to verify mcp_app_hud.html runtime behavior")
-        assert node_bin is not None
+        node_bin = require_node()
 
         html = _read_asset("mcp_app_hud.html")
         match = re.search(r"<script>\s*([\s\S]*?)\s*</script>", html)
@@ -1406,48 +1373,17 @@ const listeners = {};
 const docListeners = {};
 const elements = {};
 
-function makeClassList(initial) {
-  const set = new Set((initial || "").split(/\s+/).filter(Boolean));
-  return {
-    add(c) { set.add(c); },
-    remove(c) { set.delete(c); },
-    toggle(c, f) { if (f === undefined) { set.has(c) ? set.delete(c) : set.add(c); } else if (f) { set.add(c); } else { set.delete(c); } },
-    contains(c) { return set.has(c); }
-  };
-}
-
+const { createMockNode } = require(""" + _MOCK_DOM_JS + r""");
 function makeEl(id, tag) {
-  let _html = "";
-  let _cls = "";
-  const attrs = {};
-  const localListeners = {};
-  return {
-    id,
-    tagName: String(tag || "div").toUpperCase(),
-    textContent: "",
-    value: "",
-    title: "",
-    href: "",
-    disabled: false,
-    dataset: {},
-    style: { width: "", setProperty() {} },
-    classList: makeClassList("hidden"),
-    get className() { return _cls; },
-    set className(v) { _cls = String(v || ""); this.classList = makeClassList(_cls); },
-    get innerHTML() { return _html; },
-    set innerHTML(v) { _html = String(v || ""); if (_html === "") this.children = []; },
-    children: [],
-    appendChild(ch) { this.children.push(ch); return ch; },
-    addEventListener(ev, fn) { (listeners["el:" + id + ":" + ev] ||= []).push(fn); (localListeners[ev] ||= []).push(fn); },
-    dispatch(ev, payload) { for (const fn of (localListeners[ev] || []).slice()) fn(payload || {}); },
-    setAttribute(k, v) { attrs[k] = String(v); },
-    getAttribute(k) { return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null; },
-    contains(t) {
-      if (t === this) return true;
-      for (const ch of this.children) { if (ch && typeof ch.contains === "function" && ch.contains(t)) return true; }
-      return false;
-    }
+  const node = createMockNode(tag || "div", id);
+  node.classList.add("hidden");
+  const origAdd = node.addEventListener.bind(node);
+  node.addEventListener = (ev, fn) => {
+    (listeners["el:" + id + ":" + ev] ||= []).push(fn);
+    origAdd(ev, fn);
   };
+  node.contains = (t) => t === node || node.children.some((ch) => ch && typeof ch.contains === "function" && ch.contains(t));
+  return node;
 }
 
 const tabFleetBtn = makeEl("tab-btn-fleet", "button");

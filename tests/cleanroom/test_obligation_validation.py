@@ -18,6 +18,10 @@ from harness.cleanroom.obligation_validation import (
     validate_strict_keys,
 )
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 
 class TestObligationValidation(unittest.TestCase):
     def test_is_non_empty_text(self) -> None:

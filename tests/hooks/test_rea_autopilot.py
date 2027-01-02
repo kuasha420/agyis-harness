@@ -18,6 +18,10 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 from harness.hooks.command_safety_hook import main as safety_main
 from harness.hooks.mcp_normalizer import normalize_mcp_tool_call
 from harness.hooks.rea_autopilot import (

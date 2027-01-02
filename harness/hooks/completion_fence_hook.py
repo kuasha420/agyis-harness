@@ -206,8 +206,6 @@ def _evaluate_stop_with_evasion(
 
 def _handle_pre_tool_commit_gate(cmd: str, payload: dict, conv_id: str, state_dir: Path | None, cwd: Path | str | None) -> dict | None:
     """Enforces full test suite, micro-mutation, and assertion-evasion checks before git commit / PR commands."""
-    if is_commit_or_pr_command(cmd):
-        sync_transcript_test_evidence(conv_id=conv_id, state_dir=state_dir, cwd=cwd, payload=payload)
     state = load_state(conv_id=conv_id, state_dir=state_dir)
     effective_cwd = cwd if cwd is not None else state.get("cwd")
     gate_res = evaluate_commit_gate(state=state, effective_cwd=effective_cwd, payload=payload, cmd=cmd, state_dir=state_dir)
@@ -323,7 +321,6 @@ def _handle_post_tool_run_command(
         check_shell_command_mutation(
             cmd, cwd=cwd, conv_id=conv_id, state_dir=state_dir, turn_id=turn_id, artifact_dir=artifact_dir
         )
-        sync_transcript_test_evidence(conv_id=conv_id, state_dir=state_dir, cwd=cwd, payload=payload)
         return
 
     raw_out = str(next((payload.get(k) for k in result_keys if payload.get(k) is not None), "") or "")
@@ -481,8 +478,6 @@ def _handle_tool_call_event(
             _handle_post_tool_run_command(
                 tool_name, tool_args, payload, cmd, conv_id, state_dir, cwd, turn_id, artifact_dir=eff_ad
             )
-    elif is_post and (payload.get("transcriptPath") or payload.get("transcript_path")):
-        sync_transcript_test_evidence(conv_id=conv_id, state_dir=state_dir, cwd=cwd, payload=payload)
 
     if is_post:
         handle_post_tool_use(tool_name, tool_args, _parse_post_tool_result_dict(payload), conv_id=conv_id, state_dir=state_dir)

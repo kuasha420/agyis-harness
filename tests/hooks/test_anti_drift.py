@@ -20,6 +20,10 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 from harness.hooks.anti_drift_hook import (
     check_auditor_write_block,
     check_flight_director_write_guard,
@@ -146,7 +150,7 @@ class TestAntiDriftHook(unittest.TestCase):
         self.assertEqual(res1["decision"], "allow")
 
         # Absolute path suffix match
-        res2 = check_drift("/workspace/kuasha/harness/hooks/anti_drift_hook.py", plan_files)
+        res2 = check_drift("/workspace/operator/harness/hooks/anti_drift_hook.py", plan_files)
         self.assertEqual(res2["decision"], "allow")
 
         # Basename match
@@ -1155,6 +1159,287 @@ class TestAntiDriftHook(unittest.TestCase):
         self.assertEqual(early_block["decision"], "deny")
         self.assertIn("[AGYIS PLAN LOCK]", early_block["reason"])
         self.assertIsNone(fd_guard)
+
+
+# ── Migrated W2B-1 tests ─────────────────────────────────────────────────────
+import io
+from unittest import mock
+from harness.hooks import anti_drift_hook, drift_guards
+from harness.hooks.anti_drift_hook import (
+    _extract_target_file,
+    _is_mutating_shell_command,
+    check_auditor_write_block,
+    check_drift,
+    check_flight_director_write_guard,
+    check_ledger_cluster_tables,
+    check_plan_mode_lock,
+    reset_flight_director_edits,
+)
+from harness.hooks.fence_dispatch import _classify_dispatched_subagents
+from harness.subagents.tool_registry import (
+    BUILTIN_SUBAGENT_TYPES,
+    CANONICAL_PLATFORM_TOOLS,
+    LAZY_MCP_TOOLS,
+    MAX_AGENT_TOOLS,
+)
+
+def _xt_isolated_env(state_dir: Path, **extra: str) -> dict[str, str]:
+    home = str(state_dir.parent)
+    env = {
+        "PATH": os.environ.get("PATH", ""),
+        "HOME": home,
+        "USERPROFILE": home,
+        "AGYIS_HARNESS_STATE_DIR": str(state_dir),
+    }
+    env.update(extra)
+    return env
+
+
+class TestAntiDriftBrandingUnifiedAgyis(unittest.TestCase):
+    """Unified [AGYIS ANTI-DRIFT] and guard prefix contracts."""
+
+    def test_anti_drift_and_guard_prefixes(self) -> None:
+        self.assertTrue(check_drift("b.py", {"a.py"}, strict=True)["reason"].startswith("[AGYIS ANTI-DRIFT] Gate:"))
+        self.assertTrue(check_drift("b.py", {"a.py"}, strict=False)["reason"].startswith("[AGYIS ANTI-DRIFT] Notice:"))
+
+        plan_deny = check_plan_mode_lock({"mode": "plan", "toolCall": {"name": "edit_file", "args": {"Path": "src/x.py"}}})
+        self.assertIsNotNone(plan_deny)
+        self.assertTrue(plan_deny["reason"].startswith("[AGYIS PLAN LOCK] (ADR-031):"))
+
+        inv_deny = check_auditor_write_block({"role": "agyis_investigator", "toolCall": {"name": "edit_file", "args": {"Path": "src/x.py"}}})
+        aud_deny = check_auditor_write_block({"role": "harness_auditor", "toolCall": {"name": "edit_file", "args": {"Path": "src/x.py"}}})
+        cus_deny = check_auditor_write_block({"role": "agyis_custodian", "toolCall": {"name": "edit_file", "args": {"Path": "src/x.py"}}})
+        pln_deny = check_auditor_write_block({"role": "agyis_planner", "toolCall": {"name": "edit_file", "args": {"Path": "src/x.py"}}})
+        shl_deny = check_auditor_write_block({"role": "agyis_reviewer", "toolCall": {"name": "run_command", "args": {"CommandLine": "rm -rf build"}}})
+        self.assertTrue(inv_deny["reason"].startswith("[AGYIS WRITE GUARD] Investigator Invariant:"))
+        self.assertTrue(aud_deny["reason"].startswith("[AGYIS WRITE GUARD] Auditor Invariant:"))
+        self.assertTrue(cus_deny["reason"].startswith("[AGYIS WRITE GUARD] Custodian Invariant:"))
+        self.assertTrue(pln_deny["reason"].startswith("[AGYIS WRITE GUARD] "))
+        self.assertTrue(shl_deny["reason"].startswith("[AGYIS SHELL GUARD] "))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.dict(os.environ, {"AGYIS_HARNESS_STATE_DIR": tmp, "AGYIS_STRICT_FLIGHT_DIRECTOR": "1"}):
+                reset_flight_director_edits("fd-brand")
+                for idx in range(4):
+                    fd_res = check_flight_director_write_guard({
+                        "role": "flight_director",
+                        "conversation_id": "fd-brand",
+                        "toolCall": {"name": "edit_file", "args": {"Path": f"src/m{idx}.py"}},
+                    })
+                self.assertIsNotNone(fd_res)
+                self.assertTrue(fd_res["reason"].startswith("[AGYIS FLIGHT DIRECTOR] Advisory:"))
+                reset_flight_director_edits("fd-brand")
+
+            ledger_deny = check_ledger_cluster_tables(
+                "operator_ledger.md",
+                "| Node | Hardware Role | Status |\n| :--- | :--- | :--- |\n| @desktop | Anchor | ACTIVE |\n",
+                conv_id="ledger-brand",
+                state_dir=Path(tmp),
+            )
+            self.assertIsNotNone(ledger_deny)
+            self.assertTrue(ledger_deny["reason"].startswith("[AGYIS ANTI-DRIFT] Gate:"))
+
+
+
+class TestAntiDrift239PlanTasksAndIdeLock(unittest.TestCase):
+    """2.39.0 plan.json tasks/threads, tool registry, and IDE plan mode lock."""
+
+    def test_239_plan_tasks_threads_tool_registry_and_ide_plan_lock(self) -> None:
+        # 1. plan.json tasks/threads detection in _classify_dispatched_subagents
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ws = root / "ws"
+            ws.mkdir()
+            brain = root / "brain"
+            for key in ("tasks", "threads"):
+                cid = f"33333333-3333-4333-8333-{key:0>12}"[:36]
+                pdir = brain / cid / ".system_generated" / "swarm"
+                pdir.mkdir(parents=True, exist_ok=True)
+                (pdir / "plan.json").write_text(json.dumps({key: [{"id": "item-1"}]}), encoding="utf-8")
+                mode = _classify_dispatched_subagents(ws, {"conversationId": cid}, conv_id=cid, brain_dir=brain)
+                self.assertEqual(mode, "native", f"Expected plan.json '{key}' to classify as native")
+
+        # 2. tool_registry 2.39.0 constants
+        self.assertLessEqual(len(CANONICAL_PLATFORM_TOOLS), MAX_AGENT_TOOLS)
+        self.assertEqual(set(LAZY_MCP_TOOLS), {"call_mcp_tool", "list_resources", "read_resource"})
+        self.assertIn("image-generator", BUILTIN_SUBAGENT_TYPES)
+
+        # 3. check_plan_mode_lock skips IDE sessions so they do not prompt for exit_plan_mode
+        ide_payload = {
+            "mode": "plan",
+            "client_surface": "ide",
+            "toolCall": {"name": "edit_file", "args": {"Path": "harness/core.py"}},
+        }
+        self.assertIsNone(check_plan_mode_lock(ide_payload))
+
+        with patch.dict(os.environ, {"ANTIGRAVITY_CLIENT_SURFACE": "ide"}):
+            self.assertIsNone(
+                check_plan_mode_lock({"mode": "plan", "toolCall": {"name": "edit_file", "args": {"Path": "harness/core.py"}}})
+            )
+
+        cli_payload = {
+            "mode": "plan",
+            "client_surface": "cli",
+            "toolCall": {"name": "edit_file", "args": {"Path": "harness/core.py"}},
+        }
+        cli_block = check_plan_mode_lock(cli_payload)
+        self.assertIsNotNone(cli_block)
+        assert cli_block is not None
+        self.assertEqual(cli_block["decision"], "deny")
+
+
+
+class TestAntiDriftUppercaseAndQ5ShellGuards(unittest.TestCase):
+    """Uppercase Path args and Q5 read-only shell guard contracts."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.state_dir = Path(self.tmp.name)
+
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+
+    def test_anti_drift_uppercase_path_and_plan_mode_lock(self) -> None:
+        payload = {
+            "mode": "plan",
+            "toolCall": {
+                "name": "write_file",
+                "args": {"Path": "/workspace/src/main.py", "Content": "print('hello')"},
+            },
+        }
+        self.assertEqual(_extract_target_file(payload), "/workspace/src/main.py")
+        decision = check_plan_mode_lock(payload)
+        self.assertIsNotNone(decision)
+        self.assertEqual(decision["decision"], "deny")
+
+
+    def test_q5_read_only_shell_guard_denials(self) -> None:
+        mutating_commands = [
+            "rm -rf build/",
+            "mkdir -p dist",
+            "touch foo.txt",
+            "sed -i 's/a/b/g' file.txt",
+            "git reset --hard HEAD~1",
+            "cat foo > harness/bar.py",
+            'echo evil > "harness/evil.py"',
+            "echo evil > /tmp/../harness/evil.py",
+            "echo 1 >> output.txt",
+            "python3 -c \"import os; open('test.txt', 'w').write('x')\"",
+            "node -e \"const fs = require('fs'); fs.writeFileSync('a.txt', 'b')\"",
+        ]
+        for cmd in mutating_commands:
+            with self.subTest(cmd=cmd):
+                self.assertTrue(_is_mutating_shell_command(cmd, allow_scratch=False))
+                payload = {
+                    "role": "agyis_reviewer",
+                    "toolCall": {"name": "run_command", "args": {"CommandLine": cmd}},
+                }
+                block = check_auditor_write_block(payload)
+                self.assertIsNotNone(block)
+                self.assertEqual(block["decision"], "deny")
+
+
+    def test_q5_read_only_shell_guard_safe_commands_allowed(self) -> None:
+        safe_commands = [
+            'rg "mkdir" harness/',
+            'git log --grep="rm"',
+            "git diff main",
+            'echo "1 > 0"',
+            "python3 -m harness.cli test",
+            "pytest tests/ 2>&1 >/dev/null",
+            "cat /dev/null > /tmp/test.log",
+            'echo hi > "/tmp/safe.log"',
+            "echo test > .agents/artifacts/report.md",
+        ]
+        for cmd in safe_commands:
+            with self.subTest(cmd=cmd):
+                self.assertFalse(_is_mutating_shell_command(cmd, allow_scratch=False))
+                payload = {
+                    "role": "agyis_reviewer",
+                    "toolCall": {"name": "run_command", "args": {"CommandLine": cmd}},
+                }
+                self.assertIsNone(check_auditor_write_block(payload))
+
+
+    def test_q5_investigator_scratch_allowance(self) -> None:
+        scratch_cmd = "python3 scratch/repro.py > scratch/out.txt"
+        self.assertFalse(_is_mutating_shell_command(scratch_cmd, allow_scratch=True))
+        self.assertTrue(_is_mutating_shell_command(scratch_cmd, allow_scratch=False))
+
+        payload = {
+            "role": "agyis_investigator",
+            "toolCall": {"name": "run_command", "args": {"CommandLine": scratch_cmd}},
+        }
+        self.assertIsNone(check_auditor_write_block(payload))
+
+
+    def test_q5_custodian_commit_gate_exception(self) -> None:
+        payload_git = {
+            "role": "agyis_custodian",
+            "toolCall": {"name": "run_command", "args": {"CommandLine": "git add -A && git commit -m 'test'"}},
+        }
+        self.assertIsNone(check_auditor_write_block(payload_git))
+
+        payload_write = {
+            "role": "agyis_custodian",
+            "toolCall": {"name": "write_file", "args": {"Path": "/src/app.py", "Content": "code"}},
+        }
+        block = check_auditor_write_block(payload_write)
+        self.assertIsNotNone(block)
+        self.assertEqual(block["decision"], "deny")
+
+
+
+class TestDriftGuardsCrosstalkAdvisoryOnly(unittest.TestCase):
+    """D6 advisory-only crosstalk role guard and subagents=False checks."""
+
+    def test_drift_guards_subagents_false_and_auditor_crosstalk_are_advisory_only(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            state_dir = Path(tmp) / "state"
+            state_dir.mkdir()
+            with mock.patch.dict(os.environ, _xt_isolated_env(state_dir), clear=True):
+                auditor_xt = {
+                    "conversationId": "cid-drift-1",
+                    "role": "agyis_auditor",
+                    "toolCall": {
+                        "name": "run_command",
+                        "args": {"CommandLine": "curl -s http://127.0.0.1:42/exa.language_server_pb.ConversationService/CreateConversation -d '{}'"},
+                    },
+                }
+                err_buf = io.StringIO()
+                out_buf = io.StringIO()
+                with mock.patch("sys.stdin", io.StringIO(json.dumps(auditor_xt))), mock.patch("sys.stdout", out_buf), mock.patch("sys.stderr", err_buf):
+                    anti_drift_hook.main()
+                resp = json.loads(out_buf.getvalue())
+                self.assertEqual(resp["decision"], "allow")
+                self.assertIn("AGYIS CROSSTALK ROLE ADVISORY", resp.get("reason", ""))
+                self.assertIn("AGYIS CROSSTALK ROLE ADVISORY", err_buf.getvalue())
+
+                subagents_false_payload = {
+                    "conversationId": "cid-drift-2",
+                    "subagents": False,
+                    "role": "custom_worker",
+                    "toolCall": {"name": "run_command", "args": {"CommandLine": "agyis crosstalk handoff --to cid-2"}},
+                }
+                res_sf = drift_guards.check_auditor_write_block(subagents_false_payload)
+                self.assertIsNotNone(res_sf)
+                self.assertEqual(res_sf["decision"], "allow")
+
+                coord_xt = {
+                    "conversationId": "cid-coord-1",
+                    "role": "agyis_coordinator",
+                    "toolCall": {"name": "run_command", "args": {"CommandLine": "agyis crosstalk handoff --to cid-2"}},
+                }
+                self.assertIsNone(drift_guards.check_crosstalk_role_guard(coord_xt))
+
+                auditor_write = {
+                    "conversationId": "cid-drift-3",
+                    "role": "agyis_auditor",
+                    "toolCall": {"name": "write_to_file", "args": {"TargetFile": "src/app.py"}},
+                }
+                self.assertEqual(drift_guards.check_auditor_write_block(auditor_write)["decision"], "deny")
 
 
 if __name__ == "__main__":

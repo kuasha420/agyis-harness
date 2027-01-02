@@ -23,8 +23,12 @@ from typing import Any, Dict
 import unittest
 from unittest.mock import patch
 
+import pytest
+
 from harness.telemetry import sync
 from pipeline import extract_transcripts
+
+pytestmark = pytest.mark.integration
 
 
 class _JsonHttpResponse:

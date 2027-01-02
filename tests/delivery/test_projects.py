@@ -17,7 +17,10 @@ import tempfile
 import unittest
 import uuid
 
+import pytest
 from harness.cli import build_parser, main as cli_main
+
+pytestmark = pytest.mark.integration
 from harness.delivery import (
     ensure_project_registered,
     extract_project_folder_uris,

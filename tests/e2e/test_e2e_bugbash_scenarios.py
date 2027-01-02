@@ -21,6 +21,10 @@ from harness.delivery.workspace import LEGACY_TAG_END, LEGACY_TAG_START, TAG_STA
 from harness.harmonize.test_runner import TestHarmonizer, harmonize_test_runners
 from tests.e2e.test_e2e_bugbash import BaseBugBashTestCase
 
+import pytest
+
+pytestmark = pytest.mark.integration
+
 
 class TestTier3CrossFeatureInteractions(BaseBugBashTestCase):
     """Tier 3: Pairwise cross-feature interactions validating end-to-end multi-module pipelines."""

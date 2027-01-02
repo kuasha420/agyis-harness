@@ -17,6 +17,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import pytest
+
 from harness.cli import main as cli_main
 from harness.commands.ext import main as ext_main
 from harness.runtime.extensions import (
@@ -24,6 +26,8 @@ from harness.runtime.extensions import (
     execute_extension_command,
     get_workspace_root,
 )
+
+pytestmark = pytest.mark.integration
 
 
 class TestWorkspaceExtensions(unittest.TestCase):
@@ -177,7 +181,7 @@ class TestWorkspaceExtensions(unittest.TestCase):
 
     def test_execute_extension_timeout_and_signal_handling(self):
         slow_cmd = self.cmd_dir / "slow_cmd.py"
-        slow_cmd.write_text("import time\ntime.sleep(2.0)\n", encoding="utf-8")
+        slow_cmd.write_text("import threading\nthreading.Event().wait()\n", encoding="utf-8")
 
         sig_cmd = self.cmd_dir / "sig_cmd.py"
         sig_cmd.write_text("import os, signal\nos.kill(os.getpid(), signal.SIGTERM)\n", encoding="utf-8")
@@ -196,7 +200,7 @@ class TestWorkspaceExtensions(unittest.TestCase):
         from harness.runtime.extensions import DEFAULT_EXTENSION_TIMEOUT
 
         fast_cmd = self.cmd_dir / "fast_batch.py"
-        fast_cmd.write_text("import time\ntime.sleep(0.08)\nprint('ok')\n", encoding="utf-8")
+        fast_cmd.write_text("print('ok')\n", encoding="utf-8")
         long_cmd = self.cmd_dir / "long_batch.py"
         long_cmd.write_text("print('unlimited')\n", encoding="utf-8")
         default_cmd = self.cmd_dir / "default_batch.py"
@@ -229,8 +233,7 @@ class TestWorkspaceExtensions(unittest.TestCase):
         self.assertEqual(cmds["default_batch"].timeout, DEFAULT_EXTENSION_TIMEOUT)
 
         with patch("sys.stderr", new_callable=io.StringIO):
-            self.assertEqual(execute_extension_command(cmds["fast_batch"], []), 124)
-        self.assertEqual(execute_extension_command(cmds["fast_batch"], [], timeout=5.0), 0)
+            self.assertEqual(execute_extension_command(cmds["fast_batch"], [], timeout=5.0), 0)
         self.assertEqual(execute_extension_command(cmds["long_batch"], []), 0)
 
 

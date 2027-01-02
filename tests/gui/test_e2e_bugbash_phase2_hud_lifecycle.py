@@ -14,11 +14,18 @@ from __future__ import annotations
 
 import importlib.resources
 import json
-import shutil
+from pathlib import Path
 import subprocess
 import unittest
 
+import pytest
+
 from harness.remote.triage import RemoteTriage
+from tests.helpers.fixtures import require_node
+
+pytestmark = pytest.mark.integration
+
+_MOCK_DOM_JS = json.dumps(str(Path(__file__).resolve().parents[1] / "fixtures" / "mock_dom.js"))
 
 
 _LIFECYCLE_DOM_PREAMBLE = r"""
@@ -191,10 +198,15 @@ class TestPhase2HudLifecycle(unittest.TestCase):
     """Real Node.js E2E verification for hotkeys, caret retention, subagent sync, async races, and 500-step streams."""
 
     def _run_node(self, js_body: str) -> dict:
-        node_bin = shutil.which("node")
-        if not node_bin:
-            self.skipTest("node binary unavailable in PATH")
-        script = f"{_LIFECYCLE_DOM_PREAMBLE}\n(async () => {{\n{js_body}\n}})();\n"
+        node_bin = require_node()
+        timer_preamble = (
+            f"const __mockDom = require({_MOCK_DOM_JS});\n"
+            "const __timers = __mockDom.createFakeTimers();\n"
+            "const __flushAsync = async () => { __timers.flushTimers(); await __timers.flushMicrotasks(15); __timers.flushTimers(); };\n"
+            "window.setTimeout = __timers.setTimeout;\n"
+            "window.clearTimeout = __timers.clearTimeout;\n"
+        )
+        script = f"{_LIFECYCLE_DOM_PREAMBLE}\n{timer_preamble}\n(async () => {{\n{js_body}\n}})();\n"
         proc = subprocess.run([node_bin, "-e", script], capture_output=True, text=True, timeout=5, check=False)
         self.assertEqual(proc.returncode, 0, f"Node harness failed:\nSTDOUT:{proc.stdout}\nSTDERR:{proc.stderr}")
         lines = [line.strip() for line in proc.stdout.splitlines() if line.strip()]
@@ -301,7 +313,7 @@ class TestPhase2HudLifecycle(unittest.TestCase):
         st.selectedIndex = 10;
         st.activeCheckpointIndex = 1;
         window.__agyis_hud_start_stream("convo-stream");
-        await new Promise(r => setTimeout(r, 15));
+        await __flushAsync();
         global.__flushRaf();
         const historicalSelected = st.selectedIndex;
         const historicalCheckpoint = st.activeCheckpointIndex;
@@ -313,7 +325,7 @@ class TestPhase2HudLifecycle(unittest.TestCase):
             makeConnectFrame(0x02, {{}})
         ];
         window.__agyis_hud_start_stream("convo-stream");
-        await new Promise(r => setTimeout(r, 15));
+        await __flushAsync();
         global.__flushRaf();
         const followSelected = st.selectedIndex;
 
@@ -432,7 +444,7 @@ class TestPhase2HudLifecycle(unittest.TestCase):
         // Rapid burst of 5 switches
         window.loadConversationViaRpc = async (id) => ({{ conversation_id: id, steps: [{{ step: 1 }}] }});
         for (let i = 0; i < 5; i++) window.__agyis_hud_load_convo("rapid-" + i);
-        await new Promise(r => setTimeout(r, 15));
+        await __flushAsync();
 
         console.log(JSON.stringify({{
             nullSkipped: nullRes === null && emptyRes === null && beforeNullCount === afterNullCount,

@@ -34,6 +34,10 @@ from harness.skills import (
     sync_skills,
 )
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PLATFORM_SKILL_MAX_BYTES = 24_576
 SKILL_MAX_LINES = 130

@@ -19,8 +19,12 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import pytest
+
 from harness.cli import build_parser
 from harness.commands.gui import cmd_gui
+
+pytestmark = pytest.mark.unit
 
 
 class TestGuiCommandCLI(unittest.TestCase):

@@ -26,11 +26,11 @@ Runtime target: CPython `>=3.12` (`3.14` pinned in `.python-version` via `uv`).
 - **Project (`pipeline/`, `data/`, `tests/`, `docs/`, `website/`)**: Empirical telemetry laboratory (`data/telemetry.db`), test suites, specs/ADRs, and static site bundles.
 
 ## 3. Hermetic Testing & Benchmark Contract (ADR-015)
-- Run `./agyis test` or `python3 -m harness.cli test` after the final edit and observe exit `0` before declaring work complete.
-- Keep unit and contract test modules under the **<1.0 second** benchmark (`<0.02s–0.75s`), strictly offline/hermetic with `AGYIS_HARNESS_STATE_DIR` and `tempfile.TemporaryDirectory()`.
+- Run `./agyis test` or `python3 -m harness.cli test` after the final edit and observe exit `0` before declaring work complete. Default parallel invocation is `pytest -n auto --dist loadfile` (`<10s` full / `<4s` `--unit` target), with unit and contract test modules under the **<1.0 second** benchmark (`<0.02s–0.75s`), strictly offline/hermetic with `AGYIS_HARNESS_STATE_DIR` and `tempfile.TemporaryDirectory()`.
+- Tag suites with `@pytest.mark.{unit,integration,cleanroom,slow}`. Reuse shared helpers in `tests/helpers/` and call `require_node()` for JS/DOM VM tests (**always hard-fail** locally and in CI when `node` is missing — no silent `skipTest`).
 - Purge stale build caches (`.next/`, `.turbo/`, `node_modules/.cache`) via `harness.delivery.purge_build_caches('.')` before multi-branch rebase or onboarding gates.
 
 ## 4. Repo-Specific HUD & Fitness Gates (`PSL-INV-007`, `PSL-INV-008`)
 - **Trajectory HUD (`harness/gui/assets/hud.js`)**: Re-injection must purge stale DOM/style singletons (`#agyis-trajectory-hud`, `#agyis-trajectory-hud-styles`) and dynamically track Antigravity SPA routes (`/c/:id`, split views) per `PSL-INV-007`.
-- **Architectural Fitness (`agyis audit aff`)**: Must maintain `100.0/100` in `<0.25s` — zero `harness/ -> pipeline/` breaches, zero unseparated foreign-language string monoliths, bounded in-memory caches, and a strictly acyclic import graph.
+- **Architectural Fitness (`agyis audit aff`)**: Must maintain `100.0/100` in `<0.25s` — zero `harness/ -> pipeline/` breaches, zero unseparated foreign-language string monoliths, bounded in-memory caches, and a strictly acyclic import graph. AFF v3 cohesion rule: do **not** artificially split modules under `800L` (WARN `>1,000L`, FAIL `>2,000L`).
 - **Certify & Release**: Run `agyis audit certify` for signed Gate 2 verdicts and `agyis release bump <ver> --apply` for atomic SemVer updates across manifests, `uv.lock`, OG card, docs, and `website/`.

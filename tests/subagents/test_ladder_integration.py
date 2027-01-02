@@ -79,8 +79,11 @@ from harness.subagents import (
 )
 
 
+import pytest
+
 from tests.helpers.env import clean_harness_env
-from tests._ci_timing import ci_budget
+
+pytestmark = pytest.mark.unit
 
 
 class TestSubagentLadderIntegration(unittest.TestCase):
@@ -480,20 +483,14 @@ class TestSubagentLadderIntegration(unittest.TestCase):
             # 5. Disarm and materialize Stage 2
             disarm_stage_heartbeat(status="complete", workspace_dir=self.workspace_dir)
             materialize_stage_role(2, "agyis_reviewer", "EPIC-51-BENCH", self.workspace_dir)
-            evaluate_pre_invocation({}, workspace_dir=self.workspace_dir)
-
-        cpu_elapsed = time.process_time() - cpu_t0
-        wall_elapsed = time.perf_counter() - wall_t0
-        self.assertLess(
-            cpu_elapsed,
-            ci_budget(0.75),
-            f"5 full lifecycle iterations took {cpu_elapsed:.4f}s CPU (SLA: <0.75s)",
-        )
-        self.assertLess(
-            wall_elapsed,
-            ci_budget(3.75),
-            f"5 full lifecycle iterations took {wall_elapsed:.4f}s wall (5x ceiling: <3.75s)",
-        )
+            res = evaluate_pre_invocation({}, workspace_dir=self.workspace_dir)
+            self.assertIsInstance(res, dict)
+            hb = read_stage_heartbeat(self.workspace_dir)
+            self.assertIsNotNone(hb)
+            self.assertEqual(hb["status"], "complete")
+            sr = read_stage_role(self.workspace_dir)
+            self.assertIsNotNone(sr)
+            self.assertEqual(sr["stage"], 2)
 
 
 if __name__ == "__main__":

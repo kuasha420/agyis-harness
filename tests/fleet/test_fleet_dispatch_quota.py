@@ -21,6 +21,10 @@ import subprocess
 import tempfile
 import threading
 import unittest
+
+import pytest
+
+pytestmark = pytest.mark.integration
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from harness.cli import build_parser

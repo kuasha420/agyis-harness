@@ -24,6 +24,9 @@ from harness.fleet.board_driver import (
     apply_stream_event,
     build_stream_ssh_command,
 )
+import pytest
+
+pytestmark = pytest.mark.unit
 from harness.fleet.board_server import _run_bg_nodes_refresh
 from harness.fleet.board_stream import WIN_OPENSSH_AUTH_HINT, enrich_windows_auth_error
 from harness.fleet.capabilities import preflight_node_transport

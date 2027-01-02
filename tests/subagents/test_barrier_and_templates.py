@@ -14,6 +14,8 @@ from pathlib import Path
 import tempfile
 import unittest
 
+import pytest
+
 from harness.cli import build_parser
 from harness.commands.subagents import (
     cmd_subagents,
@@ -28,6 +30,8 @@ from harness.subagents.prompt_templates import (
     build_role_subagent_prompt,
     list_role_playbooks,
 )
+
+pytestmark = pytest.mark.unit
 
 
 class _FakeClock:

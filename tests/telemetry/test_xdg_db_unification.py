@@ -22,6 +22,12 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
+import pytest
+
+from tests.helpers.fixtures import symlink_or_skip
+
+pytestmark = pytest.mark.unit
+
 from harness.runtime import doctor
 from harness.telemetry import config, migrate_db
 from harness.telemetry.schema import init_db
@@ -151,7 +157,7 @@ class TestSplitBrainDiscoveryAndMerge(unittest.TestCase):
         self.repo_db.parent.mkdir(parents=True, exist_ok=True)
         self.repo_db.touch()
         self.plugin_db.parent.mkdir(parents=True, exist_ok=True)
-        self.plugin_db.symlink_to(self.canonical)
+        symlink_or_skip(self, self.plugin_db, self.canonical)
 
         with patch("pathlib.Path.home", return_value=self.home), \
              patch.object(migrate_db, "REPO_ROOT", self.alt_repo):
@@ -339,7 +345,7 @@ class TestDoctorSplitBrainAndHubChecks(unittest.TestCase):
 
             # Replace divergent copy with symlink to canonical -> OK
             div_db.unlink()
-            div_db.symlink_to(canon)
+            symlink_or_skip(self, div_db, canon)
             ok = doctor.check_telemetry_db_split_brain(workspace_root=fake_ws)
             self.assertEqual(ok["status"], "OK")
 
